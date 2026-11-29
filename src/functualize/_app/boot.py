@@ -1981,6 +1981,86 @@ def admit_job_descriptor(app: Any, descriptor: Any) -> None:
     admit_contracts(app, descriptor.name, declared, source)
 
 
+#: The package that provides each domain's capability, by domain name. These are
+#: literals, not metadata: a refusal for "nothing installed" has to name a
+#: package that, by definition, is not installed and so cannot describe itself.
+#: A class outside these domains keeps the generic refusal.
+_DOMAIN_PROVIDER_PACKAGES: dict[str, str] = {
+    "ai": "functualize-ai-pydantic",
+    "tasks": "functualize-tasks-local",
+}
+
+
+def _qualified_name(dotted: str) -> str | None:
+    """``"pkg.Class"`` -> the ``module.qualname`` a contract keys on, if importable."""
+    import importlib
+
+    module_name, _, attr = dotted.rpartition(".")
+    try:
+        obj = getattr(importlib.import_module(module_name), attr)
+    except (ImportError, AttributeError, ValueError):
+        return None
+    return f"{getattr(obj, '__module__', '')}.{getattr(obj, '__qualname__', '')}"
+
+
+def domain_remedy(app: Any, provider_type: str) -> str | None:
+    """Say what to do when a domain capability has no provider, or None.
+
+    Decided from what boot step 4a recorded, in this order: a configured
+    provider that is not installed; nothing installed; several installed and
+    none chosen. A selected provider that is still missing (it failed to load)
+    gets no remedy here: the loader has already said why.
+    """
+    registry = getattr(app, "_domain_registry", None)
+    if registry is None:
+        return None
+    for info in registry.domains.values():
+        metadata = info.metadata
+        capability = metadata.capability_class
+        if provider_type != capability and provider_type != _qualified_name(capability):
+            continue
+        key = f"[{metadata.config_section}] provider"
+        installed = sorted(info.available_providers)
+        configured = info.configured_provider_name
+        if configured is not None and configured not in installed:
+            return (
+                f"`{key} = {configured!r}` names a provider that is not installed "
+                f"(installed: {', '.join(installed) or 'none'})"
+            )
+        if not installed:
+            package = _DOMAIN_PROVIDER_PACKAGES.get(metadata.name)
+            if package is None:
+                return None
+            return f"Install {package} to provide it"
+        if info.active_provider_name is None:
+            return (
+                f"{len(installed)} {metadata.display_name} providers are installed "
+                f"({', '.join(installed)}); choose one with "
+                f'`{key} = "<name>"`'
+            )
+        return None
+    return None
+
+
+def _with_domain_remedy(app: Any, contract: Any, result: Any) -> Any:
+    """Append the domain remedy to a missing-provider refusal.
+
+    Applied before the result is stored, so the boot report, the engine's bind
+    refusal and a refused CLI command all carry the same reason.
+    """
+    import dataclasses
+
+    injection = getattr(contract, "injection", None)
+    provider_type = getattr(injection, "provider_type", None)
+    if not provider_type or not result.reject_reason:
+        return result
+    remedy = domain_remedy(app, provider_type)
+    if remedy is None:
+        return result
+    reason = f"{result.reject_reason.rstrip('.')}. {remedy}"
+    return dataclasses.replace(result, reject_reason=reason)
+
+
 def admit_contracts(app: Any, job_name: str, contracts: Any, source: str) -> None:
     """Admit one job's declarations, including materialized commands."""
     from functualize._primitives.parameter_contract import admit
@@ -2007,6 +2087,8 @@ def admit_contracts(app: Any, job_name: str, contracts: Any, source: str) -> Non
             contract,
             lambda provider_type, qualifier: (provider_type, qualifier) in provided,
         )
+        if result.verdict is Verdict.REJECTED_DISCOVERY:
+            result = _with_domain_remedy(app, contract, result)
         admitted[result.name] = result
         if result.verdict is not Verdict.REJECTED_DISCOVERY:
             continue

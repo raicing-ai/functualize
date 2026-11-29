@@ -45,6 +45,9 @@ class DomainInfo:
         metadata: The DomainMetadata instance for this domain.
         available_providers: Mapping of provider name → entry point.
         active_provider_name: The name of the selected/active provider, or None.
+        configured_provider_name: ``[<config_section>] provider`` as the project
+            wrote it, or None. Kept even when it names nothing installed, so a
+            refusal can quote it.
     """
 
     metadata: DomainMetadata
@@ -52,6 +55,7 @@ class DomainInfo:
         default_factory=dict
     )
     active_provider_name: str | None = None
+    configured_provider_name: str | None = None
 
 
 class DomainRegistry:
@@ -308,6 +312,9 @@ def boot_domain_registry(
 
         # Step 4: Determine configured provider from app config
         configured_provider = _read_configured_provider(merged_config, metadata)
+        info = registry.get(metadata.name)
+        if info is not None:
+            info.configured_provider_name = configured_provider
 
         # Step 5: Determine active provider (auto-select or configured)
         if providers:
