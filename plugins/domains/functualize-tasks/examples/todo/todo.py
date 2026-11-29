@@ -1,20 +1,22 @@
 """Track work items through the Tasks capability.
 
-Uses MockTasks (a real in-memory provider that also records operations)
-so the example is self-contained; in a real app the framework injects a
-`Tasks` capability backed by the installed provider.
+`tasks: Tasks` is injected by the framework: with `functualize-tasks-local`
+installed, the sole provider is selected and the job receives a `Tasks` backed
+by it. Nothing in the job constructs one, and the caller never supplies it.
+
+Run with:
+    func todo.py plan_release
+
+In a unit test, pass a `MockTasks` (see `test_todo.py`).
 """
 
-from functualize_tasks import TaskStatus
-from functualize_tasks.testing import MockTasks
+from functualize_tasks import Tasks, TaskStatus
 
 from functualize.job import RunContext
 
 
-def plan_release(rc: RunContext) -> list[str]:
+def plan_release(tasks: Tasks, rc: RunContext) -> list[str]:
     """Create a small release checklist and complete the first item."""
-    tasks = MockTasks()
-
     build_id = tasks.add("Build artifacts")
     tasks.add("Run smoke tests")
     tasks.add("Tag release")
