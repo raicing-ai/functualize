@@ -67,9 +67,25 @@ Only an unchecked task in the lowest incomplete wave may start. A task is checke
 
 ## Wave 4 — branch verification and review handoff
 
-- [ ] **4.1 — Verify, measure dead-code delta, and open one PR.**
+- [x] **4.1 — Verify, measure dead-code delta, and open one PR.**
   - Scope: task state, checks, commit, PR; no new product behavior.
   - Gate: `uv run ruff check src/ tests/ plugins/ examples/`, `uv run ruff format --check src/ tests/ plugins/ examples/`, `uv run mypy src/`, `uv run lint-imports`, focused `uv run pytest` selections bounded by the repository test-tier rule, package example checks, `git diff --check`, and `uv run python .github/scripts/dead_code_delta.py d58500f76ba65ba169451e3cb4af3820e271e266 HEAD`. Paste commands and actual outputs, including red sabotage results, into the handoff. Push only the feature branch and open a ready PR against master. Keep feature artifacts on the PR branch for review; do not perform deletion-only cleanup or merge.
+  - Done. Every gate was run at `cf9460c584c0069682cc8f555f3ce48ebd31862f`, after `uv sync --frozen --all-extras --all-packages` (exit 0):
+    - `ruff check src/ tests/ plugins/ examples/` → All checks passed!
+    - `ruff format --check …` → 1816 files already formatted
+    - `mypy src/` → Success: no issues found in 422 source files
+    - `lint-imports` → Contracts: 7 kept, 0 broken
+    - `git diff --check d58500f7… HEAD` → exit 0
+    - `dead_code_delta.py d58500f76ba65ba169451e3cb4af3820e271e266 HEAD` → `NEW_DEAD: 0  TESTS_ONLY: 0`, exit 0. Five pre-existing `NEIGHBOURHOOD` attributes in `_app/boot.py` remain; none was added by this branch.
+  - Tests at the same head:
+    - step tier: `tests-for-diff` exit 0, 38 paths; the `tests/` paths gave 541 passed, 80 skipped;
+    - wave tier: `tests/plugins tests/spec` 1092 passed, 208 skipped; `tests/integration` 501 passed, 42 skipped;
+    - `tests/perf/` run serially: 46 passed, 17 skipped.
+  - Package suites:
+    - `functualize-ai` 22 passed; `functualize-ai-pydantic` 27; `functualize-tasks` 15; `functualize-tasks-local` 15;
+    - example suites: `ai-pydantic/examples` 2 passed, `tasks/examples` 2 passed;
+    - root `examples/` (CI's examples job) 287 passed.
+  - Sabotage evidence is recorded under 1.1, 2.1 and 3.1. 4.1 adds no product behaviour, so it was not re-run. The full suite (tip tier) is CI's, on the PR. `.spec/features/domain-capability-injection/` stays on the branch, with no cleanup commit and no merge.
 
 ## Task Dependency Graph
 
