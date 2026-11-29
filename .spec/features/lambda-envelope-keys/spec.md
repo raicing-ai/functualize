@@ -2,7 +2,7 @@
 
 ## Status
 
-Specified for this branch. Not implemented at the commit that adds this file.
+Implemented on this branch (wave 1 complete); review pending.
 
 ## Behavior
 
