@@ -1014,6 +1014,20 @@ def boot_standard(app: Any, perf_timeline: Any) -> None:
     _warn_about_empty_declared_plugin_directories(app._project_directories)
     perf_timeline.mark("boot.project_dirs.end")
 
+    # 4a. Discover domain SDKs (functualize.domains) and select one provider
+    #     per domain — `[<section>] provider`, else the single installed one.
+    #     Before step 4, not after: the selection is what the loader activates.
+    #     It ran after the loader, and nothing handed it over, so a selected
+    #     provider was reported by `func domains list` and never called — every
+    #     `ai: AI` / `tasks: Tasks` parameter was refused.
+    perf_timeline.mark("boot.domains.start")
+    from functualize._plugins.domain_registry import boot_domain_registry
+
+    app._domain_registry = boot_domain_registry(
+        app, config=app._project_directories.merged
+    )
+    perf_timeline.mark("boot.domains.end")
+
     # 4. Load plugins EARLY (so they can register providers). The built-in
     #    documents store registers first, through the same door they use.
     _register_builtin_store_factory(app)
@@ -1033,17 +1047,10 @@ def boot_standard(app: Any, perf_timeline: Any) -> None:
         # `is_fully_explicit` tests). Handing an object in is an instruction,
         # not a hint.
         explicit=app._plugin_sources.explicit_plugins or None,
+        # The providers step 4a selected, activated like any plugin.
+        domain_providers=app._domain_registry.active_entry_points(),
     )
     perf_timeline.mark("boot.plugins.end")
-
-    # 4b. Discover domain SDKs via functualize.domains entry points
-    perf_timeline.mark("boot.domains.start")
-    from functualize._plugins.domain_registry import boot_domain_registry
-
-    app._domain_registry = boot_domain_registry(
-        app, config=app._project_directories.merged
-    )
-    perf_timeline.mark("boot.domains.end")
 
     # 5. Discover dedicated config entry points
     perf_timeline.mark("boot.config_entry_points.start")
