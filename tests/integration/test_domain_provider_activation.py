@@ -206,3 +206,43 @@ class TestTwoInstalledProviders:
         assert "ai-pydantic" not in loaded, loaded
         assert not app._di_registry.has(AI)
         assert '[ai] provider = "<name>"' in caplog.text, caplog.text
+
+
+_TASKS_JOB = """
+from functualize_tasks import Tasks
+
+
+def plan(tasks: Tasks) -> list[str]:
+    tasks.add("write the migration")
+    return [item.title for item in tasks.list()]
+"""
+
+
+class TestAJobReceivesTasks:
+    """Wave 2: `tasks: Tasks` is bound, not only the provider protocol.
+
+    Production path: selected local entry point -> `LocalTasksPlugin` ready
+    hook -> DI(`Tasks`) -> post-ready admission -> engine resolution -> job
+    body. The job runs through `FunctualizeApp.execute`, the single engine door.
+    """
+
+    @BOOTS
+    def test_a_job_declaring_tasks_runs_against_the_local_provider(
+        self, project: Path, kind: str
+    ) -> None:
+        from functualize_tasks_local import LocalTasksPlugin
+
+        from functualize.app.core import request_for
+
+        (project / "jobs" / "planning.py").write_text(_TASKS_JOB, encoding="utf-8")
+        app = _boot_as(project, kind)
+
+        tasks = app._di_registry.resolve(functualize_tasks.Tasks)
+        assert isinstance(tasks, functualize_tasks.Tasks)
+        plugin = app._plugin_name_index["tasks-local"]
+        assert isinstance(plugin, LocalTasksPlugin)
+        assert tasks._provider is plugin.provider, "Tasks is not over the local one"
+
+        result = app.execute(request_for("plan"))
+        assert result.exception is None, repr(result.exception)
+        assert result.return_value == ["write the migration"]
