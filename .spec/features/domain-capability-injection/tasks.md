@@ -40,10 +40,30 @@ Only an unchecked task in the lowest incomplete wave may start. A task is checke
 
 ## Wave 3 — both CLI doors, examples, and documentation
 
-- [ ] **3.1 — Prove CLI/app parity and repair the examples.**
+- [x] **3.1 — Prove CLI/app parity and repair the examples.**
   - Scope: integration tests in `tests/integration/`, `plugins/domains/functualize-ai-pydantic/examples/travel_plan/`, `plugins/domains/functualize-tasks/examples/todo/`; `docs/guides/jobs-discovery.md`; `CHANGELOG.md`; `.spec/STATUS.md`.
   - Gate: `func` single-file and CWD and FunctualizeApp run on cold and warm cache with the installed loader; AI reaches TestModel, Tasks example takes an injected parameter, and neither parameter appears in caller schema/help. Two installed providers use the configured name; no provider exits nonzero with an installable package named. Commit, break each CLI/app wiring path separately, see its test red, restore. Run the new integration tests and both example suites. Check guide links and `git diff --check`.
   - Production paths: `func` source dispatch or CWD discovery -> FunctualizeApp -> boot/DI -> engine -> job; and direct FunctualizeApp -> same boot/DI -> engine -> job.
+  - Done. `tests/integration/test_domain_capability_parity.py` holds 31 passed and 8 structural skips (an app script has no single-file mode). It uses real entry points, and `AI_MODEL=test` selects PydanticAI's `TestModel`. Doors:
+    - `func caps.py <job>` (`_cli/main.py::_handle_single_file`);
+    - `func <job>` from the CWD (`_handle_job`), on the `func` surface and on an app script's own CLI (`cli_run`'s `app` surface);
+    - `FunctualizeApp.execute`.
+
+    Each door runs cold and warm for `ask(ai: AI)`, which answers `success (no tool calls)`, and for `plan(tasks: Tasks)`. Single-file mode writes no discovery cache (measured), so its warm row is a second run that asserts the cache is absent. `--help` has no `--ai` / `--tasks`, and `job_input_schema` has neither property. With two AI providers installed and `[ai] provider = "pydantic"`, every door uses pydantic. With `functualize-ai-pydantic` hidden, every CLI door exits nonzero and the app door is refused, all naming `functualize-ai-pydantic`.
+  - Sabotage, each after commit and then restored:
+    - boot `domain_providers=` removed: all 20 injection rows red (every door, cold and warm, and the configured-provider rows);
+    - single-file door's app built with the providers disabled: only its 5 rows red;
+    - CWD door (`_handle_job`'s `plugin_sources`) the same way: only its 5 `func-cwd` rows red;
+    - `_with_domain_remedy` removed: the 4 no-provider rows red.
+
+    The direct app door has no door-specific wiring; its rows are among the 20 the boot hand-off turns red. The first CWD sabotage was inert: it edited the `PluginSources(...)` half of `... if _disabled_plugins else None`, and with nothing disabled the `None` branch ran. It was redone on the `else` branch. `_boot_project_app` (group commands) is not exercised, because the matrix has no `JOB_GROUP` job.
+  - Examples:
+    - `functualize-tasks/examples/todo`: `plan_release(tasks: Tasks, rc)`, with no `MockTasks()` inside the job. 2 passed: unit with `MockTasks`, and a `FunctualizeApp` with the local provider.
+    - `functualize-ai-pydantic/examples/travel_plan`: new `test_travel_plan.py` runs the documented `func travel_plan.py run --city Tokyo` offline. 2 passed: it reaches the model, and `--help` has no `--ai`.
+  - Docs: `docs/guides/jobs-discovery.md` § *Domain capabilities*, whose 11 relative links resolve, anchors included. `CHANGELOG.md` `[Unreleased]`. `.spec/STATUS.md`. `git diff --check` is clean.
+  - Findings outside this task, recorded in STATUS:
+    - `PydanticAIPlugin` reads `[ai]` only from the environment rung (`AI_MODEL`); project config files do not reach it.
+    - CI collects neither `plugins/domains/*/examples` directory.
 
 ## Wave 4 — branch verification and review handoff
 
