@@ -219,8 +219,8 @@ class TestSelectionThroughEveryDoor:
         request,
         project: Path,
         cli_run,
-        install_second,
-        door: str,  # noqa: F811
+        install_second,  # noqa: F811
+        door: str,
     ) -> None:
         _configure_pydantic_beside_a_second_provider(project, install_second)
         run = _cli(request, cli_run, door, "ask", project)
@@ -242,8 +242,8 @@ class TestSelectionThroughEveryDoor:
         request,
         project: Path,
         cli_run,
-        uninstall,
-        door: str,  # noqa: F811
+        uninstall,  # noqa: F811
+        door: str,
     ) -> None:
         uninstall("functualize-ai-pydantic")
         run = _cli(request, cli_run, door, "ask", project)
