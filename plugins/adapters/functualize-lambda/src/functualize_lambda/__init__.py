@@ -33,12 +33,15 @@ Usage (thin Lambda):
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from functualize.types import (
     Family,
+    JobResult,
     RunRequest,
+    RunStatus,
     http_status_for_status,
     request_from_envelope,
 )
@@ -62,6 +65,35 @@ if TYPE_CHECKING:
 OUTCOME_FAMILY = Family.WIRE
 
 
+#: Every top-level key a Lambda event may carry: ``job`` for fat-Lambda routing,
+#: and the four envelope fields :func:`~functualize.types.request_from_envelope`
+#: reads. Anything else is refused rather than dropped.
+#:
+#: Before this set existed, the parser simply never looked at other keys, so the
+#: retired ``{"job": "greet", "kwargs": {"name": "Old"}}`` answered ``200
+#: Success`` and ran ``greet`` with its *defaults*: a successful run of the wrong
+#: call, with nothing in the response to say so. A typo (``"argumnets"``) did
+#: the same. The set restates the parser's fields on purpose — HTTP shares that
+#: parser and keeps its own grammar — and the drift is loud: a field the parser
+#: gains is refused here until it is added, which the envelope round-trip test
+#: catches.
+_EVENT_KEYS = frozenset(
+    {"job", "arguments", "group_option_values", "scope_id", "force"}
+)
+
+
+def _unknown_keys_message(unknown: list[Any], job_name: str) -> str:
+    """Name every rejected key, then say where job arguments go."""
+    noun = "key" if len(unknown) == 1 else "keys"
+    rejected = ", ".join(repr(key) for key in unknown)
+    example = f'{{"job": {json.dumps(str(job_name))}, "arguments": {{...}}}}'
+    accepted = ", ".join(sorted(_EVENT_KEYS))
+    return (
+        f"Unknown event {noun} {rejected}. Job arguments go under 'arguments', "
+        f"for example {example}. Accepted keys: {accepted}."
+    )
+
+
 def _envelope(payload: dict[str, Any], job_name: str) -> RunRequest:
     """This surface's wire payload, parsed by the one shared contract.
 
@@ -71,8 +103,47 @@ def _envelope(payload: dict[str, Any], job_name: str) -> RunRequest:
     byte-identical copy of the Lambda one differing only in the ``surface``
     literal, with the contract's breaking change documented separately in each
     (rre F12). The literal is now the argument.
+
+    Raises:
+        ValueError: The event carries a key outside :data:`_EVENT_KEYS`, or an
+            envelope field has the wrong JSON type. Both are faults in the
+            caller's event, and both are answered ``400 Invalid``.
     """
+    if isinstance(payload, Mapping):
+        unknown = sorted((key for key in payload if key not in _EVENT_KEYS), key=str)
+        if unknown:
+            raise ValueError(_unknown_keys_message(unknown, job_name))
     return request_from_envelope(payload, job_name=job_name, surface="lambda")
+
+
+def _deliver(app: PluginHost, event: dict[str, Any], job_name: str) -> dict[str, Any]:
+    """Parse one event, run its job, and answer it — for both handler shapes.
+
+    The thin handler and ``_handle_event`` each held their own copy of this
+    ``try`` block, and the one ``except`` in each turned a malformed *event*
+    into the same ``500`` as a failure inside the *run*. A refused event is now
+    answered through :func:`_response` as an ``Invalid`` result, so it has the
+    shape the engine's own refusal of an unknown argument already has:
+    ``400``, ``status: "Invalid"``, ``body: null`` and an ``error``. Only the
+    parser's ``ValueError`` takes that path; an exception from the run itself
+    is still a ``500``.
+    """
+    try:
+        try:
+            request = _envelope(event, job_name)
+        except ValueError as exc:
+            return _response(
+                JobResult(
+                    status=RunStatus.INVALID,
+                    return_value=None,
+                    duration_ms=0.0,
+                    exception=exc,
+                    job_name=job_name,
+                )
+            )
+        return _response(app.execute(request))
+    except Exception as exc:
+        return {"statusCode": 500, "body": str(exc)}
 
 
 def _response(result: Any) -> dict[str, Any]:
@@ -154,8 +225,10 @@ class LambdaAdapter:
                 containing "job" (required) and "arguments" (optional).
 
         Returns:
-            Dict with "statusCode" (200 or 500) and "body" (result or
-            error message).
+            Dict with "statusCode" and "body". A finished run is rendered by
+            the WIRE status table; an event with a key outside
+            ``_EVENT_KEYS`` or a wrong-typed field is ``400 Invalid`` with an
+            "error"; an exception from the run is ``500``.
 
         Raises:
             RuntimeError: If run() is called before __call__(app).
@@ -195,11 +268,7 @@ class LambdaAdapter:
 
         def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             """Thin Lambda handler for job '{job_name}'."""
-            try:
-                request = _envelope(event, job_name)
-                return _response(app.execute(request))
-            except Exception as exc:
-                return {"statusCode": 500, "body": str(exc)}
+            return _deliver(app, event, job_name)
 
         # Set a useful name for debugging/logging
         handler.__name__ = f"lambda_handler_{job_name}"
@@ -232,11 +301,7 @@ class LambdaAdapter:
                 "body": f"Missing required field 'job' in event: {exc}",
             }
 
-        try:
-            request = _envelope(event, job_name)
-            return _response(self._app.execute(request))
-        except Exception as exc:
-            return {"statusCode": 500, "body": str(exc)}
+        return _deliver(self._app, event, job_name)
 
 
 __all__ = ["LambdaAdapter"]
