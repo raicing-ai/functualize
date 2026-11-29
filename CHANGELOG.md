@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — `ai: AI` and `tasks: Tasks` are injected
+
+With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
+that declares `ai: AI` or `tasks: Tasks` now receives one. Before this release
+both parameters were always refused: boot chose a provider for each domain, and
+`func domains list` reported the choice, but nothing loaded the provider. The
+published `travel_plan` example was refused before any model call. Injection
+now works the same through `func file.py job`, through `func job` from a
+project, and through a `FunctualizeApp`, on cold and warm boots.
+
+- **Selection.** A single installed provider is selected automatically. With
+  several installed, `[ai] provider` / `[tasks] provider` chooses one. With
+  several and none chosen, or with a configured name that is not installed,
+  nothing is selected and a warning names the key. Nothing falls back to a
+  provider the project did not choose.
+- **Refusals say what to do.** A refused parameter names the package to install
+  (`functualize-ai-pydantic`, `functualize-tasks-local`), the
+  `[<section>] provider` key to set, or the configured name that is not
+  installed. Every call exits nonzero with that reason.
+- **`Tasks` is bound.** `functualize-tasks-local` now provides `Tasks` itself,
+  not only the `TaskProvider` behind it.
+- **Every boot loads an installed provider.** That includes installs made
+  through the `all` extra. `functualize-ai-pydantic` now imports `pydantic_ai`
+  at the first model call rather than when the plugin loads. The plugin still
+  takes about 0.5–1.5 s to load in a fresh process, because pydantic loads its
+  installed plugins (here `logfire`), but the warm `func` startup budget holds.
+- **Examples.** `functualize-tasks/examples/todo` takes an injected `Tasks`
+  instead of constructing `MockTasks()` inside the job, and
+  `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
+  documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs

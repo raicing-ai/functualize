@@ -24,9 +24,22 @@ or the configured name and its key when that name is not installed. The names
 are literals in `_app/boot.py`, because a package that is not installed cannot
 describe itself. Every other class keeps the generic refusal.
 
-Not final yet: there is no test of the `func` single-file and CWD paths, and the
-`travel_plan` and `todo` examples are not repaired. That is task 3.1 of
-`.spec/features/domain-capability-injection/tasks.md`.
+Parity is tested in `tests/integration/test_domain_capability_parity.py`. The
+doors are `func file.py job`, `func job` from the CWD on the `func` and
+app-script surfaces, and `FunctualizeApp.execute`, each on cold and warm boots.
+The AI job reaches PydanticAI's `TestModel`, and neither parameter has a flag
+or a schema property. With two providers installed, the configured one is
+used; with none installed, the call exits nonzero naming the package. Single-file
+mode writes no discovery cache, because the named file is imported explicitly
+on every run, so its warm row is a second, cache-independent run. The `todo`
+and `travel_plan` examples are repaired and each has its own test.
+
+Open, not this feature's: `PydanticAIPlugin` resolves `[ai]` (for example
+`model`) only from the environment rung (`AI_MODEL`). `[ai] model` in
+`.functualize.toml`, `functualize.toml`, `pyproject.toml [tool.functualize.ai]`
+or `.functualize/config.toml` does not reach it (measured), while domain
+selection reads `[ai] provider` from `.functualize.toml`. CI collects
+neither `plugins/domains/*/examples` directory.
 
 ## One parameter contract behind every surface
 
