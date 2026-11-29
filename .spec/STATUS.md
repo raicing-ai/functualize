@@ -2,6 +2,27 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Selected domain providers are activated at boot (in progress on its branch)
+
+Boot selects one provider per domain: `[<section>] provider` if set, otherwise
+the single installed one. Domain selection now runs as boot step 4a, before the
+plugin loader, and `DomainRegistry.active_entry_points()` passes the selected
+entry points to `PluginLoader.load_all(domain_providers=...)`. They are loaded
+like any `functualize.plugins` entry point. `disabled` matches either the entry
+point's name or the plugin's name. Two installed providers with none configured,
+or a configured name that is not installed, activate nothing and log a warning
+that names the key. Before this change the selection was reporting-only, and
+`ai: AI` was always refused. `functualize-tasks-local` now binds `Tasks` as well
+as `TaskProvider`. `functualize-ai-pydantic` imports `pydantic_ai` at the first
+model call, not when the plugin loads; activation alone broke the warm `func`
+startup budget (5206 ms against 4000 ms).
+
+Current behaviour, not yet final: with no provider installed, a refusal still
+reads "No provider is registered for ..." and does not name a package to
+install. The `func` single-file and CWD paths are not yet covered by a test, and
+the `travel_plan` and `todo` examples are not yet repaired. Those are tasks 2.1
+(remainder) and 3.1 of `.spec/features/domain-capability-injection/tasks.md`.
+
 ## One parameter contract behind every surface
 
 Discovery classifies every job parameter and every config-model field once,
