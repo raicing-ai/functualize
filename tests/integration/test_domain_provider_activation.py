@@ -127,26 +127,30 @@ def _boot(project: Path) -> FunctualizeApp:
     )
 
 
-def _boot_cold_then_warm(project: Path) -> list[tuple[str, FunctualizeApp]]:
-    cold = _boot(project)
-    assert (project / ".functualize" / CACHE_FILENAME).exists(), (
-        "the cold boot wrote no discovery cache, so the second boot is not warm"
-    )
-    return [("cold", cold), ("warm", _boot(project))]
+def _boot_as(project: Path, kind: str) -> FunctualizeApp:
+    """Boot cold (no discovery cache), or warm (after a cold boot wrote one)."""
+    if kind == "warm":
+        _boot(project)
+        assert (project / ".functualize" / CACHE_FILENAME).exists(), (
+            "the cold boot wrote no discovery cache, so this boot is not warm"
+        )
+    return _boot(project)
+
+
+BOOTS = pytest.mark.parametrize("kind", ["cold", "warm"])
 
 
 class TestASingleInstalledProviderIsActivated:
-    def test_both_domain_providers_load_and_bind_on_cold_and_warm_boot(
-        self, project: Path
+    @BOOTS
+    def test_both_domain_providers_load_and_bind(
+        self, project: Path, kind: str
     ) -> None:
-        for label, app in _boot_cold_then_warm(project):
-            loaded = app.plugin_loader.loaded_plugins
-            assert loaded.get("ai-pydantic") == "pydantic", (label, loaded)
-            assert loaded.get("tasks-local") == "local", (label, loaded)
-            assert app._di_registry.has(AI), f"{label}: no AI binding"
-            assert app._di_registry.has(TaskProvider), (
-                f"{label}: no TaskProvider binding"
-            )
+        app = _boot_as(project, kind)
+        loaded = app.plugin_loader.loaded_plugins
+        assert loaded.get("ai-pydantic") == "pydantic", loaded
+        assert loaded.get("tasks-local") == "local", loaded
+        assert app._di_registry.has(AI), "no AI binding"
+        assert app._di_registry.has(TaskProvider), "no TaskProvider binding"
 
     def test_a_disabled_provider_is_not_activated(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
@@ -180,25 +184,25 @@ class TestASingleInstalledProviderIsActivated:
 
 @pytest.mark.usefixtures("second_ai_provider")
 class TestTwoInstalledProviders:
+    @BOOTS
     def test_the_configured_provider_is_activated_and_the_other_is_not(
-        self, project: Path
+        self, project: Path, kind: str
     ) -> None:
         (project / ".functualize.toml").write_text(
             '[ai]\nprovider = "fake"\n', encoding="utf-8"
         )
-        for label, app in _boot_cold_then_warm(project):
-            loaded = app.plugin_loader.loaded_plugins
-            assert loaded.get("ai-fake") == "fake", (label, loaded)
-            assert "ai-pydantic" not in loaded, (label, loaded)
+        loaded = _boot_as(project, kind).plugin_loader.loaded_plugins
+        assert loaded.get("ai-fake") == "fake", loaded
+        assert "ai-pydantic" not in loaded, loaded
 
+    @BOOTS
     def test_no_configured_provider_activates_neither_and_says_so(
-        self, project: Path, caplog: pytest.LogCaptureFixture
+        self, project: Path, caplog: pytest.LogCaptureFixture, kind: str
     ) -> None:
         with caplog.at_level(logging.WARNING):
-            apps = _boot_cold_then_warm(project)
-        for label, app in apps:
-            loaded = app.plugin_loader.loaded_plugins
-            assert "ai-fake" not in loaded, (label, loaded)
-            assert "ai-pydantic" not in loaded, (label, loaded)
-            assert not app._di_registry.has(AI), label
+            app = _boot_as(project, kind)
+        loaded = app.plugin_loader.loaded_plugins
+        assert "ai-fake" not in loaded, loaded
+        assert "ai-pydantic" not in loaded, loaded
+        assert not app._di_registry.has(AI)
         assert '[ai] provider = "<name>"' in caplog.text, caplog.text
