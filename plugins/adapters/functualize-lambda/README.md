@@ -75,9 +75,9 @@ read, is refused. The job does not run:
 
 Before this, that event answered `200 Success` and ran `greet` with its
 **default** arguments: the caller's values were dropped without a word. A field
-with the wrong type (`arguments` that is not an object, `scope_id` that is not a
-string) gets the same `400 Invalid` with the field named. A failure inside the
-run is still `500`.
+with the wrong type (`arguments` that is not an object, `[]` and `0` included,
+or `scope_id` that is not a string) gets the same `400 Invalid` with the field
+named. `null` means "not given". A failure inside the run is still `500`.
 
 A thin handler wired straight to an AWS trigger receives the trigger's own event
 (an EventBridge schedule sends `version`, `source`, `detail`, …), and is refused

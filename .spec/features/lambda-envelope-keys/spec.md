@@ -34,8 +34,11 @@ The rule holds on both handler shapes:
 A wrong-typed envelope field is a fault in the caller's event, the same class of fault.
 Examples are `arguments` that is not an object, `group_option_values` that is not an
 object, and `scope_id` that is not a string. Such an event is answered with the same
-`400 Invalid` shape and the parser's existing message. Before this change it got
-`500` with `body: <message>`.
+`400 Invalid` shape and the parser's existing message. Before this change a truthy
+wrong type got `500` with `body: <message>`. A falsey one (`[]`, `0`, `False`, `""`
+for `arguments` or `group_option_values`) was read as "not given" and the job ran
+with its defaults, `200 Success`. JSON `null` for any of the three fields still
+means "not given".
 
 Unchanged:
 
@@ -63,7 +66,9 @@ now refused.
 - **AC-4.** An event carrying all five accepted keys is not refused on either handler,
   and each envelope field reaches the request.
 - **AC-5.** A wrong-typed `arguments`, `group_option_values` or `scope_id` answers
-  `400 Invalid` with the field named in `error`.
+  `400 Invalid` with the field named in `error`, on both handler shapes, and the job
+  does not run. This includes the falsey wrong types `[]`, `0`, `False` and `""`.
+  `null` is read as absent.
 - **AC-6.** The unchanged rows above keep their current responses. The existing suite
   pins them.
 - **AC-7.** `run_tags` sent on the wire is refused. A plain event still records the

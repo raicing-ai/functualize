@@ -69,8 +69,45 @@ Acceptance gate:
 
 Result: the `CHANGELOG.md` *Fixed* entry and the STATUS row *Lambda events refuse unknown keys — implemented, review pending* landed together in one commit.
 
+### [x] 1.4 Refuse falsey non-object envelope fields (review finding)
+
+The 1(d) review at `6ea59256` measured that AC-5 did not hold for falsey wrong types.
+`{"job": "greet", "arguments": []}` and `"group_option_values": 0` answered
+`200 Success` with the job's defaults, because the shared parser reads
+`payload.get(field) or {}` / `or None` before it checks the type. Task 1.1's `[x]`
+claimed AC-5 on the strength of truthy cases only, and that claim was wrong for these
+values. This task corrects it.
+
+Scope: `plugins/adapters/functualize-lambda/src/functualize_lambda/__init__.py`,
+`plugins/adapters/functualize-lambda/tests/test_request_envelope.py`.
+
+Acceptance gate:
+
+- The wrong-type test runs through a real app on both handler shapes. It covers
+  `arguments` ∈ {`"not-an-object"`, `[1, 2, 3]`, `[]`, `0`, `False`, `""`},
+  `group_option_values` ∈ {`7`, `[]`, `0`, `False`, `""`} and
+  `scope_id` ∈ {`42`, `0`, `False`}. Each case answers `400`, `Invalid`,
+  `body None`, with the field named, and the job does not run.
+- `null` for each field is still read as absent, and the job runs with its defaults.
+- The shared parser `src/functualize/_types/run_request.py` is unchanged.
+
+Result (commit `e6413c1a`):
+
+- Before the fix, with the test written first, the run at `6ea59256` gave 16 failed
+  and 15 passed: exactly the 8 falsey `arguments`/`group_option_values` values on both
+  shapes.
+- After the fix, `uv run pytest plugins/adapters/functualize-lambda/tests plugins/adapters/functualize-lambda/examples -q`
+  gave 103 passed: 97 plugin tests and 6 examples.
+- Root selection: `tests/adapters/test_*lambda*`, `tests/types/`, `tests/spec/` and the
+  extraction-completeness test gave 706 passed, 9 skipped. `tests/surfaces/` gave
+  45 passed, 16 skipped.
+- `mypy` (src and plugin), `lint-imports` (7 kept), `ruff check` and
+  `ruff format --check` passed.
+- Sabotage: removing the `_refuse_non_object_fields(payload)` call failed the same 16
+  rows. It was restored with `git checkout --`, and the tree was clean.
+
 ## Task Dependency Graph
 
 ```json
-{"waves": [{"id": 1, "tasks": ["1.1", "1.2", "1.3"]}]}
+{"waves": [{"id": 1, "tasks": ["1.1", "1.2", "1.3", "1.4"]}]}
 ```

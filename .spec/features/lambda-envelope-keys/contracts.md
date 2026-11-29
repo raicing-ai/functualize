@@ -37,6 +37,11 @@ Unknown event key[s] <'k1'>[, <'k2'>…]. Job arguments go under 'arguments', fo
 - Rejected keys are rendered with `repr` and sorted by their string form.
 - A wrong-typed field keeps the parser's message (`'arguments' must be a JSON object`,
   `'group_option_values' must be a JSON object`, `'scope_id' must be a string`).
+- A present `arguments` or `group_option_values` that is not a JSON object is refused
+  by the adapter (`functualize_lambda._refuse_non_object_fields`) **before** the
+  shared parser runs. The parser reads `payload.get(field) or {}` / `or None` first,
+  so it would take a falsey wrong type for "not given". `null` stays "not given".
+  The parser itself, and so HTTP, is unchanged.
 
 ## Unchanged responses
 

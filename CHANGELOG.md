@@ -31,7 +31,10 @@ This is the response the engine already gives an unknown *argument*.
 
 - A wrong-typed envelope field is the caller's fault, so it moves from `500` to
   the same `400 Invalid`. Examples are `arguments` that is not an object and
-  `scope_id` that is not a string.
+  `scope_id` that is not a string. A falsey wrong type such as `"arguments": []`
+  or `"group_option_values": 0` used to be read as "not given" and ran the job
+  with its defaults. It is now refused the same way. `null` still means "not
+  given".
 - A thin handler wired directly to an AWS trigger, such as an EventBridge
   schedule, now refuses that trigger's own event. Before, it ran the job with its
   defaults. Give the target a constant input of `{}` or `{"arguments": {...}}`.

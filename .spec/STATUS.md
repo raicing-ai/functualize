@@ -709,7 +709,10 @@ Full specifications and atomized task lists for these features exist in the main
 ignores `job`). Any other top-level key is refused before the job starts:
 `400`, `status "Invalid"`, `body null`, and an `error` that names every
 rejected key, points at `arguments` and lists the accepted set. A wrong-typed
-envelope field gets the same `400 Invalid`; it was `500`. Before this, the
+envelope field gets the same `400 Invalid`; it was `500`, or `200` with the
+job's defaults when the value was falsey (`[]`, `0`, `False`, `""`), because the
+shared parser reads `field or {}` before checking the type. The adapter checks
+those two object fields first; `null` still means "not given". Before this, the
 legacy `{"job": "greet", "kwargs": {"name": "Old"}}` answered `200 Success` and
 ran with the job's defaults.
 
