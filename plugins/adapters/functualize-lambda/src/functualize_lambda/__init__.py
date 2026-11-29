@@ -113,7 +113,33 @@ def _envelope(payload: dict[str, Any], job_name: str) -> RunRequest:
         unknown = sorted((key for key in payload if key not in _EVENT_KEYS), key=str)
         if unknown:
             raise ValueError(_unknown_keys_message(unknown, job_name))
+        _refuse_non_object_fields(payload)
     return request_from_envelope(payload, job_name=job_name, surface="lambda")
+
+
+#: The envelope fields that must be JSON objects when they are given.
+_OBJECT_FIELDS = ("arguments", "group_option_values")
+
+
+def _refuse_non_object_fields(payload: Mapping[str, Any]) -> None:
+    """Refuse a present ``arguments`` or ``group_option_values`` that is not an object.
+
+    The shared parser reads ``payload.get("arguments") or {}`` and
+    ``payload.get("group_option_values") or None`` *before* it checks the
+    type, so a falsey wrong type (``[]``, ``0``, ``False``, ``""``) was read as
+    "not given": ``{"job": "greet", "arguments": []}`` answered ``200 Success``
+    with the job's defaults, the same silent wrong answer the unknown-key check
+    exists to stop. The parser is HTTP's too and is left as it is; this door
+    checks first, with the parser's own message.
+
+    ``null`` stays "not given", as the parser has always read it (and as it
+    reads ``"scope_id": null``). ``scope_id`` needs no check here: the parser
+    tests it with ``is not None``, so ``0`` and ``False`` are already refused.
+    """
+    for field in _OBJECT_FIELDS:
+        value = payload.get(field)
+        if value is not None and not isinstance(value, dict):
+            raise ValueError(f"'{field}' must be a JSON object")
 
 
 def _deliver(app: PluginHost, event: dict[str, Any], job_name: str) -> dict[str, Any]:

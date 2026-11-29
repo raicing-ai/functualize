@@ -185,27 +185,76 @@ class TestAnUnknownEventKeyIsRefused:
         assert request.workflow_scope_id == "run-42"
         assert request.force is True
 
+    @pytest.mark.parametrize("shape", ["fat", "thin"])
     @pytest.mark.parametrize(
         ("field", "value"),
         [
             ("arguments", "not-an-object"),
+            ("arguments", [1, 2, 3]),
             ("group_option_values", 7),
             ("scope_id", 42),
+            # Falsey wrong types. The shared parser reads `payload.get(field) or
+            # {}` / `or None` before checking the type, so these used to pass as
+            # "absent" and run the job with its defaults: 200 Success, the
+            # caller's malformed event answered as if it were well formed.
+            ("arguments", []),
+            ("arguments", 0),
+            ("arguments", False),
+            ("arguments", ""),
+            ("group_option_values", []),
+            ("group_option_values", 0),
+            ("group_option_values", False),
+            ("group_option_values", ""),
+            ("scope_id", 0),
+            ("scope_id", False),
         ],
     )
     def test_a_wrong_typed_field_is_the_callers_fault(
-        self, fake_app: Any, field: str, value: Any
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        field: str,
+        value: Any,
+        shape: str,
     ) -> None:
-        """It used to be a ``500`` — a server fault — for a fault in the event."""
-        adapter = LambdaAdapter()
-        adapter(fake_app)
+        """It used to be a ``500`` — a server fault — for a fault in the event.
 
-        response = adapter.run({"job": "deploy", field: value}, None)
+        Driven through a real app on both handler shapes, because the falsey
+        rows did not fail with the wrong status: they *succeeded*, and only a
+        job that records its calls can show that it never ran.
+        """
+        monkeypatch.chdir(tmp_path)
+        adapter, calls = _greeting_app()
+        event = {"job": "greet", field: value}
+
+        if shape == "fat":
+            response = adapter.run(event, None)
+        else:
+            response = adapter.make_handler("greet")(event, None)
 
         assert response["statusCode"] == 400
         assert response["status"] == "Invalid"
         assert response["body"] is None
         assert f"'{field}'" in response["error"]
+        assert calls == [], "the job must not run on a malformed event"
+
+    @pytest.mark.parametrize("field", ["arguments", "group_option_values", "scope_id"])
+    def test_a_null_field_is_read_as_absent(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
+    ) -> None:
+        """JSON ``null`` for an optional field means "not given", as it always did.
+
+        This is the one falsey value the parser treats as absence by contract
+        (``scope_id`` has always accepted it), so the type check must not
+        swallow it along with ``[]`` and ``0``.
+        """
+        monkeypatch.chdir(tmp_path)
+        adapter, calls = _greeting_app()
+
+        response = adapter.run({"job": "greet", field: None}, None)
+
+        assert (response["statusCode"], response["body"]) == (200, "Hello, World!")
+        assert calls == ["World"]
 
     def test_a_failure_inside_the_run_is_still_a_500(self, failing_app: Any) -> None:
         adapter = LambdaAdapter()
