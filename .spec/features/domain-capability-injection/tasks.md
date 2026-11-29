@@ -10,10 +10,16 @@ Only an unchecked task in the lowest incomplete wave may start. A task is checke
 
 ## Wave 1 — activate selected implementations
 
-- [ ] **1.1 — Connect selected domain entry points to the normal plugin lifecycle.**
+- [x] **1.1 — Connect selected domain entry points to the normal plugin lifecycle.**
   - Scope: `src/functualize/_app/boot.py`, `src/functualize/_plugins/domain_registry.py`, `src/functualize/_plugins/loader.py`; new real-entry-point tests in `tests/plugins/` and `tests/integration/`.
   - Gate: installed single providers appear in the loader's activated instances and create AI / TaskProvider DI bindings at APP_READY. Two-provider fixtures select the configured provider and refuse ambiguity; an unavailable configured name cannot silently fall back. A test removes the activation call after commit and fails on cold and warm app boots. Run focused new tests and `uv run lint-imports`.
   - Production path: `boot_standard` -> domain scan/selection -> loader activation -> ready hook -> DI registry.
+  - Done: step 4a `boot_domain_registry` now runs before step 4; `DomainRegistry.active_entry_points()` -> `PluginLoader.load_all(domain_providers=...)`. Ambiguity and an uninstalled configured name activate nothing and warn. Tests: `tests/integration/test_domain_provider_activation.py` (8, real entry points, cold/warm parametrized, second provider as a real `dist-info` on `sys.path`), `tests/plugins/test_domain_registry.py::TestTheSelectionIsHandedToTheLoader` (4). Sabotage (removed `domain_providers=` in `boot.py`, after commit): 5 red — `test_both_domain_providers_load_and_bind[cold]`, `[warm]`, `test_a_disabled_provider_is_not_activated`, `test_the_configured_provider_is_activated_and_the_other_is_not[cold]`, `[warm]`; restored. `lint-imports`: 7 kept, 0 broken. `boot_static` is unchanged: it discovers nothing, and that is deliberate.
+
+- [x] **1.2 — Keep activation off the boot budget (inferred during Execute; not in the planned list).**
+  - Why it exists: activating `ai-pydantic` on every boot imported `pydantic_ai` at plugin import (~2.5 s). `tests/perf/test_startup_budget.py::TestWarmCommandBudget` went red: `warm func ping took 5206ms ... over the 4000ms budget`. It is green at `d58500f` and green again after this task.
+  - Scope: `plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_provider.py`, `_tool_translator.py`. `pydantic_ai` is now imported where an agent or tool is built; the type names are under `TYPE_CHECKING`.
+  - Gate: the warm budget test is green serially; `import functualize_ai_pydantic` leaves `pydantic_ai` out of `sys.modules`. Plugin mypy shows the same 4 pre-existing `Agent(...)` overload errors as at base, unchanged.
 
 ## Wave 2 — job-facing type and refusals
 
@@ -41,7 +47,7 @@ Only an unchecked task in the lowest incomplete wave may start. A task is checke
 {
   "waves": [
     {"id": 0, "tasks": ["0.1"]},
-    {"id": 1, "tasks": ["1.1"]},
+    {"id": 1, "tasks": ["1.1", "1.2"]},
     {"id": 2, "tasks": ["2.1"]},
     {"id": 3, "tasks": ["3.1"]},
     {"id": 4, "tasks": ["4.1"]}
