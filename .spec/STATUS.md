@@ -17,11 +17,16 @@ as `TaskProvider`. `functualize-ai-pydantic` imports `pydantic_ai` at the first
 model call, not when the plugin loads; activation alone broke the warm `func`
 startup budget (5206 ms against 4000 ms).
 
-Current behaviour, not yet final: with no provider installed, a refusal still
-reads "No provider is registered for ..." and does not name a package to
-install. The `func` single-file and CWD paths are not yet covered by a test, and
-the `travel_plan` and `todo` examples are not yet repaired. Those are tasks 2.1
-(remainder) and 3.1 of `.spec/features/domain-capability-injection/tasks.md`.
+A refused `ai: AI` / `tasks: Tasks` now says what to do about it: the package
+to install when none is (`functualize-ai-pydantic`, `functualize-tasks-local`),
+the `[<section>] provider` key when several are installed and none is chosen,
+or the configured name and its key when that name is not installed. The names
+are literals in `_app/boot.py`, because a package that is not installed cannot
+describe itself. Every other class keeps the generic refusal.
+
+Not final yet: there is no test of the `func` single-file and CWD paths, and the
+`travel_plan` and `todo` examples are not repaired. That is task 3.1 of
+`.spec/features/domain-capability-injection/tasks.md`.
 
 ## One parameter contract behind every surface
 

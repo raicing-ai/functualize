@@ -23,12 +23,20 @@ Only an unchecked task in the lowest incomplete wave may start. A task is checke
 
 ## Wave 2 — job-facing type and refusals
 
-- [ ] **2.1 — Bind Tasks and make admission diagnostics actionable.**
+- [x] **2.1 — Bind Tasks and make admission diagnostics actionable.**
   - Scope: `plugins/domains/functualize-tasks-local/src/functualize_tasks_local/_plugin.py`; `src/functualize/_app/boot.py` admission diagnostics; `tests/plugins/` and `tests/integration/`.
   - Gate: app jobs observe a real Tasks backed by the selected local provider; missing AI and Tasks plugins name the installable packages; no provider leaves a runnable job. Commit, remove each new binding/diagnostic handoff in turn, observe the corresponding test red, restore. Run focused tests and the tasks-local package suite.
   - Production path: selected local entry point -> ready hook -> DI(Tasks) -> post-ready admission -> engine resolution -> job body.
-  - **PARTIAL — stays `[ ]`.** Done: `LocalTasksPlugin` binds `Tasks(_provider=<its LocalTaskProvider>, _event_bus=app.event_bus)` beside `TaskProvider`. `tests/integration/test_domain_provider_activation.py::TestAJobReceivesTasks` runs `plan(tasks: Tasks)` through `FunctualizeApp.execute` on cold and warm boots and checks that the injected `Tasks` is over the plugin's own provider. Sabotage (binding removed after commit): `[cold]` and `[warm]` red, restored. Package suites: tasks-local 15 passed, tasks 15 passed, ai-pydantic 27 passed.
-  - Not done: "missing AI and Tasks plugins name the installable packages". When nothing is installed, core cannot learn the provider's package name from anything it reads today. `DomainMetadata` has no such field, and no table exists in `src/`. Naming it needs new surface: a `DomainMetadata` field, a core table, or a message without a package name. That design belongs to this feature's contract, outside the Execute anchor, so it was not guessed. The refusal still reads `No provider is registered for functualize_tasks._tasks.Tasks without a qualifier.`
+  - Done, part 1 — `Tasks` is bound. `LocalTasksPlugin` binds `Tasks(_provider=<its LocalTaskProvider>, _event_bus=app.event_bus)` beside `TaskProvider`. `tests/integration/test_domain_provider_activation.py::TestAJobReceivesTasks` runs `plan(tasks: Tasks)` through `FunctualizeApp.execute` on cold and warm boots and checks that the injected `Tasks` is over the plugin's own provider. Sabotage (binding removed): `[cold]` and `[warm]` red; restored.
+  - Done, part 2 — refusals say what to do. The question recorded in the first pass ("where does the package name come from") is settled by the contract's *Refusal examples* (relayed in the continuation dispatch): the names are literal refusal text. `_app/boot.py` `_DOMAIN_PROVIDER_PACKAGES` maps `ai` -> `functualize-ai-pydantic` and `tasks` -> `functualize-tasks-local`. `domain_remedy()` is applied in `admit_contracts` before the result is stored, so the boot report, `app.admitted_contracts`, the engine's bind refusal and a refused CLI command all carry the same reason. `DomainInfo.configured_provider_name` keeps the configured name even when it matches nothing.
+  - Proof, `tests/integration/test_domain_provider_refusals.py` (9 tests; real entry points; "not installed" is the distribution hidden from discovery, as an uninstall would hide it). Each case checks the admitted contract, the `UnsupportedParameter` report and an `execute` that ends `INVALID`:
+    - no AI provider -> `Install functualize-ai-pydantic`, `[cold]` and `[warm]`;
+    - no Tasks provider -> `Install functualize-tasks-local`, `[cold]` and `[warm]`;
+    - two AI providers, none chosen -> `[ai] provider = "<name>"`; two Tasks providers -> `[tasks] provider = "<name>"`;
+    - configured `nope` -> `` `[ai] provider = 'nope'` `` and `` `[tasks] provider = 'nope'` ``;
+    - an unrelated class keeps the generic refusal.
+  - Sabotage, each after commit and then restored: with `_with_domain_remedy` removed, 8 red (all but the generic case); with the `configured_provider_name` recording removed, the 2 configured-name cases red. The tasks-local package suite still passes.
+  - "No provider leaves a runnable job": `execute` ends `INVALID` in every refusal case above.
 
 ## Wave 3 — both CLI doors, examples, and documentation
 
