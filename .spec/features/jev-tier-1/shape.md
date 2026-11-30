@@ -22,13 +22,13 @@ $ uv run pytest plugins/domains/functualize-decision-jev/tests/ -q
 ```
 
 ```toml
-# .functualize.toml — the provider is pointed at a host, never at a vendor
+# .functualize.toml — both defaults name System One, not a product's service
 [jev]
-endpoint = "https://opencode.ai/zen/v1/systemone"   # any host that speaks the Jev System One wire
-credential_env = "OPENCODE_API_KEY"                 # the environment variable holding the bearer key
+endpoint = "https://opencode.ai/zen/v1/systemone"   # the measured System One host; your host here
+credential_env = "JEV_API_KEY"                      # the NAME of the variable holding the bearer key
 ```
 
-The example under `plugins/domains/functualize-decision-jev/examples/` demonstrates a gate whose Jev proposal selects a declared choice only when the gate's own thresholds pass. Its README shows a live run whose endpoint and key variable both come from `[jev]`, and documents a secret-free, hermetic verification path. The package remains in the core `[all]` extra and standalone binary.
+The example under `plugins/domains/functualize-decision-jev/examples/` demonstrates a gate whose Jev proposal selects a declared choice only when the gate's own thresholds pass. Its README shows a live run whose endpoint and key variable both come from `[jev]`, documents a secret-free, hermetic verification path, and carries one worked example of using opencode's System One service — the host the defaults point at — where `credential_env` is set to the variable name opencode already issues. The package remains in the core `[all]` extra and standalone binary.
 
 ## 2. Problem
 
@@ -53,9 +53,11 @@ src/functualize_decision_jev/__init__.py:5:``JevDecisionProvider``; the provider
 
 Every other Jev setting resolves through the app's configuration chain, but the credential does not: the provider reads one fixed environment variable straight from `os.environ` (`_provider.py:222-223`). A team that runs any other host speaking the same wire — its own gateway, a proxy, a different vendor's deployment — must edit the package or the process environment, and cannot name its key the way the rest of its configuration is named.
 
+The name is also the odd one out. The chain spells a section's keys `SECTION_KEY` (`src/functualize/_config/sources.py:307`, mirrored at `job_config.py:35`), so `[jev]` already answers to `JEV_ENDPOINT`, `JEV_MODEL` and `JEV_TIMEOUT_SECONDS`; only the credential appears under a product's prefix. A default of `JEV_API_KEY` makes the four settings one family, and leaves the vendor's own variable name to the provider's documentation — as one example among the hosts the wire reaches, not as the package's identity.
+
 ## 3. Current reality
 
-At `736375b03cc89009069b56bbe0ffff4b005d5ddc`, `plugins/domains/functualize-decision-jev/README.md:3-9` has the status above; `plugins/PUBLISHING.md:217` lists Tier 3, and `:227-228` records missing examples and package-local tests. `plugins/domains/functualize-decision-jev/pyproject.toml:1-33` declares the package, typed classifier, Apache-2.0 SPDX license, and plugin entry point. `src/functualize_decision_jev/_plugin.py:1-15` describes the registered decision strategy. Root tests are `tests/plugins/test_jev_decision_provider.py`, `test_jev_wire.py`, and `test_jev_live.py`. The package directory has no `LICENSE`, `NOTICE`, `examples/`, or `tests/` at this base.
+At `736375b03cc89009069b56bbe0ffff4b005d5ddc`, `plugins/domains/functualize-decision-jev/README.md:3-9` has the status above; `plugins/PUBLISHING.md:217` lists Tier 3, and `:227-228` records missing examples and package-local tests. `plugins/domains/functualize-decision-jev/pyproject.toml:1-33` declares the package, typed classifier, Apache-2.0 SPDX license, and plugin entry point. `src/functualize_decision_jev/_plugin.py:1-15` describes the registered decision strategy. Root tests are `tests/plugins/test_jev_decision_provider.py`, `test_jev_wire.py`, and `test_jev_live.py`. The package directory has no `LICENSE`, `NOTICE`, `examples/`, or `tests/` at this base. It is not hypothetical: `https://pypi.org/pypi/functualize-decision-jev/json` reports one release, `0.1.0`, uploaded 2026-10-09 — so a changed default is an upgrade, not a free choice, and §10 carries that migration.
 
 The configuration surface is split. `JevConfig` (`_provider.py:107-113`) carries `model`, `endpoint` and `timeout_seconds`, all resolved from `[jev]` through `app.configuration.resolve_model` (`_plugin.py:76`) — which asks every source in the chain (`_config/chain.py:186-216`), so `.functualize.toml` and `JEV_ENDPOINT` / `JEV_MODEL` / `JEV_TIMEOUT_SECONDS` both reach it, and any other configured source participates. The credential is the exception: `_CREDENTIAL_VARIABLE` is a module constant (`_provider.py:51`) and `_from_environment` (`_provider.py:222-223`) reads `os.environ.get` directly, bypassing the chain. `_plugin._resolve_config` (`_plugin.py:79-83`) rebuilds `JevConfig` field by field, so a new field reaches the provider only if that call site passes it.
 
@@ -65,7 +67,7 @@ The configuration surface is split. `JevConfig` (`_provider.py:107-113`) carries
 | Package contents | No licence copies or examples | `LICENSE`, `NOTICE`, runnable `examples/` with its own README |
 | Test discovery | Jev tests at repository root only | Functional and live tests collect from package-local `tests/`; a generated plugin leg can run them |
 | Publishing table | Jev row says `3 — Experimental` | Jev row says Tier 1 and describes actual published state |
-| Provider target | `OPENCODE_API_KEY` and `opencode.ai` fixed in the package | `[jev] endpoint` and `[jev] credential_env` resolved through the config chain; the vendor's values are defaults |
+| Provider target | `OPENCODE_API_KEY` and `opencode.ai` fixed in the package | `[jev] endpoint` and `[jev] credential_env` resolved through the config chain; the endpoint defaults to the measured System One host and the key variable to `JEV_API_KEY` |
 
 ## 4. Use cases (shape)
 
@@ -77,9 +79,22 @@ The author reads the package README, installs the distribution, names the key va
 $ cat .functualize.toml
 [jev]
 endpoint = "https://opencode.ai/zen/v1/systemone"
-credential_env = "OPENCODE_API_KEY"
+credential_env = "JEV_API_KEY"
 
-$ OPENCODE_API_KEY=<configured-in-shell> <example command from examples/README.md>
+$ JEV_API_KEY=<configured-in-shell> <example command from examples/README.md>
+route=<declared option>  decided_by=<decision or fallback>
+exit 0
+```
+
+The README's opencode walkthrough is the one place a product name appears, and it appears as configuration the reader types:
+
+```text
+$ cat .functualize.toml
+[jev]
+endpoint = "https://opencode.ai/zen/v1/systemone"   # opencode's System One service
+credential_env = "OPENCODE_API_KEY"                 # the name opencode issues the key under
+
+$ OPENCODE_API_KEY=<the account's key> <example command from examples/README.md>
 route=<declared option>  decided_by=<decision or fallback>
 exit 0
 ```
@@ -89,7 +104,7 @@ exit 0
 The author follows the documented hermetic verification path without a credential. The package-local test suite uses recorded or fake responses and passes; the live test is skipped with a reason. A live gate without a key records `not_configured` and takes the workflow's declared fallback, as the existing plugin behavior specifies.
 
 ```text
-$ env -u OPENCODE_API_KEY uv run pytest plugins/domains/functualize-decision-jev/tests/ -q
+$ env -u JEV_API_KEY uv run pytest plugins/domains/functualize-decision-jev/tests/ -q
 ... passed, 1 skipped ...
 exit 0
 ```
@@ -124,22 +139,25 @@ exit 0
 | --- | --- |
 | Authoring / library API | `from functualize.workflow import ChoiceDecision, Gate`; a workflow uses `Gate(name="route", awaits=RouteChoice, decide=ChoiceDecision(field="route", options={"shipping": "parcel journey", "human_review": "manual review"}, state=FromStep("intake"), instructions="Route this request", accept_at=0.70, min_margin=0.10, fallback="human_review"))`. The installed entry point registers Jev; no manual provider registration is required. |
 | Command line | README shows `pip install functualize-decision-jev`, one executable example command, `uv run pytest plugins/domains/functualize-decision-jev/tests/ -v`, and the example test command. |
-| Configuration | See the block below. `[jev]` carries `endpoint` (where the request goes), `credential_env` (the *name* of the variable holding the bearer key), `model`, and `timeout_seconds`. Every key resolves through the app's configuration chain, so each also has an environment spelling: `JEV_ENDPOINT`, `JEV_CREDENTIAL_ENV`, `JEV_MODEL`, `JEV_TIMEOUT_SECONDS`. The defaults keep today's behavior (`endpoint = "https://opencode.ai/zen/v1/systemone"`, `credential_env = "OPENCODE_API_KEY"`). The provider reads the key at call time and never holds its value. No secret value appears in documentation or test output. |
+| Configuration | See the block below. `[jev]` carries `endpoint` (where the request goes), `credential_env` (the *name* of the variable holding the bearer key), `model`, and `timeout_seconds`. Every key resolves through the app's configuration chain, so each also has an environment spelling: `JEV_ENDPOINT`, `JEV_CREDENTIAL_ENV`, `JEV_MODEL`, `JEV_TIMEOUT_SECONDS`. The defaults name System One rather than a product (`endpoint = "https://opencode.ai/zen/v1/systemone"`, `credential_env = "JEV_API_KEY"`), so an unconfigured install reads a `JEV_*` variable like every other Jev setting; a host whose key lives under another name says so in one line. The provider reads the key at call time and never holds its value. No secret value appears in documentation or test output. |
 | Wire / HTTP / file formats | Not touched by this promotion. The request body (`model`, `state`, `questions` with `type: choice` and `criteria`) and the `choice` / `noul` / `score` response union remain the Jev System One wire, internal to the provider. An endpoint that speaks a different wire needs a different provider package, not a setting here. |
 | UI | Not touched. The gate's recorded decision is the observable surface. |
-| Errors and refusals | Without a key, the provider failure is `jev not_configured: <credential_env> is not set` — `jev not_configured: OPENCODE_API_KEY is not set` under the default, `jev not_configured: ACME_DECISION_KEY is not set` under UC-4's configuration. The gate's declared fallback handles it; the example explains this rather than claiming a model choice. An unreachable or refusing endpoint keeps its existing detail and redaction. |
-| Generated / observable artifacts | The package has a Tier 1 README, `LICENSE`, `NOTICE`, `examples/README.md`, a runnable scenario, and package-local `tests/`; `plugins/PUBLISHING.md` records Tier 1. |
+| Errors and refusals | Without a key, the provider failure is `jev not_configured: <credential_env> is not set` — `jev not_configured: JEV_API_KEY is not set` under the default, `jev not_configured: ACME_DECISION_KEY is not set` under UC-4's configuration. The gate's declared fallback handles it; the example explains this rather than claiming a model choice. An unreachable or refusing endpoint keeps its existing detail and redaction. |
+| Generated / observable artifacts | The package has a Tier 1 README, `LICENSE`, `NOTICE`, `examples/README.md`, a runnable scenario, and package-local `tests/`; the README carries a `Using opencode's System One service` section whose transcription is UC-1's second block; `plugins/PUBLISHING.md` records Tier 1. |
 
 ```toml
 # .functualize.toml
 [jev]
-# Where the choice request goes. Any host that speaks the Jev System One wire;
-# the default is the vendor's own service.
+# Where the choice request goes. Any host that speaks the Jev System One wire.
+# Default: the one measured System One host, opencode's service. Point it at your
+# own address and nothing else changes.
 endpoint = "https://opencode.ai/zen/v1/systemone"
 
 # The NAME of the environment variable that holds the bearer key — never the key
-# itself. Default: OPENCODE_API_KEY, so an existing deployment is unchanged.
-credential_env = "OPENCODE_API_KEY"
+# itself. Default: JEV_API_KEY, the same JEV_* spelling the chain gives the other
+# three keys. A host that already issues a differently named key sets it here:
+#   credential_env = "OPENCODE_API_KEY"
+credential_env = "JEV_API_KEY"
 
 # Sent as the request's model. The wire's own identifier, not a vendor SKU.
 model = "jev-1.13-free"
@@ -178,9 +196,9 @@ Credential (call time, every request)
 
 ## 7. Binding, provisional and illustrative (shape)
 
-- **Binding:** Distribution `functualize-decision-jev`; Tier 1 — Published; package README headings Installation, Quick Start, Features, API Reference, Development; package-local `LICENSE`, `NOTICE`, `examples/`, `examples/README.md`, and `tests/`; `plugins/PUBLISHING.md` Tier 1 row; the `[jev]` configuration surface with keys `endpoint`, `credential_env`, `model`, `timeout_seconds`; the defaults `endpoint = "https://opencode.ai/zen/v1/systemone"` and `credential_env = "OPENCODE_API_KEY"`; the credential is a variable *name* resolved at call time and never held by the provider; the error message shape `jev not_configured: <credential_env> is not set`; existing `decision` gate strategy; `[all]` and standalone binary inclusion; gate-owned threshold and fallback behavior; no secret required for hermetic tests.
+- **Binding:** Distribution `functualize-decision-jev`; Tier 1 — Published; package README headings Installation, Quick Start, Features, API Reference, Development; package-local `LICENSE`, `NOTICE`, `examples/`, `examples/README.md`, and `tests/`; `plugins/PUBLISHING.md` Tier 1 row; the `[jev]` configuration surface with keys `endpoint`, `credential_env`, `model`, `timeout_seconds`; the defaults `endpoint = "https://opencode.ai/zen/v1/systemone"` and `credential_env = "JEV_API_KEY"`; the README section `Using opencode's System One service` showing that host with `credential_env = "OPENCODE_API_KEY"`; the credential is a variable *name* resolved at call time and never held by the provider; the error message shape `jev not_configured: <credential_env> is not set`; existing `decision` gate strategy; `[all]` and standalone binary inclusion; gate-owned threshold and fallback behavior; no secret required for hermetic tests.
 - **Provisional:** The runnable scenario's name, exact command and output wording; the test file names and how root tests are migrated or mirrored; the package version and development classifier wording; the scheduled live smoke's exact command; whether `credential_env` accepts a full variable name only or also a chain-resolved secret reference (the shape selects the name; a secret reference is §9's rejected candidate).
-- **Illustrative:** Parcel-routing labels `shipping` and `human_review`, the threshold values, ellipses in transcripts, `ACME_DECISION_KEY` and `decisions.internal.example` as a plausible operator's values, and model response data.
+- **Illustrative:** Parcel-routing labels `shipping` and `human_review`, the threshold values, ellipses in transcripts, `ACME_DECISION_KEY` and `decisions.internal.example` as a plausible operator's values, the placement of the opencode section inside the README, and model response data.
 
 ## 8. Boundaries and non-goals
 
@@ -188,6 +206,7 @@ Credential (call time, every request)
 | --- | --- |
 | Jev package docs, example, tests and metadata | MCH-294; this shape fixes the destination, not the file-move mechanism |
 | `[jev]` configuration surface | MCH-294; the four keys and their defaults, resolved through the existing chain |
+| Upgrading a 0.1.0 install | MCH-294; the README's upgrade note and one root `CHANGELOG.md` entry record that `OPENCODE_API_KEY` stopped being the default name — a `[jev] credential_env` line or a renamed variable restores it |
 | Generated plugin-suite matrix | Shared CI work under MCH-298; MCH-294 supplies a collectable package suite |
 | Live Jev credential value | Member's separate MCH-298 decision; this shape does not choose, reveal, or install a key — only the name it is read from |
 | Core workflow gate semantics and the Jev wire protocol | Existing implementation; this promotion does not redesign either |
@@ -240,6 +259,7 @@ credential = { vault = "jev.api_key" }   # would need ConfigurationView to expos
 - The current version/classifier may contradict a Published status; package metadata must be checked during Specify before Tier 1 is claimed.
 - A new `JevConfig` field reaches the provider only through `_plugin._resolve_config` (`_plugin.py:79-83`), which rebuilds the dataclass field by field; a section carrying `credential_env` while that call site omits it would warn and fall back to the defaults, silently ignoring the setting.
 - `credential_env` names a variable; it does not validate that the name exists. A typo is reported as `not_configured` at the gate, which is the same observable as an unset key.
+- **The default name changes and `0.1.0` is already on PyPI** (uploaded 2026-10-09). An install that exported only `OPENCODE_API_KEY` reaches the gate after the upgrade with no key and takes its fallback, saying `jev not_configured: JEV_API_KEY is not set`. Accepted, not papered over: the refusal names the exact variable to set, the README carries an `Upgrading from 0.1.0` note with the one-line `credential_env = "OPENCODE_API_KEY"` fix, and the root `CHANGELOG.md` records the change. The alternative — silently falling back from `JEV_API_KEY` to `OPENCODE_API_KEY` — is rejected because the error can then name neither variable honestly, and a hidden second name is the same vendor coupling the shape removes.
 
 ## 11. Next falsifiable experiment
 
@@ -252,7 +272,7 @@ uv run pytest plugins/domains/functualize-decision-jev/examples/ -q
 uv build --package functualize-decision-jev
 ```
 
-Expected: `OPENCODE_API_KEY https://opencode.ai/zen/v1/systemone`; package-local hermetic tests and example tests pass without a key, including one that sets `credential_env` to another name and asserts both the header the provider sends and the `not_configured` detail naming that name; the live test reports a skip; the build succeeds. Failure to collect functional tests from the package path, inability to run the documented example, or a provider that ignores a configured `credential_env`/`endpoint` falsifies this shape's readiness claim.
+Expected: `JEV_API_KEY https://opencode.ai/zen/v1/systemone`; package-local hermetic tests and example tests pass without a key, including one that sets `credential_env` to another name and asserts both the header the provider sends and the `not_configured` detail naming that name, and one that leaves `[jev]` absent and asserts the header is read from `JEV_API_KEY`; the live test reports a skip; the build succeeds. Failure to collect functional tests from the package path, inability to run the documented example, or a provider that ignores a configured `credential_env`/`endpoint` falsifies this shape's readiness claim.
 
 ## 12. Open questions
 
@@ -274,4 +294,4 @@ Recommendation: the selected one, because it removes the vendor from the package
 
 ## 13. Outcome
 
-Proposed for member review on MCH-294. Revision 2 (2026-11-30) answers the member's two Plannotator annotations on revision 1 (`fe3cd5f8`): the provider's target — endpoint and the key's variable name — is now configuration with today's values as defaults, and the alternatives (a different wire, a chain-resolved secret) are recorded as separate tickets rather than folded in. No approval has been given; Specify, Plan, and implementation remain gated until the issue's fixed-SHA approval protocol is complete.
+Proposed for member review on MCH-294. Revision 3 (2026-11-30) answers the member's two Plannotator annotations on revision 2 (`c1f21b7e`): both defaults now name System One rather than a product — the endpoint stays the one measured System One host, and the key's variable defaults to `JEV_API_KEY`, matching the `JEV_*` spelling the chain already gives `JEV_ENDPOINT`, `JEV_MODEL` and `JEV_TIMEOUT_SECONDS`; opencode's service is documented as one worked example where the key keeps opencode's own name. Revision 2 had answered revision 1 (`fe3cd5f8`) by making the target configuration at all. The 0.1.0 upgrade path is recorded in §10. No approval has been given; Specify, Plan, and implementation remain gated until the issue's fixed-SHA approval protocol is complete.
