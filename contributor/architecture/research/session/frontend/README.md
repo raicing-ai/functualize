@@ -1,6 +1,6 @@
 # Front-end / kernel boundary: an optional Rust `func` beside the Python one
 
-**Status:** in progress (2026-11-30). Research only. No decision has been recorded and nothing here is a plan.
+**Status:** research complete (2026-11-30), awaiting member decisions — read `SYNTHESIS.md` first. Nothing here is decided.
 **Baseline:** `origin/master` `d58500f76ba65ba169451e3cb4af3820e271e266`.
 
 ## Question
@@ -11,6 +11,8 @@ Can an optional Rust `func` front-end coexist with the Python `func`, with user 
 
 | File | What | State |
 |---|---|---|
+| `SYNTHESIS.md` | **the answer**: ownership, builtins, measurements, contracts, repo/CI, debugging, recommended order, decisions | complete |
+| `repo-ci-debug.md` | repo layout and packaging, CI checks and lanes, quality-parity rules, agentic flow, debugger matrix, tracing, editor tooling, costs and when not to build | complete |
 | `frontend-kernel-boundary.md` | Layers today; the four boundary contracts (manifest, exec handoff, operator model, serve protocol); Python vs Rust ownership and personas; every `func builtin` classified; how each existing entry keeps working; front-end matrix and conformance strategy; N10/DP-12 alignment and staging; risks | complete |
 | `prior-art.md` | Comparison of Pants, Gradle, Bazel, Buck2, Turborepo, watchman, sccache, uv, ruff/ty, mise, direnv, Mercurial `chg`, emacsclient and PyApp: handoff, warm state, invalidation, skew, fallback, failure modes; 11 lessons | complete |
 | `measure.out` | First measurement pass (wall time) | **partial; host heavily loaded** (load average 26 to 46 on 6 CPUs from unrelated browser automation). Use the ratios, not the absolute numbers |
@@ -30,8 +32,7 @@ Can an optional Rust `func` front-end coexist with the Python `func`, with user 
 3. **The `--version` fast path does not work.** The console script `func = functualize._cli.main:main` imports `functualize._cli`, and through it `functualize/__init__.py`, which eagerly imports `app.core`, `_config.job_config` and others. By the time the "no functualize import" fast path at `_cli/main.py:2076-2100` runs, the whole package is already imported. `func --version` measured about 530 ms minimum, against about 45 ms for an empty interpreter. A Python-only fix is possible: a lazy package `__init__` (PEP 562 `__getattr__`) or a tiny entry module.
 4. **Implication for a Rust front-end** (inferred from 2 and 3): Rust removes Python only from paths that need no job execution, such as help, completion, listing and version. Completion is already static: `builtin shell-init` bakes the data in, so a TAB press runs no Python. For running a job, an exec handoff saves nothing; only a warm Python process (a chg-style fork server or a supervised session) cuts below Python's import floor. Python-side lazy imports and cached entry points would shrink that floor for every front-end, including user CLIs, and need no Rust.
 
-## Still to do
+## Still open
 
-- Absolute numbers on a quiet host and on a minimal install; which builtins boot or discover (code read) — see `measurements.md` § Still open.
-- Repo, CI, agentic-flow and debuggability study: Rust crate layout next to the uv workspace and PyApp; required checks; a black-box conformance suite run against both front-ends; parity rules so Rust cannot lag in tests or docs; `breakpoint()`, debugpy, VS Code, nvim-dap and PyCharm under each front-end; trace propagation; editor extension shape. Two attempts were interrupted before producing output.
-- Synthesis into a chapter 09 addendum, and member decisions.
+- Absolute numbers on a quiet host and on a minimal install; which builtins boot (code read).
+- Member decisions listed in `SYNTHESIS.md` §9.
