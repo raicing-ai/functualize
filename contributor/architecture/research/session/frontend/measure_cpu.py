@@ -58,5 +58,27 @@ rows.append(run("func builtin info jobs --json", [func, "builtin", "info", "jobs
 rows.append(run("func builtin cache show", [func, "builtin", "cache", "show"]))
 rows.append(run("func builtin shell-init zsh", [func, "builtin", "shell-init", "zsh"]))
 rows.append(run("python main.py job (user CLI on CliAdapter)", [py, "main.py", "job_0_0"]))
+rows.append(run("python main.py --help (user CLI)", [py, "main.py", "--help"]))
 rows.append(run("python -m functualize job", [py, "-m", "functualize", "job_0_0"]))
-json.dump(rows, open(B + "/measure-cpu.json", "w"), indent=1)
+
+# Per-builtin: cost, and whether it boots / discovers (from --perf-report json phases).
+BUILTINS = [
+    ["builtin", "version"], ["builtin", "info", "jobs", "--json"], ["builtin", "info", "schema", "--kind", "job"],
+    ["builtin", "cache", "show"], ["builtin", "config", "show"], ["builtin", "config", "path"],
+    ["builtin", "domains", "list"], ["builtin", "plugin", "list"], ["builtin", "skills", "list"],
+    ["builtin", "scaffold", "list"], ["builtin", "workflow", "list"], ["builtin", "run", "list"],
+    ["builtin", "history"], ["builtin", "env"], ["builtin", "data", "show"], ["builtin", "shell-init", "zsh"],
+    ["builtin", "why", "job_0_0"], ["builtin", "self", "doctor"],
+]
+brows = []
+for b in BUILTINS:
+    r = run("func " + " ".join(b), [func] + b, n=max(3, N // 2))
+    pr = subprocess.run([func, "--perf-report", "json"] + b, cwd=P, env=ENV, capture_output=True, text=True)
+    err = pr.stderr
+    r["boots_app"] = "boot.total" in err
+    r["discovers_jobs"] = ("cli.discovery" in err) or ("boot.job_registration" in err)
+    r["perf_report_available"] = "phases" in err
+    brows.append(r)
+    print(json.dumps({"builtin": " ".join(b), "boots_app": r["boots_app"], "discovers_jobs": r["discovers_jobs"], "perf": r["perf_report_available"]}), flush=True)
+json.dump({"invocations": rows, "builtins": brows, "loadavg": os.getloadavg(), "nproc": os.cpu_count()}, open(B + "/measure-cpu.json", "w"), indent=1)
+

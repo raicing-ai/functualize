@@ -14,7 +14,8 @@ Can an optional Rust `func` front-end coexist with the Python `func`, with user 
 | `frontend-kernel-boundary.md` | Layers today; the four boundary contracts (manifest, exec handoff, operator model, serve protocol); Python vs Rust ownership and personas; every `func builtin` classified; how each existing entry keeps working; front-end matrix and conformance strategy; N10/DP-12 alignment and staging; risks | complete |
 | `prior-art.md` | Comparison of Pants, Gradle, Bazel, Buck2, Turborepo, watchman, sccache, uv, ruff/ty, mise, direnv, Mercurial `chg`, emacsclient and PyApp: handoff, warm state, invalidation, skew, fallback, failure modes; 11 lessons | complete |
 | `measure.out` | First measurement pass (wall time) | **partial; host heavily loaded** (load average 26 to 46 on 6 CPUs from unrelated browser automation). Use the ratios, not the absolute numbers |
-| `measure_cpu.py` | Second pass, reporting child CPU time (less sensitive to load) | written, **not yet run to completion** |
+| `measurements.md` | **Second pass, child CPU time** — invocation and per-builtin tables, findings | complete (host load caveat; ratios hold) |
+| `measure_cpu.py`, `measure-cpu.out`, `measure-cpu.json` | second-pass script and raw output | complete |
 | `measure.sh`, `bench.py`, `func.sh`, `inproc.py`, `myapp.py`, `single.py` | Probe harness: a 50-job/10-module project with one heavy-import module, isolated HOME/XDG per command | reusable |
 
 ## Findings so far
@@ -31,6 +32,6 @@ Can an optional Rust `func` front-end coexist with the Python `func`, with user 
 
 ## Still to do
 
-- Rerun `measure_cpu.py` on a quiet host. Also measure the per-builtin table: whether each builtin boots, whether it imports jobs, its time, and what it reads and writes.
+- Absolute numbers on a quiet host and on a minimal install; which builtins boot or discover (code read) — see `measurements.md` § Still open.
 - Repo, CI, agentic-flow and debuggability study: Rust crate layout next to the uv workspace and PyApp; required checks; a black-box conformance suite run against both front-ends; parity rules so Rust cannot lag in tests or docs; `breakpoint()`, debugpy, VS Code, nvim-dap and PyCharm under each front-end; trace propagation; editor extension shape. Two attempts were interrupted before producing output.
 - Synthesis into a chapter 09 addendum, and member decisions.
