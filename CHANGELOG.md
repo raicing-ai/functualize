@@ -28,11 +28,17 @@ project, and through a `FunctualizeApp`, on cold and warm boots.
   installed. Every call exits nonzero with that reason.
 - **`Tasks` is bound.** `functualize-tasks-local` now provides `Tasks` itself,
   not only the `TaskProvider` behind it.
-- **Every boot loads an installed provider.** That includes installs made
-  through the `all` extra. `functualize-ai-pydantic` now imports `pydantic_ai`
-  at the first model call rather than when the plugin loads. The plugin still
-  takes about 0.5–1.5 s to load in a fresh process, because pydantic loads its
-  installed plugins (here `logfire`), but the warm `func` startup budget holds.
+- **Every boot loads an installed provider, and pays nothing for AI until a job
+  asks.** That includes installs made through the `all` extra.
+  `functualize-ai-pydantic` binds `AI` as a singleton factory. The provider, its
+  `[ai]` config, `pydantic_ai`, and the in-memory-budget advisory on stderr all
+  arrive with the first job that declares `ai: AI`. Importing the plugin no
+  longer builds a pydantic model, which used to make pydantic load `logfire`. A
+  provider that fails to build now fails that call, rather than leaving `AI`
+  unbound.
+- **`PydanticAI` is no longer a DI binding of its own.** Declare `ai: AI`.
+  Binding the concrete type would need its class at boot, which is the import
+  cost above; nothing in the repository declared it.
 - **Examples.** `functualize-tasks/examples/todo` takes an injected `Tasks`
   instead of constructing `MockTasks()` inside the job, and
   `functualize-ai-pydantic/examples/travel_plan` has a test that runs the

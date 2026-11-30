@@ -13,9 +13,11 @@ point's name or the plugin's name. Two installed providers with none configured,
 or a configured name that is not installed, activate nothing and log a warning
 that names the key. Before this change the selection was reporting-only, and
 `ai: AI` was always refused. `functualize-tasks-local` now binds `Tasks` as well
-as `TaskProvider`. `functualize-ai-pydantic` imports `pydantic_ai` at the first
-model call, not when the plugin loads; activation alone broke the warm `func`
-startup budget (5206 ms against 4000 ms).
+as `TaskProvider`. `functualize-ai-pydantic` binds `AI` as a singleton factory. The provider,
+`pydantic_ai`, `AIConfig` and the in-memory-budget advisory arrive with the
+first resolution, so a project with no AI job gets an empty stderr and a plugin
+import of ~13 ms. Before this, CI's CLI tests that assert a clean stderr and the
+50 ms load budget were red. The concrete `PydanticAI` type is no longer bound.
 
 A refused `ai: AI` / `tasks: Tasks` now says what to do about it: the package
 to install when none is (`functualize-ai-pydantic`, `functualize-tasks-local`),

@@ -1,29 +1,34 @@
 """PydanticAI Plugin — DI registration and boot logic.
 
-Registers both the generic AI type and the concrete PydanticAI type
-with the DI registry. Reads configuration from the [ai] config section
-consuming the AIConfig model fields.
+Registers the generic `AI` capability with the DI registry, built on first use
+from the `[ai]` config section (`AIConfig`).
 
 Registered via entry point `functualize.ai_providers` with name "pydantic".
+
+**Nothing heavy is imported here, and nothing is built at boot.** Boot activates
+this plugin in every project that has it installed, whether or not a job
+declares `ai: AI`. `AIConfig` is a pydantic model, and building the first
+pydantic model makes pydantic load its installed plugins (`logfire`, among
+others): about 0.5 s at import. The in-memory-budget advisory is printed when
+the AI's state namespace is built. Both used to happen on every boot. Now `AI`
+is a singleton *factory*: admission sees the binding at boot, and the provider,
+its config and the advisory arrive with the first resolution, which is a job
+that declares the parameter.
 """
 
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from functualize_ai import AI, AIConfig
-
-from functualize.app.utils import (
-    discovery_hash_for,
-    read_group_options_from_cache,
-    resolve_cache_path,
-)
-from functualize_ai_pydantic._provider import PydanticAIProvider
+# The capability class only: importing it builds no pydantic model.
+from functualize_ai import AI
 
 if TYPE_CHECKING:
+    from functualize_ai import AIConfig
+
     from functualize.plugin import PluginHost
+    from functualize_ai_pydantic._provider import PydanticAIProvider
 
 __all__ = ["PydanticAIPlugin"]
 
@@ -33,10 +38,11 @@ logger = logging.getLogger(__name__)
 class PydanticAIPlugin:
     """Plugin that registers PydanticAI-backed AI implementation.
 
-    At boot time (APP_READY), reads AIConfig from the app's [ai] config
-    section, creates a PydanticAIProvider instance, and registers both
-    the generic AI capability and the concrete PydanticAI subclass with
-    the DI registry via app.di.provide().
+    At boot time (APP_READY) it binds the generic `AI` capability to a
+    singleton factory with `app.di.provide_factory()`. The first resolution
+    reads `AIConfig` from the app's [ai] section, creates the
+    `PydanticAIProvider` and the `PydanticAI` capability, and caches it. A
+    failure there surfaces at that call, not as a missing binding.
 
     Implements the plugin callable protocol expected by functualize's
     plugin discovery system.
@@ -54,7 +60,7 @@ class PydanticAIPlugin:
 
     @property
     def provider(self) -> PydanticAIProvider | None:
-        """The PydanticAIProvider instance (available after APP_READY)."""
+        """The PydanticAIProvider instance (available once `AI` was first resolved)."""
         return self._provider
 
     def __call__(self, app: PluginHost) -> None:
@@ -68,60 +74,46 @@ class PydanticAIPlugin:
         app.hooks.on_ready(self._on_app_ready)
 
     def _on_app_ready(self, app: PluginHost) -> None:
-        """Initialize PydanticAI instances and register with DI registry.
+        """Bind `AI` to a singleton factory; build nothing yet.
 
-        Reads AIConfig from the [ai] config section, creates a
-        PydanticAIProvider instance, constructs the PydanticAI capability,
-        and registers both the generic AI type and the concrete PydanticAI
-        type with the app's DI registry.
+        Only the generic `AI` type is bound. Binding the concrete `PydanticAI`
+        type as well would need its class at boot, and importing it costs what
+        this method exists to avoid.
         """
-        try:
-            # Resolve AIConfig from the [ai] config section
-            config = self._resolve_ai_config(app)
+        app.di.provide_factory(AI, lambda: self._build(app), "singleton")
+        logger.debug("PydanticAIPlugin: bound AI (built on first resolution)")
 
-            # Create the provider
-            self._provider = PydanticAIProvider(config)
+    def _build(self, app: PluginHost) -> Any:
+        """Build the PydanticAI capability. The registry calls this at most once."""
+        from pathlib import Path
 
-            # Create the concrete PydanticAI subclass instance
-            from functualize_ai_pydantic._pydantic_ai import PydanticAI
+        from functualize.app.utils import (
+            discovery_hash_for,
+            read_group_options_from_cache,
+            resolve_cache_path,
+        )
+        from functualize_ai_pydantic._provider import PydanticAIProvider
+        from functualize_ai_pydantic._pydantic_ai import PydanticAI
 
-            # Get event bus if available
-            event_bus = getattr(app, "event_bus", None)
-
-            # Resolve state namespace for AI budget tracking
-            state_ns = self._resolve_state_namespace(app)
-
-            # Get job registry for ToolScope resolution
-            job_registry = getattr(app, "job_registry", None)
-            group_context = (
-                read_group_options_from_cache(
-                    resolve_cache_path(Path.cwd()),
-                    discovery_hash=discovery_hash_for(app),
-                )
-                or {}
+        config = self._resolve_ai_config(app)
+        self._provider = PydanticAIProvider(config)
+        group_context = (
+            read_group_options_from_cache(
+                resolve_cache_path(Path.cwd()),
+                discovery_hash=discovery_hash_for(app),
             )
-
-            self._pydantic_ai = PydanticAI(
-                _provider=self._provider,
-                _event_bus=event_bus,
-                _state_ns=state_ns,
-                _model=config.model,
-                _job_registry=job_registry,
-                _group_context=group_context,
-            )
-
-            # Register the generic AI type with DI
-            app.di.provide(AI, self._pydantic_ai)
-
-            # Register the concrete PydanticAI type with DI
-            app.di.provide(PydanticAI, self._pydantic_ai)
-
-            logger.debug(
-                "PydanticAIPlugin: Registered AI and PydanticAI (model=%s)",
-                config.model,
-            )
-        except Exception as e:
-            logger.error("PydanticAIPlugin: Failed to initialize: %s", e)
+            or {}
+        )
+        self._pydantic_ai = PydanticAI(
+            _provider=self._provider,
+            _event_bus=getattr(app, "event_bus", None),
+            _state_ns=self._resolve_state_namespace(app),
+            _model=config.model,
+            _job_registry=getattr(app, "job_registry", None),
+            _group_context=group_context,
+        )
+        logger.debug("PydanticAIPlugin: built AI (model=%s)", config.model)
+        return self._pydantic_ai
 
     # ─── Internal Helpers ─────────────────────────────────────────────
 
@@ -130,6 +122,8 @@ class PydanticAIPlugin:
 
         Falls back to default AIConfig values if no configuration is found.
         """
+        from functualize_ai import AIConfig
+
         try:
             config = app.configuration.resolve_model("ai", AIConfig)
             return config  # type: ignore[return-value]
