@@ -1,6 +1,6 @@
 # Synthesis: Python `func` vs an optional Rust `func`
 
-**Status:** research complete, awaiting member decisions (2026-11-30). Nothing here is decided.
+**Status:** research complete; member decisions recorded 2026-11-30 (DP-17 to DP-21, §9).
 **Baseline:** `origin/master` `d58500f76ba65ba169451e3cb4af3820e271e266`.
 **Inputs:** `frontend-kernel-boundary.md` (boundary design), `prior-art.md` (14 tools), `measurements.md` (CPU-time measurements), `repo-ci-debug.md` (repo, CI, agents, debugging, editors).
 
@@ -117,11 +117,30 @@ Editors: outline, completion and code lenses work from the manifest **file** alo
 
 Do not build it if the motivation is start-up latency (step 1 addresses that), if nobody can review Rust, or if the warm session is not wanted. In each of those cases Rust would be a launcher for a program whose cost it does not change.
 
-## 9. Decisions for the member
+## 9. Decisions (member, 2026-11-30)
 
-1. **Order:** Python start-up fixes first, re-measure, then decide on Rust? (recommended)
-2. **Manifest contract** as a Python-only 0.6.0 deliverable, with an ADR? (recommended)
-3. **Rust front-end:** build it (when, with which reviewer), defer it until after steps 1–4, or drop it?
-4. **If built:** same repo under `crates/`, a `functualize-rust` wheel installing `func-rs`, and five new required checks?
-5. **`TRACEPARENT` intake** in core now? (recommended; small)
-6. **File the two Python defects found** (`--version` fast path defeated by an eager package import; seven entry-point scans per boot) as issues?
+1. **DP-17**: fix Python start-up first, re-measure, then decide on Rust.
+2. **DP-18**: the Rust front-end is deferred until after the Python fixes, the manifest and the in-process session.
+3. **DP-19**: the project manifest is a Python-only 0.6.0 deliverable, with an ADR.
+4. **DP-20**: `TRACEPARENT` intake goes into core now.
+5. **DP-21**: the start-up defects are filed under the plugin-readiness parent.
+
+**Correction found while filing:** the "seven entry-point scans per boot" item is already fixed. `_primitives/entry_points.py` memoises one scan per process (#80), so the open item in `contributor/reference/performance.md` is stale. The real cost in `boot.config_entry_points` is what the scan *loads*. `ConfigRegistry._discover_remote_entry_points` calls `ep.load()` on every remote provider, so with `functualize-secrets-aws` installed, boto3 is imported on every boot: 175 ms and 233 modules on a quiet host. Three call sites still bypass the shared scan.
+
+## 10. Does a warm process survive into the Rust design?
+
+The inline TUI already provides warmth without Rust. `launch_inline_tui` boots one `FunctualizeApp` and reuses it for every job run and every TTY handoff, calling `app.refresh()` after a handoff (`src/functualize/_cli/inline_tui.py:30-77`). A warm `app.execute` costs about 26 ms, against about 2 s for a cold `func <job>`.
+
+Warmth is a property of a long-lived Python process; a Rust process cannot hold Python state itself. A Rust front-end keeps the warmth by supervising that Python process (the in-process session, one per project and environment) and sending it requests, as Mercurial's `chg` does.
+
+Rust adds:
+- a client that starts in milliseconds instead of paying the ~1 s Python import just to forward a request;
+- many sessions at once;
+- restarting a session when the manifest key moves.
+
+Rust must handle:
+- **The terminal.** Prompts, Live and `tty: TTY` jobs need the user's TTY, so Rust passes its file descriptors to the session as chg does, or attaches as a host.
+- **Stale code.** A lazily imported job stays pinned until `refresh()`. `refresh()` never reloads plugins, DI, config or the store; a change to any of those means restarting the session.
+- **cwd and env fidelity for each request.** A change to a sensitive environment variable restarts the session, as chg does.
+- **One job at a time per session**, until run-scoped routing lands.
+- **Debugging**, which always runs in a fresh process.
