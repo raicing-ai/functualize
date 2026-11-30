@@ -29,6 +29,8 @@ from functualize._primitives.entry_points import entry_points
 from functualize._types.errors import SubstrateInstallError
 
 if TYPE_CHECKING:
+    from importlib.metadata import EntryPoint
+
     from functualize._events import EventBus
 
 logger = logging.getLogger(__name__)
@@ -217,6 +219,7 @@ class PluginLoader:
         explicit: list[Any] | None = None,
         *,
         directories: Sequence[str] | None = None,
+        domain_providers: Sequence[EntryPoint] = (),
     ) -> None:
         """Load all discovered plugins with dependency ordering and config resolution.
 
@@ -253,6 +256,11 @@ class PluginLoader:
                 metadata validation, `disabled` filter, topological sort and
                 config resolution as a discovered plugin — the only difference
                 is that it skips discovery.
+            domain_providers: Entry points of the providers the domain registry
+                selected (``DomainRegistry.active_entry_points()``). They join
+                Phase 1a after this loader's own group and are loaded exactly
+                like its entry points; a provider is also skipped when its
+                plugin ``name`` is in ``disabled``.
 
         Raises:
             CircularDependencyError: If a circular dependency is detected.
@@ -273,12 +281,13 @@ class PluginLoader:
         discovery_start = time.perf_counter()
 
         discovered = entry_points(group=self._group)
+        domain_ep_ids = {id(ep) for ep in domain_providers}
 
         # --- Phase 1a: Load all plugin objects from entry points ---
         loaded_objects: list[Any] = []
         plugin_entry_point_names: dict[str, str] = {}  # plugin name -> ep name
 
-        for ep in discovered:
+        for ep in (*discovered, *domain_providers):
             # Skip disabled plugins before importing them
             if disabled and ep.name.lower() in disabled:
                 if perf_timeline:
@@ -359,6 +368,23 @@ class PluginLoader:
                 continue
 
             plugin_name: str = plugin.name
+
+            # A domain provider's entry point is named after the provider
+            # ("pydantic"), not the plugin ("ai-pydantic"), so `disabled` is
+            # checked against the plugin name too once it is known.
+            if disabled and id(ep) in domain_ep_ids and plugin_name.lower() in disabled:
+                if perf_timeline:
+                    perf_timeline.mark(f"boot.plugins.load.{ep.name}.end")
+                    perf_timeline.mark(f"boot.plugins.skip.{plugin_name}")
+                if event_bus:
+                    with contextlib.suppress(Exception):
+                        event_bus.emit(
+                            "plugin.load.end",
+                            resource=plugin_name,
+                            plugin_name=plugin_name,
+                            duration_ms=(time.perf_counter() - load_start) * 1000,
+                        )
+                continue
 
             # Check for duplicate names
             if plugin_name in plugin_entry_point_names:

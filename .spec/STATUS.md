@@ -2,6 +2,111 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Selected domain providers are activated at boot
+
+**The job-author contract.** A job declares `ai: AI` (from `functualize_ai`) or
+`tasks: Tasks` (from `functualize_tasks`). Both are the existing importable
+classes, and both are injected parameters. Neither adds a command-line option,
+a positional value, or a schema property, on any surface. Supplying either name
+at the call door is refused like any framework-supplied argument: `Argument 'ai'
+is supplied by the framework, not the caller. Remove it from the call`.
+
+**Selection is project configuration, and nothing else.**
+
+- `[ai] provider = "<name>"` / `[tasks] provider = "<name>"` chooses one
+  installed implementation. `<name>` is the entry-point name in the group that
+  the domain's metadata names: `functualize.ai_providers`,
+  `functualize.tasks_providers`.
+- Omitting the key chooses the only installed implementation.
+- Omitting it with several installed is ambiguous.
+- There is no job-level selector: no `@job` keyword, and no second `Annotated`
+  marker beside `Provide`.
+- Two installed providers with none configured, or a configured name that is
+  not installed, activate nothing and log a warning that names the key. An
+  unknown or ambiguous selection never becomes a silent default.
+
+**Boot order.** Domain metadata is read from `functualize.domains`. Each record
+names its provider entry-point group and its job-facing capability class.
+Domain selection runs as boot step 4a, *before* the plugin loader (step 4).
+`DomainRegistry.active_entry_points()` hands the selected entry points to
+`PluginLoader.load_all(domain_providers=...)`. They then register through the
+normal plugin host, like any `functualize.plugins` entry point:
+
+- `disabled` matches either the entry point's name or the plugin's name;
+- their ready hooks run before `APP_READY` completes and before the DI registry
+  freezes, with resolved configuration available.
+
+Before this change the selection ran after the loader and was reporting-only,
+so `ai: AI` and `tasks: Tasks` were always refused.
+
+**Admission and execution use one binding.**
+
+- A job that needs a domain capability is admitted only if its job-facing type
+  has a DI binding after the ready hooks. The engine resolves that same binding
+  when it invokes the job.
+- `functualize-tasks-local` binds `Tasks` (over its `LocalTaskProvider`) as
+  well as `TaskProvider`.
+- `functualize-ai-pydantic` binds `AI` as a singleton factory. The ready hook
+  binds once per app, so a replayed hook is a no-op. The provider, `pydantic_ai`,
+  `AIConfig` and the in-memory-budget advisory all arrive with the first
+  resolution. A project with no AI job therefore gets an empty stderr and a
+  plugin import of ~13 ms, and a provider that fails to build fails the call
+  that resolved it. The concrete `PydanticAI` type is not bound.
+- Cold and warm boots make the same decision, from the installed entry points
+  and project configuration as they are now. The descriptor cache layout is
+  unchanged: availability is admitted at every boot, never cached.
+
+**A refusal says what to do, and the CLI exits nonzero.**
+
+- No AI provider: the reason includes `Install functualize-ai-pydantic`.
+- No Tasks provider: the reason includes `Install functualize-tasks-local`.
+- Several AI providers and no selector: the reason includes `[ai] provider = "<name>"`.
+- Several Tasks providers and no selector: the reason includes `[tasks] provider = "<name>"`.
+- A configured name that is not installed: the reason includes that name and
+  its key, e.g. `` `[ai] provider = 'nope'` ``.
+
+The package names are literals in `_app/boot.py`, because a package that is
+not installed cannot describe itself. Every other class keeps the generic
+refusal. The remedy is added to the admitted contract, so the boot report, the
+engine's bind refusal and a refused CLI command all carry the same reason.
+
+**Where it is proven.**
+
+- Activation: `tests/integration/test_domain_provider_activation.py`.
+- Refusals: `tests/integration/test_domain_provider_refusals.py`.
+- Parity: `tests/integration/test_domain_capability_parity.py`. Its doors are
+  `func file.py job`, `func job` from the CWD (on the `func` and app-script
+  surfaces) and `FunctualizeApp.execute`, each on cold and warm boots. The AI
+  job reaches PydanticAI's `TestModel`.
+- Single-file mode writes no discovery cache, because the named file is
+  imported explicitly on every run. Its warm row is therefore a second,
+  cache-independent run.
+- Laziness: `plugins/domains/functualize-ai-pydantic/tests/test_plugin.py`.
+
+**The two examples.**
+
+- `plugins/domains/functualize-tasks/examples/todo`: `plan_release(tasks: Tasks, rc)`
+  receives `Tasks` by injection and no longer builds `MockTasks()` inside the
+  job. Its test runs it as a unit with `MockTasks` and through a `FunctualizeApp`
+  with the local provider.
+- `plugins/domains/functualize-ai-pydantic/examples/travel_plan`:
+  `test_travel_plan.py` runs the documented `func travel_plan.py run --city Tokyo`
+  offline (`AI_MODEL=test` selects `TestModel`). It reaches the model and gets a
+  structured `TravelPlan`, and `--help` offers no `--ai`.
+
+**Open, not this feature's.**
+
+- `PydanticAIPlugin` resolves `[ai]` (for example `model`) only from the
+  environment rung (`AI_MODEL`). `[ai] model` in `.functualize.toml`,
+  `functualize.toml`, `pyproject.toml [tool.functualize.ai]` or
+  `.functualize/config.toml` does not reach it (measured). Domain selection,
+  meanwhile, reads `[ai] provider` from `.functualize.toml`.
+- CI collects neither `plugins/domains/*/examples` directory.
+
+The branch artifacts remain recoverable after merge from the parent of the
+cleanup head: `git fetch origin refs/pull/151/head && git show
+FETCH_HEAD^:.spec/features/domain-capability-injection/contracts.md`.
+
 ## One parameter contract behind every surface
 
 Discovery classifies every job parameter and every config-model field once,
