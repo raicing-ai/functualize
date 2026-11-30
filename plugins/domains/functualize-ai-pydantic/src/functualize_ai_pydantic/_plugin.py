@@ -57,6 +57,7 @@ class PydanticAIPlugin:
         self._provider: PydanticAIProvider | None = None
         self._pydantic_ai: Any = None
         self._app: Any = None
+        self._bound_app: Any = None
 
     @property
     def provider(self) -> PydanticAIProvider | None:
@@ -79,8 +80,19 @@ class PydanticAIPlugin:
         Only the generic `AI` type is bound. Binding the concrete `PydanticAI`
         type as well would need its class at boot, and importing it costs what
         this method exists to avoid.
+
+        The binding is admitted **once per app, at boot, before the registry
+        freezes**. A repeat invocation on the same app is a no-op: boot fires
+        each hook once, but nothing stops a caller from replaying them after
+        the registry is sealed (`tests/core/test_app_ready_and_shutdown.py`
+        does exactly that to prove hooks receive the app), and a second
+        `provide_factory` can only raise there — or, on an open registry,
+        replace the entry and drop the singleton it already built.
         """
+        if self._bound_app is app:
+            return
         app.di.provide_factory(AI, lambda: self._build(app), "singleton")
+        self._bound_app = app
         logger.debug("PydanticAIPlugin: bound AI (built on first resolution)")
 
     def _build(self, app: PluginHost) -> Any:
