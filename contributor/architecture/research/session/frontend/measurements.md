@@ -1,4 +1,6 @@
-# Per-invocation cost: second pass (child CPU time)
+# Per-invocation cost: second pass (child CPU time), loaded host
+
+> **Superseded by `measurements-quiet.md`** (2026-11-30, quiet host). This pass overstated the import share: `import functualize._cli.main` is 369 ms on a quiet host, not 1018 ms. Keep this file for the loaded-host comparison only.
 
 **Run:** 2026-11-30 08:52–08:58 UTC. Script `measure_cpu.py`, raw output `measure-cpu.out`. Baseline `origin/master` `d58500f7`, uv venv with `--all-packages --all-extras` (every first-party plugin installed). The project has 50 jobs in 10 modules, and one module has heavy stdlib imports. HOME/XDG is isolated per command.
 

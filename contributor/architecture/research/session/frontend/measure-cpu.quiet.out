@@ -1,0 +1,54 @@
+ 10:34:46 up 2 days, 22:18,  3 users,  load average: 2.68, 2.60, 2.65
+{"step": "python -c pass", "n": 9, "cpu_ms_median": 34, "cpu_ms_min": 31, "wall_ms_min": 32, "wall_ms_median": 35, "rc": 0, "out": ""}
+{"step": "python -c 'import importlib.metadata'", "n": 9, "cpu_ms_median": 94, "cpu_ms_min": 84, "wall_ms_min": 85, "wall_ms_median": 96, "rc": 0, "out": ""}
+{"step": "import functualize", "n": 9, "cpu_ms_median": 406, "cpu_ms_min": 366, "wall_ms_min": 368, "wall_ms_median": 408, "rc": 0, "out": ""}
+{"step": "import functualize._cli.main", "n": 9, "cpu_ms_median": 500, "cpu_ms_min": 369, "wall_ms_min": 370, "wall_ms_median": 509, "rc": 0, "out": ""}
+{"step": "func --version", "n": 9, "cpu_ms_median": 554, "cpu_ms_min": 485, "wall_ms_min": 486, "wall_ms_median": 564, "rc": 0, "out": "functualize 0.4.0"}
+{"step": "func job (cold: no discovery cache)", "n": 9, "cpu_ms_median": 2140, "cpu_ms_min": 1833, "wall_ms_min": 1856, "wall_ms_median": 2163, "rc": 0, "out": ""}
+{"step": "warmup", "n": 1, "cpu_ms_median": 2084, "cpu_ms_min": 2084, "wall_ms_min": 2107, "wall_ms_median": 2107, "rc": 0, "out": "Plugin 'functualize-http' took 52ms to load (budget: 50ms). Consider deferring heavy imports to __call__() or first use."}
+{"step": "func job (warm cache)", "n": 9, "cpu_ms_median": 1640, "cpu_ms_min": 1489, "wall_ms_min": 1511, "wall_ms_median": 1662, "rc": 0, "out": ""}
+{"step": "func --help (warm)", "n": 9, "cpu_ms_median": 1057, "cpu_ms_min": 955, "wall_ms_min": 959, "wall_ms_median": 1061, "rc": 0, "out": "Usage: func [OPTIONS] COMMAND [ARGS]...\n\n  Functualize CLI \u2014 run jobs from anywhere.\n\nOptions:\n  --log-level TEXT       "}
+{"step": "func builtin info jobs --json", "n": 9, "cpu_ms_median": 1057, "cpu_ms_min": 944, "wall_ms_min": 946, "wall_ms_median": 1058, "rc": 0, "out": "[\n  {\n    \"name\": \"job-0-0\",\n    \"group\": null,\n    \"summary\": \"Job 0.0.\",\n    \"parameters\": [\n      \"n\"\n    ],\n    \"req"}
+{"step": "func builtin cache show", "n": 9, "cpu_ms_median": 1188, "cpu_ms_min": 1073, "wall_ms_min": 1082, "wall_ms_median": 1238, "rc": 0, "out": "Entries: 50\nStale entries: 0\nFile size: 170476 bytes\nCache path: /home/ubuntu/.hermes/cache/scratch/session-research/bou"}
+{"step": "func builtin shell-init zsh", "n": 9, "cpu_ms_median": 1178, "cpu_ms_min": 1154, "wall_ms_min": 1182, "wall_ms_median": 1213, "rc": 0, "out": "# functualize completion (zsh) \u2014 generated, do not edit.\n# Regenerate with: func builtin shell-init zsh --install\ntypese"}
+{"step": "python main.py job (user CLI on CliAdapter)", "n": 9, "cpu_ms_median": 1768, "cpu_ms_min": 1667, "wall_ms_min": 1684, "wall_ms_median": 1840, "rc": 0, "out": ""}
+{"step": "python main.py --help (user CLI)", "n": 9, "cpu_ms_median": 1683, "cpu_ms_min": 1478, "wall_ms_min": 1480, "wall_ms_median": 1689, "rc": 0, "out": "Usage: main.py [OPTIONS] COMMAND [ARGS]...\n\nOptions:\n  --log-level TEXT                Logging level: DEBUG, INFO, WARNI"}
+{"step": "python -m functualize job", "n": 9, "cpu_ms_median": 1751, "cpu_ms_min": 1582, "wall_ms_min": 1597, "wall_ms_median": 1778, "rc": 0, "out": ""}
+{"step": "func builtin version", "n": 4, "cpu_ms_median": 1196, "cpu_ms_min": 1155, "wall_ms_min": 1161, "wall_ms_median": 1207, "rc": 0, "out": "functualize 0.4.0"}
+{"builtin": "builtin version", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin info jobs --json", "n": 4, "cpu_ms_median": 1221, "cpu_ms_min": 1182, "wall_ms_min": 1220, "wall_ms_median": 1279, "rc": 0, "out": "[\n  {\n    \"name\": \"job-0-0\",\n    \"group\": null,\n    \"summary\": \"Job 0.0.\",\n    \"parameters\": [\n      \"n\"\n    ],\n    \"req"}
+{"builtin": "builtin info jobs --json", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin info schema --kind job", "n": 4, "cpu_ms_median": 1872, "cpu_ms_min": 1797, "wall_ms_min": 1809, "wall_ms_median": 1919, "rc": 0, "out": "[\n  {\n    \"name\": \"job-0-0\",\n    \"kind\": \"job\",\n    \"path\": [\n      \"job-0-0\"\n    ],\n    \"description\": \"Job 0.0.\",\n    "}
+{"builtin": "builtin info schema --kind job", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin cache show", "n": 4, "cpu_ms_median": 1263, "cpu_ms_min": 1072, "wall_ms_min": 1140, "wall_ms_median": 1308, "rc": 0, "out": "Entries: 50\nStale entries: 0\nFile size: 170476 bytes\nCache path: /home/ubuntu/.hermes/cache/scratch/session-research/bou"}
+{"builtin": "builtin cache show", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin config show", "n": 4, "cpu_ms_median": 1095, "cpu_ms_min": 1049, "wall_ms_min": 1063, "wall_ms_median": 1101, "rc": 0, "out": "[discovery]\nexclude_patterns = []  # source: default\nextra_directories = []  # source: default\n# require_file_prefix = ("}
+{"builtin": "builtin config show", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin config path", "n": 4, "cpu_ms_median": 1136, "cpu_ms_min": 1124, "wall_ms_min": 1140, "wall_ms_median": 1146, "rc": 0, "out": "\u2717 missing /home/ubuntu/.hermes/cache/scratch/session-research/boundary/home/.config/functualize/config.toml\n  \u2717 missing "}
+{"builtin": "builtin config path", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin domains list", "n": 4, "cpu_ms_median": 1115, "cpu_ms_min": 1093, "wall_ms_min": 1094, "wall_ms_median": 1118, "rc": 0, "out": "Discovered Domains:\n\n  AI / LLM (ai)\n    Providers: pydantic (active)\n\n  Tasks (tasks)\n    Providers: local (active)"}
+{"builtin": "builtin domains list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin plugin list", "n": 4, "cpu_ms_median": 1426, "cpu_ms_min": 1177, "wall_ms_min": 1200, "wall_ms_median": 1521, "rc": 0, "out": "ai_providers:\n  pydantic          functualize-ai-pydantic\ndomains:\n  ai                functualize-ai\n  tasks           "}
+{"builtin": "builtin plugin list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin skills list", "n": 4, "cpu_ms_median": 1162, "cpu_ms_min": 1087, "wall_ms_min": 1089, "wall_ms_median": 1188, "rc": 0, "out": "Agent skills from source checkout at /home/ubuntu/.hermes/cache/scratch/sessionprobe/skills (not version-pinned)\n\n  func"}
+{"builtin": "builtin skills list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin scaffold list", "n": 4, "cpu_ms_median": 1161, "cpu_ms_min": 1072, "wall_ms_min": 1074, "wall_ms_median": 1170, "rc": 2, "out": "Usage: func builtin scaffold list [OPTIONS] COMMAND [ARGS]...\n\n  List available scaffold resources.\n\nOptions:\n  --help  "}
+{"builtin": "builtin scaffold list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin workflow list", "n": 4, "cpu_ms_median": 1168, "cpu_ms_min": 1054, "wall_ms_min": 1062, "wall_ms_median": 1190, "rc": 0, "out": "No matching workflows."}
+{"builtin": "builtin workflow list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin run list", "n": 4, "cpu_ms_median": 1322, "cpu_ms_min": 1216, "wall_ms_min": 1297, "wall_ms_median": 1385, "rc": 0, "out": "run-01M8NX1H4QFMQ7V67RQ1QGD04E  job-0-0  success  func.job  19ms\nrun-01M8NX1EYWFZM9WG33RJWK46QP  job-0-0  success  func."}
+{"builtin": "builtin run list", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin history", "n": 4, "cpu_ms_median": 1270, "cpu_ms_min": 1123, "wall_ms_min": 1151, "wall_ms_median": 1319, "rc": 0, "out": "job     success   job-0-0  19ms  2026-11-30T09:37:11.831688+00:00\njob     success   job-0-0  37ms  2026-11-30T09:37:09.5"}
+{"builtin": "builtin history", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin env", "n": 4, "cpu_ms_median": 1133, "cpu_ms_min": 1084, "wall_ms_min": 1105, "wall_ms_median": 1166, "rc": 2, "out": "Usage: func builtin env [OPTIONS] JOB_NAME [COMMAND]...\nTry 'func builtin env --help' for help.\n\nError: Missing argument"}
+{"builtin": "builtin env", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin data show", "n": 4, "cpu_ms_median": 1183, "cpu_ms_min": 1125, "wall_ms_min": 1129, "wall_ms_median": 1187, "rc": 0, "out": "Fingerprints: 0\nScopes: 0 of 500 \u2014 /home/ubuntu/.hermes/cache/scratch/session-research/boundary/home/.cache/functualize/"}
+{"builtin": "builtin data show", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin shell-init zsh", "n": 4, "cpu_ms_median": 1176, "cpu_ms_min": 1025, "wall_ms_min": 1027, "wall_ms_median": 1182, "rc": 0, "out": "# functualize completion (zsh) \u2014 generated, do not edit.\n# Regenerate with: func builtin shell-init zsh --install\ntypese"}
+{"builtin": "builtin shell-init zsh", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin why job_0_0", "n": 4, "cpu_ms_median": 1249, "cpu_ms_min": 1119, "wall_ms_min": 1122, "wall_ms_median": 1287, "rc": 0, "out": "job_0_0 \u2192 WOULD RUN\n  reason  no @job declaration \u2014 nothing guards or caches this job"}
+{"builtin": "builtin why job_0_0", "boots_app": false, "discovers_jobs": false, "perf": false}
+{"step": "func builtin self doctor", "n": 4, "cpu_ms_median": 2776, "cpu_ms_min": 2702, "wall_ms_min": 2714, "wall_ms_median": 2931, "rc": 0, "out": "ok  python                  3.13.15\n  ok  cli-extras              present\n      install-mode            unknown\n      ow"}
+{"builtin": "builtin self doctor", "boots_app": false, "discovers_jobs": false, "perf": false}
+EXIT=0
+ 10:39:17 up 2 days, 22:22,  3 users,  load average: 6.19, 4.11, 3.21

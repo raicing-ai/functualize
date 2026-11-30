@@ -44,23 +44,21 @@ Rust multi-session management is **consistent with N10 and DP-12** if it stays a
 
 Reimplementing any of these is the trap. Completion flags already drifted across five surfaces (`tests/group_options/test_surface_parity.py`). A wrong `cache clear` path silently loses jobs. `why` combines freshness, guards and config. Aliases come from the merged config before boot.
 
-## 4. What the measurements say (`measurements.md`)
+## 4. What the measurements say (`measurements-quiet.md`)
 
-The host was loaded, so these are CPU time and the ratios are what hold.
-- An interpreter costs 36 ms.
-- `import functualize._cli.main` costs about 1.0 s. Every read-only builtin sits within about 0.2 s of that.
-- `func --version` costs 577 ms, because the console script imports the whole package before the fast path.
-- A warm job run costs about 2.1 s. That is about 1 s of boot, mostly plugin entry-point scanning; the job itself takes 1.7 ms.
-- User CLIs pay the same: `python main.py --help` costs 1.65 s.
-- In-process warm `app.execute` costs about 26 ms.
+Child CPU time on a quiet host:
+- Interpreter: 31 ms.
+- Package import: about 370 ms.
+- `func --version`: 485 ms. The fast path runs after the import (MCH-321).
+- Any builtin or `--help`: 0.95 to 1.2 s, which is 0.6 to 0.8 s of boot-class work beyond the import.
+- Warm job: 1.49 s, of which the job itself is 1.7 ms. Cold discovery adds 0.34 s.
+- User CLIs pay the same: `python main.py --help` costs 1.48 s.
+- In-process warm `app.execute`: about 26 ms.
 
 Consequences:
-- **Python fixes help every front-end and every user CLI:**
-  - a lazy package `__init__` (PEP 562);
-  - a minimal entry module, so `--version` and help routing import nothing heavy;
-  - memoised or cached `entry_points()`. `performance.md` already lists seven scans per boot as an open item.
+- **Python fixes help every front-end.** A lazy import plus an entry module saves about 0.37 s per invocation (MCH-321). Lazy provider and plugin loading targets the larger 0.6 to 1.1 s per-command share (MCH-322). A cheaper path for read-only builtins, through static boot or the manifest (MCH-324), is next.
 - **Rust** helps only read-only `func` answers. Completion is already static.
-- **Only a warm Python session** cuts job-run latency below the floor, and that session is Python's own capability (MCH-312).
+- **Only a warm Python session** cuts job-run latency to tens of milliseconds.
 
 ## 5. Boundary contracts
 
