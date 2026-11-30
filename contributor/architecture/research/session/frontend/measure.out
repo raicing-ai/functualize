@@ -1,0 +1,103 @@
+## interpreter and import
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/python -c pass", "n": 7, "median_ms": 52.8, "min_ms": 41.8, "max_ms": 147.7, "spread_ms": 106.0, "all": [147.7, 60.0, 41.8, 43.1, 48.6, 70.9, 52.8]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/python -c import functualize", "n": 7, "median_ms": 1375.7, "min_ms": 640.6, "max_ms": 2526.4, "spread_ms": 1885.9, "all": [2526.4, 1670.4, 1375.7, 640.6, 830.5, 1823.3, 1336.9]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/python -c import functualize.app", "n": 7, "median_ms": 1740.4, "min_ms": 944.1, "max_ms": 2557.6, "spread_ms": 1613.5, "all": [1261.0, 944.1, 1742.2, 1656.6, 1740.4, 2471.3, 2557.6]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/python -c import functualize._cli.main", "n": 7, "median_ms": 1186.7, "min_ms": 606.1, "max_ms": 4169.8, "spread_ms": 3563.7, "all": [2492.6, 1186.7, 930.8, 862.9, 4169.8, 1426.0, 606.1]}
+## importtime top (cumulative us)
+import time:      2656 |     660936 | functualize._cli.main
+import time:       220 |     629791 |   functualize._cli
+import time:       687 |     629571 |     functualize
+import time:        52 |     386857 |       functualize._config.job_config
+import time:      1253 |     386805 |         functualize._config
+import time:    215452 |     266669 |           functualize._config.chain
+import time:        32 |     214396 |       functualize.app.core
+import time:       234 |     214365 |         functualize.app
+import time:       795 |     122219 |           functualize.app.core
+import time:        64 |     121425 |             functualize._app.environment
+import time:       260 |     121361 |               functualize._app
+import time:      2180 |     121101 |                 functualize._app.boot
+import time:       963 |     118352 |           functualize._config.sources
+import time:      3006 |     114033 |                   functualize._engine.workflow_validation
+## func front-end, no project
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/func --version", "n": 7, "median_ms": 642.8, "min_ms": 526.4, "max_ms": 990.3, "spread_ms": 463.8, "all": [990.3, 627.6, 642.8, 526.4, 581.0, 795.4, 806.2]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/func --help", "n": 7, "median_ms": 3570.8, "min_ms": 1429.4, "max_ms": 5630.6, "spread_ms": 4201.2, "all": [5630.6, 3867.1, 4994.6, 3570.8, 3329.6, 2816.2, 1429.4]}
+## proj50 cold (cache deleted each run) vs warm
+{"cmd":"func job_0_0 COLD","all_ms":"3518 2959 1743 2156 1997 2673 2971"}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh job_0_0", "n": 7, "median_ms": 3036.6, "min_ms": 2182.1, "max_ms": 3711.9, "spread_ms": 1529.8, "all": [2447.1, 3036.6, 3667.8, 3711.9, 3541.3, 2956.0, 2182.1]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh --help", "n": 7, "median_ms": 1917.2, "min_ms": 1428.8, "max_ms": 2897.6, "spread_ms": 1468.9, "all": [2020.5, 2897.6, 1428.8, 1917.2, 1807.5, 1925.5, 1839.1]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh builtin info jobs --json", "n": 7, "median_ms": 1321.5, "min_ms": 1149.7, "max_ms": 2312.1, "spread_ms": 1162.5, "all": [1321.5, 2115.7, 2312.1, 1219.8, 1713.7, 1149.7, 1205.7]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh builtin info schema --kind job", "n": 7, "median_ms": 2645.2, "min_ms": 2235.3, "max_ms": 3470.9, "spread_ms": 1235.5, "all": [2579.9, 2960.9, 3470.9, 2544.1, 2862.8, 2645.2, 2235.3]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh builtin version", "n": 7, "median_ms": 1481.1, "min_ms": 1092.4, "max_ms": 1975.4, "spread_ms": 883.0, "all": [1260.9, 1141.0, 1650.0, 1564.6, 1481.1, 1975.4, 1092.4]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh builtin cache show", "n": 7, "median_ms": 1274.1, "min_ms": 967.7, "max_ms": 1726.5, "spread_ms": 758.8, "all": [1555.8, 1066.0, 1027.2, 967.7, 1726.5, 1274.1, 1396.2]}
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/func.sh builtin shell-init zsh", "n": 7, "median_ms": 1191.9, "min_ms": 1121.5, "max_ms": 1612.0, "spread_ms": 490.5, "all": [1534.7, 1472.3, 1612.0, 1145.4, 1181.0, 1191.9, 1121.5]}
+## lazy materialisation: does running a mod0 job import mod9 heavy deps?
+
+## perf report (warm)
+{"total_ms": 1967.17, "phases": [{"name": "boot.total", "duration_ms": 635.33}, {"name": "boot.config_entry_points", "duration_ms": 384.85}, {"name": "job.execute", "duration_ms": 184.64}, {"name": "cli.module_import", "duration_ms": 115.93}, {"name": "boot.plugins", "duration_ms": 100.84}, {"name": "boot.plugins.discovery", "duration_ms": 95.23}, {"name": "boot.core_infra", "duration_ms": 72.47}, {"name": "boot.plugins.load.http", "duration_ms": 49.44}, {"name": "boot.plugins.load.substrate-sqlite", "duration_ms": 32.68}, {"name": "boot.app_ready_hooks", "duration_ms": 15.66}, {"name": "boot.domains", "duration_ms": 12.97}, {"name": "boot.app_ready.JevPlugin", "duration_ms": 11.67}, {"name": "boot.config_resolution", "duration_ms": 7.19}, {"name": "boot.job_registration", "duration_ms": 6.98}, {"name": "boot.imports", "duration_ms": 6.74}, {"name": "cli.discovery", "duration_ms": 4.4}, {"name": "boot.app_ready.MCPAdapterPlugin", "duration_ms": 3.94}, {"name": "boot.plugins.load.flow-viz", "duration_ms": 3.43}, {"name": "boot.plugins.load.mcp", "duration_ms": 3.04}, {"name": "boot.children", "duration_ms": 2.2}, {"name": "boot.plugins.load.inline", "duration_ms": 2.05}, {"name": "boot.plugins.load.jev", "duration_ms": 1.96}, {"name": "boot.plugins.register.flow-viz", "duration_ms": 1.95}, {"name": "boot.plugins.sort", "duration_ms": 1.91}, {"name": "execution.job-0-0", "duration_ms": 1.67}, {"name": "boot.plugins.load.lambda", "duration_ms": 1.61}, {"name": "boot.project_dirs", "duration_ms": 1.38}, {"name": "boot.plugins.register.jev", "duration_ms": 1.12}, {"name": "boot.di_validation", "duration_ms": 0.48}, {"name": "boot.plugins.register.inline", "duration_ms": 0.13}, {"name": "boot.freeze", "duration_ms": 0.08}, {"name": "boot.app_init", "duration_ms": 0.06}, {"name": "boot.provider_registry", "duration_ms": 0.06}, {"name": "boot.plugins.register.substrate-sqlite", "duration_ms": 0.02}, {"name": "boot.plugins.register.mcp", "duration_ms": 0.01}, {"name": "boot.plugins.register.functualize-http", "duration_ms": 0.01}, {"name": "cli.dispatch_imports", "duration_ms": 0.01}, {"name": "boot.plugins.register.functualize-lambda", "duration_ms": 0.0}, {"name": "boot.observability", "duration_ms": 0.0}], "marks": [{"name": "cli.module_import.start", "timestamp_ns": 245228213537560}, {"name": "cli.module_import.end", "timestamp_ns": 245228329464587}, {"name": "cli.dispatch_imports.start", "timestamp_ns": 245228329469736}, {"name": "cli.dispatch_imports.end", "timestamp_ns": 245228329479936}, {"name": "cli.discovery.start", "timestamp_ns": 245228330541145}, {"name": "cli.discovery.end", "timestamp_ns": 245228334944668}, {"name": "boot.total.start", "timestamp_ns": 245228338219456}, {"name": "boot.app_init.start", "timestamp_ns": 245228338222482}, {"name": "boot.app_init.end", "timestamp_ns": 245228338285390}, {"name": "boot.imports.start", "timestamp_ns": 245228338326125}, {"name": "boot.imports.end", "timestamp_ns": 245228345069884}, {"name": "boot.co
+## direct python single-file
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+EXIT 1 Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py", line 2, in <module>
+    @job
+     ^^^
+TypeError: 'module' object is not callable
+
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/python single.py hello", "n": 7, "median_ms": 408.1, "min_ms": 370.8, "max_ms": 732.0, "spread_ms": 361.2, "all": [732.0, 497.0, 455.7, 391.6, 370.8, 398.6, 408.1]}
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+EXIT 1 Error: Cannot import job from '/home/ubuntu/.hermes/cache/scratch/session-research/boundary/single.py': 'module' object is not callable
+
+{"cmd": "/home/ubuntu/.hermes/cache/scratch/sessionprobe/.venv/bin/func single.py hello", "n": 7, "median_ms": 533.7, "min_ms": 451.5, "max_ms": 633.9, "spread_ms": 182.4, "all": [582.3, 451.5, 480.5, 503.3, 609.5, 533.7, 633.9]}
+## in-process library floor
+Traceback (most recent call last):
+  File "/home/ubuntu/.hermes/cache/scratch/session-research/boundary/inproc.py", line 6, in <module>
+    app=FunctualizeApp()
+TypeError: FunctualizeApp.__init__() missing 1 required positional argument: 'name'
+## nproc/load
+6
+ 08:23:46 up 2 days, 20:07,  7 users,  load average: 6.48, 38.13, 46.16

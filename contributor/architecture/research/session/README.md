@@ -4,6 +4,20 @@
 
 **Plan of record:** [Functualize 1.0 delivery plan](https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/30441490), especially chapters [04 — adapter × store](https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/30375988) and [08 — 0.6.0 hosts/session](https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/30376045). **Research record:** [chapter 09 — Session concurrency research](https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/30441626). **Tracker:** [MCH-316](https://multica.app/issues/MCH-316), under 0.6.0 tracker [MCH-308](https://multica.app/issues/MCH-308); relevant children MCH-287 (MCP), MCH-297 (shared store harness), MCH-311 (operator contract), MCH-312 (session), MCH-313 (full-screen host), MCH-315 (TUI cleanup), MCH-304 (history). Jira: [FUN-16](https://raicing-ai.atlassian.net/browse/FUN-16), [FUN-22](https://raicing-ai.atlassian.net/browse/FUN-22). Full internals, measured adapter probes, and runtime-store alignment are included in this report and in the research branch.
 
+
+## Files in this research record
+
+| Path | What |
+|---|---|
+| `README.md` | this synthesis (session concurrency, 2026-11-29) |
+| `core-internals-audit.md` | 23 core mechanisms a long-lived session touches: scope (process/app/run/thread), thread-safety evidence, what breaks under concurrent runs / host switch / refresh / long life; internal test matrix |
+| `adapters.md` | measured adapter probes (HTTP, MCP, Lambda, app.execute, gate race, surface stack, flow-viz, discovery stampede, two processes) and the adapter concurrency matrix (K-A7 split, C1–C12) |
+| `alignment.md` | alignment with the runtime-store roadmap: 11 invariants, FUN-22/Workers/AgentFS/identity, composition with the adapter × store matrix, rules R1–R10, sequencing, open questions |
+| `probes/` | the reproducible probe scripts behind `adapters.md` |
+| `frontend/` | **in progress** — optional Rust `func` front-end vs Python `func`: boundary design, prior art, invocation-cost measurements (see `frontend/README.md`) |
+
+Corrections recorded after publication: probe P10 (SQLite not selected by config) is withdrawn — it used config spellings that do not exercise the supported path; existing tests select SQLite through `config.base.toml`. `alignment.md` carries the corrected wording.
+
 ## Executive result
 
 The adapter model is **one long-lived app per process/container, one independent run context/scope per request**—not one app/session per request. HTTP demonstrably overlaps independent requests on worker threads. Lambda reuses its app in warm invocations; AWS process scaling is separate platform behavior. MCP currently runs synchronous `app.execute` inside an async tool handler: concurrent calls serialize and block that event loop. That behavior was reproduced in-process and over real streamable HTTP.
