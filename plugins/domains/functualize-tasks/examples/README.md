@@ -4,7 +4,7 @@ The task-management domain SDK: `Tasks` capability, `TaskStatus`, and the `MockT
 
 | Directory | Demonstrates |
 |-----------|--------------|
-| [`todo/`](todo/) | A job creating and completing tasks through the `Tasks` capability |
+| [`todo/`](todo/) | A job that declares `tasks: Tasks` and receives it by injection; its test also runs it as a unit with `MockTasks` |
 
 ```bash
 uv run pytest plugins/domains/functualize-tasks/examples/ -v

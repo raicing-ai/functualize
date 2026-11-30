@@ -546,3 +546,58 @@ class TestTheConfiguredProviderReachesBoot:
         # A domain with no section of its own still reads None — the config is
         # scoped, not applied to everything that asks.
         assert all(v is None for k, v in seen if k != "ai"), seen
+
+
+class TestTheSelectionIsHandedToTheLoader:
+    """`active_entry_points` is what boot passes to `PluginLoader.load_all`.
+
+    One entry point per domain that selected a provider, and none for a domain
+    whose selection failed — there is no fallback. The boot-level half (the
+    loader actually calling them) is
+    `tests/integration/test_domain_provider_activation.py`.
+    """
+
+    @staticmethod
+    def _registry(mock_eps, providers: list[str], config=None) -> DomainRegistry:
+        meta = _make_metadata()
+        eps = {name: _FakeEntryPoint(name) for name in providers}
+
+        def side_effect(group: str):
+            if group == "functualize.domains":
+                return [_FakeEntryPoint("ai", load_result=meta)]
+            if group == "functualize.ai_providers":
+                return list(eps.values())
+            return []
+
+        mock_eps.side_effect = side_effect
+        return boot_domain_registry(MagicMock(), config=config)
+
+    @patch("functualize._plugins.domain_registry.entry_points")
+    def test_a_single_provider_is_handed_over(self, mock_eps) -> None:
+        registry = self._registry(mock_eps, ["pydantic"])
+        assert [ep.name for ep in registry.active_entry_points()] == ["pydantic"]
+
+    @patch("functualize._plugins.domain_registry.entry_points")
+    def test_the_configured_one_of_two_is_handed_over(self, mock_eps) -> None:
+        registry = self._registry(
+            mock_eps, ["pydantic", "other"], config={"ai": {"provider": "other"}}
+        )
+        assert [ep.name for ep in registry.active_entry_points()] == ["other"]
+
+    @patch("functualize._plugins.domain_registry.entry_points")
+    def test_ambiguity_hands_over_nothing_and_warns(self, mock_eps, caplog) -> None:
+        with caplog.at_level("WARNING"):
+            registry = self._registry(mock_eps, ["pydantic", "other"])
+        assert registry.active_entry_points() == []
+        assert "none is configured" in caplog.text
+
+    @patch("functualize._plugins.domain_registry.entry_points")
+    def test_an_uninstalled_configured_name_does_not_fall_back(
+        self, mock_eps, caplog
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            registry = self._registry(
+                mock_eps, ["pydantic"], config={"ai": {"provider": "nope"}}
+            )
+        assert registry.active_entry_points() == []
+        assert "'nope' is not installed" in caplog.text
