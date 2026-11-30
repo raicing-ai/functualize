@@ -44,6 +44,15 @@ project, and through a `FunctualizeApp`, on cold and warm boots.
   `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
   documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
 
+### Fixed — `functualize-secrets-aws` ships its type information
+
+The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`
+marker that its `Typing :: Typed` classifier already promised. Type checkers
+used to skip the installed package (mypy: `import-untyped`) and treat
+`SecretsManagerProvider`, `ParameterStoreProvider` and the rest of its API as
+`Any`; they now check code against its annotations, so a project that imports
+it may see type errors that were hidden before.
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs
