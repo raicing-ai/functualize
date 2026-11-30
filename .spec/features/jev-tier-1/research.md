@@ -1,0 +1,91 @@
+## Research — jev-tier-1 (Specify retrieval pass)
+
+Findings from the Specify retrieval pass that change what `spec.md` must say beyond the
+approved shape (`shape.md` at `13d13bf529240f2b91bf9fefaf464cf615103f29`). Every finding
+carries the command that produced it. Findings that are simply true are in `spec.md` §2.
+
+### R1 — The default key name collides with the `[jev]` section's environment namespace
+
+The approved default is `credential_env = "JEV_API_KEY"`. The chain's environment
+source enumerates a section's keys as *every* variable that starts with `SECTION_`
+(`src/functualize/_config/sources.py:259-275`, `EnvSource.keys`), and `resolve_model`
+hands every resolved key to the model's constructor (`src/functualize/_app/impl.py:932-934`).
+So an exported `JEV_API_KEY` is resolved as a fifth `[jev]` key, `api_key`. `JevConfig`
+has no such field. The construction raises, and `_plugin._resolve_config` falls back to the
+defaults with a warning. **The whole section is discarded.**
+
+Measured at `13d13bf5` with the plugin installed, in a clean project directory, with
+`HOME` and all three `XDG_*` roots isolated (the probe script is not committed):
+
+```text
+### env: JEV_ENDPOINT=https://gw.example/v1/systemone
+config: JevConfig(model='jev-1.13-free', endpoint='https://gw.example/v1/systemone', timeout_seconds=30.0)
+
+### env: JEV_ENDPOINT=https://gw.example/v1/systemone JEV_API_KEY=sk-sentinel-xyz
+WARNING functualize_decision_jev._plugin: JevPlugin: the [jev] config section could not be
+used (JevConfig.__init__() got an unexpected keyword argument 'api_key'); using the defaults
+config: JevConfig(model='jev-1.13-free', endpoint='https://opencode.ai/zen/v1/systemone', timeout_seconds=30.0)
+
+### env: JEV_ENDPOINT=https://gw.example/v1/systemone OPENCODE_API_KEY=sk-sentinel-xyz
+config: JevConfig(model='jev-1.13-free', endpoint='https://gw.example/v1/systemone', timeout_seconds=30.0)
+```
+
+The shape's own argument for the name — "the chain spells a section's keys `SECTION_KEY`,
+so `JEV_API_KEY` makes the four settings one family" — is exactly why it collides. The
+chain cannot tell a credential in that family from a setting. Unaddressed, the default
+configuration of UC-1 ignores every `[jev]` setting the moment the key is exported, and
+warns on every boot.
+
+The warning carries the key's *name* (`api_key`) and not its value, so nothing leaks today.
+`resolve_section` has two other callers (`src/functualize/_cli/tui/chain_resolution.py:138`,
+`:523`). Both resolve a *job's* or a *group's* section, never `jev`
+(`rg -n "resolve_section\(" src/ plugins/*/*/src`). So no surface displays the value.
+
+**What the spec does with it:** it keeps the approved default unchanged and adds the behaviour
+that makes it work (`spec.md` B3): the credential's spelling inside the section is not
+configuration. This is a Specify-level behaviour, not a shape revision. The binding
+`credential_env = "JEV_API_KEY"` stands, as approved. It is raised with the member as
+Question 1 because it adds a rule the shape did not state.
+
+### R2 — No CI job will collect a package-local Jev suite before the shared matrix lands
+
+`testpaths = ["tests"]` (`pyproject.toml:185`), so root `pytest` never collects
+`plugins/**`. Two hand-written jobs run plugin suites: `plugin-mcp`
+(`.github/workflows/ci.yml:277-299`) and `plugin-substrate-sqlite` (`:312-334`). The
+`examples` job runs `uv run pytest examples/ -v`, root examples only (`:267`).
+The generated `plugin-suites` matrix does not exist yet. On `origin/master` at
+`736375b0`, `git grep -n "test_every_plugin_has_a_ci_leg\|plugin-suites"` returns nothing.
+
+So **moving** `tests/plugins/test_jev_*.py` into the package removes 63 tests from
+`test-fast` and `test-full`, and nothing in CI runs them, or the new example, until the matrix
+lands. The dispatch for this ticket forbids a hand-written job. **Mirroring** keeps CI
+coverage but creates two copies that drift. This is raised with the member as Question 2.
+`spec.md` AC-7 is written so that either answer satisfies it, and says which evidence each
+answer needs.
+
+### R3 — `credential_env` contradicts recorded prior art, and says so
+
+`docs/guides/configuration.md:529-543` ("Where credentials come from") and ADR-008
+(`contributor/adr/008-secret-discoverability.md:9-20`) record that a config file has no
+vocabulary for naming a secret's location. A `${env:VAR}` indirection was considered and
+**rejected**, because it "resolves to the same environment variable the field would have read
+anyway". `credential_env` is a config value that names a secret's location.
+
+Why the contradiction is accepted (the reasoning that `spec.md` §3 carries):
+
+- The rejected `${env:VAR}` pointed a *chain-resolved field* back at the variable the
+  ladder would already read, so it bought nothing. Jev's credential is **not** a chain field at
+  all. `ConfigurationView` exposes `resolve_model` only
+  (`src/functualize/_types/host.py:172-181`), so a plugin cannot reach the ladder's
+  secret handling. Today's code reads one hard-coded variable from `os.environ`
+  (`_provider.py:222-223`). `credential_env` changes *which* variable that is: the
+  difference the rejected syntax lacked.
+- The rejection's stated danger is a real value pasted where a reference belongs. `spec.md`
+  B4 answers it directly: a `credential_env` that is not a legal variable name is refused,
+  and its value is never echoed.
+- The stronger form, a chain-resolved secret (`[[vault_secret]]`, ADR-016 §8), is the
+  shape's rejected candidate (§9), because it needs a core port.
+
+ADR-030 (`contributor/adr/030-decisions-are-candidates-not-authority.md:28-46`, `:69-81`)
+is consistent with the spec. The provider still proposes, and the gate's declared rule still
+decides. Nothing in this feature touches the seam.
