@@ -56,7 +56,7 @@ Child CPU time on a quiet host:
 - In-process warm `app.execute`: about 26 ms.
 
 Consequences:
-- **Python fixes help every front-end.** A lazy import plus an entry module saves about 0.37 s per invocation (MCH-321). Lazy provider and plugin loading targets the larger 0.6 to 1.1 s per-command share (MCH-322). A cheaper path for read-only builtins, through static boot or the manifest (MCH-324), is next.
+- **Hypotheses, to prove before any change (MCH-321 and MCH-322 are investigations):** A lazy import plus an entry module saves about 0.37 s per invocation (MCH-321). Lazy provider and plugin loading targets the larger 0.6 to 1.1 s per-command share (MCH-322). A cheaper path for read-only builtins, through static boot or the manifest (MCH-324), is next.
 - **Rust** helps only read-only `func` answers. Completion is already static.
 - **Only a warm Python session** cuts job-run latency to tens of milliseconds.
 
@@ -142,3 +142,30 @@ Rust must handle:
 - **cwd and env fidelity for each request.** A change to a sensitive environment variable restarts the session, as chg does.
 - **One job at a time per session**, until run-scoped routing lands.
 - **Debugging**, which always runs in a fresh process.
+
+## 11. Which plugins a run needs cannot be detected, and the follow-ups start as investigations (2026-11-30)
+
+**It cannot be detected soundly, and the design deliberately does not try.**
+- Jobs reach other jobs by string name: `rc.invoke("name")`, workflows, MCP and HTTP names. The set of jobs a run touches is unknown until it runs.
+- Plugins contribute to every run, not only to the jobs that declare them: DI providers, hooks, event subscribers, collectors, surfaces, domains, adapters, CLI flags, and the runtime store.
+- Several guarantees depend on every plugin being registered at boot:
+  - **ADR-018 (amended 2026-11-25).** `admit_contracts` admits each provider-backed parameter on every boot, cold and warm alike, so a missing provider is refused before the run on every surface.
+  - **ADR-016.** `remote_first()` refuses rather than degrades.
+  - **ADR-007.** Format providers load before the config chain is built.
+  - **ADR-027 and DP-3.** The runtime store is selected at boot.
+  - **The DI freeze**, and failures that are loud and early.
+  - **Complete listings:** help, `builtin info` and MCP `tools/list`.
+- Jobs are already lazy where that is safe. ADR-002 imports zero job modules on a warm boot, and by-name invocation materialises the job on first use.
+
+**What remains is a narrower hypothesis.** Some plugins may do expensive imports at registration that registration does not need; the suspected example is `boto3` in `functualize-secrets-aws`. The project's own plugin import budget (`performance.md`, under 50 ms) already asks for those imports to be deferred. Even this would move some failures, such as a missing SDK, from boot to first use, so it is not assumed safe.
+
+**Investigation first.** MCH-321 to MCH-324 are retitled as investigations. Each one must:
+1. prove or disprove the ask, with reproducible numbers on a reference host and in a CI-like environment;
+2. establish why the current design is the way it is, listing invariants, ADRs and the tests that pin each;
+3. land characterization tests that pass on unchanged `master`. They cover entry point × plugin set (none / core / all / broken / missing SDK) × cold, warm and static boot × direct, by-name, parallel and resumed runs × where each failure surfaces.
+
+They report options mapped to those invariants, and "no change" is an acceptable outcome. A code change is a separate follow-up that needs member approval.
+
+One coverage gap is already suspected. `tests/perf/test_startup_budget.py` gates `config_entry_points` at 50 ms on every PR, yet the research measured 385 ms with every first-party plugin installed. The budget test probably boots without the credentials plugins, so it would not see the cost. MCH-322 checks this first.
+
+
