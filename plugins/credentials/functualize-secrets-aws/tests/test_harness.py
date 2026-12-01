@@ -128,7 +128,7 @@ class TestTheIsolation:
 def test_every_door_runs_a_job(project: Project, door: str) -> None:
     """Each door reaches a job at all, before any vault is involved."""
     if door == "app":
-        result = project.run((sys.executable, "app_door.py", "run", "greet"))
+        result = project.run((sys.executable, ".door/app_door.py", "run", "greet"))
         expected = "status SUCCESS"
     elif door == "single-file":
         result = project.func("jobs.py", "greet")

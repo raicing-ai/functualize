@@ -14,8 +14,10 @@ Three doors (``contributor/architecture/surface-boundary.md``):
 ``func`` (single file)
     ``func jobs.py db`` run from the project root.
 ``FunctualizeApp``
-    a ``main.py`` building the app with ``remote_first()``, driven by
-    ``app_door.py``: ``vault_sync(app)`` then ``app.execute(RunRequest(...))``.
+    ``.door/main.py`` building the app with ``remote_first()``, driven by
+    ``.door/app_door.py``: ``vault_sync(app)`` then
+    ``app.execute(RunRequest(...))``. The door lives in a dot-directory so job
+    discovery never imports it.
 
 All three run as children so they share one isolation and one network guard;
 the App door is still the library's own entry point, not the CLI.
@@ -58,10 +60,15 @@ class Config(BaseModel):
     password: Secret[str]
 
 
-def db(log: Log, config: Config) -> None:
-    """Prove the value arrived without ever printing it."""
-    value = config.password.get_secret_value()
-    log("sha256:" + hashlib.sha256(value.encode()).hexdigest())
+def db(log: Log, config: Config) -> str:
+    """Prove the value arrived without ever printing it.
+
+    Logged for the ``func`` doors, returned for the App door, whose
+    ``execute()`` hands back the return value rather than printing logs.
+    """
+    marker = "sha256:" + hashlib.sha256(config.password.get_secret_value().encode()).hexdigest()
+    log(marker)
+    return marker
 
 
 def cache(log: Log, config: Config) -> None:
@@ -79,10 +86,12 @@ from pathlib import Path
 
 from functualize.app import FunctualizeApp, JobSources, remote_first
 
+# This file lives in `<project>/.door/`, outside the job scan, so discovery
+# never imports the door itself. The jobs are the project directory's.
 app = FunctualizeApp(
     "journey",
     config_sources=remote_first(),
-    job_sources=JobSources(directories=[str(Path(__file__).parent)], lazy=False),
+    job_sources=JobSources(directories=[str(Path(__file__).parent.parent)], lazy=False),
 )
 """
 
@@ -99,7 +108,7 @@ from functualize.types import RunRequest
 from main import app
 
 if sys.argv[1] == "sync":
-    report = vault_sync(app, cwd=Path(__file__).parent)
+    report = vault_sync(app, cwd=Path(__file__).parent.parent)
     for identity, provider in report.synced:
         print(f"synced {identity} from {provider}")
     for identity, reason in report.failed:
@@ -108,6 +117,7 @@ if sys.argv[1] == "sync":
 else:
     result = app.execute(RunRequest(job_name=sys.argv[2], surface="app.execute"))
     print(f"status {result.status.name}")
+    print(f"returned {result.return_value}")
     sys.exit(0 if result.status.name == "SUCCESS" else 1)
 '''
 
@@ -187,8 +197,10 @@ class Project:
         root.mkdir(parents=True)
         home.mkdir()
         (root / "jobs.py").write_text(_JOBS_PY)
-        (root / "main.py").write_text(_MAIN_PY)
-        (root / "app_door.py").write_text(_APP_DOOR_PY)
+        door = root / ".door"
+        door.mkdir()
+        (door / "main.py").write_text(_MAIN_PY)
+        (door / "app_door.py").write_text(_APP_DOOR_PY)
         guard = base / "netguard"
         guard.mkdir()
         (guard / "sitecustomize.py").write_text(_NETGUARD_PY)
@@ -276,7 +288,7 @@ class Project:
 
     def sync(self, door: str, **kw: object) -> Outcome:
         if door == "app":
-            return self.run((sys.executable, "app_door.py", "sync"), **kw)  # type: ignore[arg-type]
+            return self.run((sys.executable, ".door/app_door.py", "sync"), **kw)  # type: ignore[arg-type]
         return self.func("builtin", "vault", "sync", **kw)
 
     def job(self, door: str, **kw: object) -> Outcome:
@@ -285,7 +297,7 @@ class Project:
         if door == "single-file":
             return self.func("jobs.py", JOB, **kw)
         if door == "app":
-            return self.run((sys.executable, "app_door.py", "run", JOB), **kw)  # type: ignore[arg-type]
+            return self.run((sys.executable, ".door/app_door.py", "run", JOB), **kw)  # type: ignore[arg-type]
         raise ValueError(f"unknown door {door!r}")
 
 
