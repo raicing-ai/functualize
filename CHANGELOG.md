@@ -44,6 +44,45 @@ project, and through a `FunctualizeApp`, on cold and warm boots.
   `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
   documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
 
+### Fixed — `functualize-secrets-aws` ships its type information
+
+The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`
+marker that its `Typing :: Typed` classifier already promised. Type checkers
+used to skip the installed package (mypy: `import-untyped`) and treat
+`SecretsManagerProvider`, `ParameterStoreProvider` and the rest of its API as
+`Any`; they now check code against its annotations, so a project that imports
+it may see type errors that were hidden before.
+
+### Fixed — Bitwarden package typing marker
+
+The `functualize-secrets-bitwarden` wheel now includes `py.typed`, so type
+checkers can use its annotations after installation as its `Typing :: Typed`
+classifier promises.
+
+### Fixed — `functualize-tasks-local`'s example and Quick Start run again
+
+The plugin's `examples/todo_local` example and its README Quick Start imported
+`functualize_state`, the package ADR-022 retired, so the example failed at
+collection and the Quick Start raised `ModuleNotFoundError`. Both now use the
+app's own substrate: a small to-do script builds `LocalTaskProvider` over
+`FunctualizeApp(...).substrate`, runs one process per command, and the list
+persists between them in the `tasks` document (`.functualize/tasks.json` on
+the default filesystem substrate). The README prints that script unchanged, and
+the example's test fails if the two drift. The README no longer claims a
+dependency on `functualize-state` or a `tasks:` key prefix; the provider stores
+every task in one document.
+
+### Fixed — the Usage Modes guide documents the HTTP route the server serves
+
+`docs/guides/modes.md` told readers to `POST /jobs/deploy/run` with the job's
+parameters as the whole body; the HTTP adapter answers that with `404`. The
+guide now shows the route it serves, `POST /jobs/<name>/execute`, where
+`<name>` is the job's name as `GET /jobs` lists it (`deploy.run` for a grouped
+job), and the request envelope: the job's parameters under `arguments`, beside
+`group_option_values`, `scope_id` and `force`. It also says that the HTTP
+adapter is started from Python: installing `functualize-http` adds no
+`func serve` command. No code changed.
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs
