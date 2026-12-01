@@ -44,6 +44,20 @@ project, and through a `FunctualizeApp`, on cold and warm boots.
   `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
   documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
 
+### Changed — `functualize-secrets-aws` is Tier 1
+
+The AWS plugin is now held to the plugin test standard's first tier. Its
+tests and examples run in CI on Python 3.11, 3.12 and 3.13 against a local AWS
+emulator pinned by digest, with no real account and no skipped test.
+
+- **Examples.** `examples/vault_sync_journey` (sync a Secrets Manager secret
+  and a `SecureString` parameter, then run offline) and
+  `examples/check_references` (check a reference and its overrides before
+  syncing).
+- **A mistyped override is refused.** An unknown query key such as
+  `?porfile=` raises `UnknownOverrideError` naming the closest known key,
+  instead of being ignored.
+
 ### Fixed — `functualize-secrets-aws` ships its type information
 
 The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`

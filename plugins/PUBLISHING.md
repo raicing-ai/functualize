@@ -212,7 +212,7 @@ is a separate question, answered by `release.yml` and set out in
 | functualize-substrate-sqlite | 1 — Ready | 0 | SQLite state backend |
 | functualize-tasks-local | 1 — Ready | 1 | Local state-backed task queue |
 | functualize-ai-pydantic | 1 — Ready | 1 | PydanticAI provider bridge |
-| functualize-secrets-aws | 2 — Bundled | 0 | AWS Secrets Manager and SSM Parameter Store credential providers. Included in the PyPI upload; opt-in outside `[all]` |
+| functualize-secrets-aws | 1 — Ready | 0 | AWS Secrets Manager (`aws-sm`) and SSM Parameter Store (`aws-ssm`) credential providers. Included in the PyPI upload; opt-in outside `[all]` and the standalone binary. Waivers: CI runs against a pinned local AWS emulator plus one operator-only run against a real account; macOS and Windows are not tested; no post-publish smoke yet |
 | functualize-secrets-bitwarden | 2 — Bundled | 0 | Bitwarden Secrets Manager credential provider. Included in the PyPI upload; opt-in outside `[all]` (see `pyproject.toml`) |
 | functualize-decision-jev | 3 — Experimental | 0 | Jev decision-provider adapter; its own README declares it Tier 3. Built **and** uploaded, at `version = "0.1.0"` while its siblings are at `0.4.0` |
 | functualize-fullscreen-tui | 3 — Experimental | — | **Not a package.** No `pyproject.toml`, so it is not a uv workspace member and is never built or published. Source and tests only |
@@ -222,9 +222,11 @@ The Level column is the plugin-to-plugin level from
 
 All ten Tier 1 entries were verified against the Tier 1 checklist: each has a
 `py.typed` marker, a README of 59–114 lines, and an `examples/` directory.
-`functualize-secrets-aws` has tests and a README but no `py.typed` marker and no
-`examples/` directory; `functualize-secrets-bitwarden` has tests, a README and a
-`py.typed` marker but no `examples/` directory. Both sit at Tier 2.
+`functualize-secrets-aws` meets Tier 1 by the plugin test standard: its tests and
+examples run in the `plugin-credentials` CI row against a pinned local AWS
+emulator, a scenario manifest covers every published command, and its wheel
+carries the `py.typed` marker. `functualize-secrets-bitwarden` has tests, a README
+and a `py.typed` marker but no `examples/` directory, and sits at Tier 2.
 `functualize-decision-jev` has a `py.typed` marker but no `examples/` directory and
 no tests under its own plugin directory (its tests live in `tests/plugins/`).
 

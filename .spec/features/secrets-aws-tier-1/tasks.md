@@ -305,11 +305,23 @@ and confirm deletion. Nothing account-specific is written to a file.
 
 ### Wave 12: close-out
 
-- [ ] **13.1 Tier 1 row and the release-operator handoff.** [F] `plugins/PUBLISHING.md` (this plugin's row and sentence).
+- [x] **13.1 Tier 1 row and the release-operator handoff.** [F] `plugins/PUBLISHING.md` (this plugin's row and sentence).
 Row says Tier 1 only once AC-1 to AC-9 are green. Write the PR body's
 release-operator section with the exact floor line (spec AC-10); the plugin's
 `pyproject.toml` core range is **not** changed on this branch (D3c).
 Gate: `uv lock --check` passes at the head.
+  - Checklist walked (each command run at this head): `py.typed` 0 bytes;
+    README 184 lines, Published status, every template section, `pip install`
+    name matches; 17 test files; boto3 the only non-core dependency;
+    classifiers 3/3.11/3.12/3.13 and `Typing :: Typed`; SPDX `Apache-2.0` and
+    `grep -c 'License ::'` = 0; `examples/` with a README and two runnable
+    examples; build, isolated install and entry points by the CI wheel check.
+  - Row now `1 — Ready` with its waivers; only the aws clause of the shared
+    sentence changed. CHANGELOG `[Unreleased]` gains "`functualize-secrets-aws`
+    is Tier 1". Plugin `pyproject.toml` still `functualize>=0.1.0,<1.0.0`.
+  - Gates: `uv lock --check` passes; `tests/cli/test_plugin_catalog.py`,
+    `tests/vault_remote/test_handoff.py`, `tests/spec/test_message_hygiene_check.py`:
+    168 passed.
 
 ---
 
