@@ -248,13 +248,17 @@ locked keyring, keyring extra absent: refusal and no AWS contact.
 was called and `unlock` was not); keyring locked / absent / library not
 installed each refuse sync with zero connections and no unlock request.
 
-- [ ] **10.2 The CI row.** [F] `.github/workflows/ci.yml` (one `plugin:` entry, one `include:` row).
+- [x] **10.2 The CI row.** [F] `.github/workflows/ci.yml` (one `plugin:` entry, one `include:` row).
 Gate: spec AC-9 on the pushed PR.
-**Implemented, gate pending:** the job is created here with only this plugin's
-row (the agreed shape: whichever PR lands first creates it); `actionlint`
-clean; inserted before `plugin-mcp`, away from where the open jev PR adds its
-job. Not `[x]` until the PR's run shows the three rows green with the emulator
-tests executed.
+The job is created here with only this plugin's row (the agreed shape: whichever
+PR lands first creates it); `actionlint` clean; inserted before `plugin-mcp`.
+**Gate met on head beb6bb0f:** all three rows green with
+`FUNCTUALIZE_REQUIRE_EMULATOR=1` and the emulator up: 240 tests and 4 examples
+passed with nothing skipped, mypy clean, every wheel check passed, on 3.11,
+3.12 and 3.13. The first run's 3.11 row was red: the test-only entry-point
+wrapper mishandled 3.11's no-argument `entry_points()` mapping and crashed the
+load-order journey. Fixed in the harness, with the uninstall check tightened so
+a crash in that wrapper cannot count as a sabotaged failure.
 
 ### Wave 10: verify
 
