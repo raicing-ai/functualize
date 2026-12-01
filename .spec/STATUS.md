@@ -228,6 +228,36 @@ as unmarked; that shared statement is corrected once both fixes are published.
 The feature artifacts remain recoverable from the cleanup head's parent with
 `git fetch origin refs/pull/148/head && git show FETCH_HEAD^:.spec/features/secrets-aws-py-typed/spec.md`.
 
+The `functualize-secrets-bitwarden` package declared `Typing :: Typed` while its
+eleven-file wheel omitted `functualize_secrets_bitwarden/py.typed`, so a
+consumer's mypy reported `[import-untyped]` and typed the API as `Any`. The
+0-byte marker now lives inside the package at
+`plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/py.typed`,
+where every other plugin and core keep theirs, and there is none at the plugin
+root. The package's `pyproject.toml` wheel target is
+`packages = ["src/functualize_secrets_bitwarden"]` with no
+`[tool.hatch.build.targets.wheel.force-include]` table: an earlier placement
+mapped a root-level marker through one, the only `force-include` in any
+`plugins/*/*/pyproject.toml`, and ADR-009 sanctions that escape hatch only where
+a second consumer needs the canonical file at the repository root. No public
+API changes; no module, symbol, signature, entry point or dependency moved. The
+distribution layout is the whole surface, and all three forms carry the marker
+at the same package path: the 12-file wheel lists
+`functualize_secrets_bitwarden/py.typed` at 0 bytes in `RECORD`
+(byte-identical to the `force-include` build), the sdist lists
+`functualize_secrets_bitwarden-0.4.0/src/functualize_secrets_bitwarden/py.typed`
+and nothing at its root, and the editable install from `uv sync --all-packages`
+resolves to a package directory that contains the marker. `plugins/PUBLISHING.md`'s
+`test -f plugins/<name>/src/<package_name>/py.typed` check passes for it. With
+the wheel installed, mypy reveals
+`def () -> functualize_secrets_bitwarden.PasswordManagerProvider`; projects
+importing the package may see type errors previously hidden by `Any`, as the
+`[Unreleased]` changelog entry states. `plugins/PUBLISHING.md` keeps the plugin
+at Tier 2 because it has no `examples/` directory, no longer because of a
+missing marker. No test yet pins the marker in the built wheel. The feature
+artifacts remain recoverable from the cleanup head's parent with
+`git fetch origin refs/pull/149/head && git show FETCH_HEAD^:.spec/features/secrets-bitwarden-py-typed/spec.md`.
+
 ## Next Cut — 0.1.1
 
 A patch cut. Scope is one correctness bug found while reviewing an examples
@@ -4939,3 +4969,48 @@ mypy, and all seven import contracts; the dead-code delta reported no new
 findings.
 
 Checked invocation and captured child output are recorded in [ADR-036](../contributor/adr/036-checked-invocation-and-capture.md).
+
+## tasks-local-substrate-example — completed on the PR branch 2026-11-28
+
+The `functualize-tasks-local` to-do example and README Quick Start now build
+`LocalTaskProvider(lambda: app.substrate)`. The example runs one command per
+process and keeps the list in one `tasks` document; on the default filesystem
+substrate, that is `.functualize/tasks.json`. Its tests exercise persistence
+across processes, read the document back through a fresh `FunctualizeApp`, and
+pin the README's Python block to the runnable example.
+
+This demonstrates [ADR-022](../contributor/adr/022-storage-is-a-substrate-not-a-key-value-domain.md):
+storage is selected once for the app, and the task provider uses that selected
+substrate rather than installing a separate state backend. The retired
+`functualize_state` package no longer exists. No import of it remains in this
+plugin; repository-wide mentions include historical prose, the distinct
+`functualize_state_memory` example, and scaffold fixtures.
+
+The feature's contract clauses, kept here in full because the feature tree is
+cleared:
+
+**No public API added, removed or changed.** The example consumes existing
+public surface only:
+
+| Symbol | From | Used as |
+|---|---|---|
+| `FunctualizeApp(name)` | `functualize.app` | boots the app in the current directory |
+| `FunctualizeApp.substrate` | `functualize.app` | the storage boot selected |
+| `LocalTaskProvider(substrate_source, key="tasks")` | `functualize_tasks_local` | the provider `LocalTasksPlugin` registers |
+| `TaskStatus` | `functualize_tasks` | status filter and update |
+
+**Example command line.** `python todo_local.py add TITLE` adds a pending
+task and prints the list; `python todo_local.py done TITLE-PART` marks pending
+tasks whose title contains it done, and prints the list; `python todo_local.py
+list` prints the list (also the default). Each printed line is
+`[<status>] <title>`, in insertion order. Any other command prints a usage
+line to stderr and exits 2.
+
+**Storage shape.** One substrate key, `tasks`, holding
+`{"tasks": {<id>: {<fields>}}}`. In a project with `.functualize/`, the
+default substrate writes `.functualize/tasks.json` (and its
+`.functualize/tasks.json.lock`).
+
+Full feature record (spec, contracts, plan, tasks) archived in Confluence
+before this clearing:
+https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/30310516 (PR #147).
