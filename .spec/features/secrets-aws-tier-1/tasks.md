@@ -101,7 +101,7 @@ its class, checks bases, and checks each message holds no value or credential.
 removed; widened [F]: `tests/test_refusals_e2e.py`). **Not wired yet:**
 `translate()` has no production caller until 5.1 wraps `fetch` in it.
 
-- [ ] **4.2 Reword the provider protocol's docstring (D8).**
+- [x] **4.2 Reword the provider protocol's docstring (D8).**
 [F] `src/functualize/_config/protocols.py`, `src/functualize/_config/vault_keys.py`, `contributor/adr/016-remote-source-activation.md`.
 Hit set at authoring: `rg -n "environment variables only|12-Factor App principles" --glob '!graphify-out/**' --glob '!.spec/**' .`
 → 5 lines in 4 files: these 3 plus the plugin's own `__init__.py:18`, which 5.1
@@ -109,6 +109,13 @@ rewrites. Docstrings and one ADR amendment note only; no code line changes.
 Gate: the same `rg` returns nothing outside the ADR's quoted decision text; the
 protocols diff contains docstring lines only; `uv run mypy src/` and
 `uv run lint-imports` pass; `uv run pytest tests/config -q` passes.
+**Done:** an AST comparison with docstrings blanked shows both Python files
+unchanged as code; `mypy src/` clean (422 files); `lint-imports` 7 kept;
+`tests/config` 1019 passed, 119 skipped. The `rg` leaves the ADR's quoted
+decision text (with the new note beside it) and the plugin's `__init__.py:18`,
+which 5.1 rewrites.
+
+**Wave 3 complete.**
 
 ### Wave 4: source, part 2
 
