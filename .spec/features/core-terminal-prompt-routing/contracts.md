@@ -45,6 +45,7 @@ The **value** returned per intent is `spec.md` B4; the **source** per event is B
 | `FunctualizeApp.push_surface(s)` / `pop_surface(s)` | Unchanged signatures. A pushed collector answers only for the window it was pushed for; the innermost window wins (`spec.md` B1.1) |
 | `app.extensions.register_surface(s)` | Unchanged signature. A registered **Surface** still receives events. A registered **collector**'s place in the routing order follows the answer to Q1 |
 | `functualize.plugins` entry point named `inline` | **Removed** with the distribution. Nothing in the workspace declares it (`spec.md` B9) |
+| A stale `functualize-inline` (≤ `0.4.0`) installed beside the new core | Its `functualize.plugins` entry point is **skipped** by the loader, with one log line: *"functualize-inline is retired; its prompts are built into functualize[cli]. Run `pip uninstall functualize-inline`."* (`spec.md` B10 step 4) |
 | `functualize.ui` public exports | Today `MODAL_CSS`, `Display`, `FuncEvent`, `PromptModal`, `StdoutSurface`, `TextualApp`, `stdout_live_session` — all kept. The shared per-intent presentations and the direct-CLI/panel collectors are **internal** by default (*provisional* names). If Plan finds one must be public, that is a new public API surface: an ADR (`AGENTS.md` mandatory reading) and an `examples/` caller (`contributor/guides/adding-public-api.md` step 8) |
 | Kernel imports | `functualize.app`, `functualize.job` and every `_`-prefixed kernel layer still import no Textual (`tests/test_typer_isolation.py`; shape:L155, L192) |
 
@@ -95,6 +96,7 @@ interactive terminal). Secrets never appear in it.
 | `func builtin plugins` catalog | row `inline` / `functualize-inline`, `recommended = true` | row removed |
 | `func scaffold full-interactivity` | depends on `functualize-inline>=0.1.0`, entry point `inline = "functualize_inline.plugin:InlinePlugin"` | neither; prompts come from `functualize[cli]` |
 | Tested Textual versions | — | the `[cli]` floor (`8.0`) and the latest release (K-T6) |
+| `functualize-inline` on PyPI | `0.1.0`–`0.4.0`, active plugin | One final tombstone version, published once by the next core release: `Development Status :: 7 - Inactive`, depends on `functualize[cli]>=<that release>`, no code, no entry point, README pointing at `functualize[cli]`. The project is then archived; later releases do not build it (`spec.md` B10) |
 
 ### C8 — Observable test artefacts
 
