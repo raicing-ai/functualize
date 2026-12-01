@@ -190,7 +190,8 @@ failed entry, and this feature does not change that. So the plugin raises one
 distinctly named exception per failure, the name alone says what went wrong, and
 the README's failure table maps each name to its cause and remedy. For every row
 below, `vault sync` prints that class name for the failed entry, exits
-`ExitCode.REFUSED`, shows no traceback, and still syncs the other entries:
+`ExitCode.REFUSED`, raises no traceback of its own (records botocore itself
+logs pass through unchanged, D9), and still syncs the other entries:
 
 | Failure | Class the user sees | Status |
 |---|---|---|
@@ -216,8 +217,12 @@ rule is not.
 secret value and every credential (access key, secret key, session token,
 assumed-role credentials) are absent from stdout, stderr, log records,
 `vault status`, `vault list`, `vault inspect`, `--json` output, exception text
-and `repr`. Assertions check for the known sentinel values, not for the absence
-of one guessed wrong string (pitfall #15).
+and `repr`, at the default log level and at `INFO`. Assertions check for the
+known sentinel values, not for the absence of one guessed wrong string
+(pitfall #15). **At `--log-level DEBUG`, botocore's own wire logging (request
+headers, response bodies) passes through unchanged and does carry the value and
+the access key id** (member decision D9); the README says so where it documents
+debugging, and nothing in this plugin writes a value to a log.
 
 **B10: installed but unconfigured is inert and cheap (L2, N1).** With the plugin
 installed and no `[[vault_secret]]` naming it, every `func` command behaves as
@@ -339,6 +344,14 @@ in pairs.
   the module docstring is reworded, and the ADR gains an amendment note rather
   than an edit to its decision text. Prior art: the bitwarden plugin's `bwpm`
   provider already returns `True` from `is_ready()` for the same reason.
+- **D9 (wave-2 checkpoint).** What reaches the user through a library's own
+  logging is the library's documented behaviour, and each plugin decides what
+  it sanitizes. This plugin does not filter, re-level or silence botocore's
+  loggers: its INFO lines, its warning and traceback on a failed SSO refresh,
+  and its DEBUG wire log (which prints secret values and the access key id) pass
+  through `func`'s root logger as they are (research R11). The plugin's own
+  messages and refusals still carry no value or credential, and the README
+  warns about `--log-level DEBUG`.
 - **D3c (replaces the earlier b′ placement, found at plan review).** The floor
   line rides the release PR with the version bump, not this branch, because
   `uv lock` cannot resolve it while workspace core is `0.4.0` and the PR's CI
@@ -388,7 +401,7 @@ Each criterion is a command at the implementation head, from a clean clone after
 - **AC-6 (B13).** `uv run pytest plugins/credentials/functualize-secrets-aws/examples -v` exits 0 against the emulator. With the plugin's entry points removed from installed metadata, every example test fails (sabotage per example, evidence in the PR).
 - **AC-7 (B13).** The scenario manifest's `ci` scenarios pass from a clean clone; every README and example Python block parses; `rg -n '^(password|replica|api_url|token) *= *"aws-' plugins/credentials/functualize-secrets-aws` returns nothing; each of the 15 public names (8 kept, 7 from B8) and the providers' `clear_credential_cache()` method has a caller under `examples/`.
 - **AC-7a (B3, D4b).** `uv run python -c "import functualize_secrets_aws as m; print(hasattr(m, 'clear_credential_cache'), m.SecretsManagerProvider().clear_credential_cache() is None)"` prints `False True`; an AST scan of the package finds no module-level assignment of a mutable container or lock; a test assumes one role under two provider objects and shows that clearing one leaves the other's cached assumption in place.
-- **AC-7b (B8).** For each B8 row, a test drives `vault sync` through `func` and asserts the output line `<provider>: <ClassName> during fetch` with that row's class name, exit `ExitCode.REFUSED`, no traceback, and the other entries synced. The README's failure table lists exactly the B8 classes (asserted by a test that compares the table with the package's exception classes).
+- **AC-7b (B8).** For each B8 row, a test drives `vault sync` through `func` and asserts the output line `<provider>: <ClassName> during fetch` with that row's class name, exit `ExitCode.REFUSED`, no traceback raised by the plugin (botocore's own logged records excepted, D9), and the other entries synced. The README's failure table lists exactly the B8 classes (asserted by a test that compares the table with the package's exception classes).
 - **AC-8 (B13).** The Tier 1 checklist in `plugins/PUBLISHING.md` is walked row by row in the PR, each with its command. The plugin's row there says Tier 1 only after AC-1 to AC-7 are green, and the stale "no `py.typed` … no `examples/`" sentence about this plugin is corrected. `CHANGELOG.md` `[Unreleased]` has this plugin's entry.
 - **AC-9 (B14).** On the PR, the `plugin-credentials` job's `functualize-secrets-aws` rows (3.11, 3.12, 3.13) run AC-1, AC-3 and AC-6 green, with the emulator test executed, not skipped. The job carries a `TRANSITIONAL` marker.
 - **AC-10 (B15).** At the head, the plugin's `pyproject.toml` still declares `functualize>=0.1.0,<1.0.0` and `uv lock --check` passes. The PR body carries a section for the release operator with the exact one-line change (`"functualize>=0.5.0,<0.6.0"` in `plugins/credentials/functualize-secrets-aws/pyproject.toml`) to make in the release PR beside the version bump. The completion summary repeats it.

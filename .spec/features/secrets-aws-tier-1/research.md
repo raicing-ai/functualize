@@ -193,4 +193,8 @@ on the root logger (`src/functualize/_cli/main.py:277`, `:2210`; default
 Pinned by `tests/test_debug_logging.py` (DEBUG case strict xfail; INFO and the
 run case pass). This is a B9/K-C5 violation reachable by a documented flag. The
 cause is core's root logging setup; the exposure is this plugin's library.
-Which side fixes it is the member's decision (checkpoint question).
+**Decided (D9, member, at the checkpoint): not fixed.** Library logging is the
+library's documented behaviour and each plugin decides what it sanitizes; this
+one passes botocore's records through and documents the DEBUG exposure in the
+README. The DEBUG case left `tests/test_debug_logging.py`; INFO and the run
+case stay as plain tests.

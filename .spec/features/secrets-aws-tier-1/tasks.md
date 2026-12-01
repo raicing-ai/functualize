@@ -151,6 +151,8 @@ sync names the failure.
 ### Wave 6: documentation and examples
 
 - [ ] **7.1 README on the Tier 1 template.** [F] `README.md`, `tests/test_readme.py` (new).
+Includes a debugging note (D9): `--log-level DEBUG` passes botocore's wire
+log through, and that log prints secret values and the access key id.
 Gate: spec AC-7's inline-form search returns nothing (P10 at authoring: 4 lines,
 8-11); Python blocks parse; failure table == `_errors.py` classes.
 

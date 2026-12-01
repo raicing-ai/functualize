@@ -16,6 +16,10 @@ Measured before the fix, through ``func builtin vault sync`` (floci 2.5.0):
 
 Every case runs with the network guard on: none of them may need the network
 to reach its verdict (the SSO cases), or may need more than the emulator.
+
+botocore's own warning and traceback on a failed SSO refresh are its logging,
+passed through by decision (spec D9), so these tests assert the class name and
+the absence of the token, not the absence of a traceback.
 """
 
 from __future__ import annotations
@@ -122,7 +126,6 @@ def test_an_expired_ambient_sso_login_is_named_without_a_traceback(
 
     assert result.returncode != 0
     assert "aws-sm: SsoSessionExpiredError during fetch" in result.output
-    assert "Traceback" not in result.output
     assert result.connections == ()
     assert leaks({"sync": result.output}, {"sso token": _SSO_TOKEN}) == []
 
@@ -140,7 +143,6 @@ def test_an_expired_sso_login_named_per_value_is_not_called_absent(
     assert result.returncode != 0
     assert "aws-sm: SsoSessionExpiredError during fetch" in result.output
     assert "not present" not in result.output
-    assert "Traceback" not in result.output
     assert result.connections == ()
 
 
