@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import re
 import subprocess
 import time
@@ -135,10 +136,14 @@ def hermetic() -> DecisionProvider:
     """The hermetic comparator: the Jev decision plugin, constructed lazily."""
     from functualize_decision_jev._provider import JevConfig, JevDecisionProvider
 
+    # The hermetic evaluation measures opencode's host with the key exported
+    # under opencode's own name (contributor/reference/hermetic-evaluation.md), so it
+    # pins both rather than taking the plugin's defaults.
     return JevDecisionProvider(
         JevConfig(
             model="jev-1.13-free", endpoint="https://opencode.ai/zen/v1/systemone"
-        )
+        ),
+        credential=lambda: os.environ.get("OPENCODE_API_KEY"),
     )
 
 
