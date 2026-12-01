@@ -1554,7 +1554,7 @@ control return.
 
 **Contributor-facing; no runtime behaviour changes.** `contributor/reference/substrate-capability-matrix.md`
 records what seven candidate storage backends actually do, asked by running
-operations against them rather than by reading their documentation (FUN-25).
+operations against them rather than by reading their documentation (substrate-capability-probe).
 Ten fields, eight columns, 80 cells — 76 measured and 4 explicitly not, every
 one of the latter with its reason.
 
@@ -1592,7 +1592,7 @@ which is why S3's answer was never accepted for it.
 ### Changed — a storage plugin offers its backend, and boot asks for it
 
 The engine is now built **with** its storage, at one point in boot, after
-configuration has resolved (FUN-17). That settled which backend a project uses
+configuration has resolved (runtime-persistence-ports). That settled which backend a project uses
 once rather than on first use — and it left a storage plugin that reads its own
 configuration nowhere to stand: registration runs before configuration resolves,
 and `APP_READY` runs after the choice has been made.
@@ -1623,7 +1623,7 @@ on whatever boot had picked. It now honours `db_path` again.
 ### Fixed — a superseded runner could overwrite live job state, and three more persistence defects beside it
 
 **Breaking, pre-release.** Four defects in the document stores, repaired before
-anything migrates them (`FUN-24`). A runner whose claim had been superseded was
+anything migrates them (`runtime-persistence-defects`). A runner whose claim had been superseded was
 correctly refused on its *record* write and then wrote the job's state anyway;
 two runners claiming the same scope at the same instant could both be told they
 won; a storage plugin that failed to install left the engine running on the
@@ -1677,7 +1677,7 @@ plugin was installed.
 
 **Deliberately not here:** cross-document atomicity — one commit point across
 `scopes.json` and `scope-state/<id>`, and the fence at a single place rather
-than one per document. That is `FUN-17`'s `RuntimeTransaction`. This change
+than one per document. That is `runtime-persistence-ports`'s `RuntimeTransaction`. This change
 makes each document safe on its own and leaves the two-document transaction to
 that wave.
 

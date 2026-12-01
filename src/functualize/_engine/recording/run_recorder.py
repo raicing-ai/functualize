@@ -1,6 +1,6 @@
 """The run recorder — lifecycle moments as run commands.
 
-FUN-17/T9. ``JobExecutionEngine`` owns the twenty-step lifecycle; this module
+runtime-persistence-ports/T9. ``JobExecutionEngine`` owns the twenty-step lifecycle; this module
 is where two of its moments become persistence commands. Thin by contract
 (the rule this layer was written under: turning a lifecycle moment into a
 command is *"thin; no decisions of its own"*): every method takes the facts a

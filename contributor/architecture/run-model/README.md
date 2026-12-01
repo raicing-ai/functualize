@@ -15,7 +15,7 @@ This document set merges two bodies of work that were queued separately and are 
   (empirical: 17 surfaces, 13 divergences, 14 leakage rows),
   `contributor/architecture/audit-engine-encapsulation.md` (design: 4 causes, 15 smells,
   a 9-step roadmap), and `contributor/adr/020-engine-entrypoint-encapsulation.md` (proposed).
-- **The pi-workflows parity roadmap** — `~/code/raicing-ai/pi-workflow-parity/`, whose
+- **The pi-workflows parity roadmap** — the maintainer's pi-workflow-parity notes (not in this repository), whose
   Tier 0 and Tier 1 shipped as 0.3.0 and whose Tier 2 (items 7, 8, 9) does not exist.
 
 **Supersedes** neither: both remain the evidence base and are cited throughout. What is new

@@ -82,7 +82,7 @@ INPUT_READER_MEMBERS = {
     "decision",
     # The walk's own gate, newest request first (workflow-persistence-atomic).
     "for_gate",
-    # TRANSITIONAL(FUN-21): the legacy bare-payload answer, ruling R-1.
+    # TRANSITIONAL(durable-interaction): the legacy bare-payload answer, ruling R-1.
     "deposited_answer",
 }
 

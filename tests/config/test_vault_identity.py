@@ -129,7 +129,7 @@ def test_v1_store_refuses_without_changing_bytes(
 
 
 class TestBaseIsTheSharedSlot:
-    """SD/12779576: the environment name ``base`` addresses shared entries.
+    """Vault identity design: the environment name ``base`` addresses shared entries.
 
     Measured before the fix: a direct ``put`` under ``FUNCTUALIZE_ENV=base``
     stored ``["group","deploy","token","base"]`` — a fourth environment that a

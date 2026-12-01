@@ -264,7 +264,7 @@ def deposit_gate_input(
         now=datetime.now(UTC),
     )
     try:
-        # TRANSITIONAL(FUN-21): this candidate still lands in the scope document.
+        # TRANSITIONAL(durable-interaction): this candidate still lands in the scope document.
         gate_requests.append_candidate(store, scope_id, gate, candidate)
     except InputRequestNotOpenError:
         return {

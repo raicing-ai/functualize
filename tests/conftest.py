@@ -400,7 +400,7 @@ def _isolate_state_root(
         # side effect of being asked, which turned every boot that merely
         # *asked* where state lives (boot_standard's step 0.5) into one that
         # created `.functualize/` — and a real walk elsewhere then saw project
-        # mode where the test built a standalone one (FUN-17/T12, TD-1 D4).
+        # mode where the test built a standalone one (runtime-persistence-ports/T12, TD-1 D4).
         # Every writer creates its own parents, so nothing needs it made here.
         found = real_find(start)
         if found is not None and found.resolve().is_relative_to(sandbox_root):

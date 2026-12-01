@@ -328,7 +328,7 @@ class FunctualizeApp:
     # They are declared for the port, not as a facade: delivery code should
     # reach the job facade above. `_app/boot.build_engine(host, *,
     # runtime_store, substrate)` is the caller of record — it passes the
-    # store and the substrate boot step 6.5 selected (FUN-17/T11) — and
+    # store and the substrate boot step 6.5 selected (runtime-persistence-ports/T11) — and
     # `tests/engine/test_engine_is_sealed.py` is what holds the two ends
     # together.
 
@@ -376,7 +376,7 @@ class FunctualizeApp:
         Never ``None`` on a booted app: boot step 6.5 resolved the answer (the
         override a plugin installed, otherwise the filesystem default) and built
         the engine with it, so there is exactly one decision and this reads it
-        (FUN-17/T11, T12). That is the whole reason this name moved — it used to
+        (runtime-persistence-ports/T11, T12). That is the whole reason this name moved — it used to
         mean the *install slot*, which is ``None`` in the ordinary case, and ten
         call sites wanting the storage in effect had to say
         ``app.execution_engine.substrate`` to get it. Two meanings under one
@@ -394,7 +394,7 @@ class FunctualizeApp:
         The :class:`~functualize._types.protocols.EngineHost` member **boot**
         reads (`store-substrate`/T5, renamed by `plugin-host-protocol`/T3): step
         6.5 takes this or the filesystem default and hands the result to the
-        engine. Until FUN-17/T12 the *engine* read it, lazily on first use,
+        engine. Until runtime-persistence-ports/T12 the *engine* read it, lazily on first use,
         which made an ordinary read of :attr:`substrate` decide where documents
         live and made the winner depend on hook order.
 
@@ -408,7 +408,7 @@ class FunctualizeApp:
 
         A method rather than a setter because installing is an *event* with an
         ordering rule, not an assignment: once step 6.5 has selected the store
-        the engine was built with (FUN-17/T12), a second substrate would leave
+        the engine was built with (runtime-persistence-ports/T12), a second substrate would leave
         some of a run's documents in one backend and some in the other. The
         guard that refuses it lives in ``_app/impl.py`` — real logic, and this
         class has a line budget.
@@ -421,7 +421,7 @@ class FunctualizeApp:
         """Offer a backend boot asks for at step 6.5, once config has resolved.
 
         The door for a storage plugin whose choice reads its own configuration
-        (FUN-17/T12): registration on the standard path runs before config
+        (runtime-persistence-ports/T12): registration on the standard path runs before config
         resolves, so :meth:`install_substrate` there reads nothing. Recorded
         here, invoked by ``_app/boot._select_runtime_store``, refused once that
         step has run — the same window and the same guard as an install.

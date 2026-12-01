@@ -1,4 +1,4 @@
-"""Cloudflare D1, over its REST API and nothing else (FUN-25 4.1 / T8).
+"""Cloudflare D1, over its REST API and nothing else (substrate-capability-probe 4.1 / T8).
 
 D1 is the backend the research rates best of the six
 (`durability-outsourcing/09-verdict.md`), and the two things it is rated on are
@@ -392,7 +392,7 @@ def d1_column() -> Reading:
             _unasked(
                 "fencing",
                 "no lock primitive was exercised — D1 offers none, and a "
-                "compare-and-swap built from `WHERE revision = ?` is FUN-17's "
+                "compare-and-swap built from `WHERE revision = ?` is runtime-persistence-ports's "
                 "design decision rather than a property of the service",
             ),
             _unasked(

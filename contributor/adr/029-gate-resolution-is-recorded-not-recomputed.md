@@ -42,7 +42,7 @@ running strategies or validating an old answer again.
 The engine and recorder choose these transitions; the runtime input port and
 its backend commit them. This is ADR-025's engine/storage boundary applied to
 gate decisions. The current document backend stores requests and candidates
-inside `scopes.json` as `TRANSITIONAL(FUN-21)`. Independently durable request,
+inside `scopes.json` as `TRANSITIONAL(durable-interaction)`. Independently durable request,
 candidate, evaluation, and interaction evidence storage remains pending.
 
 ## Consequences

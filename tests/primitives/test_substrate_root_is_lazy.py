@@ -1,6 +1,6 @@
 """`substrate_for_project` asks the filesystem nothing until a document is read.
 
-FUN-17/T12, decided in TD-1 (D4). Boot step 6.5 builds the project's substrate
+runtime-persistence-ports/T12, decided in TD-1 (D4). Boot step 6.5 builds the project's substrate
 on both boot paths, and `boot_static` promises zero filesystem IO. The upward
 walk for `.functualize/` cannot be avoided — the mode *is* whether that
 directory exists — so `JsonFileSubstrate.for_project` defers it to the first

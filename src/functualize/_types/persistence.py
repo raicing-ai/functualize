@@ -1,6 +1,6 @@
 """The persistence vocabulary — capability, commands, outcomes, views, ports.
 
-FUN-17 (waves 0–2). One module, read as a unit: ``_types/commands.py`` is
+runtime-persistence-ports (waves 0–2). One module, read as a unit: ``_types/commands.py`` is
 already taken by the shell's runtime command tree, and putting ``ClaimWorkflow``
 beside ``CommandNode`` would collide two unrelated meanings of "command" in one
 module name, so the whole persistence contract lives here.
@@ -1036,7 +1036,7 @@ class InputReader(Protocol):
     def for_gate(self, scope_id: str, gate_name: str) -> InputRequest | None:
         """The newest request on this scope's gate, whatever its status."""
 
-    # TRANSITIONAL(FUN-21): removed when FUN-21 retires the legacy deposit
+    # TRANSITIONAL(durable-interaction): removed when durable-interaction retires the legacy deposit
     # path — ruling R-1 (the feature's contracts, §1.4).
     def deposited_answer(self, scope_id: str, gate_name: str) -> Any | None:
         """The answer this store holds on the gate that no candidate records.

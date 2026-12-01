@@ -196,7 +196,7 @@ class _Address:
     """Where an identity sits in *this* project, for matching and display.
 
     ``group``/``job`` come from the job's own descriptor — a registered job
-    name is never split apart (SD/12779576).
+    name is never split apart (the vault identity design).
     """
 
     scope: str

@@ -1714,7 +1714,7 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
 def install_substrate(app: Any, substrate: Any) -> None:
     """Set the app's substrate, refusing once the engine already has one.
 
-    `store-substrate`/T5, re-aimed by FUN-17/T12. The window is **before boot
+    `store-substrate`/T5, re-aimed by runtime-persistence-ports/T12. The window is **before boot
     step 6.5 selects a store**: that step reads this slot once and the engine
     is built with what it read, so a plugin whose install lands earlier is
     honoured and one that lands later is refused. This docstring used to say
@@ -1733,7 +1733,7 @@ def install_substrate(app: Any, substrate: Any) -> None:
     is early enough. On the *standard* path it is also before configuration is
     resolved, so a plugin that reads its own config there reads nothing — such
     a plugin uses :func:`offer_substrate` instead, which boot invokes inside
-    step 6.5 (FUN-17/T12, decided in TD-1). An install is recorded as a storage
+    step 6.5 (runtime-persistence-ports/T12, decided in TD-1). An install is recorded as a storage
     *claim* beside the offers, so step 6.5 sees both kinds together and refuses
     more than one.
 
@@ -1764,7 +1764,7 @@ def install_substrate(app: Any, substrate: Any) -> None:
 def offer_substrate(app: Any, offer: Any) -> None:
     """Record a deferred storage choice for boot step 6.5 to ask for.
 
-    FUN-17/T12. The offer is not called here: ``_app/boot._select_runtime_store``
+    runtime-persistence-ports/T12. The offer is not called here: ``_app/boot._select_runtime_store``
     calls it, after configuration has resolved and before the store is chosen,
     and uses what it returns. Only the recording lives here, with the same
     window as :func:`install_substrate` and for the same reason — once the

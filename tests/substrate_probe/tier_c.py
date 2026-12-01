@@ -1,4 +1,4 @@
-"""Tier C — Turso/libSQL and Supabase Postgres (FUN-25 5.1 / T11, T15, T16).
+"""Tier C — Turso/libSQL and Supabase Postgres (substrate-capability-probe 5.1 / T11, T15, T16).
 
 **Turso is measured. Supabase is not.** The two columns are in the same module
 because they are the same tier, not because they are in the same state, and the
@@ -11,14 +11,16 @@ answer here came from an operation, and three of them were **re-derived rather
 than ported** when the client changed — see `_turso_transaction_answers`, where
 one answer reverses.
 
-Run it with the credentials sourced and the client overlaid::
+Run it with the credentials sourced and the client overlaid (``$PROBE_ENV_DIR``
+is wherever the operator keeps the probe credential files, outside the
+repository)::
 
-    set -a; . ~/.config/fun25/probe-tierc.env; set +a
+    set -a; . $PROBE_ENV_DIR/probe-tierc.env; set +a
     uv run --with libsql --with "psycopg[binary]" pytest -q \
         tests/substrate_probe/tier_c.py
 
 That is the command that works today. The operator's runner
-(`~/.config/fun25/run-probe.sh`) still overlays `libsql-client`, so
+(`$PROBE_ENV_DIR/run-probe.sh`) still overlays `libsql-client`, so
 `PROBE_TIER_C=1` through the runner will **hang** on this column until that one
 token is flipped — which is theirs to do, not this file's.
 

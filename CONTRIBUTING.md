@@ -298,8 +298,8 @@ site, and delete the tracked `.spec/features/` files.
 
 The research half of the 2026-09-22 member rule is the second tree a merge must
 not carry: `contributor/architecture/research/**` is never tracked on `master`,
-and no FUN-* branch was supposed to have it either. It arrives anyway, because
-every FUN-* branch is cut from `docs/runtime-persistence-research`, so 20 files
+and no runtime-persistence branch was supposed to have it either. It arrives anyway, because
+every runtime-persistence branch is cut from `docs/runtime-persistence-research`, so 20 files
 of studies ride a branch that merges code. `research-artifacts-cleared` reports
 that tree; the durable half belongs in `contributor/reference/` (a citable
 reference) or `contributor/adr/` (a decision).

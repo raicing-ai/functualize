@@ -267,7 +267,7 @@ def _register_builtin_store_factory(app: Any) -> None:
 def _resolve_substrate_claim(app: Any) -> None:
     """Settle who supplies this app's storage: one claimant, or none.
 
-    FUN-17/T12, decided in TD-1. Every install and every offer made during
+    runtime-persistence-ports/T12, decided in TD-1. Every install and every offer made during
     plugin registration is a claim (``_app/impl.py``); this is the one site
     that sees all of them, so it is where "two claimants" is caught — an eager
     install plus an offer by the same rule as two offers.
@@ -306,7 +306,7 @@ def _resolve_substrate_claim(app: Any) -> None:
 class RequiredCapability:
     """One capability this boot's configuration requires of its store.
 
-    FUN-17/T13. ``field`` is a ``StoreProfile`` attribute name, ``value`` is
+    runtime-persistence-ports/T13. ``field`` is a ``StoreProfile`` attribute name, ``value`` is
     what it must read, and ``config_key`` names the setting that declared the
     requirement — carried beside the check because the refusal's reader asks
     *"which setting do I change"*, and the store cannot answer that from its
@@ -325,7 +325,7 @@ def check_required_capabilities(
 ) -> None:
     """Raise for the first capability this configuration needs and lacks.
 
-    FUN-17/T13, acceptance criterion 3's second half. Runs inside boot step
+    runtime-persistence-ports/T13, acceptance criterion 3's second half. Runs inside boot step
     6.5, against the selected store's own profile, and a refusal aborts
     boot: there is no weaker store to fall back to, and falling back
     silently is the failure mode ``StoreProfile`` exists to make impossible.
@@ -416,7 +416,7 @@ def build_engine(
     :class:`~functualize._types.protocols.EngineHost` port of them.
 
     The engine **receives** its storage here rather than discovering it
-    (FUN-17/T11 made that the shape; T12 deleted the resolution it used to
+    (runtime-persistence-ports/T11 made that the shape; T12 deleted the resolution it used to
     keep as a fallback): ``runtime_store`` is the store step 6.5 selected, and
     ``substrate`` is the same step's substrate — still needed separately
     because the freshness ledger and scope records speak it (D-9). Both are
@@ -675,7 +675,7 @@ def boot_static(app: Any, perf_timeline: Any) -> None:
     # explicit plugins, before job registration, which is what decides a
     # storage plugin here: an override installed at registration time is seen,
     # and one installed at APP_READY is not — it arrives after the engine
-    # exists and is refused loudly (FUN-17/T12, pinned in
+    # exists and is refused loudly (runtime-persistence-ports/T12, pinned in
     # tests/engine/test_engine_receives_its_store.py).
     store, substrate = _select_runtime_store(app)
 
@@ -1134,7 +1134,7 @@ def boot_standard(app: Any, perf_timeline: Any) -> None:
     # registration time), before job registration — the store exists before
     # the engine, which is the last moment a storage plugin can be honoured.
     # An install after this point is refused rather than half applied
-    # (FUN-17/T12).
+    # (runtime-persistence-ports/T12).
     store, substrate = _select_runtime_store(app)
 
     # Step 6.6 — build the engine WITH its storage: it receives the store

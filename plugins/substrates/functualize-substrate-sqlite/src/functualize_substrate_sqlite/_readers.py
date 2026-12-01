@@ -348,7 +348,7 @@ class SqlInputReader:
         )
         return self._view(rows[0]) if rows else None
 
-    # TRANSITIONAL(FUN-21): removed with the legacy deposit path (ruling R-1).
+    # TRANSITIONAL(durable-interaction): removed with the legacy deposit path (ruling R-1).
     def deposited_answer(self, scope_id: str, gate_name: str) -> Any | None:
         """Always None: this store has no legacy deposit path.
 

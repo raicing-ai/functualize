@@ -1,4 +1,4 @@
-"""AWS S3 and Cloudflare R2 — one API, two endpoints (FUN-25 4.3 / T10).
+"""AWS S3 and Cloudflare R2 — one API, two endpoints (substrate-capability-probe 4.3 / T10).
 
 This module owns **open question 1**, the single most important unknown in the
 research (`durability-outsourcing/09-verdict.md:47-50`):
