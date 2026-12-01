@@ -83,6 +83,41 @@ job), and the request envelope: the job's parameters under `arguments`, beside
 adapter is started from Python: installing `functualize-http` adds no
 `func serve` command. No code changed.
 
+### Fixed — a Lambda event with a key the adapter does not read is refused
+
+`functualize-lambda` used to pass the legacy event
+`{"job": "greet", "kwargs": {"name": "Old"}}` **silently**. It answered
+`200 Success` and ran `greet` with its *default* arguments, so the caller's
+values were dropped and nothing in the response said so. A typo such as
+`argumnets`, or a field the adapter never reads, such as `run_tags`, was dropped
+the same way.
+
+Both handler shapes, `LambdaAdapter.run` and `make_handler(job)`, now accept
+only `job`, `arguments`, `group_option_values`, `scope_id` and `force`. An event
+carrying any other top-level key is refused, and the job does not run:
+
+```json
+{"statusCode": 400, "status": "Invalid", "body": null,
+ "error": "Unknown event key 'kwargs'. Job arguments go under 'arguments', for example {\"job\": \"greet\", \"arguments\": {...}}. Accepted keys: arguments, force, group_option_values, job, scope_id."}
+```
+
+This is the response the engine already gives an unknown *argument*.
+
+**Behaviour changes:**
+
+- A wrong-typed envelope field is the caller's fault, so it moves from `500` to
+  the same `400 Invalid`. Examples are `arguments` that is not an object and
+  `scope_id` that is not a string. A falsey wrong type such as `"arguments": []`
+  or `"group_option_values": 0` used to be read as "not given" and ran the job
+  with its defaults. It is now refused the same way. `null` still means "not
+  given".
+- A thin handler wired directly to an AWS trigger, such as an EventBridge
+  schedule, now refuses that trigger's own event. Before, it ran the job with its
+  defaults. Give the target a constant input of `{}` or `{"arguments": {...}}`.
+
+An exception raised by the run itself is still `500`. The HTTP adapter is
+unchanged. The Lambda docs and examples now show only the `arguments` envelope.
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs

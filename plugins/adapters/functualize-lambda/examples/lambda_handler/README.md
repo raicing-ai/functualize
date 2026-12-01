@@ -23,7 +23,9 @@ def handler(event, context):
     return fat_handler(event, context)
 ```
 
-Event format: `{"job": "process_order", "kwargs": {"order_id": "ORD-123"}}`
+Event format: `{"job": "process_order", "arguments": {"order_id": "ORD-123", "amount": 49.99}}`.
+The job's inputs go under `arguments`; any other top-level key is refused with
+`400 Invalid` (see the adapter's README, *The event envelope*).
 
 ### Thin Lambda (Per-Job)
 
@@ -45,7 +47,7 @@ uv run pytest tests/ -v
 # Simulate a Lambda invocation
 uv run python -c "
 from lambda_service.app import fat_handler
-result = fat_handler({'job': 'process_order', 'kwargs': {'order_id': 'ORD-001', 'amount': 99.99}}, None)
+result = fat_handler({'job': 'process_order', 'arguments': {'order_id': 'ORD-001', 'amount': 99.99}}, None)
 print(result)
 "
 ```
