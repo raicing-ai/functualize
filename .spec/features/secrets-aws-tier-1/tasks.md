@@ -189,11 +189,12 @@ still runs, and sync reports `no plugin registers aws-sm`.
 
 ### Wave 6: documentation and examples
 
-- [ ] **7.1 README on the Tier 1 template.** [F] `README.md`, `tests/test_readme.py` (new).
+- [x] **7.1 README on the Tier 1 template.** [F] `README.md`, `tests/test_readme.py` (new).
 Includes a debugging note (D9): `--log-level DEBUG` passes botocore's wire
 log through, and that log prints secret values and the access key id.
 Gate: spec AC-7's inline-form search returns nothing (P10 at authoring: 4 lines,
 8-11); Python blocks parse; failure table == `_errors.py` classes.
+**Done:** 184 lines; `test_readme.py` 10 tests; the inline-form search returns nothing.
 
 - [ ] **7.2 The journey example.** [F] `examples/README.md` (new), `examples/conftest.py` (new), `examples/vault_sync_journey/**` (new).
 Registers the plugin for real, seeds the emulator, syncs, runs, asserts the
