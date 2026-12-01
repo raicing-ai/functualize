@@ -204,6 +204,9 @@ is named and sabotage-checked (commit first, then break, then restore —
   imports no `bitwarden_sdk` and stays within the budget it records.
 - **Gates:** green; sabotage: importing `bitwarden_sdk` at `_client.py` top level
   turns the N1 test red.
+- **Late fix (disclosed):** the "stays within the budget it records" half was missed when 4.2 was
+  checked; found while writing the hand-off and added in a4b2c42f (50 ms budget, ~8 ms measured;
+  the same sabotage turns it red).
 
 ## Wave 5
 
@@ -291,7 +294,8 @@ is named and sabotage-checked (commit first, then break, then restore —
 
 ## Wave 9 — operator
 
-### [ ] 9.1 Live `bws` smoke (DEC-3)
+### [x] 9.1 Live `bws` smoke (DEC-3)
+- **Result:** e930c843, 2026-12-01: `test_live_bws.py` 8 passed.
 - **AC:** W-1
 - **[F]** none
 - **Do:** on the final commit, the token loaded for that command only, run
