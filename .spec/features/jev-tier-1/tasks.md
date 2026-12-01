@@ -170,7 +170,7 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   traceback printed the transport's request headers, and the sentinel appeared 4 times.
 ### Wave 4 — the example
 
-- [ ] **3.1 The runnable scenario and its test.** [F] `P/examples/README.md`,
+- [x] **3.1 The runnable scenario and its test.** [F] `P/examples/README.md`,
   `P/examples/parcel_route/parcel_route.py`, `P/examples/parcel_route/test_parcel_route.py`, and
   `.github/workflows/ci.yml` (remove 1.2's guard).
   Spec B8, contracts C6, plan §5: a loopback stub modelled on `tests/vault_remote/mock_vault.py:58`,
@@ -181,6 +181,11 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   installed `functualize_decision_jev-*.dist-info/entry_points.txt`. Then
   `uv run pytest P/examples/ -v` must fail. Restore with `uv sync --all-packages` and record the
   output for the PR (AC-3).
+
+  *Done (`6afcd3e0`):* `3 passed` offline. With the installed `jev` entry point redirected
+  to a missing module, all three example tests failed. Plain `uv sync --all-packages` left the
+  edited metadata in place; `uv sync --all-packages --reinstall-package
+  functualize-decision-jev` restored the entry point, then the suite passed again (`3 passed`).
 
 ### Wave 5 — the published words
 
@@ -199,7 +204,7 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
     authoring time: `README.md:3` and `pyproject.toml:4`);
   - `rg -n "OPENCODE_API_KEY" P/README.md` → hits only under the two named headings;
   - `rg -n "credential_env|JEV_CREDENTIAL_ENV|vault put" P/README.md` → empty.
-- [ ] **4.2 Surfaces outside the package.** [F] `plugins/PUBLISHING.md` (row 217 and :222-228),
+- [x] **4.2 Surfaces outside the package.** [F] `plugins/PUBLISHING.md` (row 217 and :222-228),
   `src/functualize/_cli/data/plugin_catalog.toml:96`, `docs/guides/workflows.md:320-321`,
   `contributor/architecture/codemaps/overview.md:73`, and `CHANGELOG.md` `[Unreleased]` (spec B10,
   B12).
@@ -212,6 +217,10 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   - `uv run pytest tests/cli/test_plugin_catalog.py
     tests/cli/test_retired_distributions_are_not_uncurated.py tests/skills/ -q` is green (49 passed
     at authoring time for the two `tests/cli` files).
+
+  *Done:* the two negative `rg` gates return no hits; the tier row has one hit; the
+  targeted CLI and skill suite reports `129 passed, 4 skipped`. The package README
+  remains task 4.1 and is not described as finished by this checkpoint.
 
 ### Wave 6 — checkpoint
 
