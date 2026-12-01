@@ -41,6 +41,11 @@ from pathlib import Path
 #: Where the network guard records every refused connection.
 NETGUARD_LOG_VAR = "FUNCTUALIZE_TEST_NETGUARD_LOG"
 
+#: Test-only switches read by the injected `sitecustomize` (never by the plugin).
+DROP_ENTRY_POINTS_VAR = "FUNCTUALIZE_TEST_DROP_ENTRY_POINTS"
+REVERSE_ENTRY_POINTS_VAR = "FUNCTUALIZE_TEST_REVERSE_ENTRY_POINTS"
+BREAK_MODULES_VAR = "FUNCTUALIZE_TEST_BREAK_MODULES"
+
 #: The job every journey runs, and the field its secret lands in.
 JOB = "db"
 FIELD = "password"
@@ -156,6 +161,27 @@ if _LOG:
 
     socket.socket.connect = connect
     socket.socket.connect_ex = connect_ex
+
+# Test-only switches for loading and uninstall scenarios.
+import importlib.metadata as _md
+import sys as _sys
+
+_DROP = {n for n in os.environ.get("FUNCTUALIZE_TEST_DROP_ENTRY_POINTS", "").split(",") if n}
+_REVERSE = os.environ.get("FUNCTUALIZE_TEST_REVERSE_ENTRY_POINTS") == "1"
+for _name in filter(None, os.environ.get("FUNCTUALIZE_TEST_BREAK_MODULES", "").split(",")):
+    _sys.modules[_name] = None  # `import <name>` now raises ImportError
+
+if _DROP or _REVERSE:
+    _entry_points = _md.entry_points
+
+    def entry_points(**params):
+        found = _entry_points(**params)
+        kept = [ep for ep in found if not (ep.group.startswith("functualize.") and ep.name in _DROP)]
+        if _REVERSE:
+            kept.reverse()
+        return _md.EntryPoints(kept)
+
+    _md.entry_points = entry_points
 '''
 
 #: Variables a child never inherits from the developer's shell. The D-Bus

@@ -175,11 +175,17 @@ classifiers read from a built wheel; the unit suite in a fresh venv with
 `boto3==1.34.0`.
 **Done:** 7 tests; the floor venv reports boto3 `1.34.0` and runs the unit suite green.
 
-- [ ] **6.5 Loading and coexistence.** [F] `tests/test_loading.py`.
+- [x] **6.5 Loading and coexistence.** [F] `tests/test_loading.py`; `tests/_journey.py` (widened: test-only `sitecustomize` switches to reverse or drop entry points and to break a module, also used by 8.1).
 L1 real loader, `vault status` lists `aws-sm, aws-ssm`; L3 every workspace
 plugin installed, entry points iterated forward and reversed, same journey
 result; L5 `boto3` made unimportable in the child: unrelated commands work and
 sync names the failure.
+**Done:** 3 tests. L5 is driven by making the plugin module itself unimportable
+(with boto3 imported lazily, a missing boto3 can no longer break registration):
+core prints `Failed to load remote provider entry point 'aws-sm': …`, `greet`
+still runs, and sync reports `no plugin registers aws-sm`.
+
+**Wave 5 complete.**
 
 ### Wave 6: documentation and examples
 
