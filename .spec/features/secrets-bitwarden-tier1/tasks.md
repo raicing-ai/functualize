@@ -259,7 +259,8 @@ is named and sabotage-checked (commit first, then break, then restore —
 ### [x] 6.2 CI: `plugin-credentials`, bitwarden row
 - **Status:** job from the AWS branch cherry-picked unchanged (same patch-id); row + gated steps on top;
   Vaultwarden start in `B/tests/_harness/start_vaultwarden.sh` (also the QA repro). Local run against the
-  script-started server: 272 passed. **Gate pending:** the PR run, checked in 7.1. Vaultwarden tests cannot
+  script-started server: 272 passed. **Gate met:** PR #154 run 46704665955 at fc6a9a0f, bitwarden row green on 3.11/3.12/3.13
+  (3.11: 262 passed, the only skip the live module; examples 18 passed; wheel checks ok). Vaultwarden tests cannot
   pass by skipping: `FUNCTUALIZE_REQUIRE_EMULATOR=1` turns a skip into a failure.
 - **AC:** 33, 20, 25, 4 (lowest-direct leg)
 - **[F]** `.github/workflows/ci.yml`

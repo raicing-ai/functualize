@@ -36,6 +36,7 @@ The Bitwarden plugin is now held to the plugin test standard's first tier.
 A Secret Service stand-in for tests: an OS keyring that is unlocked, locked,
 empty, absent or failing, in this process or in a `func` child, without
 touching the real one. Linux only. See `docs/api/testing.md` and ADR-047.
+
 ### Changed — Jev decision provider becomes Tier 1
 
 `functualize-decision-jev` now ships package-local tests, licence files, and a
