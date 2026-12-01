@@ -3,9 +3,7 @@
 Configuration, all from the environment
 ---------------------------------------
 
-Unlike the AWS provider — whose per-value overrides deliberately break the
-``RemoteProvider`` protocol's 12-factor clause — everything here really does
-come from environment variables, as that clause asks:
+Everything this provider needs comes from environment variables:
 
 ``BWS_ACCESS_TOKEN``
     The machine-account access token. Canonical: this is the variable the real
@@ -26,9 +24,18 @@ The state file is off
 ---------------------
 
 ``login_access_token`` accepts a path where the SDK persists auth state. It is
-left at ``None``, so authentication happens once per process and nothing
-touches the disk. Same reasoning as the AWS provider's in-memory STS cache: the
-vault holds resolved values, and a credential is not one.
+left at ``None``, so nothing touches the disk: the vault holds resolved values,
+and a credential is not one.
+
+No module state
+---------------
+
+This module builds and authenticates a client; it keeps none. The provider
+instance owns the client it built, keyed by the identity it was built for
+(:func:`client_identity` — the token and both endpoints), so one sync
+authenticates once, and a token changed within one process authenticates again
+instead of quietly answering from the previous account. A module-level cache
+did exactly that before: it ignored which token had built it.
 
 The trap this module exists to close
 ------------------------------------
@@ -46,7 +53,6 @@ that turns that wrapper into either a value or an exception.
 from __future__ import annotations
 
 import os
-import threading
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -57,7 +63,7 @@ __all__ = [
     "BitwardenRequestError",
     "MissingOrganizationError",
     "build_client",
-    "clear_client_cache",
+    "client_identity",
     "organization_for",
     "unwrap",
 ]
@@ -67,9 +73,6 @@ ORGANIZATION_VAR = "BWS_ORGANIZATION_ID"
 
 _DEFAULT_API_URL = "https://api.bitwarden.com"
 _DEFAULT_IDENTITY_URL = "https://identity.bitwarden.com"
-
-_CLIENT: Any = None
-_LOCK = threading.Lock()
 
 
 class BitwardenAuthError(RuntimeError):
@@ -88,58 +91,69 @@ class MissingOrganizationError(RuntimeError):
     """A key-name reference was used with no organization to search."""
 
 
-def clear_client_cache() -> None:
-    """Drop the authenticated client. For tests, and for a token change."""
-    global _CLIENT
-    with _LOCK:
-        _CLIENT = None
+#: Who a client authenticates as, and where: (access token, API URL, identity URL).
+ClientIdentity = tuple[str, str, str]
 
 
-def _settings() -> dict[str, str]:
-    from bitwarden_sdk import DeviceType
+def client_identity() -> ClientIdentity:
+    """The identity the environment names now.
 
+    Raises:
+        BitwardenAuthError: ``$BWS_ACCESS_TOKEN`` is unset.
+    """
+    token = os.environ.get(ACCESS_TOKEN_VAR)
+    if not token:
+        raise BitwardenAuthError(
+            f"${ACCESS_TOKEN_VAR} is not set. Create a machine account "
+            f"access token in Bitwarden Secrets Manager and export it."
+        )
+    return (
+        token,
+        os.environ.get("BWS_API_URL", _DEFAULT_API_URL),
+        os.environ.get("BWS_IDENTITY_URL", _DEFAULT_IDENTITY_URL),
+    )
+
+
+def _sdk() -> Any:
+    """The SDK, imported on first use only: installing this plugin must not
+    load a Rust extension into every ``func`` boot."""
+    import bitwarden_sdk  # type: ignore[import-untyped]  # the SDK ships no py.typed
+
+    return bitwarden_sdk
+
+
+def _settings(
+    api_url: str | None = None, identity_url: str | None = None
+) -> dict[str, str]:
     return {
-        "apiUrl": os.environ.get("BWS_API_URL", _DEFAULT_API_URL),
-        "identityUrl": os.environ.get("BWS_IDENTITY_URL", _DEFAULT_IDENTITY_URL),
-        "deviceType": DeviceType.SDK,
+        "apiUrl": api_url or os.environ.get("BWS_API_URL", _DEFAULT_API_URL),
+        "identityUrl": identity_url
+        or os.environ.get("BWS_IDENTITY_URL", _DEFAULT_IDENTITY_URL),
+        "deviceType": _sdk().DeviceType.SDK,
         "userAgent": "functualize",
     }
 
 
-def build_client() -> Any:
-    """Return an authenticated client, building one on first use.
-
-    Cached for the process: a sync fetching thirty secrets authenticates once.
+def build_client(identity: ClientIdentity) -> Any:
+    """Build a client and authenticate it as ``identity``. Holds nothing.
 
     Raises:
-        BitwardenAuthError: ``$BWS_ACCESS_TOKEN`` is unset, or login failed.
+        BitwardenAuthError: The service rejected the token.
     """
-    global _CLIENT
-    with _LOCK:
-        if _CLIENT is not None:
-            return _CLIENT
-
-        token = os.environ.get(ACCESS_TOKEN_VAR)
-        if not token:
-            raise BitwardenAuthError(
-                f"${ACCESS_TOKEN_VAR} is not set. Create a machine account "
-                f"access token in Bitwarden Secrets Manager and export it."
-            )
-
-        from bitwarden_sdk import BitwardenClient, client_settings_from_dict
-
-        client = BitwardenClient(client_settings_from_dict(_settings()))
-        # state_file stays None: nothing this plugin holds should outlive the
-        # process, and an auth-state file on disk is a credential at rest.
-        response = client.auth().login_access_token(token, None)
-        if not getattr(response, "success", False):
-            raise BitwardenAuthError(
-                f"Bitwarden rejected ${ACCESS_TOKEN_VAR}: "
-                f"{getattr(response, 'error_message', None) or 'no reason given'}"
-            )
-
-        _CLIENT = client
-        return _CLIENT
+    token, api_url, identity_url = identity
+    sdk = _sdk()
+    client = sdk.BitwardenClient(
+        sdk.client_settings_from_dict(_settings(api_url, identity_url))
+    )
+    # state_file stays None: nothing this plugin holds should outlive the
+    # process, and an auth-state file on disk is a credential at rest.
+    response = client.auth().login_access_token(token, None)
+    if not getattr(response, "success", False):
+        raise BitwardenAuthError(
+            f"Bitwarden rejected ${ACCESS_TOKEN_VAR}: "
+            f"{getattr(response, 'error_message', None) or 'no reason given'}"
+        )
+    return client
 
 
 def organization_for(ref: BwsReference) -> str:

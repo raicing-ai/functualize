@@ -64,7 +64,6 @@ from functualize_secrets_bitwarden import (
     BitwardenRequestError,
     SecretNotFoundError,
     SecretsManagerProvider,
-    clear_client_cache,
 )
 
 #: `real_backend` exempts this module from conftest's `no_ambient_bitwarden`,
@@ -280,6 +279,5 @@ class TestFailureShapes:
     def test_a_rejected_token_is_an_auth_error(self, monkeypatch: Any) -> None:
         """A token the service refuses surfaces as ``BitwardenAuthError``."""
         monkeypatch.setenv("BWS_ACCESS_TOKEN", f"0.{uuid.uuid4()}.not-a-key:AAAA")
-        clear_client_cache()
         with pytest.raises(BitwardenAuthError):
             SecretsManagerProvider().fetch(_MISSING_ID)

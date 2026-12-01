@@ -236,13 +236,51 @@ class TestAuthentication:
         provider.fetch(SECRET_ID)
         assert len(auth.logins) == 1
 
-    def test_clearing_the_cache_forces_a_new_login(self, bitwarden: Any) -> None:
+    def test_a_changed_token_logs_in_again_on_the_same_provider(
+        self, bitwarden: Any, monkeypatch: Any
+    ) -> None:
+        """The provider instance lives as long as the app; the token need not.
+
+        A cache that ignored which token built it would answer the second
+        fetch from the first account — the identity defect a module-level
+        client had.
+        """
+        auth = FakeAuthClient()
+        bitwarden(secrets=_secrets(), auth=auth)
+        provider = SecretsManagerProvider()
+        provider.fetch(SECRET_ID)
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", "0.second.account:xyz")
+        provider.fetch(SECRET_ID)
+        assert [token for token, _ in auth.logins] == [
+            "0.abc.def:ghi",
+            "0.second.account:xyz",
+        ]
+
+    def test_a_changed_endpoint_logs_in_again(
+        self, bitwarden: Any, monkeypatch: Any
+    ) -> None:
+        auth = FakeAuthClient()
+        bitwarden(secrets=_secrets(), auth=auth)
+        provider = SecretsManagerProvider()
+        provider.fetch(SECRET_ID)
+        monkeypatch.setenv("BWS_API_URL", "https://bw.internal/api")
+        provider.fetch(SECRET_ID)
+        assert len(auth.logins) == 2
+
+    def test_separate_providers_hold_separate_clients(self, bitwarden: Any) -> None:
+        """Two apps in one process each own their client — nothing is shared."""
         auth = FakeAuthClient()
         bitwarden(secrets=_secrets(), auth=auth)
         SecretsManagerProvider().fetch(SECRET_ID)
-        client_mod.clear_client_cache()
         SecretsManagerProvider().fetch(SECRET_ID)
         assert len(auth.logins) == 2
+
+    def test_the_module_keeps_no_client(self) -> None:
+        """Nothing global to clear, so nothing is exported to clear it."""
+        import functualize_secrets_bitwarden as package
+
+        assert not hasattr(client_mod, "_CLIENT")
+        assert "clear_client_cache" not in package.__all__
 
 
 class TestConfiguration:

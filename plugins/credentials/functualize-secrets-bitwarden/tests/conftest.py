@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from functualize_secrets_bitwarden import clear_client_cache
 
 from tests._harness.backends import (
     BwShim,
@@ -32,14 +31,6 @@ SECRET_ID = "8a9c2f0e-1b3d-4c5e-9f70-2a1b3c4d5e6f"  # gitleaks:allow
 OTHER_ID = "99999999-8888-7777-6666-555555555555"
 PROJECT_A = "aaaaaaaa-1111-2222-3333-444444444444"
 PROJECT_B = "bbbbbbbb-1111-2222-3333-444444444444"
-
-
-@pytest.fixture(autouse=True)
-def clean_client() -> Any:
-    """The authenticated client is module state; never let it cross a test."""
-    clear_client_cache()
-    yield
-    clear_client_cache()
 
 
 #: Everything that would point a test at a real Bitwarden account or session.
