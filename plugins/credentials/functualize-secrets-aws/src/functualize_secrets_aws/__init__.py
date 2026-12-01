@@ -27,14 +27,24 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from functualize_secrets_aws._errors import (
+    AccessDeniedError,
+    AccountMismatchError,
+    BinarySecretError,
+    CredentialsNotFoundError,
+    EndpointUnreachableError,
+    InvalidReferenceError,
+    RegionNotSetError,
+    SecretNotFoundError,
+    SsoSessionExpiredError,
+    UnknownOverrideError,
+)
 from functualize_secrets_aws._reference import (
     HONOURED_KEYS,
     AwsReference,
-    InvalidReferenceError,
     parse_reference,
 )
 from functualize_secrets_aws._session import (
-    AccountMismatchError,
     clear_credential_cache,
     client_for,
 )
@@ -44,24 +54,23 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HONOURED_KEYS",
+    "AccessDeniedError",
     "AccountMismatchError",
     "AwsReference",
+    "BinarySecretError",
+    "CredentialsNotFoundError",
+    "EndpointUnreachableError",
     "InvalidReferenceError",
     "ParameterStoreProvider",
+    "RegionNotSetError",
     "SecretNotFoundError",
     "SecretsManagerProvider",
+    "SsoSessionExpiredError",
+    "UnknownOverrideError",
+    # TRANSITIONAL(secrets-aws-tier-1, task 5.1): becomes a provider method.
     "clear_credential_cache",
     "parse_reference",
 ]
-
-
-class SecretNotFoundError(KeyError):
-    """The reference parsed and the call succeeded, but nothing is there.
-
-    Distinct from :class:`InvalidReferenceError` (the annotation is wrong) and
-    from a connection failure (AWS could not be reached): this one means the
-    annotation is right and the secret has not been created.
-    """
 
 
 class _AwsProvider:

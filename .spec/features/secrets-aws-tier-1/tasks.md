@@ -85,7 +85,7 @@ changes scope (for example a core defect), stop and ask the member.
 
 ### Wave 3: source, part 1
 
-- [ ] **4.1 One home for the failure vocabulary.**
+- [x] **4.1 One home for the failure vocabulary.**
 [F] `src/functualize_secrets_aws/_errors.py` (new), `src/functualize_secrets_aws/_reference.py`,
 `src/functualize_secrets_aws/_session.py`, `src/functualize_secrets_aws/__init__.py`, `tests/test_errors.py` (new).
 Move the 3 existing exception classes into `_errors.py` (G2 at authoring: 3
@@ -95,6 +95,11 @@ Move the 3 existing exception classes into `_errors.py` (G2 at authoring: 3
 Gate: `rg -n "^class \w+Error\(" src` lists 10 classes, all in `_errors.py`;
 `test_errors.py` maps a real botocore instance of every B8 AWS-side failure to
 its class, checks bases, and checks each message holds no value or credential.
+**Done:** 10 classes in `_errors.py`; `test_errors.py` 28 tests. Wired now:
+`vault_sync → _fetch_first → fetch → parse_reference → UnknownOverrideError`
+(the `unknown-override` refusal xfail turned XPASS(strict) and its marker was
+removed; widened [F]: `tests/test_refusals_e2e.py`). **Not wired yet:**
+`translate()` has no production caller until 5.1 wraps `fetch` in it.
 
 - [ ] **4.2 Reword the provider protocol's docstring (D8).**
 [F] `src/functualize/_config/protocols.py`, `src/functualize/_config/vault_keys.py`, `contributor/adr/016-remote-source-activation.md`.
@@ -116,7 +121,9 @@ authoring: 19 hits in exactly these 4 files); provider method
 `clear_credential_cache()`; `fetch` wraps the call in `_errors.translate`;
 binary secret → `BinarySecretError` (G4: 1 site, `__init__.py:171`); `is_ready`
 per the rule 3.1 settled.
-Gate: 2.1, 2.2 and 2.3 turn green; spec AC-7a; G1 re-run returns only the
+Gate: 2.1, 2.2 and 2.3 turn green; `uv run mypy plugins/credentials/functualize-secrets-aws/src`
+is clean (6 errors pre-date this feature: untyped `boto3` imports and the
+`_ready` attribute; found in 4.1); spec AC-7a; G1 re-run returns only the
 method's definition and its callers; the existing 72 tests pass after their
 updates. Sabotage: restore the module-level `import boto3` → 2.1 fails; drop the
 `translate` call → 2.3 fails.

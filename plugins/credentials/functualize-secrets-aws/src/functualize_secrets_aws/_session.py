@@ -33,11 +33,12 @@ from typing import TYPE_CHECKING, Any
 
 import boto3
 
+from functualize_secrets_aws._errors import AccountMismatchError
+
 if TYPE_CHECKING:
     from functualize_secrets_aws._reference import AwsReference
 
 __all__ = [
-    "AccountMismatchError",
     "client_for",
     "clear_credential_cache",
     "resolve_session",
@@ -48,14 +49,6 @@ __all__ = [
 _EXPIRY_MARGIN = timedelta(minutes=5)
 
 _SESSION_NAME = "functualize-config-sync"
-
-
-class AccountMismatchError(RuntimeError):
-    """The resolved identity is not in the account the reference asserted.
-
-    Loud by design. The alternative — carrying on — means reading some *other*
-    account's secret while the config file says which account was meant.
-    """
 
 
 @dataclass(frozen=True)

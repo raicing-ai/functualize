@@ -61,10 +61,11 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote
 
+from functualize_secrets_aws._errors import InvalidReferenceError, UnknownOverrideError
+
 __all__ = [
     "HONOURED_KEYS",
     "AwsReference",
-    "InvalidReferenceError",
     "parse_reference",
 ]
 
@@ -83,15 +84,6 @@ _REGION_RE = re.compile(r"^[a-z]{2}(?:-[a-z]+)+-\d+$")
 #: An IAM *role* ARN. A bare role name here is the common mistake and fails
 #: inside STS with a message that does not mention the annotation.
 _ROLE_ARN_RE = re.compile(r"^arn:aws[a-z-]*:iam::\d{12}:role/\S+$")
-
-
-class InvalidReferenceError(ValueError):
-    """A reference this provider cannot make sense of.
-
-    Raised at parse time, before any AWS call, so a typo costs a clear message
-    rather than a confusing API error or — worse — a silent resolution under
-    the wrong identity.
-    """
 
 
 @dataclass(frozen=True)
@@ -117,8 +109,12 @@ class AwsReference:
         return (self.profile, self.role, self.region)
 
 
-def _fail(reference: str, detail: str) -> InvalidReferenceError:
-    return InvalidReferenceError(f"{detail}\n  in reference: {reference!r}")
+def _fail(
+    reference: str,
+    detail: str,
+    kind: type[InvalidReferenceError] = InvalidReferenceError,
+) -> InvalidReferenceError:
+    return kind(f"{detail}\n  in reference: {reference!r}")
 
 
 def _suggest(key: str) -> str:
@@ -171,6 +167,7 @@ def parse_reference(reference: str) -> AwsReference:
                     reference,
                     f"Unknown override '{key}'.{_suggest(key)} "
                     f"Honoured keys: {', '.join(HONOURED_KEYS)}.",
+                    UnknownOverrideError,
                 )
             if key in values:
                 raise _fail(

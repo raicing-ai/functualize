@@ -54,7 +54,6 @@ CASES = [
         "unknown-override",
         "aws-sm://{good}?porfile=prod",
         "aws-sm: UnknownOverrideError",
-        xfail=True,
     ),
     Case(
         "malformed-account",
