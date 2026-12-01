@@ -847,6 +847,36 @@ Full specifications and atomized task lists for these features exist in the main
 | TUI Shell Completion Types | 5 phases | Shell mode in the inline TUI gets four upgrades: (A) type-aware tokenizer distinguishing executables (green), directories (blue), flags (dim), and pipes (boundary); (B) a coloured token highlight bar below the input; (C) a preflight mirror row showing the resolved command with description; (D) background `--help` caching for command descriptions. ~8 new files in `_cli/completions/` and `_cli/tui/`. |
 | Interactive Gate Prompt | Draft | Three coordinated CLI flags for workflow gates: `--prompt-gates` (prompt inline on TTY, complete walk in one invocation), `--scope-id` (resume existing blocked scope from the CLI), and `Gate(strategy=...)` (declare preferred resolution strategy per gate, overridable by flags). Touches: `_cli/` dispatch, `_engine/`, `_workflow/`. |
 
+### Lambda events refuse unknown keys — implemented, review pending
+
+**What a caller sees.** A Lambda event may carry only `job`, `arguments`,
+`group_option_values`, `scope_id` and `force`, on the fat handler
+(`LambdaAdapter.run`) and on a thin one (`make_handler(job)`, which accepts and
+ignores `job`). Any other top-level key is refused before the job starts:
+`400`, `status "Invalid"`, `body null`, and an `error` that names every
+rejected key, points at `arguments` and lists the accepted set. A wrong-typed
+envelope field gets the same `400 Invalid`; it was `500`, or `200` with the
+job's defaults when the value was falsey (`[]`, `0`, `False`, `""`), because the
+shared parser reads `field or {}` before checking the type. The adapter checks
+those two object fields first; `null` still means "not given". Before this, the
+legacy `{"job": "greet", "kwargs": {"name": "Old"}}` answered `200 Success` and
+ran with the job's defaults.
+
+**Where it lives.** The allow-list is `functualize_lambda._EVENT_KEYS`, beside
+`_envelope`; the shared core parser `request_from_envelope` is unchanged, so
+HTTP still ignores unknown body keys. That gap belongs to the HTTP plugin's
+envelope-grammar work, which would also be the place to move the key set into
+core. Both handlers answer through one `_deliver`, and the refusal is rendered
+by `_response` from an `Invalid` result, so it cannot drift from an engine
+refusal. This departs from ADR-042's warn-and-continue rule on purpose: that
+rule covers settings files read on every run, and an event is one call, like
+the unknown argument the engine already refuses.
+
+**Not covered yet.** Real AWS event shapes (API Gateway proxy, EventBridge), an
+RIE container test and the cold-start budget remain post-release work for the
+Lambda plugin. A thin handler behind an AWS trigger now needs a constant input
+(`{}` or `{"arguments": {...}}`).
+
 ### A job reads a group's secret through `Vault` — implemented, review pending
 
 **What a job author sees.** `from functualize.job import Vault`; a job declares
