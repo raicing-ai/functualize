@@ -250,6 +250,11 @@ installed each refuse sync with zero connections and no unlock request.
 
 - [ ] **10.2 The CI row.** [F] `.github/workflows/ci.yml` (one `plugin:` entry, one `include:` row).
 Gate: spec AC-9 on the pushed PR.
+**Implemented, gate pending:** the job is created here with only this plugin's
+row (the agreed shape: whichever PR lands first creates it); `actionlint`
+clean; inserted before `plugin-mcp`, away from where the open jev PR adds its
+job. Not `[x]` until the PR's run shows the three rows green with the emulator
+tests executed.
 
 ### Wave 10: verify
 
