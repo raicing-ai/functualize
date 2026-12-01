@@ -1,0 +1,302 @@
+"""The user journey, driven through the doors a user actually uses.
+
+A journey is: declare a ``[[vault_secret]]`` → ``func builtin vault sync`` →
+run a job that reads the value. This module builds the project, runs each door
+in a **child process** with an isolated ``HOME`` and all four ``XDG_*`` roots
+(``AGENTS.md``: a ``func`` subprocess must never share the fixed fake home),
+blocks the network on request, and scans everything a user can see for leaked
+secrets.
+
+Three doors (``contributor/architecture/surface-boundary.md``):
+
+``func`` (project directory)
+    ``func db`` run from the project root.
+``func`` (single file)
+    ``func jobs.py db`` run from the project root.
+``FunctualizeApp``
+    a ``main.py`` building the app with ``remote_first()``, driven by
+    ``app_door.py``: ``vault_sync(app)`` then ``app.execute(RunRequest(...))``.
+
+All three run as children so they share one isolation and one network guard;
+the App door is still the library's own entry point, not the CLI.
+
+The job never prints the secret. It logs ``sha256:<hex>`` of the value it was
+given, so a test can prove the right value arrived while the leak scan proves
+the value itself appears nowhere.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import sys
+import textwrap
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+#: Where the network guard records every refused connection.
+NETGUARD_LOG_VAR = "FUNCTUALIZE_TEST_NETGUARD_LOG"
+
+#: The job every journey runs, and the field its secret lands in.
+JOB = "db"
+FIELD = "password"
+
+FUNC = Path(sys.executable).parent / "func"
+
+_JOBS_PY = '''\
+import hashlib
+
+from pydantic import BaseModel
+
+from functualize.job import Log
+from functualize.types import Secret
+
+
+class Config(BaseModel):
+    password: Secret[str]
+
+
+def db(log: Log, config: Config) -> None:
+    """Prove the value arrived without ever printing it."""
+    value = config.password.get_secret_value()
+    log("sha256:" + hashlib.sha256(value.encode()).hexdigest())
+
+
+def greet(log: Log) -> None:
+    log("hello")
+'''
+
+_MAIN_PY = """\
+from pathlib import Path
+
+from functualize.app import FunctualizeApp, JobSources, remote_first
+
+app = FunctualizeApp(
+    "journey",
+    config_sources=remote_first(),
+    job_sources=JobSources(directories=[str(Path(__file__).parent)], lazy=False),
+)
+"""
+
+_APP_DOOR_PY = '''\
+"""Drive the FunctualizeApp door: `python app_door.py sync|run`."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from functualize.app.utils import vault_sync
+from functualize.types import RunRequest
+
+from main import app
+
+if sys.argv[1] == "sync":
+    report = vault_sync(app, cwd=Path(__file__).parent)
+    for identity, provider in report.synced:
+        print(f"synced {identity} from {provider}")
+    for identity, reason in report.failed:
+        print(f"failed {identity}: {reason}")
+    sys.exit(0 if report.ok else 2)
+else:
+    result = app.execute(RunRequest(job_name=sys.argv[2], surface="app.execute"))
+    print(f"status {result.status.name}")
+    sys.exit(0 if result.status.name == "SUCCESS" else 1)
+'''
+
+_NETGUARD_PY = '''\
+"""Test network guard: refuse and record every IPv4/IPv6 connect.
+
+Loaded as `sitecustomize` from a directory prepended to PYTHONPATH, so it runs
+before any functualize or botocore code. Unix sockets pass (a keyring over
+D-Bus is local, not network).
+"""
+import os
+import socket
+
+_LOG = os.environ.get("FUNCTUALIZE_TEST_NETGUARD_LOG")
+
+if _LOG:
+    _connect = socket.socket.connect
+    _connect_ex = socket.socket.connect_ex
+
+    def _refused(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            with open(_LOG, "a", encoding="utf-8") as fh:
+                fh.write(f"{address!r}\\n")
+            return True
+        return False
+
+    def connect(self, address):
+        if _refused(self, address):
+            raise OSError(101, "network blocked by the test guard")
+        return _connect(self, address)
+
+    def connect_ex(self, address):
+        if _refused(self, address):
+            return 101
+        return _connect_ex(self, address)
+
+    socket.socket.connect = connect
+    socket.socket.connect_ex = connect_ex
+'''
+
+#: Variables a child never inherits from the developer's shell.
+_SCRUBBED_PREFIXES = ("AWS_", "FUNCTUALIZE_", "XDG_", "PYTHON", "BW_", "VIRTUAL_ENV")
+
+
+def sha(value: str) -> str:
+    """The marker the journey job logs for ``value``."""
+    return "sha256:" + hashlib.sha256(value.encode()).hexdigest()
+
+
+@dataclass
+class Outcome:
+    """What one door invocation showed a user."""
+
+    args: tuple[str, ...]
+    returncode: int
+    stdout: str
+    stderr: str
+    connections: tuple[str, ...] = ()
+
+    @property
+    def output(self) -> str:
+        return self.stdout + self.stderr
+
+
+@dataclass
+class Project:
+    """A journey project on disk, plus the isolated machine it runs on."""
+
+    root: Path
+    home: Path
+    env: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def create(cls, base: Path) -> Project:
+        root = base / "project"
+        home = base / "home"
+        root.mkdir(parents=True)
+        home.mkdir()
+        (root / "jobs.py").write_text(_JOBS_PY)
+        (root / "main.py").write_text(_MAIN_PY)
+        (root / "app_door.py").write_text(_APP_DOOR_PY)
+        guard = base / "netguard"
+        guard.mkdir()
+        (guard / "sitecustomize.py").write_text(_NETGUARD_PY)
+        project = cls(root=root, home=home)
+        project.env = project._base_env(guard)
+        return project
+
+    def _base_env(self, guard: Path) -> dict[str, str]:
+        env = {
+            k: v for k, v in os.environ.items() if not k.startswith(_SCRUBBED_PREFIXES)
+        }
+        env.update(
+            HOME=str(self.home),
+            XDG_CONFIG_HOME=str(self.home / ".config"),
+            XDG_DATA_HOME=str(self.home / ".local" / "share"),
+            XDG_CACHE_HOME=str(self.home / ".cache"),
+            XDG_STATE_HOME=str(self.home / ".local" / "state"),
+            AWS_CONFIG_FILE=str(self.home / ".aws" / "config"),
+            AWS_SHARED_CREDENTIALS_FILE=str(self.home / ".aws" / "credentials"),
+            AWS_EC2_METADATA_DISABLED="true",
+            PYTHONPATH=str(guard),
+            NO_COLOR="1",
+        )
+        return env
+
+    def declare(self, source: str, *, overlay: str | None = None) -> None:
+        """Write ``config.base.toml`` (and ``config.prod.toml``) for the job."""
+        self._config("base", source)
+        if overlay is not None:
+            self._config("prod", overlay)
+
+    def _config(self, slot: str, source: str) -> None:
+        (self.root / f"config.{slot}.toml").write_text(
+            textwrap.dedent(
+                f"""\
+                [[vault_secret]]
+                job = "{JOB}"
+                field = "{FIELD}"
+                source = "{source}"
+                """
+            )
+        )
+
+    def run(
+        self,
+        args: Iterable[str],
+        *,
+        env: Mapping[str, str] | None = None,
+        block_network: bool = False,
+        timeout: float = 120,
+    ) -> Outcome:
+        """Run ``args`` in the project directory as a user would."""
+        argv = tuple(args)
+        child = dict(self.env)
+        child.update(env or {})
+        log = self.home / "netguard.log"
+        if log.exists():
+            log.unlink()
+        if block_network:
+            child[NETGUARD_LOG_VAR] = str(log)
+        done = subprocess.run(
+            argv,
+            cwd=self.root,
+            env=child,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        connections = tuple(log.read_text().splitlines()) if log.exists() else ()
+        return Outcome(argv, done.returncode, done.stdout, done.stderr, connections)
+
+    # The three doors -------------------------------------------------------
+
+    def func(self, *args: str, **kw: object) -> Outcome:
+        return self.run((str(FUNC), *args), **kw)  # type: ignore[arg-type]
+
+    def sync(self, door: str, **kw: object) -> Outcome:
+        if door == "app":
+            return self.run((sys.executable, "app_door.py", "sync"), **kw)  # type: ignore[arg-type]
+        return self.func("builtin", "vault", "sync", **kw)
+
+    def job(self, door: str, **kw: object) -> Outcome:
+        if door == "cwd":
+            return self.func(JOB, **kw)
+        if door == "single-file":
+            return self.func("jobs.py", JOB, **kw)
+        if door == "app":
+            return self.run((sys.executable, "app_door.py", "run", JOB), **kw)  # type: ignore[arg-type]
+        raise ValueError(f"unknown door {door!r}")
+
+
+DOORS = ("cwd", "single-file", "app")
+
+
+def leaks(surfaces: Mapping[str, str], sentinels: Mapping[str, str]) -> list[str]:
+    """Every ``(surface, sentinel-name)`` pair where a sentinel appears.
+
+    Returns names, never values: a failing leak assertion must not itself print
+    the secret it caught.
+    """
+    found = []
+    for surface, text in surfaces.items():
+        for name, value in sentinels.items():
+            if value and value in text:
+                found.append(f"{name} in {surface}")
+    return found
+
+
+def vault_surfaces(project: Project, **kw: object) -> dict[str, str]:
+    """The text of every read-only `vault` command, plain and `--json`."""
+    out: dict[str, str] = {}
+    for cmd in ("status", "list"):
+        for extra in ((), ("--json",)):
+            result = project.func("builtin", "vault", cmd, *extra, **kw)
+            out[f"vault {cmd} {' '.join(extra)}".strip()] = result.output
+    return out
