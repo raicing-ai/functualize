@@ -18,9 +18,10 @@ the text (direct API use, the ``check_references`` example). A message is built
 from the parsed reference and a fixed remedy only, never from AWS's response,
 so it cannot carry a value or a credential.
 
-This module imports nothing from the package and nothing heavy: botocore is
-imported inside :func:`translate`, which only runs after a fetch has already
-failed, i.e. after boto3 is loaded anyway.
+This module imports nothing from the package and nothing from AWS's SDK.
+:func:`translate` recognises botocore's exceptions by their qualified class
+names along the raised exception's MRO, so the plugin needs no import of
+``botocore``, a distribution it does not declare (it arrives through boto3).
 """
 
 from __future__ import annotations
@@ -123,33 +124,33 @@ def translate(exc: BaseException, ref: AwsReference) -> Exception | None:
     ``None`` means "not one of ours to name": the caller re-raises the original,
     whose botocore class is then what ``vault sync`` shows.
     """
-    try:
-        from botocore import exceptions as bx  # type: ignore[import-untyped]
-    except ImportError:  # pragma: no cover - boto3 is a declared dependency
-        return None
+    kinds = {f"{cls.__module__}.{cls.__qualname__}" for cls in type(exc).__mro__}
+
+    def is_a(*names: str) -> bool:
+        return any(f"botocore.exceptions.{name}" in kinds for name in names)
 
     where = _where(ref)
-    if isinstance(exc, bx.SSOError | bx.TokenRetrievalError):
+    if is_a("SSOError", "TokenRetrievalError"):
         return SsoSessionExpiredError(
             f"The AWS SSO login used for {where} has expired or is missing. "
             f"Run `{_login_hint(ref)}`, then sync again."
         )
-    if isinstance(exc, bx.NoCredentialsError | bx.PartialCredentialsError):
+    if is_a("NoCredentialsError", "PartialCredentialsError"):
         return CredentialsNotFoundError(
             f"No AWS credentials were found for {where}. Set AWS_PROFILE, export "
             f"credentials, or add ?profile=<name> to the reference."
         )
-    if isinstance(exc, bx.NoRegionError):
+    if is_a("NoRegionError"):
         return RegionNotSetError(
             f"No AWS region for {where}. Add ?region=<region> to the reference, "
             f"set AWS_REGION, or set a region in the profile."
         )
-    if isinstance(exc, bx.EndpointConnectionError | bx.ConnectTimeoutError):
+    if is_a("EndpointConnectionError", "ConnectTimeoutError"):
         return EndpointUnreachableError(
             f"Could not reach the AWS endpoint for {where}. Check the network, "
             f"AWS_ENDPOINT_URL if it is set, and the region."
         )
-    if isinstance(exc, bx.ClientError):
+    if is_a("ClientError"):
         response = getattr(exc, "response", None) or {}
         code = str(response.get("Error", {}).get("Code", ""))
         if code.startswith("AccessDenied"):

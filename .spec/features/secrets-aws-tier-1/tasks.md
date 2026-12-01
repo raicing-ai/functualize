@@ -168,11 +168,12 @@ wrong-key run refuses too. The `func` door gives a non-`remote_first()` app no
 staleness threshold by design (core `_build_dormant_vault_source`), so the
 stale case runs through the App door.
 
-- [ ] **6.4 The artifact.** [F] `tests/test_package.py` (new).
+- [x] **6.4 The artifact.** [F] `tests/test_package.py` (new); `src/functualize_secrets_aws/_errors.py` (widened: P5 found 4.1's `botocore` import undeclared, so `translate` now matches botocore classes by qualified name along the MRO and imports nothing).
 `__all__` snapshot (15 names); AST: no `functualize._*` import, every runtime
 import declared, no module-level mutable container or lock; `py.typed` and
 classifiers read from a built wheel; the unit suite in a fresh venv with
 `boto3==1.34.0`.
+**Done:** 7 tests; the floor venv reports boto3 `1.34.0` and runs the unit suite green.
 
 - [ ] **6.5 Loading and coexistence.** [F] `tests/test_loading.py`.
 L1 real loader, `vault status` lists `aws-sm, aws-ssm`; L3 every workspace
