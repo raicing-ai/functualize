@@ -11,6 +11,7 @@ message, which, unlike `vault sync`'s one-line summary, include the remedy.
 import hashlib
 import sys
 import tomllib
+from importlib.metadata import entry_points
 from pathlib import Path
 
 from functualize_secrets_aws import (
@@ -42,6 +43,14 @@ KNOWN = (
 
 
 def _main(config: Path) -> int:
+    # Check what functualize itself will see: the providers registered under
+    # its entry-point group. A plugin that is importable but not registered
+    # would pass a direct fetch here and still fail every `vault sync`.
+    registered = {ep.name for ep in entry_points(group="functualize.remote_providers")}
+    missing = sorted({"aws-sm", "aws-ssm"} - registered)
+    if missing:
+        print(f"FAIL no provider registered for {', '.join(missing)}")
+        return 1
     providers = {
         "aws-sm": SecretsManagerProvider(),
         "aws-ssm": ParameterStoreProvider(),

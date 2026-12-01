@@ -219,8 +219,18 @@ uninstalled (8.1). **Done:** 2 tests. Every public name has an example caller.
 
 ### Wave 7: published commands
 
-- [ ] **8.1 Scenario manifest and uninstall sabotage.** [F] `scenarios.toml` (new), `tests/test_scenarios.py` (new), `tests/test_uninstall_sabotage.py` (new).
+- [x] **8.1 Scenario manifest and uninstall sabotage.** [F] `scenarios.toml` (new), `tests/test_scenarios.py` (new), `tests/test_uninstall_sabotage.py` (new).
 Gate: spec AC-6 and AC-7 (scenarios part).
+**Done:** 7 CI steps run by the repository's `run-scenario` from a clean copy
+with an isolated home; 11 `[[manual]]` entries with owning tiers (the runner
+has no per-step tier field, so these sit in a table it ignores); every command
+in the README, the example READMEs and docs pages naming the plugin has an
+owner. With `aws-sm`/`aws-ssm` dropped from the entry points every example test
+fails (4 of 4). Widened [F]: `examples/vault_sync_journey/preflight.py` now
+checks functualize's registration first, and its `seed.py`-only test folded
+into the journey test, because both passed without the plugin.
+
+**Wave 7 complete.**
 
 ### Wave 8: external dependency (blocked until the bitwarden PR merges)
 

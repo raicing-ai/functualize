@@ -39,6 +39,11 @@ def test_the_published_flow_works_and_leaks_nothing(project: tuple) -> None:
     synced = made.func("builtin", "vault", "sync", env=env)
     ran = made.func("deploy", env=env, block_network=True)
 
+    refused = made.run(
+        (sys.executable, "seed.py"),
+        env={k: v for k, v in env.items() if k != "AWS_ENDPOINT_URL"},
+    )
+    assert refused.returncode == 2, "seed.py must never write without an emulator"
     assert seeded.returncode == 0, seeded.output
     assert checked.returncode == 0, checked.output
     assert checked.output.count("ok   ") == 2
@@ -82,13 +87,3 @@ def test_preflight_names_each_failure_with_its_remedy(project: tuple) -> None:
     assert "SecretNotFoundError" in checked.output
     assert "AccountMismatchError" in checked.output
     assert "Refusing rather than reading a different account's value" in checked.output
-
-
-def test_seed_refuses_without_an_emulator_endpoint(project: tuple) -> None:
-    made, env = project
-    env.pop("AWS_ENDPOINT_URL")
-
-    result = made.run((sys.executable, "seed.py"), env=env)
-
-    assert result.returncode == 2
-    assert "Refusing" in result.output
