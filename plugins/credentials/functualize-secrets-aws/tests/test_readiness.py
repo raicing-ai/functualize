@@ -102,7 +102,7 @@ def test_a_value_naming_its_own_profile_syncs_with_an_empty_ambient_chain(
     assert sha(value) in ran.output
 
 
-def test_an_expired_ambient_sso_login_is_named_without_a_traceback(
+def test_an_expired_ambient_sso_login_is_named(
     project: Project, secret: tuple[str, str], emulator_url: str
 ) -> None:
     name, _ = secret

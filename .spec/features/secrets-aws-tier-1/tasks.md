@@ -146,9 +146,12 @@ finds no module-level mutable container or lock. Widened [F]:
 
 ### Wave 5: coverage
 
-- [ ] **6.1 Grammar properties (K-C1).** [F] `tests/test_reference_properties.py` (new), `pyproject.toml` (plugin: `hypothesis` in `dev`).
+- [x] **6.1 Grammar properties (K-C1).** [F] `tests/test_reference_properties.py` (new); `tests/test_readiness.py` (one test renamed after D9). **Narrowed at execution:** the plugin's `pyproject.toml` is not changed. `hypothesis` already comes from the root `dev` dependency group that every workspace sync installs, and adding it to the plugin's extra re-resolved `uv.lock` with unrelated marker churn across many packages.
 Round-trip over names × every override subset; one property per B1 refusal.
-Gate: spec AC-2.
+Gate: spec AC-2. **Done:** 11 properties, 150 examples each, all pass;
+`-k property` selects one per refusal (unknown key, repeated, empty value,
+missing `=`, empty entry, empty name, bad account, region, role) plus
+round-trip and literal `+`.
 
 - [ ] **6.2 Identity on the emulator (K-C4).** [F] `tests/test_identity_emulator.py` (new).
 None, `profile`, `region`, `account` match and mismatch, each × {SM, SSM};
