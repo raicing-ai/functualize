@@ -176,6 +176,11 @@ if _DROP or _REVERSE:
 
     def entry_points(**params):
         found = _entry_points(**params)
+        if isinstance(found, dict):
+            # Python 3.11's no-argument call returns SelectableGroups, a dict
+            # of group -> EntryPoints; iterating it yields group names. Read it
+            # through dict's own methods, which skip its DeprecationWarning.
+            found = [ep for eps in dict.values(found) for ep in eps]
         kept = [ep for ep in found if not (ep.group.startswith("functualize.") and ep.name in _DROP)]
         if _REVERSE:
             kept.reverse()
