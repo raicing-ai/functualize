@@ -10,13 +10,18 @@ model the SDK's response shapes exactly, including the part that matters most:
 
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 from functualize_secrets_bitwarden import clear_client_cache
+
+from tests._harness.backends import (
+    BwShim,
+    VaultwardenBw,
+    install_bw_shim,
+    vaultwarden_or_skip,
+)
 
 ORG = "11111111-2222-3333-4444-555555555555"
 # A real-looking uuid, not a secret: the grammar tells an id from a key name by
@@ -229,153 +234,72 @@ OTHER_ITEM_ID = "7c1d3e95-2a48-4b66-9d03-8e1f4a5c7b90"
 #: a value.
 PASSWORD_VALUE = "PM-FIXTURE-6d02af31-password-not-real"  # gitleaks:allow
 
-_SHIM_SOURCE = """\
-#!/usr/bin/env python
-import json
-import os
-import sys
-
-state_dir = os.environ["BWPM_SHIM_DIR"]
-argv = sys.argv[1:]
-with open(os.path.join(state_dir, "invocations.jsonl"), "a", encoding="utf-8") as log:
-    log.write(
-        json.dumps({"argv": argv, "session_env": bool(os.environ.get("BW_SESSION"))})
-        + "\\n"
-    )
-
-
-def fail(message):
-    print(message, file=sys.stderr)
-    sys.exit(1)
-
-
-status = json.load(
-    open(os.path.join(state_dir, "status.json"), encoding="utf-8")
-)
-items = json.load(open(os.path.join(state_dir, "items.json"), encoding="utf-8"))
-
-if argv[:3] == ["--nointeraction", "status", "--raw"]:
-    if status.get("status_stderr") is not None:
-        fail(status["status_stderr"])
-    if status.get("status_stdout") is not None:
-        print(status["status_stdout"])
-        sys.exit(0)
-    print(json.dumps({"serverUrl": "https://shim.invalid", "status": status["state"]}))
-elif argv[:3] == ["--nointeraction", "get", "item"] and argv[-1] == "--raw":
-    if status.get("get_stderr") is not None:
-        fail(status["get_stderr"])
-    if status.get("get_stdout") is not None:
-        print(status["get_stdout"])
-        sys.exit(0)
-    found = items["by_id"].get(argv[3])
-    if found is None:
-        fail("Not found. " + argv[3])
-    print(json.dumps(found))
-elif argv[:3] == ["--nointeraction", "list", "items"] and argv[-1] == "--raw":
-    if status.get("list_stderr") is not None:
-        fail(status["list_stderr"])
-    if status.get("list_stdout") is not None:
-        print(status["list_stdout"])
-        sys.exit(0)
-    print(json.dumps(items["list"]))
-else:
-    fail("shim: unexpected invocation " + repr(argv))
-"""
-
-
-class BwShim:
-    """Handle over the installed fake: its state files and invocation log."""
-
-    def __init__(self, bin_dir: Any, state_dir: Any) -> None:
-        self.bin_dir = bin_dir
-        self.state_dir = state_dir
-
-    @property
-    def invocations(self) -> list[dict[str, Any]]:
-        """Every invocation so far, oldest first: ``argv`` and
-        ``session_env`` (whether the child saw a session, never its value)."""
-        log = self.state_dir / "invocations.jsonl"
-        if not log.exists():
-            return []
-        return [
-            json.loads(line)
-            for line in log.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-
-    def set_state(self, state: str) -> None:
-        """Rewrite the probe answer — the child re-reads the file each run."""
-        status = json.loads((self.state_dir / "status.json").read_text("utf-8"))
-        status["state"] = state
-        (self.state_dir / "status.json").write_text(json.dumps(status), "utf-8")
-
 
 @pytest.fixture
 def bw_shim(monkeypatch: Any, tmp_path: Any) -> Any:
     """Install a fake ``bw`` executable on PATH and return a handle to it.
 
-    ``items`` is a list of item dicts (each with ``id`` and ``name``); the
-    shim serves ``get item <id>`` from the same dicts it lists, exactly as
-    the real CLI serves one item store. A ``session`` sets ``$BW_SESSION``
-    for the child to inherit — the one way this provider may ever receive
-    one.
+    The fake itself lives in ``tests/_harness/backends.py``, so a journey test
+    can put the same one on a ``func`` child's PATH. A ``session`` sets
+    ``$BW_SESSION`` for the child to inherit — the one way this provider may
+    ever receive one.
     """
 
-    def install(
-        *,
-        state: str = "unlocked",
-        items: list[dict[str, Any]] | None = None,
-        status_stderr: str | None = None,
-        status_stdout: str | None = None,
-        get_stderr: str | None = None,
-        get_stdout: str | None = None,
-        list_stderr: str | None = None,
-        list_stdout: str | None = None,
-        session: str | None = None,
-    ) -> BwShim:
-        entries = items or []
-        by_id = {entry["id"]: entry for entry in entries}
-        if len(by_id) != len(entries):
-            raise ValueError("fixture items carry duplicate ids")
-
-        bin_dir = tmp_path / "bin"
-        state_dir = tmp_path / "bw-state"
-        bin_dir.mkdir(exist_ok=True)
-        state_dir.mkdir(exist_ok=True)
-        # A test may install twice (e.g. one shim, then a state change); each
-        # install starts from an empty invocation log so assertions stay
-        # about *this* shim.
-        log = state_dir / "invocations.jsonl"
-        if log.exists():
-            log.unlink()
-        executable = bin_dir / "bw"
-        executable.write_text(_SHIM_SOURCE, encoding="utf-8")
-        executable.chmod(0o755)
-        (state_dir / "status.json").write_text(
-            json.dumps(
-                {
-                    "state": state,
-                    "status_stderr": status_stderr,
-                    "status_stdout": status_stdout,
-                    "get_stderr": get_stderr,
-                    "get_stdout": get_stdout,
-                    "list_stderr": list_stderr,
-                    "list_stdout": list_stdout,
-                }
-            ),
-            encoding="utf-8",
-        )
-        (state_dir / "items.json").write_text(
-            json.dumps({"by_id": by_id, "list": entries}), encoding="utf-8"
-        )
-
-        monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
-        monkeypatch.setenv("BWPM_SHIM_DIR", str(state_dir))
-        if session is not None:
-            monkeypatch.setenv("BW_SESSION", session)
-        return BwShim(bin_dir, state_dir)
+    def install(**options: Any) -> BwShim:
+        shim = install_bw_shim(tmp_path, **options)
+        for name, value in shim.env().items():
+            monkeypatch.setenv(name, value)
+        return shim
 
     return install
+
+
+@pytest.fixture(scope="session")
+def vaultwarden(tmp_path_factory: Any) -> VaultwardenBw:
+    """One throwaway account on the configured Vaultwarden, for the whole run.
+
+    Skips without one — fails under ``FUNCTUALIZE_REQUIRE_EMULATOR=1``. Signing
+    up and logging in costs seconds (a 600 000-round KDF, then ``bw``), so it
+    happens once; each test that uses it cleans up the items it creates.
+    """
+    url, ca = vaultwarden_or_skip()
+    account = VaultwardenBw(
+        url=url, ca=ca, appdata=tmp_path_factory.mktemp("bw-appdata")
+    )
+    account.register()
+    account.login()
+    return account
+
+
+@pytest.fixture(params=["fake", "vaultwarden"])
+def bwpm_backend(request: Any, monkeypatch: Any, tmp_path: Any) -> Any:
+    """Wherever ``bw`` answers: the fake, then a real Vaultwarden.
+
+    Its environment is exported into this process (so an in-process provider
+    sees it) and returned by ``.env()`` (so a ``func`` child can be given it).
+    """
+    if request.param == "fake":
+        backend: Any = install_bw_shim(tmp_path / "fake-bw", session=SESSION_KEY)
+        created: list[str] = []
+    else:
+        backend = request.getfixturevalue("vaultwarden")
+        backend.unlock()  # a previous test may have locked it
+        created = []
+        add = backend.add_item
+
+        def add_and_remember(item: dict[str, Any]) -> str:
+            item_id = add(item)
+            created.append(item_id)
+            return item_id
+
+        monkeypatch.setattr(backend, "add_item", add_and_remember)
+    for name, value in backend.env().items():
+        monkeypatch.setenv(name, value)
+    yield backend
+    if request.param == "vaultwarden":
+        backend.unlock()
+        for item_id in created:
+            backend.delete_item(item_id)
 
 
 def pm_item(**overrides: Any) -> dict[str, Any]:
