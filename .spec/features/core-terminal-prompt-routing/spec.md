@@ -82,8 +82,10 @@ gate-strategy wiring (P10); Plan re-reads them at its own base.
   activates only at a TTY, and *the prompt door asks "should someone be asked?": a TTY, and
   nothing else* — is kept, and is the reason B5 treats `CI` as no signal of its own.
 - **Its `tty: TTY | None` row** ("injected when EXCLUSIVE can be granted, else `None`") is the
-  rule B3 applies inside PANEL; the code today checks only `isatty` (P8). Kept as written,
-  enforced newly — see Q4.
+  rule B3 keeps. The code today checks only `isatty`, which inside the TUI is Textual's
+  pretend-terminal (P8, `research.md` R10). Under Q4's refined (b) the TUI hands the job the
+  real terminal, so EXCLUSIVE *can* be granted and a handle is injected. That is the
+  documented rule, enforced newly.
 - **Pitfall 7** (`contributor/reference/pitfalls.md:155`): the inline TUI cannot suspend, so
   anything needing the terminal must hand off. Kept: B2 never runs a terminal-owning UI from
   inside the TUI.
@@ -120,7 +122,10 @@ now** (shape:L57, L180). In order:
 
 While a host owns the terminal, no rung that reads or draws on the terminal for a different
 owner is consulted: no `input()` and no Textual app other than the owner's (shape:L58, L192).
-A registered collector's place in this order is **Q1**.
+**Registered collectors (Q1 → a).** A collector registered with
+`app.extensions.register_surface` sits between rungs 1 and 2: it answers only when no host owns
+the terminal for the run, so it can never pre-empt the direct CLI, the TUI or a job-owned app.
+An embedder's GUI dialog or a test recorder keeps working.
 
 Each rung has a test that turns red when that rung is removed (AC-9).
 
@@ -148,7 +153,7 @@ Gate prompts (P10) follow the same rows.
 | Declaration | Behaviour | Shape |
 |---|---|---|
 | `tty: TTY` | EXCLUSIVE on a real terminal; refused before the body off one, with the existing actionable message and `ExitCode.REFUSED` (`surface_gate.refuse_without_terminal`). `tty.run(app)` attaches that app's modal for its window | L125, L92 |
-| `tty: TTY \| None` | Does not force EXCLUSIVE. Direct CLI on a TTY: a handle is injected and the job may call `tty.run`. No terminal: `None`, and the job takes its non-TTY path. **Inside a PANEL run the inline TUI owns the terminal, so `None` is injected** and no second Textual app can start (Q4) | L126 |
+| `tty: TTY \| None` | Does not itself force EXCLUSIVE. Direct CLI on a TTY: a handle is injected and the job may call `tty.run`. No terminal: `None`, and the job takes its non-TTY path. **Started from the inline TUI (Q4 → b, refined; awaiting confirmation):** the job never runs in PANEL. The TUI hands the terminal off as for STDOUT (H5), the job gets a real handle, and calling `tty.run` makes that window EXCLUSIVE. If the job does not call it, its output goes to the terminal scrollback; the TUI returns afterwards either way. A job that wants to stay inside the TUI declares `live: Live` and uses `live.panel`, not an optional TTY | L126 |
 | No `tty` | PANEL in the inline TUI; the direct CLI or a handoff may use STDOUT. No implicit terminal takeover | L127 |
 | `live: Live` in PANEL | Updates stay in `PanelLiveZone`; a prompt takes panel focus; updates made while the prompt is open are shown after it closes, in the same panel and run | L128 |
 | `live: Live` in STDOUT | Updates stay in the stdout live zone; its refresh pauses for the prompt and resumes after the answer in the same run | L129 |
@@ -157,17 +162,18 @@ Gate prompts (P10) follow the same rows.
 
 Each intent has one meaning, implemented once and shared by the inline widget (H1), the panel
 collector (H4) and the modal (H6, H7); layouts may differ (shape:L143, L193). `StdinCollector`
-stays the plain fallback with its current behaviour; whether it, and `StdoutSurface` after
-MCH-309, adopt this table exactly is **Q3**.
+stays the plain fallback in presentation (`input()`/`getpass`), but its answers follow this
+table too (Q3d → yes). That gives MCH-309 one table to match for `StdoutSurface`. Q3a–Q3e were
+answered as recommended.
 
 | Intent | Returned `value` on an answer (`source="user"`) | Empty answer | Notes |
 |---|---|---|---|
 | `CONFIRM_DESTRUCTIVE` | `True` only for an explicit typed affirmative (`yes`, case- and space-insensitive); anything else `False` | `False` | One keypress cannot confirm a destructive prompt. All three implementations agree today (R4) |
-| `CONFIRM_NEUTRAL`, `CONFIRM_PROCEED` | `True` for `y`/`yes`, `False` otherwise | Explicit default with `source="default"`; with no default, `True` (current behaviour of all three — **Q3a**) | |
-| `SELECT` | The `value` of exactly one **enabled** choice | Explicit default with `source="default"` | A disabled choice is never returned (**Q3b**) |
+| `CONFIRM_NEUTRAL`, `CONFIRM_PROCEED` | `True` for `y`/`yes`, `False` otherwise | Explicit default with `source="default"`; with no default, `True` (Q3a → keep) | |
+| `SELECT` | The `value` of exactly one **enabled** choice | Explicit default with `source="default"` | A disabled choice is never returned by any presentation, the plain fallback included (Q3b) |
 | `MULTI_SELECT` | A list of enabled choice values, in choice order; may be empty | `[]` | |
-| `TEXT_INPUT` | The text | Explicit default with `source="default"` (**Q3c**) | |
-| `SECRET_INPUT` | The text; never echoed, never in a snapshot, transcript, log or event | Explicit default with `source="default"` (**Q3c**) | |
+| `TEXT_INPUT` | The text | Explicit default with `source="default"` (Q3c) | |
+| `SECRET_INPUT` | The text; never echoed, never in a snapshot, transcript, log or event | Explicit default with `source="default"` (Q3c) | |
 | `ACKNOWLEDGE` | `True` | `True` | |
 
 The job-facing coercions in `rc.prompts.confirm/choice/text` are unchanged
@@ -178,13 +184,13 @@ The job-facing coercions in `rc.prompts.confirm/choice/text` are unchanged
 | Event | Result | Shape |
 |---|---|---|
 | Cancel key, Ctrl-C or EOF while a prompt is open | `PromptResponse(value=None, source="cancelled")`; the job continues (a confirm reads `False`). Never a guessed default. In H4, cancel closes only the prompt; the TUI stays mounted | L110-L111, L113, L140 |
-| `request.timeout` elapses (H1, H4, H6, H7) | `value=request.default, source="timeout"`; the prompt closes | L170, L215 |
-| `StdinCollector` and timeout | Not honoured today; **Q2** | — |
+| `request.timeout` elapses (H1, H4, H6, H7) | `value=request.default, source="timeout"` (Q3e); the prompt closes | L170, L215 |
+| `request.timeout` elapses on the plain fallback (`StdinCollector`) | The same result (Q2 → b). Honoured on POSIX; on a platform where the read cannot be bounded, the fallback says so in its prompt line and the docs say so. Plan picks the mechanism | — |
 | `NO_COLOR` set | Same routing and answers; presentation carries no colour | L215, L221 |
-| `TERM=dumb` on a TTY (H1) | Same answers through the plain prompt presentation instead of a Textual widget (**Q5**) | L215, L221 |
+| `TERM=dumb` on a TTY (H1) | Same answers through the plain prompt presentation instead of a Textual widget (Q5 → a) | L215, L221 |
 | 40-column terminal | The widget and panel prompt render without truncating the question or the choices off-screen, and answer normally | L215, L221 |
 | `CI` set, real PTY | No effect of its own: routing follows terminal ownership (interactivity-model prompt-door rule) | L215, L221 |
-| `--emit-format json` / `ndjson` on a TTY | stdout stays machine-readable: no Textual or box-drawing glyphs and no prompt text on stdout (**Q6** for where the prompt goes) | L141 |
+| `--emit-format json` / `ndjson` with an interactive terminal | Prompts are still asked (Q6 → b), drawn on stderr or the controlling terminal, never on stdout. stdout carries only the document: no Textual or box-drawing glyphs and no prompt text. A job that wants scripted behaviour implements it itself (for example with `default=`). With no interactive terminal this is rung 3 as usual | L141 |
 
 #### B6 — No owner, and a busy terminal (settles shape §12)
 
@@ -221,7 +227,9 @@ of run R" (shape:L183):
 
 `pip install "functualize[cli]"` supplies every terminal presentation. No separate
 distribution, `[all]` member, catalog entry, scaffold dependency or entry point named
-`functualize-inline`/`functualize_inline` remains in the workspace (shape:L137). Core's Textual
+`functualize-inline`/`functualize_inline` remains in the workspace (shape:L137). One
+exception, contingent on Q7′ (a): a code-free tombstone directory may stay until the release
+that publishes it is tagged (B10). Core's Textual
 floor stays `textual>=8.0`, tested at that floor and at the latest release (K-T6;
 shape:L137, L221).
 
@@ -243,8 +251,36 @@ at `f0d7526f`. It returns more than chapter 08 §3.8 lists; the extra rows are m
 | Record | `CHANGELOG.md` (1 historical hit) | Keep history; add an `[Unreleased]` entry for the retirement |
 | Generated | `graphify-out/graph.json` (802) | Regenerated, not hand-edited |
 
-`plugins/PUBLISHING.md:253` records a published PyPI distribution; what happens to the
-published `functualize-inline` package (yank, final README release, or nothing) is **Q7**.
+`plugins/PUBLISHING.md` also states the package count: "builds **fourteen** distributions … the
+thirteen plugins" (`:243-244`) and "fourteen in total" trusted publishers (`:270`). Both counts
+drop by one.
+
+#### B10 — Retiring the published distribution (Q7 → b)
+
+Ten versions are on PyPI, `0.1.0` to `0.4.0` (`https://pypi.org/pypi/functualize-inline/json`,
+read 2026-12-01). `release.yml` publishes every workspace member
+(`uv build --all-packages`, `.github/workflows/release.yml:95-98`; members are `plugins/*/*`,
+`pyproject.toml:146`). Deleting the directory is therefore what stops later releases from
+building and uploading it. The retirement follows the usual PyPI practice:
+
+1. **No yank and no delete.** Yanking is for broken releases, and both yanking and deleting
+   break installs pinned to an old version.
+2. **One final tombstone release.** It has a version above `0.4.0`, `Development Status :: 7 -
+   Inactive`, no code and no entry point, a dependency on `functualize[cli]>=<the core release>`,
+   and a README that says the prompts now ship in `functualize[cli]` and to uninstall this
+   package. `pip install -U functualize-inline` then moves a user onto core and leaves nothing
+   active behind.
+3. **Archive the project on PyPI** (owner action, project settings; available since
+   2025-01-30). It shows an "archived" banner and accepts no further uploads. Then remove its
+   trusted publisher.
+4. **Core refuses the stale plugin** (**Q8**). A user who upgrades `functualize` but keeps an old
+   `functualize-inline` still has its `functualize.plugins` entry point. Its collector would be
+   consulted whenever no host owns the terminal (B1, Q1 → a), and its fallback calls `input()`,
+   so a piped run could block. Recommended: the plugin loader skips that one distribution's entry
+   point and logs once: *"functualize-inline is retired; its prompts are built into
+   functualize[cli]. Run `pip uninstall functualize-inline`."*
+
+How the tombstone gets built is **Q7′**.
 
 ### 6. Acceptance criteria
 
@@ -271,9 +307,12 @@ bounded wall-clock budget with stdin left open and unwritten.
 - **AC-5 (B2 H5/H6, B3).** PTY tests: a STDOUT-hinted job without `live` started from bare
   `func` is answered by H1's widget after handoff; a required `tty: TTY` job is answered by its
   `TextualApp` modal while the TUI draws nothing; both return to the TUI afterwards.
-- **AC-6 (B3 `tty: TTY | None`).** A PANEL job declaring `tty: TTY | None` receives `None` inside
-  the inline TUI and a handle on a direct CLI TTY run; off a terminal it receives `None`.
-  Contingent on Q4.
+- **AC-6 (B3 `tty: TTY | None`; Q4 → b, refined).** A job declaring `tty: TTY | None`, started
+  from bare `func`, is handed off. Its `tty.run(TextualApp(...))` window is answered by the modal
+  while the TUI draws nothing. A run that does not call `tty.run` prints to the scrollback, and
+  the TUI returns in both cases. The same job gets a handle on a direct CLI TTY run and `None`
+  off a terminal. No such job ever runs on the TUI worker thread (a spy on the worker path fails
+  the test).
 - **AC-7 (B3 live; K-T5).** PTY tests with `live: Live` in PANEL and in STDOUT: an update before
   the prompt, a prompt, an update after; the after-update renders in the same run and the
   prompt is answered once. The STDOUT typed-answer assertions (confirm `n` → decline path,
@@ -288,9 +327,11 @@ bounded wall-clock budget with stdin left open and unwritten.
   fallback; the headless rung; the busy refusal — removing it turns at least one named test red.
   The sabotage is committed-first and recorded in `tasks.md` per
   `contributor/guides/wiring-discipline.md` §3.
-- **AC-10 (B5 `--emit-format`; K-T5).** `func <job> --emit-format json` with a prompt that has a
-  default produces stdout that `json.loads` accepts and that contains no box-drawing or ANSI
-  sequence. The same with flow-viz installed and an eligible job.
+- **AC-10 (B5 `--emit-format`; K-T5; Q6 → b).** On a PTY, `func <job> --emit-format json` asks
+  its prompt where the operator sees it, and the operator answers by keystrokes. stdout,
+  captured separately, is accepted by `json.loads`, contains the answered value, and has no
+  box-drawing or ANSI sequence and no prompt text. The same with flow-viz installed and an
+  eligible job. With stdin piped, the run is rung 3.
 - **AC-11 (B6).** A job that prompts from two threads at once in H1 and H4: the first prompt is
   shown and answered; the second resolves as no-owner within the no-block budget; the
   `InputNotAvailable` text contains the job name, the question and `busy`.
@@ -301,7 +342,18 @@ bounded wall-clock budget with stdin left open and unwritten.
   the absence assertions in `test_full_interactivity_template.py`, the synthetic path in
   `test_tests_for_diff.py`). `uv lock --check` passes. `func builtin plugins` (catalog) and a
   scaffolded `full-interactivity` project name no such package, and the scaffolded project's
-  prompt still renders (one PTY test).
+  prompt still renders (one PTY test). `plugins/PUBLISHING.md` states the reduced counts.
+  Under Q7′ option (a), the only remaining hits until the tag are the tombstone directory and
+  its `PUBLISHING.md` row. They are marked `TRANSITIONAL(retire-after-tag)` and removed by the
+  first commit after the release tag.
+- **AC-17 (B10, Q8).** With an old `functualize-inline` (≤ `0.4.0`) installed beside the new
+  core, a piped `func <job>` that prompts does not block. It logs the retirement line once, and
+  `app.extensions` holds no collector from that distribution. Removing the loader guard turns the
+  test red.
+- **AC-18 (B10, release-time; not a PR gate).** The tombstone version is on PyPI with
+  `7 - Inactive` and the `functualize[cli]` dependency, the project shows as archived, and
+  `release.yml`'s next run uploads one distribution fewer. Reported by the release owner, not
+  claimed by the PR.
 - **AC-14 (docs match code).** `uv run pytest tests/skills/ -q` passes, and the routing table in
   `contributor/architecture/interactivity-model.md` and the prompt section of
   `docs/guides/interactivity.md` state the B2 rows. `docs/guides/interactivity.md`'s Python
@@ -312,62 +364,37 @@ bounded wall-clock budget with stdin left open and unwritten.
 - **AC-16 (dead-code delta, advisory).** `uv run python .github/scripts/dead_code_delta.py
   <base> <head>` is run and every finding is classified KNOWN or UNMARKED in the hand-off.
 
-### 7. Open questions for the member
+### 7. Member answers and remaining questions
 
-Each has a recommendation; the plan follows the answer. None blocks Plan's architecture pass,
-but Q1, Q3 and Q4 change acceptance tests.
+**Answered on MCH-288 (2026-12-01):** Q1 → (a), registered collectors sit below the attached
+host (B1). Q2 → (b), the plain fallback honours timeouts (B5). Q3 → 3a keep, 3b never return a
+disabled choice, 3c default labelled `default`, 3d yes, 3e the default (B4, B5). Q5 → (a),
+`TERM=dumb` uses the plain prompt (B5). Q6 → (b), prompts are still asked under
+`--emit-format json`/`ndjson`, off stdout, because a job author can implement their own
+non-interactive behaviour (B5, AC-10). Q7 → (b), publish a final release and stop publishing
+afterwards (B10).
 
-**Q1 — Registered collectors after the plugin is gone (recommended: (a)).** With the plugin
-retired, nothing in the repository registers a collector (P5), but `app.extensions.register_surface`
-stays a public plugin API.
-- (a) Keep the registered rung, below the attached host: it answers only when no host owns the
-  terminal, so an embedder's GUI or a test recorder still works, and it can never pre-empt the
-  direct CLI or the TUI.
-- (b) Remove the rung: only hosts and the stdin fallback answer. Simpler; a third-party
-  collector must push itself for a window instead.
-- (c) Keep today's order (registered above the stdin fallback, consulted even when a host owns
-  the terminal). Contradicts shape:L57.
+**Q4 — answered (b), with a request to assess the user experience first.** The assessment is
+in `research.md` R10. The spec now carries a refined (b) (B3, AC-6): from the inline TUI, a
+`tty: TTY | None` job is handed off like a STDOUT job and gets a real handle; EXCLUSIVE begins
+only when it calls `tty.run`. It no longer contradicts shape:L126, because the optional TTY
+still "does not itself force EXCLUSIVE". **Awaiting the member's confirmation of the refinement.**
 
-**Q2 — Timeout on the plain fallback (recommended: (a)).** `StdinCollector` blocks in
-`input()` and ignores `request.timeout`.
-- (a) Leave it: K-T3's timeout cell covers the Textual presentations; document that the plain
-  fallback does not time out.
-- (b) Make it honour the timeout (a reader thread or `select`, POSIX only).
+**Q7′ — How the tombstone is built (recommended: (a)).**
+- (a) In this feature the plugin directory is cut down to the tombstone (metadata and README
+  only), not deleted, so the next core release publishes it once through the existing
+  `release.yml` and its trusted publisher. The first commit after that tag deletes the
+  directory. Cost: the issue's "gone from the workspace" holds only after the tag.
+- (b) This feature deletes the directory outright. The member builds and uploads the tombstone
+  once by hand with a project-scoped PyPI token (trusted publishing is bound to `release.yml`).
+  Cost: a manual credentialed upload.
 
-**Q3 — Where today's implementations disagree (recommended as listed).** Details in
-`research.md` R4.
-- Q3a: neutral confirm, empty answer, no default → `True` (all three today). Recommended:
-  keep.
-- Q3b: a disabled `SELECT` choice → never returned; the presentation does not let it be picked
-  (`StdinCollector` today returns the default labelled `user`). Recommended: adopt.
-- Q3c: empty `TEXT_INPUT`/`SECRET_INPUT` with a default → the default with `source="default"`
-  (the modal labels it `user`; `StdinCollector` ignores the default for secrets). Recommended:
-  adopt.
-- Q3d: does `StdinCollector` adopt the B4 table too, so MCH-309 has one table to match?
-  Recommended: yes, as one shared implementation of the semantics; its presentation stays
-  `input()`/`getpass`.
-- Q3e: timeout value — the plugin returned `None`, the modal returns the default. Recommended:
-  the default (B5).
+**Q8 — Refuse a stale `functualize-inline` still installed beside the new core (recommended:
+yes).** B10 step 4, AC-17. Without it, an upgraded user who never uninstalls the plugin can see
+a piped run block in its `input()` fallback.
 
-**Q4 — `tty: TTY | None` inside a PANEL run (recommended: (a)).** Today it receives a live
-handle whose `tty.run` would start a second Textual app inside the TUI (P8).
-- (a) Inject `None` in PANEL, as `interactivity-model.md` already documents ("injected when
-  EXCLUSIVE can be granted, else `None`").
-- (b) Treat an optional-TTY job as EXCLUSIVE and hand off. Contradicts shape:L126 ("does not
-  itself force EXCLUSIVE").
-
-**Q5 — `TERM=dumb` on a real TTY (recommended: (a)).**
-- (a) The direct CLI host presents the plain prompt (B4 semantics, `input()`-style), because the
-  terminal cannot draw Textual.
-- (b) Treat it as no owner (rung 3).
-
-**Q6 — Prompts under `--emit-format json`/`ndjson` on a TTY (recommended: (a)).**
-- (a) The run is scripted: prompts resolve as no-owner (default or `InputNotAvailable`), so stdout
-  carries only the document.
-- (b) Prompt interactively on stderr/`/dev/tty`, keeping stdout clean.
-
-**Q7 — The published `functualize-inline` distribution (recommended: (a)).**
-- (a) Leave the published versions; the CHANGELOG and `plugins/PUBLISHING.md` say it is
-  retired and folded into `functualize[cli]`. No release step in this feature.
-- (b) Publish a final release whose README points at `functualize[cli]` (a release step, member
-  action).
+**Q9 — Is a PANEL job's `print()` output in scope? (recommended: no, file it separately).**
+From reading (not run): inside the TUI, Textual replaces `sys.stdout` with a capture object,
+and nothing in `src/` subscribes to it (`git grep -n "begin_capture_print" -- src` → 0), so a
+PANEL job's `print()` appears to go nowhere visible (`research.md` R10). It concerns job output,
+not prompt routing.
