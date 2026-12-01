@@ -1,0 +1,289 @@
+## Tasks — core terminal prompt routing
+
+Read with `spec.md`, `contracts.md` and `plan.md` of this feature. Every task: commit before any
+sabotage (`contributor/guides/wiring-discipline.md` §3), record the sabotage and the test that
+turned red under the task, run the step tier
+(`uv run pytest -n auto -q --no-header $(.agents/skills/test-tiers/scripts/tests-for-diff)`, exit
+`0` only) plus `ruff check`, `ruff format --check`, `mypy src/` and, where a task adds an import
+edge, `uv run lint-imports`. A test that spawns `func` sets `HOME` and the three `XDG_*` roots.
+"No block" means the call returns within the budget with stdin left open and unwritten.
+
+`[F]` is the file scope; where it came from a query, the query and its hit count are recorded and
+re-run at execution time. Drift is reported, not absorbed.
+
+### Wave 0 — foundations
+
+- [ ] **1.1 Shared intent semantics** — `_primitives/prompt_answers.py`: `answer(request, raw)`,
+  `empty(request)`, `cancelled()`, `timed_out(request)`, `no_owner(request, reason)`,
+  `SingleFlight`. Implements spec B4 table, B5 cancel/timeout rows, B6 and C6 wording (job,
+  question, reason `no terminal owner` | `terminal busy with another prompt`, remedy; no secret).
+  No module-level mutable state.
+  [F] `src/functualize/_primitives/prompt_answers.py` (new), `tests/primitives/test_prompt_answers.py` (new).
+  Tests: one per B4 row × {answer, empty with/without default}; disabled `SELECT` choice never
+  returned (Q3b); `CONFIRM_DESTRUCTIVE` accepts only `yes` (case/space-insensitive); neutral empty
+  with no default → `True` (Q3a); `TEXT_INPUT`/`SECRET_INPUT` empty with default → `source="default"`
+  (Q3c); timeout → `(default, "timeout")` (Q3e); a Hypothesis property: `answer()` never returns a
+  value outside the enabled choices for `SELECT`/`MULTI_SELECT`; `no_owner` raises with all four
+  C6 parts and never contains a `SECRET_INPUT` default.
+  Acceptance: tests green; `uv run lint-imports` green; `uv run pytest tests/test_primitives_isolation.py -q` green.
+
+- [ ] **1.2 ADR-046** — `contributor/adr/046-host-owned-terminal-prompts.md`: hosts attach a
+  collector for their window; the ladder is unchanged; new public names `functualize.ui.PromptDock`,
+  `functualize.ui.inline_prompt_session`, `functualize.app.adapters.surface_gate.terminal_host`;
+  the first runtime `ui → _primitives` import; retirement of `functualize-inline` (tombstone +
+  loader guard). Cites ADR-001 §Alternatives (widget embedding still rejected: the host renders).
+  [F] the ADR (new) only — `contributor/adr/` has no index file (`ls contributor/adr/README.md` fails).
+  Acceptance: `uv run pytest tests/test_contributor_docs.py -q` green. **Blocked on the member's
+  answer to plan §9 item 2**; if the names change, this task and 3.2/4.1/4.2 follow the answer.
+
+- [ ] **1.3 Retired-plugin loader guard** (spec B10 step 4, C3, AC-17) — in
+  `_plugins/loader.py` `PluginLoader.load_all`, before `ep.load()`, skip an entry point whose
+  distribution (`ep.dist.name`, normalised) is in an immutable retired-distribution mapping
+  `{"functualize-inline": <C3 message>}`; log the C3 line once per loader instance.
+  [F] `src/functualize/_plugins/loader.py`, `tests/plugins/test_retired_plugin_guard.py` (new).
+  Tests: a fake entry point from distribution `functualize-inline` is never loaded and nothing it
+  would register reaches `app.extensions`; the line is logged once for two such entry points;
+  a piped `func <job>` with that fake installed (via `entry_points` monkeypatched at the loader's
+  import site, not by patching the guard) does not block (AC-17).
+  Sabotage: delete the skip → the first test red.
+
+### Wave 1
+
+- [ ] **2.1 Plain presentation** — `_primitives/plain_prompt.py` `PlainPrompter.ask(request)`:
+  today's `StdinCollector` wording and layout, values from 1.1; Ctrl-C/EOF → `cancelled()`;
+  Q2 → (b): POSIX bounded read via `select` on stdin (loop to newline or budget), `SECRET_INPUT`
+  echo-off via `termios` around the same bounded read; elapsed → `timed_out()`. Off POSIX the
+  prompt line carries `(no timeout on this platform)`.
+  [F] `src/functualize/_primitives/plain_prompt.py` (new), `tests/primitives/test_plain_prompt.py` (new).
+  Tests: per intent with a fake stdin (pipe pair); a timeout of 0.2 s with an open, unwritten
+  pipe returns `(default, "timeout")` within 1 s; disabled choice by number → re-asks or returns
+  the default, never the disabled value; secret never written to the captured stdout.
+  Acceptance: tests green; `tests/test_typer_isolation.py` green (stdlib only).
+
+- [ ] **2.2 One Textual presentation per intent** — `ui/_prompt_widgets.py` `PromptView(Widget)`
+  rendering a `PromptRequest` for every intent (layouts from the retired plugin's widgets are
+  allowed as reference, semantics only from 1.1), posting `PromptView.Answered(response)`;
+  Escape / Ctrl-C → `cancelled()`; fits 40 columns (wraps the question, scrolls choices).
+  [F] `src/functualize/ui/_prompt_widgets.py` (new), `tests/ui/test_prompt_view.py` (new),
+  `tests/ui/__snapshots__/test_prompt_view/*` (generated).
+  Tests: Textual `run_test` pilot per intent asserting the B4 value/source for an answer, empty
+  with and without default, cancel; `pytest-textual-snapshot` baselines per intent at 80 and 40
+  columns; a secret-typed snapshot contains no secret characters.
+  Acceptance: tests green (K-T1).
+
+- [ ] **2.3 Headless rung uses the shared wording** — `_engine/capabilities/prompt.py`
+  `Prompt.ask`: no provider → `prompt_answers.no_owner(filled, "no terminal owner")`.
+  [F] `src/functualize/_engine/capabilities/prompt.py`, `tests/context/test_runcontext_prompt.py`.
+  Hit set: `git grep -n "No InputProvider registered" -- src tests docs` (re-run; update every hit
+  the wording change breaks, add those files to [F] and record the count).
+  Tests: required + no host → `InputNotAvailable` containing job, question, `no terminal owner`,
+  remedy; with default → `(default, "default")`; no `input` call (spy that fails the test).
+  Sabotage: return the default for a required prompt → red. Acceptance: tests green.
+
+### Wave 2
+
+- [ ] **3.1 StdinCollector over PlainPrompter, no global** — `StdinCollector` keeps
+  `is_available()` (TTY gate) and delegates `collect` to `PlainPrompter`; `_STDIN_COLLECTOR` and
+  the `global` are removed; `get_stdin_collector()` returns a new instance or `None`.
+  [F] hit set of `git grep -ln "StdinCollector\|get_stdin_collector" -- src tests` — 4 files at plan
+  time: `src/functualize/_engine/capabilities/stdin_collector.py`, `src/functualize/_engine/surface_routing.py`
+  (docstring only, if it changes), `tests/context/test_runcontext_prompt.py`, `tests/plugins/test_protocols.py`;
+  plus `tests/execution/test_surface_routing.py` for the new stdin-rung test.
+  Tests: identity across calls is no longer asserted; stdin rung answers at a TTY (pty pair) and
+  is `None` off one. Sabotage (AC-9, stdin rung): make `get_stdin_collector` return `None`
+  always → the TTY test red. Acceptance: tests green; `git grep -n "_STDIN_COLLECTOR" -- src` empty.
+
+- [ ] **3.2 H1 inline collector** — `ui/_inline_prompt.py` `InlinePromptCollector` (Textual inline
+  app hosting `PromptView`, run with `app.run(inline=True)`; `PlainPrompter` when `TERM=dumb`,
+  off the main thread, or stderr not a TTY; `SingleFlight` busy → `no_owner(..., busy)`;
+  timeout via `set_timer` → `timed_out()`) and `inline_prompt_session(app)` (push/pop in
+  `finally`); export `inline_prompt_session` from `ui/__init__.py`.
+  [F] `src/functualize/ui/_inline_prompt.py` (new), `src/functualize/ui/__init__.py`,
+  `tests/ui/test_inline_prompt.py` (new), `examples/standalone/showcase/jobs/surfaces.py` (example caller).
+  Tests: pilot per intent; `TERM=dumb` → plain path with identical answers (Q5); a prompt from a
+  worker thread → plain path, no exception; two concurrent prompts → second is busy (AC-11 H1);
+  `NO_COLOR` set → no colour escapes in the rendered segments; session pops on an exception.
+  Acceptance: tests green; `uv run lint-imports` green; `tests/test_public_api_surface.py` and
+  `tests/test_top_level_exports.py` updated only if they enumerate `functualize.ui` (check, record).
+
+- [ ] **3.3 Threaded bridge; modal and TextualApp on the shared presentation** —
+  `ui/_threaded_prompt.py`: the worker-thread bridge (`call_from_thread` show, `threading.Event`
+  wait bounded by `request.timeout`, dismiss on timeout, `SingleFlight`), behind a small
+  `Protocol` for "show this view / dismiss it" (no implicit `Callable` port). `PromptModal`
+  hosts `PromptView` (public constructor unchanged); `TextualApp.collect` uses the bridge.
+  [F] `src/functualize/ui/_threaded_prompt.py` (new), `src/functualize/ui/_prompt_modal.py`,
+  `src/functualize/ui/textual_app.py`, `tests/ui/test_textual_app.py`, `tests/ui/test_fullscreen_app.py`.
+  Hit set: `git grep -ln "PromptModal\|TextualApp" -- src tests examples` (re-run; record).
+  Tests: modal answers per intent match 1.1 (H6/H7); unmounted → `(default, "default")` (P9);
+  timeout → `(default, "timeout")` and the modal is gone; busy second prompt (AC-11 H6).
+  Sabotage (AC-9, H6): skip the `push_surface` in `TTY.run` in a scratch commit → the H6 routing
+  test in `tests/ui/test_textual_app.py` red; revert.
+  Acceptance: tests green.
+
+### Wave 3
+
+- [ ] **4.1 PromptDock (public)** — `ui/prompt_dock.py` `PromptDock(Widget)`: a `PromptCollector`
+  that mounts `PromptView` inside itself via the 3.3 bridge, hidden when idle; export from
+  `ui/__init__.py`; an `examples/` caller (a `TextualApp` subclass that docks prompts instead of
+  using the modal).
+  [F] `src/functualize/ui/prompt_dock.py` (new), `src/functualize/ui/__init__.py`,
+  `tests/ui/test_prompt_dock.py` (new), one new file under `examples/standalone/showcase/`.
+  Tests: pilot: collect from a worker thread, answer by keys, focus returns; busy; timeout;
+  40-column snapshot of the docked prompt. Acceptance: tests green; example collected by `examples/` suite.
+
+- [ ] **4.2 One door decision for the direct CLI** — `app/adapters/surface_gate.terminal_host(app,
+  descriptor, *, uses_live, output_format=None)` (context manager; added to `__all__`):
+  no terminal → nothing; `wants_stdout_surface` → `stdout_live_session(app, descriptor,
+  stderr=<json|ndjson>)`; else `inline_prompt_session(app)`; under `json`/`ndjson` ownership is
+  judged on stdin and stderr (spec B5 revised). `ui/stdout_surface.stdout_live_session` gains
+  keyword `stderr: bool = False` (passes `Console(stderr=True)`). Both dispatch paths call it.
+  [F] `src/functualize/app/adapters/surface_gate.py`, `src/functualize/app/adapters/click_params.py`,
+  `src/functualize/app/adapters/lazy_command.py`, `src/functualize/ui/stdout_surface.py`,
+  `tests/adapters/test_surface_gate.py`, `tests/cli/test_command_path_surface.py`.
+  Hit set: `git grep -n "stdout_live_session\|wants_stdout_surface" -- src` (
+  16 lines in 6 files at plan time: `surface_gate.py` (2), `click_params.py` (4), `lazy_command.py` (4),
+  `ui/stdout_surface.py` (2), `ui/__init__.py` (2, export unchanged), `_cli/inline_tui.py` (2 — task 4.4).
+  Tests: for cold and warm paths (AC-4): TTY + no live → inline collector on the stack during the
+  body; live → `StdoutSurface`; piped → nothing pushed and a required prompt raises with no `input`
+  call; `requires_tty` → inline collector, never `StdoutSurface`; `--emit-format json` → zone on
+  stderr. Sabotage (AC-9, H1): drop the `inline_prompt_session` branch → red on both paths.
+  Acceptance: tests green; `uv run lint-imports` green.
+
+### Wave 4
+
+- [ ] **4.3 H4 panel collector** — `_cli/tui/panel_prompt.py`: `panel_prompt_window(app, zone)`
+  mounts a `PromptDock` before `#output-log`, pushes `_PausingCollector(dock, zone)` (Decorator:
+  `zone.pause()`/`resume()` around `collect`), pops and unmounts in `finally`; pushed
+  independently of the live zone's degradable push. `PanelLiveZone` gains `pause()`/`resume()`
+  (refresh deferred, flushed on resume). `execute_job_sync` enters the window next to
+  `_panel_live_zone`.
+  [F] `src/functualize/_cli/tui/panel_prompt.py` (new), `src/functualize/_cli/tui/panel_live_zone.py`,
+  `src/functualize/_cli/tui/job_execution.py` (one `with` line), `tests/tui/test_panel_prompt.py` (new).
+  Tests (AC-2 pilot, AC-11 H4, AC-7 PANEL half): TUI `run_test`, PANEL job prompts, answer in the
+  dock; TUI still mounted; exactly one `App` instance for the run; `builtins.input` spy fails the
+  test if called; job receives the value; a gate prompt (`TEXT_INPUT` via `PromptGateResolver`)
+  answered the same way (R7); live update before/after the prompt both render, the after-update
+  only once the prompt closed; cancel closes only the prompt.
+  Sabotage (AC-9, H4): remove the push → the `input` spy or the `InputNotAvailable` assertion red.
+  Acceptance: tests green; `git diff --stat <base>..HEAD -- src/functualize/_cli/tui/app.py` is
+  empty (plan: *Large Class* not grown).
+
+### Wave 5
+
+- [ ] **4.4 TUI routing for optional TTY and the handoff door** — `job_execution.run_job`: extract
+  `_route_for(app, descriptor)` (`requires_tty` | `optional_tty` | STDOUT → handoff, else PANEL);
+  `_cli/inline_tui._run_handoff`: `optional_tty` treated as STDOUT for logging; replace its
+  `stdout_live_session` block with `terminal_host` (H5, R6).
+  [F] `src/functualize/_cli/tui/job_execution.py`, `src/functualize/_cli/inline_tui.py`,
+  `tests/_cli/test_orchestrator_handoff.py`, `tests/tui/test_tui_app.py`.
+  Hit set: `git grep -ln "_run_handoff\|request_handoff" -- tests` (6 files at plan time:
+  `tests/_cli/{test_builtin_command_pilot,test_builtin_handoff,test_orchestrator_handoff,test_shell_mode}.py`,
+  `tests/cli/test_command_path_surface.py`, `tests/tui/test_tui_app.py`; touch only those whose assertions
+  change, record which).
+  Tests: an optional-TTY job from the TUI calls `request_handoff` and never reaches the worker
+  (spy on `execute_job_sync` fails the test, AC-6); a STDOUT-hinted job without `live` gets the
+  inline collector after handoff (R6). Acceptance: tests green; `run_job` is shorter than at base
+  (`awk` line count recorded).
+
+### Wave 6 — retirement, references first
+
+- [ ] **5.2 Retire from source, catalog and scaffold** — remove the catalog row, the scaffold
+  dependency/entry point/README mention, correct `entry_point_groups.py` prose and the
+  `plugin_cmd.py` docstring (history line may stay without naming an installable package).
+  [F] hit set of `git grep -n "functualize-inline\|functualize_inline" -- src tests/cli tests/scaffold tests/_cli/test_plugin_cmd.py`:
+  `src/functualize/_cli/data/plugin_catalog.toml` (1), `_cli/plugin_cmd.py` (2),
+  `_cli/scaffold/registry.py` (1), `_cli/scaffold/templates/full-interactivity/{README.md.j2 (1), main.py.j2 (1), pyproject.toml.j2 (2)}`,
+  `_primitives/entry_point_groups.py` (1), `tests/_cli/test_plugin_cmd.py` (5),
+  `tests/scaffold/test_registry.py` (1), `tests/scaffold/test_full_interactivity_template.py` (4: keep the
+  two absence assertions, flip the two presence ones), plus `tests/cli/test_plugin_catalog.py` (0 hits; must still pass).
+  Acceptance: those tests green; the grep returns only kept rows.
+
+- [ ] **5.3 Retire from the remaining tests** — re-point at an installed workspace plugin or
+  delete the assertion. [F] `tests/conftest.py` (1), `tests/_cli/test_builtin_command_pilot.py` (1),
+  `tests/_cli/test_manifest.py` (2), `tests/_cli/test_self_management_surfaces.py` (1),
+  `tests/spec/test_the_spec_gate_survives_nesting.py` (1), `tests/spec/test_every_declared_group_has_a_reader.py` (1).
+  `tests/test_tests_for_diff.py` (4, synthetic path) unchanged. Counts from
+  `git grep -c "functualize-inline\|functualize_inline" -- tests` at plan time.
+  Acceptance: those files green; conftest change → run the tip tier (mapper exit 3) by dispatch.
+
+### Wave 7
+
+- [ ] **5.1 Tombstone and packaging** (decision B) — delete `plugins/adapters/functualize-inline/{src,tests,examples}`;
+  rewrite its `pyproject.toml` (version `0.5.0`, `Development Status :: 7 - Inactive`,
+  dependency `functualize[cli]>=<next core version>`, no entry point, hatch `bypass-selection = true`)
+  and `README.md` (moved into `functualize[cli]`, uninstall this package,
+  `TRANSITIONAL(retire-after-tag)`); keep `LICENSE`, `NOTICE`. Remove it from `[all]` and the
+  root `[tool.uv.sources]`; regenerate `uv.lock` and both example locks.
+  [F] the plugin directory (15 tracked files → 4), `pyproject.toml` (2 hits), `uv.lock` (5),
+  `examples/project/monorepo_children/uv.lock` (1), `examples/project/weather_app/uv.lock` (1).
+  Acceptance: `uv lock --check`; `uv build --package functualize-inline` produces a wheel with no
+  Python module and no entry point (inspect with `unzip -l`); `uv sync --frozen --all-extras --all-packages` succeeds.
+
+### Wave 8 — PTY acceptance
+
+- [ ] **6.1 Direct CLI PTY suite** (AC-1, AC-3, AC-4, AC-10, AC-13 scaffold, K-T2/K-T3/K-T5) —
+  pexpect: the shape §1 job answered by keys on cold and warm paths; piped stdin, piped stdout,
+  `CI=1` without PTY, MCP-style `app.execute` → no block, no Textual app, no `input`;
+  `NO_COLOR`, `TERM=dumb`, Ctrl-C and EOF mid-prompt; 40 columns; `--emit-format json` with
+  stdout captured to a file: prompt answered on the PTY, stdout `json.loads`-clean with the value
+  and no ANSI/box-drawing/prompt text, the same with flow-viz installed; a scaffolded
+  `full-interactivity` project's prompt renders.
+  [F] `tests/e2e/test_prompt_routing_pty.py` (new), fixture jobs under `tests/e2e/fixtures/prompt_routing_cli/` (new).
+  Acceptance: green except the cells spec AC-7 marks blocked on MCH-309, which are reported red with that reason.
+
+- [ ] **6.2 Inline TUI PTY suite** (AC-2 PTY half, AC-5, AC-6, AC-7) — bare `func`: PANEL prompt
+  by keys; STDOUT-hinted job → H1 widget after handoff; `tty: TTY` → modal while the TUI draws
+  nothing; optional TTY: with and without `tty.run`, TUI returns both times; live in PANEL and
+  STDOUT (STDOUT typed answers red until MCH-309).
+  [F] `tests/e2e/test_tui_prompt_routing_pty.py` (new), fixtures under `tests/e2e/fixtures/prompt_routing_tui/` (new).
+  Acceptance: as 6.1.
+
+### Wave 9 — documentation
+
+- [ ] **7.1 User docs and record** (AC-14) — `docs/guides/interactivity.md` (routing table = B2;
+  timeout on the plain fallback and its platform note; `--emit-format` prompts on stderr;
+  `tty: TTY | None` vs `live` one-liner), `docs/guides/plugins.md` (:501, :523; registered
+  collectors answer only with no host), `docs/contributing.md` (:88), `CHANGELOG.md` `[Unreleased]`,
+  `plugins/PUBLISHING.md` (rows :112/:208/:253 → tombstone row marked `TRANSITIONAL(retire-after-tag)`; counts stay until the tag).
+  [F] those five files. Acceptance: `uv run pytest tests/skills/ -q`; every python block in
+  `docs/guides/interactivity.md` passes `ast.parse`.
+
+- [ ] **7.2 Contributor docs** — `contributor/architecture/interactivity-model.md` (routing table
+  :65-75 and :115), codemaps `modules.md` (:38 new ui names, :153), `entry-points.md` (:27),
+  `contributor/reference/code-map.md` (:261), `contributor/reference/testing-strategy.md` (:142),
+  `.spec/ARCHITECTURE.md` (:369, :378), `AGENTS.md` (:50, :255, :331), `CONTRIBUTING.md` (:55),
+  `.agents/skills/release/SKILL.md` (:414), `.agents/skills/release/references/release-checklist.md` (:218).
+  [F] those eleven files (hit set of spec B9 contributor row + the three codemap contradictions in plan §1).
+  Acceptance: `uv run pytest tests/test_contributor_docs.py tests/skills/ -q` green.
+
+### Wave 10 — checkpoint
+
+- [ ] **8.1 Feature verification** — (a) AC-12/K-T6: run 2.2, 3.2, 4.1, 4.3, 6.1, 6.2 with
+  `uv run --with textual==8.0` and with the latest Textual; record both versions. (b) AC-9: list
+  each rung's sabotage commit/test from 1.3, 2.3, 3.1, 3.2, 3.3, 4.2, 4.3. (c) AC-13:
+  `git grep -n "functualize-inline\|functualize_inline" -- . ':!CHANGELOG.md' ':!graphify-out' ':!.spec/features'`
+  returns only the kept rows (loader guard + its test, tombstone dir, its PUBLISHING row, the
+  scaffold absence assertions, the synthetic path in `test_tests_for_diff.py`, the `plugin_cmd.py`
+  history line if kept). (d) AC-15 gates and `tests/test_typer_isolation.py`. (e) AC-16
+  dead-code delta classified. (f) regenerate `graphify-out/graph.json` (`graphify extract . --code-only`).
+  [F] `graphify-out/graph.json`; no source edits — a failure reopens the task that owns it.
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["1.1", "1.2", "1.3"] },
+    { "id": 1, "tasks": ["2.1", "2.2", "2.3"] },
+    { "id": 2, "tasks": ["3.1", "3.2", "3.3"] },
+    { "id": 3, "tasks": ["4.1", "4.2"] },
+    { "id": 4, "tasks": ["4.3"] },
+    { "id": 5, "tasks": ["4.4"] },
+    { "id": 6, "tasks": ["5.2", "5.3"] },
+    { "id": 7, "tasks": ["5.1"] },
+    { "id": 8, "tasks": ["6.1", "6.2"] },
+    { "id": 9, "tasks": ["7.1", "7.2"] },
+    { "id": 10, "tasks": ["8.1"] }
+  ]
+}
+```
