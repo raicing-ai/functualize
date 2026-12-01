@@ -8,24 +8,16 @@ restates the assumption instead of testing it.
 
 The endpoint comes from `AWS_ENDPOINT_URL`, which botocore honours itself, so
 any LocalStack-compatible emulator works and the plugin needs no knowledge of
-one. Floci (`floci/floci:latest`, port 4566) is what this was developed
-against:
+one. The pinned image and the start command are in `_emulator.py`.
 
-    docker run -d --name floci -p 4566:4566 floci/floci:latest
-    AWS_ENDPOINT_URL=http://localhost:4566 uv run pytest plugins/credentials/functualize-secrets-aws
-
-Without a reachable endpoint the module skips. It does *not* fall back to a
-fake: a green run that silently tested nothing is worse than a skip that says
-so.
+Without a reachable endpoint every test here skips, or **fails** when
+`FUNCTUALIZE_REQUIRE_EMULATOR=1` (CI). It never falls back to a fake: a green
+run that silently tested nothing is worse than a skip that says so.
 """
 
 from __future__ import annotations
 
-import os
-import socket
-import uuid
-from typing import Any
-from urllib.parse import urlparse
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from functualize_secrets_aws import (
@@ -34,100 +26,26 @@ from functualize_secrets_aws import (
     SecretsManagerProvider,
 )
 
+if TYPE_CHECKING:
+    from ._emulator import Seeder
+
 pytestmark = pytest.mark.integration
-
-_ENDPOINT = os.environ.get("AWS_ENDPOINT_URL", "")
-
-
-def _reachable(endpoint: str) -> bool:
-    if not endpoint:
-        return False
-    parsed = urlparse(endpoint)
-    if parsed.hostname is None:
-        return False
-    try:
-        with socket.create_connection(
-            (parsed.hostname, parsed.port or 443), timeout=1.5
-        ):
-            return True
-    except OSError:
-        return False
-
-
-pytest.importorskip("boto3")
-
-if not _reachable(_ENDPOINT):
-    pytest.skip(
-        "No AWS emulator reachable. Set AWS_ENDPOINT_URL (e.g. "
-        "http://localhost:4566) and run `docker run -d --name floci -p 4566:4566 "
-        "floci/floci:latest`.",
-        allow_module_level=True,
-    )
-
-
-@pytest.fixture(scope="module", autouse=True)
-def emulator_credentials() -> Any:
-    """The emulator accepts anything; boto3 still insists on something.
-
-    Module-scoped and set via `os.environ` rather than `monkeypatch`, because
-    the seeding fixture below builds its clients at module scope too.
-    """
-    saved = {
-        k: os.environ.get(k)
-        for k in (
-            "AWS_ACCESS_KEY_ID",
-            "AWS_SECRET_ACCESS_KEY",
-            "AWS_DEFAULT_REGION",
-            "AWS_EC2_METADATA_DISABLED",
-        )
-    }
-    os.environ.update(
-        AWS_ACCESS_KEY_ID="test",
-        AWS_SECRET_ACCESS_KEY="test",  # gitleaks:allow
-        AWS_DEFAULT_REGION="us-east-1",
-        AWS_EC2_METADATA_DISABLED="true",
-    )
-    yield
-    for key, value in saved.items():
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
 
 
 @pytest.fixture(scope="module")
-def seeded(emulator_credentials: Any) -> Any:
-    """Seed this run's own fixtures, then remove them.
-
-    Names are suffixed with a uuid so a re-run against a long-lived container
-    cannot pass on the *previous* run's leftovers — the emulator restarts
-    empty, but nothing here should depend on that.
-    """
-    import boto3
-
-    tag = uuid.uuid4().hex[:8]
-    names = {
-        "secret": f"functualize-test/{tag}/db-password",
-        "plain": f"/functualize-test/{tag}/api-url",
-        "secure": f"/functualize-test/{tag}/api-token",
-    }
+def seeded(seeder: Seeder) -> Any:
+    """This run's own fixtures, removed afterwards by the seeder."""
     values = {
         "secret": "s3cret-from-secrets-manager",  # gitleaks:allow
         "plain": "https://api.internal",
         "secure": "tok-abc123",  # gitleaks:allow
     }
-
-    sm = boto3.client("secretsmanager")
-    ssm = boto3.client("ssm")
-    sm.create_secret(Name=names["secret"], SecretString=values["secret"])
-    ssm.put_parameter(Name=names["plain"], Value=values["plain"], Type="String")
-    ssm.put_parameter(Name=names["secure"], Value=values["secure"], Type="SecureString")
-
-    yield names, values
-
-    sm.delete_secret(SecretId=names["secret"], ForceDeleteWithoutRecovery=True)
-    ssm.delete_parameter(Name=names["plain"])
-    ssm.delete_parameter(Name=names["secure"])
+    names = {
+        "secret": seeder.secret("db-password", values["secret"]),
+        "plain": seeder.parameter("api-url", values["plain"]),
+        "secure": seeder.parameter("api-token", values["secure"], secure=True),
+    }
+    return names, values
 
 
 class TestAgainstTheRealApi:
@@ -142,16 +60,10 @@ class TestAgainstTheRealApi:
     def test_an_ssm_securestring_is_readable(self, seeded: Any) -> None:
         """A `SecureString` reaches the job as its plaintext.
 
-        **Floci does not actually encrypt.** Measured: `WithDecryption=False`
-        returns the identical string, so against this emulator the assertion
-        below cannot distinguish a decrypted read from an undecrypted one. It
-        proves the parameter type is readable at all; the flag itself is
-        pinned by `test_decryption_is_always_requested`, which asserts the
-        call, not the result.
-
-        Stated rather than glossed, because a green integration test that
-        silently checks less than its name claims is worse than no test —
-        that is precisely how this feature's original defect survived.
+        Older floci releases did not encrypt, so this alone cannot tell a
+        decrypted read from an undecrypted one. The pinned floci 2.5.0 does
+        encrypt (measured: `WithDecryption=False` returns ciphertext), which is
+        what lets the next test prove decryption rather than skip.
         """
         names, values = seeded
         assert ParameterStoreProvider().fetch(names["secure"]) == values["secure"]

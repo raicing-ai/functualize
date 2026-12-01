@@ -13,6 +13,10 @@ from typing import Any
 import pytest
 from functualize_secrets_aws import clear_credential_cache
 
+# The emulator fixtures, shared by every integration, identity and journey
+# module. Re-exported here so test modules use them without importing them.
+from ._emulator import emulator_env, emulator_url, seeder  # noqa: F401
+
 
 @pytest.fixture(autouse=True)
 def no_leaked_credentials() -> Any:
