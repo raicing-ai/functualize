@@ -119,7 +119,7 @@ which 5.1 rewrites.
 
 ### Wave 4: source, part 2
 
-- [ ] **5.1 Per-provider resolver, lazy boto3, translated fetch, truthful readiness.**
+- [x] **5.1 Per-provider resolver, lazy boto3, translated fetch, truthful readiness.**
 [F] `src/functualize_secrets_aws/_session.py`, `src/functualize_secrets_aws/__init__.py`,
 `tests/conftest.py`, `tests/test_providers.py`.
 `_SessionResolver` with instance-held cache and lock; one `_boto3()` accessor;
@@ -134,6 +134,15 @@ is clean (6 errors pre-date this feature: untyped `boto3` imports and the
 method's definition and its callers; the existing 72 tests pass after their
 updates. Sabotage: restore the module-level `import boto3` → 2.1 fails; drop the
 `translate` call → 2.3 fails.
+**Done:** all 11 strict xfails turned XPASS and their markers were removed;
+suite 151 passed, 0 skipped; plugin `mypy` clean (was 6 errors); entry-point
+load 10-11 ms with no boto3 (was 173-249 ms); `is_ready` = "boto3 is
+installed" (`find_spec`, no import); AC-7a prints `False True` and an AST scan
+finds no module-level mutable container or lock. Widened [F]:
+`tests/test_loading.py`, `tests/test_readiness.py`, `tests/test_refusals_e2e.py`
+(markers removed).
+
+**Wave 4 complete.**
 
 ### Wave 5: coverage
 

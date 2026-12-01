@@ -38,11 +38,6 @@ elapsed = (time.perf_counter() - start) * 1000
 print(f"{elapsed:.3f} {'boto3' in sys.modules} {'botocore' in sys.modules}")
 """
 
-_R2 = (
-    "R2: the plugin imports boto3 at module load, so every boot pays for it "
-    "(fixed by task 5.1; remove this marker then)"
-)
-
 
 def _measure() -> tuple[float, bool, bool]:
     """One fresh interpreter: (ms, boto3 imported, botocore imported).
@@ -69,7 +64,6 @@ def _imported_modules(stderr: str) -> set[str]:
     return names
 
 
-@pytest.mark.xfail(strict=True, reason=_R2)
 def test_loading_the_entry_points_stays_within_the_budget() -> None:
     # The fastest of three: the budget is about what the import costs, not
     # about a scheduler hiccup on a loaded CI runner.
@@ -78,14 +72,12 @@ def test_loading_the_entry_points_stays_within_the_budget() -> None:
     assert best < BUDGET_MS, f"{best:.1f} ms against a {BUDGET_MS} ms budget"
 
 
-@pytest.mark.xfail(strict=True, reason=_R2)
 def test_loading_the_entry_points_does_not_import_the_aws_sdk() -> None:
     _, boto3, botocore = _measure()
 
     assert (boto3, botocore) == (False, False)
 
 
-@pytest.mark.xfail(strict=True, reason=_R2)
 @pytest.mark.parametrize("args", [("greet",), ("--help",)], ids=["job", "help"])
 def test_a_func_command_with_no_declaration_never_imports_boto3(
     tmp_path: Path, args: tuple[str, ...]

@@ -40,15 +40,6 @@ _KEY = "11" * 32
 _START_URL = "https://example.awsapps.com/start"
 _SSO_TOKEN = "functualize-expired-sso-token-sentinel"  # gitleaks:allow
 
-_R3 = (
-    "R3: is_ready() reads only the ambient chain and cannot see a per-value "
-    "profile (fixed by task 5.1; remove this marker then)"
-)
-_R3_SSO = (
-    "R3/B8: an expired SSO login surfaces as botocore's class, or as 'not "
-    "present', with a traceback on stderr (fixed by task 5.1)"
-)
-
 
 def _static_profile(project: Project, name: str) -> None:
     aws = project.home / ".aws"
@@ -97,7 +88,6 @@ def _env(emulator_url: str, **extra: str) -> dict[str, str]:
     return {"AWS_ENDPOINT_URL": emulator_url, "FUNCTUALIZE_VAULT_KEY": _KEY, **extra}
 
 
-@pytest.mark.xfail(strict=True, reason=_R3)
 def test_a_value_naming_its_own_profile_syncs_with_an_empty_ambient_chain(
     project: Project, secret: tuple[str, str], emulator_url: str
 ) -> None:
@@ -112,7 +102,6 @@ def test_a_value_naming_its_own_profile_syncs_with_an_empty_ambient_chain(
     assert sha(value) in ran.output
 
 
-@pytest.mark.xfail(strict=True, reason=_R3_SSO)
 def test_an_expired_ambient_sso_login_is_named_without_a_traceback(
     project: Project, secret: tuple[str, str], emulator_url: str
 ) -> None:
@@ -130,7 +119,6 @@ def test_an_expired_ambient_sso_login_is_named_without_a_traceback(
     assert leaks({"sync": result.output}, {"sso token": _SSO_TOKEN}) == []
 
 
-@pytest.mark.xfail(strict=True, reason=_R3_SSO)
 def test_an_expired_sso_login_named_per_value_is_not_called_absent(
     project: Project, secret: tuple[str, str], emulator_url: str
 ) -> None:

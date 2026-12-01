@@ -32,10 +32,6 @@ _KEY = "22" * 32
 _GOOD_VALUE = "refusal-good-value-5d1c"  # gitleaks:allow
 REFUSED = 3
 
-_NEW_CLASS = (
-    "B8: the plugin does not yet raise this named class (fixed by task 4.1/5.1)"
-)
-
 
 @dataclass(frozen=True)
 class Case:
@@ -46,7 +42,6 @@ class Case:
     env_wide: bool = False
     env: dict[str, str] = field(default_factory=dict)
     drop: tuple[str, ...] = ()
-    xfail: bool = False
 
 
 CASES = [
@@ -71,14 +66,13 @@ CASES = [
         "aws-ssm:///{prefix}/absent",
         "aws-ssm: SecretNotFoundError",
     ),
-    Case("binary-secret", "aws-sm://{binary}", "aws-sm: BinarySecretError", xfail=True),
+    Case("binary-secret", "aws-sm://{binary}", "aws-sm: BinarySecretError"),
     Case(
         "no-credentials",
         "aws-sm://{good}",
         "aws-sm: CredentialsNotFoundError",
         env_wide=True,
         drop=("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"),
-        xfail=True,
     ),
     Case(
         "no-region",
@@ -86,7 +80,6 @@ CASES = [
         "aws-sm: RegionNotSetError",
         env_wide=True,
         drop=("AWS_DEFAULT_REGION",),
-        xfail=True,
     ),
     Case(
         "endpoint-unreachable",
@@ -95,7 +88,6 @@ CASES = [
         env_wide=True,
         # Port 1 on loopback: refused at once, no DNS, no real host.
         env={"AWS_ENDPOINT_URL": "http://127.0.0.1:1", "AWS_MAX_ATTEMPTS": "1"},
-        xfail=True,
     ),
 ]
 
@@ -109,20 +101,7 @@ def seeded(seeder: Seeder) -> dict[str, str]:
     }
 
 
-def _params() -> list[object]:
-    return [
-        pytest.param(
-            case,
-            id=case.id,
-            marks=[pytest.mark.xfail(strict=True, reason=_NEW_CLASS)]
-            if case.xfail
-            else [],
-        )
-        for case in CASES
-    ]
-
-
-@pytest.mark.parametrize("case", _params())
+@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_the_refusal_names_its_class_and_nothing_else(
     case: Case, seeded: dict[str, str], emulator_url: str, tmp_path: Path
 ) -> None:

@@ -13,15 +13,27 @@ Three things happen here, in this order, and the order is the contract:
 Where the temporary credentials live
 ------------------------------------
 
-In memory, in :data:`_ASSUMED`, for the life of the process. They are never
-written to disk and they never enter the vault: the vault holds resolved
-*values*, and a credential is not one. Structurally this is guaranteed by the
-seam rather than by care — the vault is filled from what ``fetch()`` returns,
-and ``fetch()`` returns the secret string.
+In memory, in one :class:`SessionResolver` per provider object, for that
+object's life. They are never written to disk and they never enter the vault:
+the vault holds resolved *values*, and a credential is not one. Structurally
+this is guaranteed by the seam rather than by care — the vault is filled from
+what ``fetch()`` returns, and ``fetch()`` returns the secret string.
 
 The cache is keyed by ``(profile, role, region)`` and honoured until five
 minutes before expiry, so a sync fetching thirty secrets under one role calls
-STS once rather than thirty times.
+STS once rather than thirty times. It belongs to the provider, not to the
+module: core builds one provider per app, so two apps in one process never share
+assumed credentials, and clearing one provider's cache leaves every other's
+alone (``.spec/CONSTITUTION.md`` forbids module-level mutable state).
+
+Why boto3 is imported late
+--------------------------
+
+Core loads every remote-provider entry point on every boot, including
+``func --help`` in a project that never declared a secret. Importing boto3 at
+module load cost every such command 150-250 ms against a 50 ms plugin budget
+(``contributor/reference/performance.md``). It is imported on the first
+:meth:`SessionResolver.resolve`, which only ``vault sync`` reaches.
 """
 
 from __future__ import annotations
@@ -31,24 +43,27 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-import boto3
-
 from functualize_secrets_aws._errors import AccountMismatchError
 
 if TYPE_CHECKING:
     from functualize_secrets_aws._reference import AwsReference
 
-__all__ = [
-    "client_for",
-    "clear_credential_cache",
-    "resolve_session",
-]
+__all__ = ["SessionResolver"]
 
 #: Re-assume this long before the credentials actually expire, so a long sync
 #: cannot start a fetch with credentials that die mid-call.
 _EXPIRY_MARGIN = timedelta(minutes=5)
 
 _SESSION_NAME = "functualize-config-sync"
+
+_IdentityKey = tuple[str | None, str | None, str | None]
+
+
+def _boto3() -> Any:
+    """The one place boto3 is imported. botocore ships no type stubs."""
+    import boto3  # type: ignore[import-untyped]
+
+    return boto3
 
 
 @dataclass(frozen=True)
@@ -61,18 +76,59 @@ class _Assumed:
         return datetime.now(UTC) + _EXPIRY_MARGIN < self.expires_at
 
 
-_ASSUMED: dict[tuple[str | None, str | None, str | None], _Assumed] = {}
-_LOCK = threading.Lock()
+class SessionResolver:
+    """Builds sessions for references, caching role assumptions per instance."""
+
+    def __init__(self) -> None:
+        self._assumed: dict[_IdentityKey, _Assumed] = {}
+        self._lock = threading.Lock()
+
+    def clear(self) -> None:
+        """Drop this resolver's cached assumptions, and only this resolver's."""
+        with self._lock:
+            self._assumed.clear()
+
+    def resolve(self, ref: AwsReference) -> Any:
+        """Build the session this reference's credentials describe.
+
+        Returns:
+            A ``boto3.Session`` carrying the source identity, or the assumed
+            role's temporary credentials when ``role`` is set.
+
+        Raises:
+            AccountMismatchError: ``account`` was asserted and does not match.
+        """
+        boto3 = _boto3()
+        base = _base_session(boto3, ref)
+        session = base
+
+        if ref.role is not None:
+            key = ref.identity_key
+            with self._lock:
+                cached = self._assumed.get(key)
+                if cached is None or not cached.usable:
+                    cached = _assume(ref, base)
+                    self._assumed[key] = cached
+            session = boto3.Session(
+                region_name=ref.region or base.region_name, **cached.credentials
+            )
+
+        if ref.account is not None:
+            _assert_account(session, ref)
+
+        return session
+
+    def client(self, ref: AwsReference, service: str) -> Any:
+        """A client for ``service``, built for this reference's identity.
+
+        ``AWS_ENDPOINT_URL`` is honoured by botocore itself, which is what lets
+        the integration tests point at a local emulator without this plugin
+        knowing anything about one.
+        """
+        return self.resolve(ref).client(service)
 
 
-def clear_credential_cache() -> None:
-    """Drop every cached assumption. For tests, and for a long-lived process
-    that has just been told its role changed."""
-    with _LOCK:
-        _ASSUMED.clear()
-
-
-def _base_session(ref: AwsReference) -> boto3.Session:
+def _base_session(boto3: Any, ref: AwsReference) -> Any:
     """Step 1: the source identity, before any role is assumed."""
     kwargs: dict[str, Any] = {}
     if ref.profile is not None:
@@ -82,7 +138,7 @@ def _base_session(ref: AwsReference) -> boto3.Session:
     return boto3.Session(**kwargs)
 
 
-def _assume(ref: AwsReference, base: boto3.Session) -> _Assumed:
+def _assume(ref: AwsReference, base: Any) -> _Assumed:
     sts = base.client("sts")
     response = sts.assume_role(RoleArn=ref.role, RoleSessionName=_SESSION_NAME)
     creds = response["Credentials"]
@@ -96,40 +152,7 @@ def _assume(ref: AwsReference, base: boto3.Session) -> _Assumed:
     )
 
 
-def resolve_session(ref: AwsReference) -> boto3.Session:
-    """Build the session this reference's credentials describe.
-
-    Args:
-        ref: The parsed reference.
-
-    Returns:
-        A session carrying the source identity, or the assumed role's
-        temporary credentials when ``role`` is set.
-
-    Raises:
-        AccountMismatchError: ``account`` was asserted and does not match.
-    """
-    base = _base_session(ref)
-    session = base
-
-    if ref.role is not None:
-        key = ref.identity_key
-        with _LOCK:
-            cached = _ASSUMED.get(key)
-            if cached is None or not cached.usable:
-                cached = _assume(ref, base)
-                _ASSUMED[key] = cached
-        session = boto3.Session(
-            region_name=ref.region or base.region_name, **cached.credentials
-        )
-
-    if ref.account is not None:
-        _assert_account(session, ref)
-
-    return session
-
-
-def _assert_account(session: boto3.Session, ref: AwsReference) -> None:
+def _assert_account(session: Any, ref: AwsReference) -> None:
     identity = session.client("sts").get_caller_identity()
     actual = identity.get("Account")
     if actual != ref.account:
@@ -140,13 +163,3 @@ def _assert_account(session: boto3.Session, ref: AwsReference) -> None:
             f"  reference: {ref.name!r}\n"
             f"Refusing rather than reading a different account's value."
         )
-
-
-def client_for(ref: AwsReference, service: str) -> Any:
-    """A client for ``service``, built for this reference's identity.
-
-    ``AWS_ENDPOINT_URL`` is honoured by botocore itself, which is what lets the
-    integration tests point at a local emulator without this plugin knowing
-    anything about one.
-    """
-    return resolve_session(ref).client(service)
