@@ -217,7 +217,7 @@ Hit sets from `rg`/serena at authoring time (counts in `tasks.md`):
 | `tests/conftest.py`, `tests/test_providers.py`, `tests/test_reference.py`, `tests/test_integration_floci.py` | follow the moved classes, the per-provider cache and require mode |
 | `tests/_emulator.py`, `tests/_journey.py`, `tests/test_*.py` (new files listed per task) | new |
 | `examples/**`, `scenarios.toml`, `README.md` | new or rewritten |
-| `pyproject.toml` (plugin) | `hypothesis` in the `dev` extra; final commit: `functualize>=0.5.0,<0.6.0` |
+| `pyproject.toml` (plugin) | `hypothesis` in the `dev` extra only. The core floor `functualize>=0.5.0,<0.6.0` is set in the release PR, not here (D3c: `uv lock` cannot resolve it while workspace core is `0.4.0`) |
 | `plugins/PUBLISHING.md` | this plugin's row and its own sentence only |
 | `CHANGELOG.md` | one `[Unreleased]` entry |
 | `.github/workflows/ci.yml` | one `plugin:` entry and one `include:` row in `plugin-credentials` |
@@ -242,7 +242,12 @@ No file under `src/functualize/` changes.
 |---|---|---|---|
 | **Duplicate Code** (about 20 lines) | emulator reachability and the require rule in both `tests/_emulator.py` and `examples/conftest.py` | examples must run as their own pytest root without importing the plugin's `tests` package (name clash with root `tests`); rule of three not reached (two copies) | no |
 | **Duplicate work at runtime** (no catalogue name; a cost, not a code smell) | `_SessionResolver` per provider | the same role may be assumed by `aws-sm` and by `aws-ssm` once each per sync. The member accepted this cost when choosing D4b over a shared global | no (decided) |
-| **LSP: weakened postcondition** (SOLID, from the same skill) | `_AwsProvider.is_ready` | `RemoteProvider.is_ready` documents "configured with credentials … from environment variables only". The plugin already departs from that clause on purpose (per-value identity, recorded in its module docstring); if wave 1 confirms R3, `is_ready` will further mean "can attempt a fetch", with credential problems reported per entry at fetch time. Core's `_fetch_first` handles both outcomes, so nothing breaks; the protocol's docstring and the plugin disagree in writing | **yes**: the protocol text says one thing and the plugin does another; the member should decide whether the protocol docstring is amended later (a core change outside this feature) or the divergence is simply recorded |
-
 Nothing on the *Forbidden Patterns* list survives: the one present in BEFORE
 (module-level mutable state) is removed by D4b.
+
+**Resolved at plan review, no longer surviving:** *LSP: weakened
+postcondition* on `_AwsProvider.is_ready`. The plugin's "can attempt a fetch"
+answer disagreed with `RemoteProvider.is_ready`'s documented "configured with
+credentials from environment variables only". The member chose to reword the
+protocol docstring in this feature (D8, task 4.2), so the contract and both
+credential plugins (`bwpm` already answers this way) agree in writing.

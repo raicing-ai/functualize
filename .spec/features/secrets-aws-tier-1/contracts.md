@@ -93,7 +93,9 @@ aws-sm  = "functualize_secrets_aws:SecretsManagerProvider"
 aws-ssm = "functualize_secrets_aws:ParameterStoreProvider"
 ```
 
-- `dependencies`: `functualize>=0.5.0,<0.6.0` (from the last code commit, D3);
+- `dependencies`: `functualize>=0.5.0,<0.6.0` **as released in 0.5.0**, set in
+  the release PR beside the version bump (D3c); on this branch it stays
+  `functualize>=0.1.0,<1.0.0`;
   `boto3>=1.34.0`, tested at that floor.
 - Classifiers: `Development Status :: 3 - Alpha` (unchanged), Python 3, 3.11,
   3.12, 3.13, `Typing :: Typed`. `license = "Apache-2.0"`; no `License ::`
@@ -115,6 +117,20 @@ The plugin does not render these surfaces; it must make them true:
   lists.
 - Nothing in any `vault` subcommand's text or `--json` output contains a synced
   value or a credential.
+
+### C4b — Core's `RemoteProvider` protocol text (D8)
+
+Signature unchanged (`identifier`, `is_ready`, `fetch`). The docstrings say:
+
+- where credentials come from is each provider's business (environment, a
+  per-value override in the reference, a local CLI session); whatever the
+  source, a provider never writes a credential to disk or into the vault and
+  never puts one in an exception message;
+- `is_ready()` answers, cheaply and without network calls, whether the provider
+  can attempt a fetch at all. It returns `False` only when no fetch could
+  succeed; when readiness depends on the reference, it returns `True` and lets
+  `fetch()` raise a specifically named exception, because `vault sync` reports a
+  failure by exception class name only.
 
 ### C5 — Environment variables the plugin and its tests read
 

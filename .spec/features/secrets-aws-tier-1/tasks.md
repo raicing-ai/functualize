@@ -9,8 +9,10 @@ the task's gate where the gate is a search. The local emulator is
 Wiring rule for every task that adds a capability (`contributor/guides/wiring-discipline.md`):
 name the production path, commit, break it once, watch a test fail, restore.
 
-**Transitional state, disclosed:** until task 13.1 the plugin's core range stays
-`functualize>=0.1.0,<1.0.0` (spec B15, member decision D3).
+**Transitional state, disclosed:** on this branch the plugin's core range stays
+`functualize>=0.1.0,<1.0.0`. The released 0.5.0 carries
+`functualize>=0.5.0,<0.6.0`, set in the release PR beside the version bump
+(spec B15, member decisions D3, D3c).
 
 ---
 
@@ -82,6 +84,15 @@ Move the 3 existing exception classes into `_errors.py` (G2 at authoring: 3
 Gate: `rg -n "^class \w+Error\(" src` lists 10 classes, all in `_errors.py`;
 `test_errors.py` maps a real botocore instance of every B8 AWS-side failure to
 its class, checks bases, and checks each message holds no value or credential.
+
+**4.2 Reword the provider protocol's docstring (D8).**
+[F] `src/functualize/_config/protocols.py`, `src/functualize/_config/vault_keys.py`, `contributor/adr/016-remote-source-activation.md`.
+Hit set at authoring: `rg -n "environment variables only|12-Factor App principles" --glob '!graphify-out/**' --glob '!.spec/**' .`
+→ 5 lines in 4 files: these 3 plus the plugin's own `__init__.py:18`, which 5.1
+rewrites. Docstrings and one ADR amendment note only; no code line changes.
+Gate: the same `rg` returns nothing outside the ADR's quoted decision text; the
+protocols diff contains docstring lines only; `uv run mypy src/` and
+`uv run lint-imports` pass; `uv run pytest tests/config -q` passes.
 
 ### Wave 4: source, part 2
 
@@ -181,10 +192,11 @@ and confirm deletion. Nothing account-specific is written to a file.
 
 ### Wave 12: close-out
 
-**13.1 Tier 1 row and the floor.** [F] `plugins/PUBLISHING.md` (this plugin's row and sentence), `pyproject.toml` (plugin: core range).
-See `plan.md` §4 and the open question on the floor commit raised with the
-member at plan review. The `pyproject.toml` change is the last code commit
-before the deletion-only cleanup commit.
+**13.1 Tier 1 row and the release-operator handoff.** [F] `plugins/PUBLISHING.md` (this plugin's row and sentence).
+Row says Tier 1 only once AC-1 to AC-9 are green. Write the PR body's
+release-operator section with the exact floor line (spec AC-10); the plugin's
+`pyproject.toml` core range is **not** changed on this branch (D3c).
+Gate: `uv lock --check` passes at the head.
 
 ---
 
@@ -196,7 +208,7 @@ before the deletion-only cleanup commit.
     { "id": 0, "tasks": ["1.1", "1.2"] },
     { "id": 1, "tasks": ["2.1", "2.2", "2.3", "2.4"] },
     { "id": 2, "tasks": ["3.1"] },
-    { "id": 3, "tasks": ["4.1"] },
+    { "id": 3, "tasks": ["4.1", "4.2"] },
     { "id": 4, "tasks": ["5.1"] },
     { "id": 5, "tasks": ["6.1", "6.2", "6.3", "6.4", "6.5"] },
     { "id": 6, "tasks": ["7.1", "7.2", "7.3", "7.4"] },

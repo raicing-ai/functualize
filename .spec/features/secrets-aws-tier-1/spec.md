@@ -16,7 +16,9 @@ standard the release gate cites.
 - this plugin's row and its own sentence in `plugins/PUBLISHING.md`, and its own
   `[Unreleased]` entry in `CHANGELOG.md`;
 - one matrix row in a shared interim CI job (D1);
-- this plugin's scenario manifest.
+- this plugin's scenario manifest;
+- core's `RemoteProvider` protocol **docstring**, and the two texts that quote
+  it (D8). Nothing else in `src/functualize/` changes.
 
 **Out of scope:**
 
@@ -268,12 +270,14 @@ its `src`, and B12's build and isolated-install checks. The job is marked
 `TRANSITIONAL`, naming the generated all-plugin matrix as its replacement. No
 real AWS credential or secret is used in PR CI.
 
-**B15: version floor (P4; member decision D3, option b′).** The plugin's core
-requirement becomes `functualize>=0.5.0,<0.6.0`. Because master's core is still
-`0.4.0`, that line lands in the **last code commit** before cleanup, and the PR
-asks the release operator to fold this PR into the release PR so the floor and
-the version bump land together. Until that commit the range is unchanged, and
-that transitional state is disclosed in `tasks.md`.
+**B15: version floor (P4; member decisions D3, D3c).** The plugin's core
+requirement in the 0.5.0 release is `functualize>=0.5.0,<0.6.0`. It cannot land
+on this branch: `uv lock` resolves the workspace as one, and with core still at
+`0.4.0` no lock satisfies it, so every CI job of this PR would fail. The line
+therefore rides the release PR, next to the version bump that makes it
+resolvable; this PR's body hands the release operator the exact one-line
+change. On this branch the range stays `functualize>=0.1.0,<1.0.0`, disclosed
+as transitional in `tasks.md`.
 
 **B16: real AWS, operator-only (member decision D5).** Once, before the PR is
 marked ready, on the operator's machine and never in CI: with the operator's SSO
@@ -324,9 +328,21 @@ in pairs.
   one-off job for this plugin.
 - **D2.** Plugin source may change, inside this package only, for defects that
   wave 1 proves with a failing test first.
-- **D3 (b′).** The core floor becomes `functualize>=0.5.0,<0.6.0` in the last
-  code commit before cleanup, folded into the release PR with the version bump.
-  This is the member's approval of a dependency-policy change for this plugin.
+- **D3.** The core floor becomes `functualize>=0.5.0,<0.6.0` for 0.5.0. This is
+  the member's approval of a dependency-policy change for this plugin.
+- **D8 (plan review).** `is_ready()` may answer "can attempt a fetch" (B4), and
+  core's `RemoteProvider` protocol docstring is reworded **in this feature** to
+  say so, instead of mandating environment-only credentials. Docstring only: no
+  signature, no behaviour, no rendering change in core. The two places that
+  quote the old mandate (`src/functualize/_config/vault_keys.py:20-21`,
+  `contributor/adr/016-remote-source-activation.md:160-161`) are kept truthful:
+  the module docstring is reworded, and the ADR gains an amendment note rather
+  than an edit to its decision text. Prior art: the bitwarden plugin's `bwpm`
+  provider already returns `True` from `is_ready()` for the same reason.
+- **D3c (replaces the earlier b′ placement, found at plan review).** The floor
+  line rides the release PR with the version bump, not this branch, because
+  `uv lock` cannot resolve it while workspace core is `0.4.0` and the PR's CI
+  would go red.
 - **D4.** The public names stay, except as D4b changes one; two examples
   (`vault_sync_journey`, `check_references`) cover them.
 - **D4b (Plan's architecture gate sent this back).** The module-level
@@ -375,7 +391,7 @@ Each criterion is a command at the implementation head, from a clean clone after
 - **AC-7b (B8).** For each B8 row, a test drives `vault sync` through `func` and asserts the output line `<provider>: <ClassName> during fetch` with that row's class name, exit `ExitCode.REFUSED`, no traceback, and the other entries synced. The README's failure table lists exactly the B8 classes (asserted by a test that compares the table with the package's exception classes).
 - **AC-8 (B13).** The Tier 1 checklist in `plugins/PUBLISHING.md` is walked row by row in the PR, each with its command. The plugin's row there says Tier 1 only after AC-1 to AC-7 are green, and the stale "no `py.typed` … no `examples/`" sentence about this plugin is corrected. `CHANGELOG.md` `[Unreleased]` has this plugin's entry.
 - **AC-9 (B14).** On the PR, the `plugin-credentials` job's `functualize-secrets-aws` rows (3.11, 3.12, 3.13) run AC-1, AC-3 and AC-6 green, with the emulator test executed, not skipped. The job carries a `TRANSITIONAL` marker.
-- **AC-10 (B15).** At the head, `pyproject.toml` declares `functualize>=0.5.0,<0.6.0`, and that line is in the last code commit before the cleanup commit. The PR body asks for this PR to be folded into the release PR.
+- **AC-10 (B15).** At the head, the plugin's `pyproject.toml` still declares `functualize>=0.1.0,<1.0.0` and `uv lock --check` passes. The PR body carries a section for the release operator with the exact one-line change (`"functualize>=0.5.0,<0.6.0"` in `plugins/credentials/functualize-secrets-aws/pyproject.toml`) to make in the release PR beside the version bump. The completion summary repeats it.
 - **AC-11 (quality gates).** `ruff check`, `ruff format --check`, `mypy src/`, `mypy plugins/credentials/functualize-secrets-aws/src` and `lint-imports` pass, as does the step tier for the diff. No `[all]` or binary change: `git diff origin/master -- pyproject.toml .github/scripts/bake.sh` shows no change to the `[all]` list.
 - **AC-12 (B16, operator-only; not a PR gate).** The real-AWS check passes; the throwaway resources are confirmed deleted; the completion summary records that it ran, with no account details.
 - **AC-13 (hygiene).** No tracked file this feature merges (the package, `plugins/PUBLISHING.md`, `CHANGELOG.md`, `.github/workflows/ci.yml`) and no PR title, PR body or commit message carries a tracker key, a wiki link or page id, a home-directory path, a profile name or an account id. Checked by a scan of `git diff origin/master` and of the PR text before the PR is marked ready. (`.spec/features/` is removed before merge and is not scanned; it would match its own pattern.)
