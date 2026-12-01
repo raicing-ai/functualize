@@ -53,6 +53,12 @@ used to skip the installed package (mypy: `import-untyped`) and treat
 `Any`; they now check code against its annotations, so a project that imports
 it may see type errors that were hidden before.
 
+### Fixed — Bitwarden package typing marker
+
+The `functualize-secrets-bitwarden` wheel now includes `py.typed`, so type
+checkers can use its annotations after installation as its `Typing :: Typed`
+classifier promises.
+
 ### Fixed — `functualize-tasks-local`'s example and Quick Start run again
 
 The plugin's `examples/todo_local` example and its README Quick Start imported
