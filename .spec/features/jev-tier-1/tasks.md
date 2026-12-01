@@ -14,14 +14,14 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
 
 ### Wave 0 — move, CI, licence (no behaviour change)
 
-- [ ] **1.1 Move the Jev suites into the package.** [F] `tests/plugins/test_jev_decision_provider.py`,
+- [x] **1.1 Move the Jev suites into the package.** [F] `tests/plugins/test_jev_decision_provider.py`,
   `tests/plugins/test_jev_wire.py` and `tests/plugins/test_jev_live.py`, moved with `git mv` to
   `P/tests/`. New `P/tests/conftest.py` holds an autouse fixture that `monkeypatch.delenv`s every
   `JEV_*` variable and `OPENCODE_API_KEY`.
   Gate: `rg --files tests/plugins | rg 'test_jev_'` → empty (3 hits at authoring time).
   `uv run pytest P/tests/ -q` → `63 passed, 1 skipped` (spec P1).
   Reachability: n/a; this moves tests only.
-- [ ] **1.2 Transitional CI job.** [F] `.github/workflows/ci.yml`. Add `plugin-decision-jev`, a
+- [x] **1.2 Transitional CI job.** [F] `.github/workflows/ci.yml`. Add `plugin-decision-jev`, a
   copy of `plugin-substrate-sqlite` (`ci.yml:312-334`) that runs `uv run pytest P/tests -q` and
   `uv run pytest P/examples -v`. Mark it `# TRANSITIONAL(plugin-suites matrix): replaced by the
   generated per-plugin leg; until then the only CI job that collects this package's suites.` The
@@ -29,14 +29,14 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   Gate: `rg -n "plugin-decision-jev|TRANSITIONAL\(plugin-suites" .github/workflows/ci.yml` → 2 or
   more hits. `uv run python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"`
   exits 0.
-- [ ] **1.3 Licence copies.** [F] `P/LICENSE` and `P/NOTICE`, copied from
+- [x] **1.3 Licence copies.** [F] `P/LICENSE` and `P/NOTICE`, copied from
   `plugins/domains/functualize-ai/`.
   Gate: `cmp P/LICENSE plugins/domains/functualize-ai/LICENSE && cmp P/NOTICE
   plugins/domains/functualize-ai/NOTICE` exits 0.
 
 ### Wave 1 — the settings model
 
-- [ ] **2.1 `JevConfig` becomes a Pydantic model in `_config.py` with a secret `api_key`.**
+- [x] **2.1 `JevConfig` becomes a Pydantic model in `_config.py` with a secret `api_key`.**
   [F] `P/src/functualize_decision_jev/_config.py` (new), `P/src/functualize_decision_jev/__init__.py`
   (exports `JevConfig`; the docstring drops "Experimental" and `OPENCODE_API_KEY`),
   `P/pyproject.toml` (adds `pydantic>=2.0.0` to `dependencies`), and `P/tests/test_jev_config.py`
@@ -65,6 +65,11 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   Reachability: none yet. The production caller is 2.3's `resolve_model("jev", JevConfig)`.
   Until then `JevConfig` in `_config` is **TESTS_ONLY**, owned by 2.3, and the dead-code delta
   reports it as KNOWN.
+
+  Execution note: `_provider.py` received only the required `TRANSITIONAL(2.2)` comment on
+  its still-active dataclass. Its behavior and constructor stay unchanged in this wave.
+  `tests/integration/test_decision_fallback_e2e.py` also loses a historical source-identity
+  assertion that forbade this approved change; its behavioral fallback tests remain.
 
 ### Wave 2 — the provider reads the key from the config
 

@@ -104,6 +104,7 @@ class UrllibTransport:
             ) from error
 
 
+# TRANSITIONAL(2.2): replaced by the secret-marked Pydantic config in the next wave.
 @dataclass(frozen=True)
 class JevConfig:
     """The provider's settings, resolved from config section ``[jev]``."""
