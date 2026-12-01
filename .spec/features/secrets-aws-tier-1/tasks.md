@@ -262,11 +262,28 @@ a crash in that wrapper cannot count as a sabotaged failure.
 
 ### Wave 10: verify
 
-- [ ] **11.1 Wiring sabotage and evidence.** [F] none committed; evidence collected for the PR body.
+- [x] **11.1 Wiring sabotage and evidence.** [F] none committed; evidence collected for the PR body.
 Per production path (sync fetch, run read, each door, cold and warm): commit,
 break, watch a named test fail, restore. Full plugin suite and examples with
 `FUNCTUALIZE_REQUIRE_EMULATOR=1`; step tier for the diff; `ruff`, `mypy src/`,
 `mypy` over the plugin `src`, `lint-imports`.
+**Done at 8c81835e**, tree clean before and after every sabotage, each restored
+with `git checkout --`. Journey `test_sync_then_read_cold_then_warm_offline`,
+`-k aws-sm`:
+- sync fetch (`_AwsProvider.fetch` returns a constant): fails at
+  `assert sha(value) in cold.output`.
+- run read (`VaultSource.get` returns None): all six cells fail (cwd,
+  single-file, app × env, keyring).
+- wiring (`remote_source=build_vault_source(app)` → `None` in
+  `_app/impl.py`): all six cells fail.
+- warm only (`VaultSource.get` fails in the second reading process): fails at
+  `assert warm.returncode == 0` with the cold run passing.
+Plugin tests + examples, emulator required: 244 passed. Step tier: the mapper
+selects the plugin tests and 33 root files; together they collide on
+`tests/conftest.py` (a mapper limitation), so they ran apart: root 962 passed,
+22 skipped. `ruff` clean, `mypy src/` 424 files clean, plugin `mypy` clean,
+`lint-imports` 7 kept. Orphan scan: no new plugin symbol without a caller
+(`clear_credential_cache` is public, used by the README and the example).
 
 ### Wave 11: operator-only
 
