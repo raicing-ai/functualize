@@ -196,14 +196,22 @@ Gate: spec AC-7's inline-form search returns nothing (P10 at authoring: 4 lines,
 8-11); Python blocks parse; failure table == `_errors.py` classes.
 **Done:** 184 lines; `test_readme.py` 10 tests; the inline-form search returns nothing.
 
-- [ ] **7.2 The journey example.** [F] `examples/README.md` (new), `examples/conftest.py` (new), `examples/vault_sync_journey/**` (new).
+- [x] **7.2 The journey example.** [F] `examples/README.md` (new), `examples/conftest.py` (new), `examples/vault_sync_journey/**` (new); `tests/_journey.py` (widened: `Project.from_directory`, and `FUNCTUALIZE_TEST_*` switches pass through to children for 8.1).
 Registers the plugin for real, seeds the emulator, syncs, runs, asserts the
 hash; calls both providers' `fetch` and `clear_credential_cache()` and each
 refusal class.
+**Done:** `seed.py` (refuses without an emulator endpoint), `preflight.py`
+(fetches each declared source through the providers, prints fingerprints or the
+named failure with its remedy, then clears both providers' caches), `jobs.py`,
+`config.base.toml`; 3 tests. `examples/conftest.py` loads `tests/_emulator.py`
+and `tests/_journey.py` by file path, so the duplicate-code smell planned in
+`plan.md` did not arise.
 
-- [ ] **7.3 The reference checker example.** [F] `examples/check_references/**` (new).
+- [x] **7.3 The reference checker example.** [F] `examples/check_references/**` (new).
 Offline; uses `parse_reference`, `AwsReference`, `HONOURED_KEYS`,
-`InvalidReferenceError`, `UnknownOverrideError`.
+`InvalidReferenceError`, `UnknownOverrideError`. Also checks that a provider for each scheme is installed
+(entry points), which is what makes its test fail when the plugin is
+uninstalled (8.1). **Done:** 2 tests. Every public name has an example caller.
 
 - [ ] **7.4 Changelog.** [F] `CHANGELOG.md` (this plugin's `[Unreleased]` entry only).
 

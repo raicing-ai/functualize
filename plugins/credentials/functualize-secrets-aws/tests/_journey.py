@@ -267,6 +267,28 @@ class Project:
         project.env = project._base_env(guard)
         return project
 
+    @classmethod
+    def from_directory(cls, base: Path, source: Path) -> Project:
+        """A copy of an example directory, run on the same isolated machine.
+
+        Copied so a run never writes into the repository, and so the example's
+        own files are what the doors see.
+        """
+        import shutil
+
+        root = base / "project"
+        home = base / "home"
+        shutil.copytree(
+            source, root, ignore=shutil.ignore_patterns("__pycache__", "test_*.py")
+        )
+        home.mkdir()
+        guard = base / "netguard"
+        guard.mkdir()
+        (guard / "sitecustomize.py").write_text(_NETGUARD_PY)
+        project = cls(root=root, home=home)
+        project.env = project._base_env(guard)
+        return project
+
     def _base_env(self, guard: Path) -> dict[str, str]:
         env = {
             k: v for k, v in os.environ.items() if not k.startswith(_SCRUBBED_PREFIXES)
@@ -283,6 +305,9 @@ class Project:
             PYTHONPATH=str(guard),
             PYTHON_KEYRING_BACKEND="keyring.backends.fail.Keyring",
             NO_COLOR="1",
+        )
+        env.update(
+            {k: v for k, v in os.environ.items() if k.startswith("FUNCTUALIZE_TEST_")}
         )
         return env
 
