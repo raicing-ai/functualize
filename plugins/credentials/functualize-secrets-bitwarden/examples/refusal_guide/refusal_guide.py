@@ -46,8 +46,9 @@ _FIELDS = ", ".join(PM_FIELDS)
 #: Every exception class either provider raises, and its fix.
 REMEDIES: dict[type[Exception], str] = {
     InvalidReferenceError: (
-        "The reference is malformed. Run this script on the `source` value: it "
-        "names the part that is wrong and suggests the closest valid one."
+        "The `source` is malformed. Check it with the refusal guide "
+        '(`python refusal_guide.py "<source>"`): it names the part that is '
+        "wrong and the closest valid spelling."
     ),
     # --- bwpm:// (Password Manager, through your `bw` CLI) ---
     BwBinaryMissingError: (
@@ -83,12 +84,12 @@ REMEDIES: dict[type[Exception], str] = {
     ),
     # --- bws:// (Secrets Manager, through the SDK) ---
     BitwardenAuthError: (
-        f"The machine-account token in ${ACCESS_TOKEN_VAR} was rejected. Issue "
+        f"The machine-account token in `${ACCESS_TOKEN_VAR}` was rejected. Issue "
         "a new access token and export it."
     ),
     MissingOrganizationError: (
         f"A key name needs an organization to search. Export "
-        f"${ORGANIZATION_VAR}, or add `?organization=<uuid>` to the reference."
+        f"`${ORGANIZATION_VAR}`, or add `?organization=<uuid>` to the reference."
     ),
     AmbiguousKeyError: (
         "More than one secret has that key. Address it by uuid, or narrow it "
@@ -106,7 +107,7 @@ REMEDIES: dict[type[Exception], str] = {
 
 #: The one refusal that is not an exception: ``bws: not ready``.
 NOT_READY = (
-    f"`bws` has no credentials: export ${ACCESS_TOKEN_VAR} with a "
+    f"`bws` has no credentials: export `${ACCESS_TOKEN_VAR}` with a "
     "machine-account access token before syncing."
 )
 
