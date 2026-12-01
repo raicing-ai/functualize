@@ -159,9 +159,14 @@ None, `profile`, `region`, `account` match and mismatch, each × {SM, SSM};
 under the isolated `HOME` except what the test put there.
 **Done:** 16 tests, all on floci's real STS (no fakes needed: R7).
 
-- [ ] **6.3 Journey edges, env key.** [F] `tests/test_journey_edges.py` (new).
+- [x] **6.3 Journey edges, env key.** [F] `tests/test_journey_edges.py` (new); `tests/_journey.py` (widened: the `ops` group module, and every child now drops `DBUS_SESSION_BUS_ADDRESS` and uses keyring's `fail` backend so no test can reach a real keyring).
 No key, wrong key (no AWS contact, asserted with the network guard); group / job
 / `prod` overlay identities; fallback chain `aws-sm | aws-ssm`; stale vault warns.
+**Done:** 6 tests. No key and wrong key both refuse sync with zero connections
+(the wrong key is refused before any fetch, by core's key check row); the
+wrong-key run refuses too. The `func` door gives a non-`remote_first()` app no
+staleness threshold by design (core `_build_dormant_vault_source`), so the
+stale case runs through the App door.
 
 - [ ] **6.4 The artifact.** [F] `tests/test_package.py` (new).
 `__all__` snapshot (15 names); AST: no `functualize._*` import, every runtime

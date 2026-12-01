@@ -158,8 +158,41 @@ if _LOG:
     socket.socket.connect_ex = connect_ex
 '''
 
-#: Variables a child never inherits from the developer's shell.
-_SCRUBBED_PREFIXES = ("AWS_", "FUNCTUALIZE_", "XDG_", "PYTHON", "BW_", "VIRTUAL_ENV")
+#: Variables a child never inherits from the developer's shell. The D-Bus
+#: session address is dropped so no child can ever reach the developer's real
+#: keyring daemon; keyring's `fail` backend is set instead (a test that needs a
+#: keyring supplies core's FakeKeyring environment over it).
+_SCRUBBED_PREFIXES = (
+    "AWS_",
+    "FUNCTUALIZE_",
+    "XDG_",
+    "PYTHON",
+    "BW_",
+    "VIRTUAL_ENV",
+    "DBUS_SESSION_BUS_ADDRESS",
+)
+
+_OPS_PY = '''\
+"""A job group whose options carry a secret: group-scoped vault entries."""
+import hashlib
+
+from pydantic import Field
+
+from functualize.job import GroupOptions, Log
+from functualize.types import Secret
+
+JOB_GROUP = "ops"
+
+
+class OpsOptions(GroupOptions, group="ops"):
+    password: Secret[str] = Field(default="")
+
+
+def status(options: OpsOptions, log: Log) -> str:
+    marker = "sha256:" + hashlib.sha256(options.password.get_secret_value().encode()).hexdigest()
+    log(marker)
+    return marker
+'''
 
 
 def sha(value: str) -> str:
@@ -222,6 +255,7 @@ class Project:
             AWS_SHARED_CREDENTIALS_FILE=str(self.home / ".aws" / "credentials"),
             AWS_EC2_METADATA_DISABLED="true",
             PYTHONPATH=str(guard),
+            PYTHON_KEYRING_BACKEND="keyring.backends.fail.Keyring",
             NO_COLOR="1",
         )
         return env
@@ -231,6 +265,14 @@ class Project:
         self._config("base", source)
         if overlay is not None:
             self._config("prod", overlay)
+
+    def add_ops_group(self, source: str) -> None:
+        """Add the ``ops`` group module and declare its group option's source."""
+        (self.root / "ops.py").write_text(_OPS_PY)
+        with (self.root / "config.base.toml").open("a") as fh:
+            fh.write(
+                f'\n[[vault_secret]]\ngroup = "ops"\nfield = "{FIELD}"\nsource = "{source}"\n'
+            )
 
     def declare_jobs(self, sources: Mapping[str, str]) -> None:
         """Write one ``config.base.toml`` declaring ``password`` for each job."""
