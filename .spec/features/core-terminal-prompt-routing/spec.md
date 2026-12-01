@@ -1,6 +1,6 @@
 ## Spec — core terminal prompt routing across existing hosts
 
-**Phase:** Specify. **Shape:** `shape.md` at `f0d7526f4ba4df77c986d685e86a9262329b91c2`,
+**Phase:** Specify; revised in Plan (B2 H3, B5 `--emit-format`, B7, AC-13 — see `plan.md` §6). **Shape:** `shape.md` at `f0d7526f4ba4df77c986d685e86a9262329b91c2`,
 approved by the reporter with `Shape approved at f0d7526f4ba4df77c986d685e86a9262329b91c2.`
 (MCH-288, 2026-11-30 22:38 UTC). This spec states behaviour and acceptance only; `plan.md`
 decides the mechanism. A citation `shape:Lnn` is a line of that file at that SHA.
@@ -139,7 +139,7 @@ answer (shape:L128-L129).
 |---|---|---|---|---|
 | H1 | Direct `func <job>`, stdin and stdout TTYs, no live zone | Direct CLI | Core inline Textual prompt (`functualize.ui`) | One inline widget per prompt, closed after the answer; no full-screen takeover, no `input()`. Defaults, cancel, timeout per B4–B5 (shape:L110) |
 | H2 | Direct CLI on a TTY with `live: Live`, an eligible ambient construct, or an explicit STDOUT preference (the P6 predicate) | Direct CLI and its STDOUT zone | The STDOUT zone's prompt (`StdoutSurface`) | Live pause. Typed answers by intent once MCH-309 lands; cancel never returns a guessed default (shape:L111, L119) |
-| H3 | Direct CLI, stdin or stdout not a TTY (pipe, CI, redirected) | Nobody | None | Rung 3. No `input()`, no Textual app, returns before any read (shape:L112) |
+| H3 | Direct CLI, stdin or stdout not a TTY (pipe, CI, redirected); under `--emit-format json`/`ndjson`, stdin or stderr not a TTY (B5) | Nobody | None | Rung 3. No `input()`, no Textual app, returns before any read (shape:L112) |
 | H4 | Inline TUI, PANEL job | The running inline TUI | **New** in-panel collector of the same Textual app | The prompt appears inside the TUI; the TUI stays mounted with its surrounding output; the job worker waits while the event loop stays responsive; no nested app, no stdin read (shape:L76-L78, L113) |
 | H5 | Inline TUI → STDOUT handoff | Direct CLI after the TUI exits | As H1, or as H2 when the run pushes a STDOUT zone | Behaves exactly as the direct CLI row it matches, then the TUI may return (shape:L114, L84-L86). Today a STDOUT handoff without `live` gets no host collector (P7); after this feature it gets H1's |
 | H6 | Inline TUI → EXCLUSIVE handoff (required `tty: TTY`) | Job-owned `TextualApp` | Its modal | The TUI draws and collects nothing until the job returns; the modal answers (shape:L115) |
@@ -190,7 +190,7 @@ The job-facing coercions in `rc.prompts.confirm/choice/text` are unchanged
 | `TERM=dumb` on a TTY (H1) | Same answers through the plain prompt presentation instead of a Textual widget (Q5 → a) | L215, L221 |
 | 40-column terminal | The widget and panel prompt render without truncating the question or the choices off-screen, and answer normally | L215, L221 |
 | `CI` set, real PTY | No effect of its own: routing follows terminal ownership (interactivity-model prompt-door rule) | L215, L221 |
-| `--emit-format json` / `ndjson` with an interactive terminal | Prompts are still asked (Q6 → b), drawn on stderr or the controlling terminal, never on stdout. stdout carries only the document: no Textual or box-drawing glyphs and no prompt text. A job that wants scripted behaviour implements it itself (for example with `default=`). With no interactive terminal this is rung 3 as usual | L141 |
+| `--emit-format json` / `ndjson` with an interactive terminal | Prompts are still asked (Q6 → b), drawn on stderr, never on stdout. stdout carries only the document: no Textual or box-drawing glyphs and no prompt text; a STDOUT live zone, if the job has one, renders on stderr too. **Ownership under these formats is judged on stdin and stderr**, so `func <job> --emit-format json > out.json` at a terminal still asks (*revised in Plan*: as first written, H3's "stdout not a TTY → nobody" contradicted AC-10, which captures stdout separately). A job that wants scripted behaviour implements it itself (for example with `default=`). With stdin or stderr not a TTY this is rung 3 as usual | L141 |
 
 #### B6 — No owner, and a busy terminal (settles shape §12)
 
@@ -217,8 +217,11 @@ of run R" (shape:L183):
 - A host's collector is attached for a run's window and detached at its end; no collector
   instance outlives the host window that attached it.
 - A prompt's routing depends only on the host attached for that run, not on module-level state
-  or on which plugins are installed. (The cached `StdinCollector` instance,
-  `stdin_collector.py:186-202`, is existing state and is unchanged.)
+  or on which plugins are installed. The cached `StdinCollector` instance
+  (`stdin_collector.py:186-202`, a module-level singleton) is **removed**: the collector is
+  stateless and `get_stdin_collector()` returns a new instance. *(Revised in Plan:
+  `.spec/CONSTITUTION.md` → Forbidden Patterns rules out module-level singletons, and Plan
+  rewrites that module, so the AFTER may not carry it — `plan.md` §4 item 5.)*
 - A `PromptRequest` keeps `source_job` filled by `Prompt.ask` (`prompt.py:125`); no field is
   removed from `PromptRequest`/`PromptResponse`.
 - One PANEL job at a time stays as today (`job_execution.py:549-551`; shape:L232).
@@ -349,7 +352,8 @@ bounded wall-clock budget with stdin left open and unwritten.
 - **AC-13 (B8, B9).** `git grep -n "functualize-inline\|functualize_inline" -- . ':!CHANGELOG.md' ':!graphify-out'`
   returns nothing except the B9 rows explicitly kept (historical `plugin_cmd.py` line if kept,
   the absence assertions in `test_full_interactivity_template.py`, the synthetic path in
-  `test_tests_for_diff.py`). `uv lock --check` passes. `func builtin plugins` (catalog) and a
+  `test_tests_for_diff.py`, and — *revised in Plan* — the retired-distribution constant in
+  `_plugins/loader.py` with its AC-17 test, which must name what they refuse). `uv lock --check` passes. `func builtin plugins` (catalog) and a
   scaffolded `full-interactivity` project name no such package, and the scaffolded project's
   prompt still renders (one PTY test). `plugins/PUBLISHING.md` states the reduced counts.
   Under Q7′ (a), the only remaining hits until the tag are the tombstone directory and
