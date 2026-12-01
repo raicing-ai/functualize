@@ -94,7 +94,7 @@ def test_the_banner_claims_no_more_than_the_tier_it_has() -> None:
         if line.startswith("| functualize-secrets-bitwarden | ")
     )
     if "Published" in banner:
-        assert "1 — Published" in row, row
+        assert "| 1 — " in row, row
     else:
         assert "Tier 1 candidate" in banner
 

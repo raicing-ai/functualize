@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — `functualize-secrets-bitwarden` is Tier 1
+
+The Bitwarden plugin is now held to the plugin test standard's first tier.
+
+- **Every refusal is named, and has a fix.** `bitwarden-sdk` 2.x raises a
+  bare `Exception` for a malformed token, an unreachable server and a refused
+  request, and `vault sync` used to report those as `bws: Exception during
+  fetch`. They are now `BitwardenAuthError` or `BitwardenRequestError`, with
+  the access token scrubbed from the message. The README maps every exception
+  class the report can name to its fix.
+- **A changed token is a different account.** `SecretsManagerProvider` keeps
+  the client it built per access token and endpoints, so a token changed
+  within one process authenticates again rather than answering from the
+  previous account. **Removed:** `clear_client_cache`, which existed only to
+  reset the module-level client this replaces.
+- **Core range.** The plugin requires the functualize minor it is released
+  with: `functualize>=0.4.0,<0.5.0` for this release line, where it accepted
+  `>=0.1.0,<1.0.0`.
+- **Examples.** `examples/vault_sync_journey` (sync through your `bw`, run
+  offline) and `examples/refusal_guide` (every refusal and its fix; check a
+  reference before syncing).
+- The bwpm field-list message reads `notes, password, totp` rather than
+  `notes , password , totp`.
+
+### Added — `functualize.testing.FakeKeyring`
+
+A Secret Service stand-in for tests: an OS keyring that is unlocked, locked,
+empty, absent or failing, in this process or in a `func` child, without
+touching the real one. Linux only. See `docs/api/testing.md` and ADR-047.
 ### Changed — Jev decision provider becomes Tier 1
 
 `functualize-decision-jev` now ships package-local tests, licence files, and a

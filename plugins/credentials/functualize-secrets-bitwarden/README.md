@@ -1,8 +1,7 @@
 # functualize-secrets-bitwarden
 
-> **Status: Bundled — Tier 1 candidate.** Uploaded to PyPI with each functualize
-> release and opt-in (outside `[all]` and the standalone binary). Tier 1 is
-> claimed when its evidence is recorded, not before.
+> **Status: Published** — Independently installable from PyPI. Opt-in: outside
+> `functualize[all]` and the standalone binary.
 
 Bitwarden as a source for functualize's encrypted local vault — two Bitwarden
 products, one package:
