@@ -84,8 +84,9 @@ REMEDIES: dict[type[Exception], str] = {
     ),
     # --- bws:// (Secrets Manager, through the SDK) ---
     BitwardenAuthError: (
-        f"The machine-account token in `${ACCESS_TOKEN_VAR}` was rejected. Issue "
-        "a new access token and export it."
+        f"Bitwarden did not accept the token in `${ACCESS_TOKEN_VAR}`: rejected, "
+        "malformed, or the identity server unreachable. Check the token (issue a "
+        "new one if needed) and, for a self-hosted server, `BWS_IDENTITY_URL`."
     ),
     MissingOrganizationError: (
         f"A key name needs an organization to search. Export "
@@ -100,8 +101,9 @@ REMEDIES: dict[type[Exception], str] = {
         "key's spelling and that the machine account can see the project."
     ),
     BitwardenRequestError: (
-        "Bitwarden refused the request: usually a secret id or organization "
-        "the machine account cannot read. Check its project access."
+        "Bitwarden refused or could not answer the request: usually a secret id "
+        "or organization the machine account cannot read. Check its project "
+        "access and, for a self-hosted server, `BWS_API_URL`."
     ),
 }
 

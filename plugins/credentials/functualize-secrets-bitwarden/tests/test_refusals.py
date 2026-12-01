@@ -153,10 +153,11 @@ def test_bw_timing_out_is_refused_without_rendering_what_it_printed(
 
 
 def _bws(
-    tmp_path: Path, secrets: list[Secret], source: str
+    tmp_path: Path, secrets: list[Secret], source: str, *, raises: bool = True
 ) -> tuple[JourneyProject, FakeBws]:
     project = JourneyProject.create(tmp_path / "journey", source=f"bws://{source}")
-    bws = FakeBws(project.fakes / "bws").add_account(_TOKEN, _ORG, secrets)
+    bws = FakeBws(project.fakes / "bws", raises=raises)
+    bws.add_account(_TOKEN, _ORG, secrets)
     project.use(bws.env()).with_env_key()
     return project, bws
 
@@ -178,7 +179,13 @@ def test_bws_without_a_token_is_not_ready(tmp_path: Path) -> None:
         ("id_not_found", "BitwardenRequestError"),
     ],
 )
-def test_bws_refuses_each_state_by_name(case: str, error: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("raises", [True, False], ids=["sdk-raises", "sdk-reports"])
+def test_bws_refuses_each_state_by_name(
+    case: str, error: str, raises: bool, tmp_path: Path
+) -> None:
+    """Each state, in both of the SDK's failure shapes: 2.x raises a bare
+    ``Exception``; earlier releases reported ``success=False``. Either way the
+    report names this plugin's class, never ``Exception``."""
     one = Secret(str(uuid.uuid4()), "DB_PASSWORD", _VALUE)
     twin = Secret(str(uuid.uuid4()), "DB_PASSWORD", _VALUE)
     source, secrets, env = {
@@ -193,10 +200,13 @@ def test_bws_refuses_each_state_by_name(case: str, error: str, tmp_path: Path) -
         "key_not_found": ("NOPE", [one], {"BWS_ORGANIZATION_ID": _ORG}),
         "id_not_found": (str(uuid.uuid4()), [one], {}),
     }[case]
-    project, _ = _bws(tmp_path, secrets, source)
+    project, _ = _bws(tmp_path, secrets, source, raises=raises)
     project.use({"BWS_ACCESS_TOKEN": _TOKEN, **env})
 
-    _assert_refused(project, _sync(project), f"bws: {error} during fetch")
+    run = _sync(project)
+
+    _assert_refused(project, run, f"bws: {error} during fetch")
+    assert "bws: Exception during fetch" not in run.stderr
 
 
 def test_a_token_changed_in_one_process_answers_from_the_new_account(

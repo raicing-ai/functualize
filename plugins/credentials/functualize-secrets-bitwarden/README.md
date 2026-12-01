@@ -207,11 +207,11 @@ bwpm: BwSessionLockedError during fetch
 | `AmbiguousItemError` | bwpm | More than one item has that name. Address the one you mean by its uuid: `bwpm://<uuid>/<field>`. |
 | `FieldNotFoundError` | bwpm | The item stores no value in that field. Built-in fields: notes, password, totp, uri, username; a custom field is `field:<exact name>`. |
 | `AmbiguousFieldError` | bwpm | The item has two custom fields with that name. Rename one in Bitwarden. |
-| `BitwardenAuthError` | bws | The machine-account token in `$BWS_ACCESS_TOKEN` was rejected. Issue a new access token and export it. |
+| `BitwardenAuthError` | bws | Bitwarden did not accept the token in `$BWS_ACCESS_TOKEN`: rejected, malformed, or the identity server unreachable. Check the token (issue a new one if needed) and, for a self-hosted server, `BWS_IDENTITY_URL`. |
 | `MissingOrganizationError` | bws | A key name needs an organization to search. Export `$BWS_ORGANIZATION_ID`, or add `?organization=<uuid>` to the reference. |
 | `AmbiguousKeyError` | bws | More than one secret has that key. Address it by uuid, or narrow it with `?project=<uuid>`. |
 | `SecretNotFoundError` | bws | No secret with that key in the organization (and project). Check the key's spelling and that the machine account can see the project. |
-| `BitwardenRequestError` | bws | Bitwarden refused the request: usually a secret id or organization the machine account cannot read. Check its project access. |
+| `BitwardenRequestError` | bws | Bitwarden refused or could not answer the request: usually a secret id or organization the machine account cannot read. Check its project access and, for a self-hosted server, `BWS_API_URL`. |
 | `not ready` | bws | `bws` has no credentials: export `$BWS_ACCESS_TOKEN` with a machine-account access token before syncing. |
 
 [`examples/refusal_guide/`](examples/refusal_guide/) turns a report line into

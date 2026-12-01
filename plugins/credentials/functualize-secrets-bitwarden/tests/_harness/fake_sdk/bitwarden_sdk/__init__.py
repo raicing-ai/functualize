@@ -13,14 +13,18 @@ them at import:
 ``FUNCTUALIZE_FAKE_BWS_STATE``
     JSON: ``{"accounts": {<token>: {"organization": <uuid>, "secrets":
     [{"id", "key", "value", "project_ids"}]}}, "get_failure": str|null,
-    "list_failure": str|null}``. A token not in ``accounts`` fails login.
+    "list_failure": str|null, "raises": bool}``. A token not in ``accounts``
+    fails login.
 ``FUNCTUALIZE_FAKE_BWS_CALLS``
     JSON lines, one per call: ``settings`` (the dict the plugin built),
     ``login`` (a sha256 fingerprint of the token — never the token),
     ``get`` and ``list``.
 
-Mirrors the real SDK's one surprising property: **failure is reported in the
-return value, never raised.**
+Fails in either of the real SDK's two shapes. With ``"raises": true`` — what
+``bitwarden-sdk`` 2.x does, and the default of
+:class:`tests._harness.fake_bws.FakeBws` — every failure is a bare
+``Exception``. With ``false`` it is reported in the return value,
+``success=False``, as earlier releases did. The provider must name both.
 """
 
 from __future__ import annotations
@@ -96,6 +100,13 @@ class _Identifiers:
     data: list[_Identifier]
 
 
+def _failed(message: str) -> _Response:
+    """Fail the way the configured SDK shape fails."""
+    if _state().get("raises"):
+        raise Exception(message)  # noqa: TRY002 - exactly what the real SDK raises
+    return _Response(success=False, error_message=message)
+
+
 class _Auth:
     def __init__(self, client: BitwardenClient) -> None:
         self._client = client
@@ -104,7 +115,7 @@ class _Auth:
         _record("login", token=fingerprint(token), state_file=state_file)
         account = _state()["accounts"].get(token)
         if account is None:
-            return _Response(success=False, error_message="Invalid access token")
+            return _failed("Invalid access token")
         self._client._account = account
         return _Response(data=object())
 
@@ -124,7 +135,7 @@ class _Secrets:
         _record("get", id=secret_id)
         failure = _state().get("get_failure")
         if failure:
-            return _Response(success=False, error_message=failure)
+            return _failed(failure)
         account = self._account()
         for secret in account["secrets"]:
             if secret["id"] == secret_id:
@@ -138,19 +149,16 @@ class _Secrets:
                         project_id=projects[0] if projects else None,
                     )
                 )
-        return _Response(success=False, error_message=f"404 Not Found: {secret_id}")
+        return _failed(f"404 Not Found: {secret_id}")
 
     def list(self, organization_id: str) -> _Response:
         _record("list", organization=organization_id)
         failure = _state().get("list_failure")
         if failure:
-            return _Response(success=False, error_message=failure)
+            return _failed(failure)
         account = self._account()
         if organization_id != account["organization"]:
-            return _Response(
-                success=False,
-                error_message="403 Forbidden: the machine account is not a member",
-            )
+            return _failed("403 Forbidden: the machine account is not a member")
         return _Response(
             data=_Identifiers(
                 [

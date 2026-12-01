@@ -106,9 +106,9 @@ def _redact(text: object) -> str:
 def _call(what: str, thunk: Any) -> Any:
     """Run one setup call and return its payload, failing loudly and safely.
 
-    Version-agnostic on purpose: ``bitwarden-sdk`` 2.x raises on
-    ``success=False``, while the provider's ``unwrap`` was written for a
-    wrapper that reports. Either way the failure is re-raised here without the
+    Version-agnostic on purpose: ``bitwarden-sdk`` 2.x raises where earlier
+    releases reported ``success=False``; the provider's ``request`` handles
+    both. Either way the failure is re-raised here without the
     SDK frames, whose locals hold the token.
     """
     failure: str | None = None
@@ -261,7 +261,7 @@ class TestFailureShapes:
         """The provider's contract: not-found surfaces as its own error.
 
         ``SecretsManagerProvider.fetch`` documents ``SecretNotFoundError`` and
-        routes SDK failures through ``unwrap`` into ``BitwardenRequestError``;
+        routes SDK failures through ``request`` into ``BitwardenRequestError``;
         a bare SDK ``Exception`` escaping instead is a defect.
         """
         with pytest.raises((SecretNotFoundError, BitwardenRequestError)) as caught:

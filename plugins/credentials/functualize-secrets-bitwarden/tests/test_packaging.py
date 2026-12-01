@@ -232,3 +232,56 @@ def test_it_is_refused_on_musl_and_the_readme_says_so() -> None:
     assert result.returncode != 0
     assert "bitwarden-sdk" in result.stderr
     assert "musl" in (_PLUGIN / "README.md").read_text()
+
+
+def _sdk_floor() -> str:
+    requirement = _requirement("bitwarden-sdk")
+    floor = re.search(r">=\s*([\w.]+)", requirement)
+    assert floor is not None, requirement
+    return floor.group(1)
+
+
+@_network
+@pytest.mark.skipif(
+    sys.version_info[:2] != (3, 11), reason="the lowest-direct run is the 3.11 row's"
+)
+def test_the_suite_passes_with_the_sdk_at_its_declared_floor() -> None:
+    """AC-4: ``bitwarden-sdk`` resolved at the floor ``pyproject.toml`` declares.
+
+    The fake-SDK tests show the provider's logic. ``test_real_sdk.py`` shows
+    that the real SDK at the floor still has the calls the provider makes, and
+    that its failures are named. This module and the Vaultwarden modules are
+    left out: one would recurse, and the others do not touch the SDK.
+    """
+    floor = _sdk_floor()
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"FUNCTUALIZE_REQUIRE_EMULATOR", "FUNCTUALIZE_NETWORK_TESTS"}
+        and not k.startswith("FUNCTUALIZE_BWPM_VAULTWARDEN")
+    }
+    env["FUNCTUALIZE_EXPECT_SDK"] = floor
+    result = subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "uv",
+            "run",
+            "--with",
+            f"bitwarden-sdk=={floor}",
+            "pytest",
+            str(_PLUGIN / "tests"),
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "--ignore",
+            str(_PLUGIN / "tests" / "test_packaging.py"),
+        ],
+        cwd=_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=480,
+        check=False,
+    )
+    tail = (result.stdout + result.stderr)[-2000:]
+    assert result.returncode == 0, tail
+    assert re.search(r"\d+ passed", result.stdout), tail

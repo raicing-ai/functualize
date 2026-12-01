@@ -65,7 +65,7 @@ from functualize_secrets_bitwarden._client import (
     build_client,
     client_identity,
     organization_for,
-    unwrap,
+    request,
 )
 from functualize_secrets_bitwarden._pm_client import (
     AmbiguousFieldError,
@@ -180,7 +180,8 @@ class SecretsManagerProvider:
 
         Raises:
             InvalidReferenceError: Malformed, or an unknown override key.
-            BitwardenAuthError: No access token, or it was rejected.
+            BitwardenAuthError: No access token, or Bitwarden did not accept
+                it: rejected, malformed, or the identity server unreachable.
             MissingOrganizationError: A key name with nowhere to search.
             AmbiguousKeyError: A key name matching more than one secret.
             SecretNotFoundError: Well-formed, and nothing is there.
@@ -190,7 +191,9 @@ class SecretsManagerProvider:
         ref = parse_reference(reference)
         client = self._client()
         secret_id = ref.secret_id or self._resolve_key(client, ref)
-        secret = unwrap(client.secrets().get(secret_id), f"secret {ref.label!r}")
+        secret = request(
+            lambda: client.secrets().get(secret_id), f"secret {ref.label!r}"
+        )
         value = getattr(secret, "value", None)
         if value is None:
             raise SecretNotFoundError(f"Secret {ref.label!r} holds no value.")
@@ -212,8 +215,8 @@ class SecretsManagerProvider:
     def _resolve_key(self, client: Any, ref: BwsReference) -> str:
         """Turn a key name into a secret id, or explain why it cannot."""
         organization = organization_for(ref)
-        listing = unwrap(
-            client.secrets().list(organization),
+        listing = request(
+            lambda: client.secrets().list(organization),
             f"the secret list for organization {organization!r}",
         )
         matches = self._matching(getattr(listing, "data", []) or [], ref)

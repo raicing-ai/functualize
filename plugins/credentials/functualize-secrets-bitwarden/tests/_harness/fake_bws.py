@@ -41,6 +41,9 @@ class FakeBws:
     accounts: dict[str, dict[str, Any]] = field(default_factory=dict)
     get_failure: str | None = None
     list_failure: str | None = None
+    #: Fail by raising a bare ``Exception``, as ``bitwarden-sdk`` 2.x does;
+    #: ``False`` reports ``success=False`` in the return value instead.
+    raises: bool = True
 
     def __post_init__(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -80,6 +83,7 @@ class FakeBws:
                     "accounts": self.accounts,
                     "get_failure": self.get_failure,
                     "list_failure": self.list_failure,
+                    "raises": self.raises,
                 }
             ),
             encoding="utf-8",
