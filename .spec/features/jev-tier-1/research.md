@@ -63,7 +63,12 @@ coverage but creates two copies that drift. **Resolved (member, 2026-12-01):** m
 copies, and add one hand-written job marked `TRANSITIONAL` until the matrix replaces it
 (`spec.md` B12, AC-7).
 
-### R3 — `credential_env` contradicts recorded prior art, and says so
+### R3 — superseded (revision 3): `credential_env` contradicted recorded prior art
+
+**Superseded on 2026-12-01.** The member's credential amendment drops `credential_env`, and the
+key becomes the secret `[jev]` setting `api_key`, which is what ADR-008 and the configuration
+guide prescribe. The contradiction below no longer exists. It is kept as the record of why the
+design moved.
 
 `docs/guides/configuration.md:529-543` ("Where credentials come from") and ADR-008
 (`contributor/adr/008-secret-discoverability.md:9-20`) record that a config file has no
@@ -89,3 +94,19 @@ Why the contradiction is accepted (the reasoning that `spec.md` §3 carries):
 ADR-030 (`contributor/adr/030-decisions-are-candidates-not-authority.md:28-46`, `:69-81`)
 is consistent with the spec. The provider still proposes, and the gate's declared rule still
 decides. Nothing in this feature touches the seam.
+
+### R4 — Revision 3 probes: a secret plugin field
+
+Each probe is a short `uv run python -c` script at this branch; none is committed.
+
+- `functualize.app.utils.is_secret_field` reads `False` for a Pydantic field
+  `api_key: Secret[str] | None = None`, because `is_secret_annotation` does not unwrap a union
+  (`src/functualize/_types/redaction.py:277-287`). With `json_schema_extra={"secret": True}` it
+  reads `True`. An optional secret field must carry the flag.
+- `repr` of a model holding `Secret[str]` shows `api_key=Secret('•••')`. Extra keyword
+  arguments are ignored by Pydantic's default.
+- A `ValidationError` for `timeout_seconds="soon"` lists `input_value='soon'` in its `str()`,
+  but `[".".join(map(str, e["loc"])) for e in err.errors()]` is `["timeout_seconds"]`.
+- `uv run python -X importtime -c "import functualize_decision_jev"` already imports `pydantic`
+  (41 ms cumulative, through `functualize.plugin`), and neither `urllib.request` nor
+  `http.client`. A Pydantic `JevConfig` at the package root adds no new heavy import.
