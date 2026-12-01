@@ -37,20 +37,42 @@ def clean_client() -> Any:
     clear_client_cache()
 
 
-@pytest.fixture(autouse=True)
-def no_ambient_bitwarden(monkeypatch: Any) -> None:
-    """No token, no organization, no server, unless a test says so.
+#: Everything that would point a test at a real Bitwarden account or session.
+AMBIENT_BITWARDEN = (
+    "BWS_ACCESS_TOKEN",
+    "BWS_ORGANIZATION_ID",
+    "BWS_API_URL",
+    "BWS_IDENTITY_URL",
+    "BW_SESSION",
+)
 
-    Without this, a developer with `BWS_ACCESS_TOKEN` exported runs a
-    different suite from CI — and a test that accidentally reached the real
-    API would pass on their machine and nowhere else.
+
+def pytest_configure(config: Any) -> None:
+    config.addinivalue_line(
+        "markers",
+        "real_backend: the module talks to a real Bitwarden backend through the "
+        "operator's environment, so `no_ambient_bitwarden` leaves that environment "
+        "alone for it",
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_bitwarden(request: Any, monkeypatch: Any) -> None:
+    """No token, no organization, no server, no session — unless a module says so.
+
+    Without this, a developer with `BWS_ACCESS_TOKEN` or `BW_SESSION` exported
+    runs a different suite from CI — and a test that accidentally reached the
+    real API would pass on their machine and nowhere else.
+
+    The one way out is `@pytest.mark.real_backend`, for the opt-in modules
+    whose whole point is the operator's real backend. There used to be two
+    mechanisms here — strip in this file, put back in the module — and the
+    Vaultwarden module only got the first, so its session was deleted before
+    every test and it could never pass.
     """
-    for var in (
-        "BWS_ACCESS_TOKEN",
-        "BWS_ORGANIZATION_ID",
-        "BWS_API_URL",
-        "BWS_IDENTITY_URL",
-    ):
+    if request.node.get_closest_marker("real_backend"):
+        return
+    for var in AMBIENT_BITWARDEN:
         monkeypatch.delenv(var, raising=False)
 
 
@@ -375,13 +397,3 @@ def pm_item(**overrides: Any) -> dict[str, Any]:
     }
     item.update(overrides)
     return item
-
-
-@pytest.fixture(autouse=True)
-def no_ambient_session(monkeypatch: Any) -> None:
-    """No session unless a test says so — same rule as ``no_ambient_bitwarden``.
-
-    A developer running this suite inside a terminal with ``$BW_SESSION``
-    exported must not run a different suite from CI.
-    """
-    monkeypatch.delenv("BW_SESSION", raising=False)
