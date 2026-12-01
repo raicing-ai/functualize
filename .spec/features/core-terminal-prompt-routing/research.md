@@ -115,3 +115,42 @@ should include one gate prompt in H1 and H4 so the shared path is covered, not a
 | The feature directory holds no prior draft | `git ls-files .spec/features/` at `f0d7526f`; `ls .spec/features/core-terminal-prompt-routing` | Only `shape.md` |
 | The approved shape is present at `f0d7526f` **on `master`** | `git branch -r --contains f0d7526f` | **False as stated.** `f0d7526f` is only on `origin/docs/shape-core-terminal-prompt-routing`; `master` (`736375b0`) does not contain it and has no `.spec/features/` by design (spec-workflow: absent from master). The shape is present at that SHA on its branch, which is what this branch is cut from |
 | Dead-code delta of a spec-only branch is zero | `uv run python .github/scripts/dead_code_delta.py f0d7526f <head>` | See the hand-off comment |
+
+### R10 — What a job sees when it runs from the TUI (Q4 assessment, Q9)
+
+Read at `f0d7526f` with Textual `8.2.7` (the registered clone's venv). From reading; not run.
+
+- **The job is told it has a terminal.** While a Textual app runs, it replaces `sys.stdout` and
+  `sys.stderr` with `_PrintCapture` (`textual/app.py:3491-3492`), whose `isatty()` returns
+  `True` with the comment *"Pretend we're a terminal"* (`textual/app.py:285-288`). `sys.stdin`
+  is the real terminal, owned by Textual's driver. So inside a PANEL job,
+  `terminal_available()` and `StdinCollector.is_available()` are both `True`: an optional TTY
+  gets a handle, and the stdin fallback believes it may call `input()`.
+- **That belief is wrong.** The job owns neither stream: the keyboard belongs to the TUI's
+  driver, and the screen to its compositor. The correct model is "this run has a *host*", not
+  "this run has a TTY", which is what B1 encodes.
+- **`print()` from a PANEL job appears to vanish.** `App._print` forwards captured text to
+  devtools, to stdout only in headless mode, and to widgets that called `begin_capture_print`.
+  `git grep -n "begin_capture_print" -- src` returns 0, so nothing in the TUI receives it
+  (Q9). Logging is unaffected: `_TuiLogHandler` routes records to the output panel
+  (`_cli/tui/job_execution.py:101`, class `_TuiLogHandler`).
+- **What `live: Live` is for** (`_engine/capabilities/live.py:106-120`). `live.add(construct)`
+  shows a Rich renderable that updates in place — a progress bar, a table, a tree — inside
+  whatever host runs the job: the TUI panel, the stdout zone, or nothing when headless.
+  `live.panel(construct)` additionally mounts it as an interactive, focusable panel in the TUI
+  (j/k/Enter actions); on STDOUT it degrades to a passive render. It covers "show me something
+  rich while I run, and let me poke it", without taking the terminal. It does **not** cover a
+  full Textual `App` with its own screens, modals, layout or arbitrary widgets, an editor, or a
+  curses program. Those need the whole terminal, which is what `tty` is for.
+- **What a typical author expects.** `tty: TTY | None` with `if tty: tty.run(Dashboard())`
+  reads as "give me the full-screen UI when a person is at a terminal". From bare `func` a
+  person *is* at a terminal, so injecting `None` (option (a)) would show the plain summary
+  there and the dashboard from `func report`. The same job would behave differently by
+  entry point, which the author would read as a bug. The member's (b) matches the expectation.
+- **Refinement.** Hand the job off as for STDOUT rather than declaring it EXCLUSIVE up front.
+  The job gets the real terminal and a working handle; the window becomes EXCLUSIVE only if it
+  calls `tty.run`; otherwise its output lands in the scrollback; the TUI returns afterwards.
+  This keeps shape:L126 ("does not itself force EXCLUSIVE") true. The cost is that an
+  optional-TTY job always leaves the panel, even on a run where it ends up not using the
+  terminal. The guidance for authors becomes one sentence: *`tty: TTY | None` means "I want the
+  whole terminal when there is one"; `live` means "show this inside whichever host runs me"*.
