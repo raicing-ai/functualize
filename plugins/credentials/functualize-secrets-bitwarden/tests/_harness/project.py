@@ -262,11 +262,11 @@ class JourneyProject:
     def app(self) -> Any:
         from functualize.app import FunctualizeApp, JobSources
 
+        # The default `lazy=True`, as a user gets it: that is the boot that
+        # reads and writes the discovery cache, so cold and warm differ.
         return FunctualizeApp(
             "journey",
-            job_sources=JobSources(
-                directories=[str(self.project / "jobs")], lazy=False
-            ),
+            job_sources=JobSources(directories=[str(self.project / "jobs")]),
         )
 
     def app_sync(self) -> Any:
@@ -291,8 +291,9 @@ class JourneyProject:
 
     def leaks(self, sentinels: dict[str, str], *runs: Run) -> list[str]:
         """Every place a sentinel appears: run output, or any file a run could
-        have written (home, XDG roots, the project, the vault itself — whose
-        payload is encrypted, so a plaintext hit there is a leak too)."""
+        have written — home, the XDG roots, the project, the vault itself (whose
+        payload is encrypted, so a plaintext hit there is a leak too). Fakes'
+        own state, which holds values by design, lives elsewhere."""
         found: list[str] = []
         for index, run in enumerate(runs):
             for stream in ("stdout", "stderr"):
@@ -302,8 +303,13 @@ class JourneyProject:
                     for label, value in sentinels.items()
                     if value and value in text
                 ]
-        for path in sorted(self.root.rglob("*")):
-            if not path.is_file() or self.fakes in path.parents:
+        written = [self.project] + [
+            self.root / name for name in ("home", "data", "cache", "config", "state")
+        ]
+        for path in sorted(
+            p for base in written if base.exists() for p in base.rglob("*")
+        ):
+            if not path.is_file():
                 continue
             blob = path.read_bytes()
             found += [
