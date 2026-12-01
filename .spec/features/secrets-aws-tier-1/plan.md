@@ -240,8 +240,12 @@ No file under `src/functualize/` changes.
 
 | Smell (catalogue name) | Where | Why accepted | Needs maintainer review? |
 |---|---|---|---|
-| **Duplicate Code** (about 20 lines) | emulator reachability and the require rule in both `tests/_emulator.py` and `examples/conftest.py` | examples must run as their own pytest root without importing the plugin's `tests` package (name clash with root `tests`); rule of three not reached (two copies) | no |
 | **Duplicate work at runtime** (no catalogue name; a cost, not a code smell) | `_SessionResolver` per provider | the same role may be assumed by `aws-sm` and by `aws-ssm` once each per sync. The member accepted this cost when choosing D4b over a shared global | no (decided) |
+**Did not arise (execution, task 7.2):** the *Duplicate Code* planned for the
+emulator check in `examples/conftest.py`. The examples load `tests/_emulator.py`
+and `tests/_journey.py` by file path instead of importing the `tests` package,
+so there is one copy.
+
 Nothing on the *Forbidden Patterns* list survives: the one present in BEFORE
 (module-level mutable state) is removed by D4b.
 
