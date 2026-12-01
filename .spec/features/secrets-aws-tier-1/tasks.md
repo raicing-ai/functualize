@@ -213,7 +213,9 @@ Offline; uses `parse_reference`, `AwsReference`, `HONOURED_KEYS`,
 (entry points), which is what makes its test fail when the plugin is
 uninstalled (8.1). **Done:** 2 tests. Every public name has an example caller.
 
-- [ ] **7.4 Changelog.** [F] `CHANGELOG.md` (this plugin's `[Unreleased]` entry only).
+- [x] **7.4 Changelog.** [F] `CHANGELOG.md` (this plugin's `[Unreleased]` entry only). **Done:** one new block after the plugin's existing `py.typed` entry; no shared text reflowed.
+
+**Wave 6 complete.**
 
 ### Wave 7: published commands
 

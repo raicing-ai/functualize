@@ -53,6 +53,38 @@ used to skip the installed package (mypy: `import-untyped`) and treat
 `Any`; they now check code against its annotations, so a project that imports
 it may see type errors that were hidden before.
 
+### Changed — `functualize-secrets-aws` costs nothing until it syncs, and names every failure
+
+- **No boot cost.** Installed but unused, the plugin used to import boto3 on
+  every `func` command, `func --help` included, because core loads remote
+  providers at boot: about 170-250 ms. boto3 is now imported only when
+  `func builtin vault sync` fetches a value, and loading the plugin takes about
+  10 ms.
+- **A failed sync says what failed.** `vault sync` shows only the exception
+  class of a failed entry, so each failure now has its own:
+  `CredentialsNotFoundError`, `SsoSessionExpiredError`, `RegionNotSetError`,
+  `EndpointUnreachableError`, `AccessDeniedError`, `UnknownOverrideError` and
+  `BinarySecretError`, beside `InvalidReferenceError`, `AccountMismatchError`
+  and `SecretNotFoundError`. The README's failure table gives each one's cause
+  and fix. **Breaking:** a binary secret now raises `BinarySecretError`, which
+  is not an `InvalidReferenceError`.
+- **A value's own `?profile=` is honoured with no default credentials.** Such a
+  value used to be skipped as "not ready — its credentials are not present in
+  the environment", and an expired SSO login was reported the same way.
+  `is_ready()` now only asks whether boto3 is installed; credential problems
+  are reported per value. The `RemoteProvider` protocol's docstring now allows
+  this: where a provider's credentials come from is the provider's business.
+- **Assumed-role credentials are cached per provider, not per process.**
+  **Breaking:** the module function `clear_credential_cache()` is now a method,
+  `SecretsManagerProvider().clear_credential_cache()` and the same on
+  `ParameterStoreProvider`; two apps in one process no longer share a cache.
+- **Debugging.** `func --log-level DEBUG builtin vault sync` prints botocore's
+  wire log, which includes secret values and the access key id. This is
+  unchanged and now documented in the plugin's README.
+- **Published-plugin bar.** A new README, two runnable examples
+  (`vault_sync_journey`, `check_references`), and tests that run against a
+  pinned local AWS emulator and fail rather than skip in CI.
+
 ### Fixed — Bitwarden package typing marker
 
 The `functualize-secrets-bitwarden` wheel now includes `py.typed`, so type
