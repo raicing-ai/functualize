@@ -9,7 +9,6 @@ from functualize.types import (
 )
 
 
-# TRANSITIONAL(2.2): the provider still uses its dataclass until its credential path moves here.
 class JevConfig(BaseModel):
     """The provider's settings, resolved from the ``[jev]`` section."""
 
