@@ -65,3 +65,14 @@ def test_every_example_test_fails_without_the_plugin(
 
     assert len(outcomes) >= 4, outcomes
     assert {name for name, outcome in outcomes.items() if outcome != "failed"} == set()
+    # Failing is only evidence if the provider's absence is the reason. A
+    # crash inside the test-only entry-point wrapper would also fail every
+    # test, so a failure that passes through the wrapper does not count.
+    crashed = {
+        f"{case.get('classname')}::{case.get('name')}"
+        for case in ET.parse(report).getroot().iter("testcase")
+        for found in (case.find("failure"), case.find("error"))
+        if found is not None
+        and "sitecustomize" in f"{found.get('message', '')}{found.text or ''}"
+    }
+    assert crashed == set(), crashed
