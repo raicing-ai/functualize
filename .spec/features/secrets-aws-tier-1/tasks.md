@@ -153,10 +153,11 @@ Gate: spec AC-2. **Done:** 11 properties, 150 examples each, all pass;
 missing `=`, empty entry, empty name, bad account, region, role) plus
 round-trip and literal `+`.
 
-- [ ] **6.2 Identity on the emulator (K-C4).** [F] `tests/test_identity_emulator.py` (new).
+- [x] **6.2 Identity on the emulator (K-C4).** [F] `tests/test_identity_emulator.py` (new).
 None, `profile`, `region`, `account` match and mismatch, each × {SM, SSM};
 `role` where floci supports `AssumeRole` (R7), fakes otherwise; nothing written
 under the isolated `HOME` except what the test put there.
+**Done:** 16 tests, all on floci's real STS (no fakes needed: R7).
 
 - [ ] **6.3 Journey edges, env key.** [F] `tests/test_journey_edges.py` (new).
 No key, wrong key (no AWS contact, asserted with the network guard); group / job
