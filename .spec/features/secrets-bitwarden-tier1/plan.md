@@ -112,7 +112,7 @@ versus a small `tests/_harness/` package with one module per concern (chosen).
              so the shared doc-verify job (no Vaultwarden) never picks them up
 
  CORE ADDITION (DEC-6) — public audience, no internal imports
-   src/functualize/testing/keyring.py         FakeKeyring  (public; re-exported from testing/__init__.py)
+   src/functualize/testing/fake_keyring.py         FakeKeyring  (public; re-exported from testing/__init__.py)
    src/functualize/testing/_secretstorage.py  the stand-in `secretstorage` module (moved from tests/integration/_fake_keyring.py)
        ▲ written as a 2-line shim package into the scratch dir; a child `func` imports it via PYTHONPATH
    used by: core tests/integration/test_vault_keyring_unlock_e2e.py · plugin _harness/project.py
