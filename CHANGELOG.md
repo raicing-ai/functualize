@@ -72,6 +72,17 @@ the example's test fails if the two drift. The README no longer claims a
 dependency on `functualize-state` or a `tasks:` key prefix; the provider stores
 every task in one document.
 
+### Fixed — the Usage Modes guide documents the HTTP route the server serves
+
+`docs/guides/modes.md` told readers to `POST /jobs/deploy/run` with the job's
+parameters as the whole body; the HTTP adapter answers that with `404`. The
+guide now shows the route it serves, `POST /jobs/<name>/execute`, where
+`<name>` is the job's name as `GET /jobs` lists it (`deploy.run` for a grouped
+job), and the request envelope: the job's parameters under `arguments`, beside
+`group_option_values`, `scope_id` and `force`. It also says that the HTTP
+adapter is started from Python: installing `functualize-http` adds no
+`func serve` command. No code changed.
+
 ### Fixed — a Lambda event with a key the adapter does not read is refused
 
 `functualize-lambda` used to pass the legacy event
