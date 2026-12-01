@@ -184,6 +184,8 @@ class SecretsManagerProvider:
             MissingOrganizationError: A key name with nowhere to search.
             AmbiguousKeyError: A key name matching more than one secret.
             SecretNotFoundError: Well-formed, and nothing is there.
+            BitwardenRequestError: The service refused the request — an id
+                or organization this machine account cannot read.
         """
         ref = parse_reference(reference)
         client = self._client()
