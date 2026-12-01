@@ -266,6 +266,71 @@ jobs:
       - name: Run example tests
         run: uv run pytest examples/ -v
 
+  # TRANSITIONAL(plugin-suites matrix): the credential plugins' suites, one
+  # matrix row per plugin, until a generated per-plugin matrix replaces it.
+  #
+  # Each row starts its own local emulator, so the integration suites run
+  # against a real API surface with no account and no repository secret.
+  # FUNCTUALIZE_REQUIRE_EMULATOR=1 turns "no emulator reachable" from a skip
+  # into a failure: a green row that silently tested nothing is how these
+  # plugins went a release with their emulator tests never run. The steps are
+  # the same for every row; only the emulator step is gated on the row.
+  plugin-credentials:
+    needs: spec-only-change
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    name: plugin-credentials (${{ matrix.plugin }}, ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        plugin: [functualize-secrets-aws]
+        include:
+          - plugin: functualize-secrets-aws
+            path: plugins/credentials/functualize-secrets-aws
+            emulator: floci
+    env:
+      FUNCTUALIZE_REQUIRE_EMULATOR: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python }}
+
+      # --all-extras: the keyring journeys need the `keychain` extra.
+      - name: Install dependencies (workspace packages and extras)
+        run: uv sync --all-packages --all-extras --python ${{ matrix.python }}
+
+      # floci 2.5.0, pinned by digest: a moving tag must not change what CI measures.
+      - name: Start the AWS emulator
+        if: matrix.emulator == 'floci'
+        run: |
+          docker run -d --name floci -p 127.0.0.1:4566:4566 \
+            floci/floci@sha256:a0fbf944d7f338cc0856f1ef83831ea749ff2be71956eb7a7fce08fc21458e19
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:4566/_localstack/health >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:4566/_localstack/health >/dev/null
+          echo "AWS_ENDPOINT_URL=http://localhost:4566" >> "$GITHUB_ENV"
+
+      - name: Plugin tests
+        run: uv run pytest ${{ matrix.path }}/tests -q -rs
+
+      - name: Plugin examples
+        run: uv run pytest ${{ matrix.path }}/examples -v
+
+      - name: Type check the plugin
+        run: uv run mypy ${{ matrix.path }}/src
+
+      - name: Built wheel, installed alone
+        run: uv run python .github/scripts/check_plugin_wheel.py ${{ matrix.plugin }} --python ${{ matrix.python }}
+
   # The functualize-mcp plugin's own suites: unit/registration tests plus the
   # examples' live-serve harnesses. The root `testpaths = ["tests"]`
   # (pyproject.toml) never collects plugin tests, and the grouped-job serve
