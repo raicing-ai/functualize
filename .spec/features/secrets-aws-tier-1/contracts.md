@@ -5,7 +5,7 @@ behaviour behind each is in `spec.md` §5.
 
 ### C1 — Public Python surface (`functualize_secrets_aws`)
 
-Unchanged names (member decision D4), every one with a caller under `examples/`:
+Kept names (member decision D4), every one with a caller under `examples/`:
 
 ```python
 __all__ = [
@@ -16,19 +16,29 @@ __all__ = [
     "ParameterStoreProvider",   # RemoteProvider, identifier() == "aws-ssm"
     "SecretNotFoundError",      # KeyError subclass
     "SecretsManagerProvider",   # RemoteProvider, identifier() == "aws-sm"
-    "clear_credential_cache",   # () -> None
     "parse_reference",          # (reference: str) -> AwsReference
+    # + the 7 exception classes below
 ]
 ```
 
-Provider protocol members, unchanged in signature:
+**Removed (D4b):** the module function `clear_credential_cache()`. It emptied a
+module-level cache, which is a forbidden pattern; nothing outside the package
+called it.
+
+Provider members:
 
 ```python
 class SecretsManagerProvider / ParameterStoreProvider:
+    def __init__(self) -> None: ...          # no arguments: core instantiates the entry point
     def identifier(self) -> str: ...
     def is_ready(self) -> bool: ...          # meaning tightened by spec B4
     def fetch(self, reference: str) -> str: ...
+    def clear_credential_cache(self) -> None: ...   # NEW (D4b): drops this provider's
+                                                    # cached role assumptions only
 ```
+
+Reaching a provider from an app, for a long-lived process:
+`app.config_registry.list_remote_providers()["aws-sm"].clear_credential_cache()`.
 
 - Importing the package and instantiating either provider does **not** import
   `boto3` or `botocore` (spec B10). `boto3` is imported on the first `fetch`.

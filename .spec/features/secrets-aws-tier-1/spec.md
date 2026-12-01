@@ -35,6 +35,15 @@ reflow of shared text. `.github/workflows/ci.yml` gains one shared job whose
 shape both features agreed (B14). Whichever branch merges first creates it with
 its own row; the second adds a row.
 
+**Merge order and one dependency (member-confirmed 2026-12-01).** The bitwarden
+feature merges first. It makes core's fake Secret Service public test API
+(`functualize.testing.FakeKeyring`, with its own ADR) and creates the
+`plugin-credentials` job and the shared wheel-check script
+`.github/scripts/check_plugin_wheel.py`. This feature's keyring cells (B5, B7)
+use `FakeKeyring` and therefore run only after that merge and a rebase; every
+other part of this feature is independent of it. This feature never imports the
+fake keyring's old private location under `tests/`.
+
 ### 1. Problem
 
 The plugin works and is carefully reasoned, but nothing proves it works for a
@@ -140,7 +149,12 @@ profile (or the ambient chain); `region` reaches the client, including after an
 assumption; `account` is checked against the identity that actually resulted,
 after any assumption, and a mismatch refuses that entry with nothing stored.
 Assumed-role credentials live only in process memory: never on disk, never in
-the vault.
+the vault. They are cached **per provider object** (member decision D4b), so
+one role under one provider is assumed once per sync and re-assumed shortly
+before it expires; two apps in one process never share a cache; and clearing
+one provider's cache leaves every other provider's alone. No module-level
+mutable state remains in the package (`.spec/CONSTITUTION.md` → *Forbidden
+Patterns*).
 
 **B4: readiness is truthful (R3).** A reference whose own `profile` supplies
 credentials syncs even when the ambient chain has none. A provider is reported
@@ -233,8 +247,9 @@ of another distribution is declared, and nothing imports `functualize._*`.
   plugin for real, syncs from the emulator, and has a job read the value.
 - `examples/check_references/`: an offline checker that reports every malformed
   `aws-sm`/`aws-ssm` source in a config file without contacting AWS.
-- Together the examples call all 9 existing public names and the 7 exception
-  classes B8 adds.
+- Together the examples call all 15 public names (the 8 kept from today, the 7
+  exception classes B8 adds) and both providers' `clear_credential_cache()`
+  method.
 - Every example test fails when the plugin's entry points are removed.
 - A scenario manifest lists every command the README, examples and docs publish
   for this plugin, with expected output, each marked `ci` or with its owning
@@ -312,8 +327,23 @@ in pairs.
 - **D3 (b′).** The core floor becomes `functualize>=0.5.0,<0.6.0` in the last
   code commit before cleanup, folded into the release PR with the version bump.
   This is the member's approval of a dependency-policy change for this plugin.
-- **D4.** All 9 public names stay; two examples (`vault_sync_journey`,
-  `check_references`) cover them.
+- **D4.** The public names stay, except as D4b changes one; two examples
+  (`vault_sync_journey`, `check_references`) cover them.
+- **D4b (Plan's architecture gate sent this back).** The module-level
+  assumed-role cache (`_ASSUMED`, `_LOCK` in `_session.py`) is a forbidden
+  pattern, so each provider owns its cache and lock, and
+  `clear_credential_cache()` moves from a module function to a method on each
+  provider. Nothing outside this package referenced the function or the cache
+  (`rg` over the repository: 4 files, all in this plugin). The member asked that
+  the bitwarden feature be told, because its `_client.py` holds the same
+  pattern; that change is the bitwarden feature's, not this one's.
+- **D4c.** `clear_credential_cache()` stays, as a method. The bitwarden feature
+  removes its `clear_client_cache` outright, because its cache key includes the
+  access token itself, so nothing ever needs clearing. This plugin's key is
+  `(profile, role, region)`: re-logging the same profile name as a different
+  person leaves the old assumed-role credentials cached until they expire (up
+  to about an hour), and the method lets a long-running app drop them without
+  a restart. The two plugins differ here on purpose.
 - **D5.** One operator-only real-AWS check (B16); the agent creates and deletes
   the throwaway resources after showing the commands.
 - **D6.** The emulator is floci, pinned by image digest. Locally the container
@@ -340,7 +370,8 @@ Each criterion is a command at the implementation head, from a clean clone after
 - **AC-4 (B5, B6).** All 18 core journeys pass, each step 3 recording zero connection attempts. Breaking the vault read path so a run calls the provider makes step 3 fail (sabotage, recorded).
 - **AC-5 (B7, B11, B10).** The pair tests for vault key, vault state, loading and coexistence pass. Importing and instantiating both entry points measures under 50 ms, and `boto3` is absent from `sys.modules` after a `func` command with no `[[vault_secret]]` naming the plugin.
 - **AC-6 (B13).** `uv run pytest plugins/credentials/functualize-secrets-aws/examples -v` exits 0 against the emulator. With the plugin's entry points removed from installed metadata, every example test fails (sabotage per example, evidence in the PR).
-- **AC-7 (B13).** The scenario manifest's `ci` scenarios pass from a clean clone; every README and example Python block parses; `rg -n '^(password|replica|api_url|token) *= *"aws-' plugins/credentials/functualize-secrets-aws` returns nothing; each of the 16 public names (9 existing, 7 from B8) has a caller under `examples/`.
+- **AC-7 (B13).** The scenario manifest's `ci` scenarios pass from a clean clone; every README and example Python block parses; `rg -n '^(password|replica|api_url|token) *= *"aws-' plugins/credentials/functualize-secrets-aws` returns nothing; each of the 15 public names (8 kept, 7 from B8) and the providers' `clear_credential_cache()` method has a caller under `examples/`.
+- **AC-7a (B3, D4b).** `uv run python -c "import functualize_secrets_aws as m; print(hasattr(m, 'clear_credential_cache'), m.SecretsManagerProvider().clear_credential_cache() is None)"` prints `False True`; an AST scan of the package finds no module-level assignment of a mutable container or lock; a test assumes one role under two provider objects and shows that clearing one leaves the other's cached assumption in place.
 - **AC-7b (B8).** For each B8 row, a test drives `vault sync` through `func` and asserts the output line `<provider>: <ClassName> during fetch` with that row's class name, exit `ExitCode.REFUSED`, no traceback, and the other entries synced. The README's failure table lists exactly the B8 classes (asserted by a test that compares the table with the package's exception classes).
 - **AC-8 (B13).** The Tier 1 checklist in `plugins/PUBLISHING.md` is walked row by row in the PR, each with its command. The plugin's row there says Tier 1 only after AC-1 to AC-7 are green, and the stale "no `py.typed` … no `examples/`" sentence about this plugin is corrected. `CHANGELOG.md` `[Unreleased]` has this plugin's entry.
 - **AC-9 (B14).** On the PR, the `plugin-credentials` job's `functualize-secrets-aws` rows (3.11, 3.12, 3.13) run AC-1, AC-3 and AC-6 green, with the emulator test executed, not skipped. The job carries a `TRANSITIONAL` marker.

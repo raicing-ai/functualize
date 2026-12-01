@@ -1,0 +1,211 @@
+## Tasks — secrets-aws-tier-1
+
+Paths are relative to `plugins/credentials/functualize-secrets-aws/` unless they
+start with a repository directory (`.github/`, `plugins/PUBLISHING.md`,
+`CHANGELOG.md`, `.spec/`). `[F]` is the task's file set; it equals the hit set of
+the task's gate where the gate is a search. The local emulator is
+`functualize-secrets-aws-floci` on host port 4576 (`AWS_ENDPOINT_URL=http://localhost:4576`).
+
+Wiring rule for every task that adds a capability (`contributor/guides/wiring-discipline.md`):
+name the production path, commit, break it once, watch a test fail, restore.
+
+**Transitional state, disclosed:** until task 13.1 the plugin's core range stays
+`functualize>=0.1.0,<1.0.0` (spec B15, member decision D3).
+
+---
+
+### Wave 0: harness
+
+**1.1 Emulator helper and require mode.**
+[F] `tests/_emulator.py` (new), `tests/test_integration_floci.py`.
+Reachable endpoint → use it; unreachable with `FUNCTUALIZE_REQUIRE_EMULATOR=1` →
+fail naming the variable and the `docker run` line; otherwise skip. Unique
+per-session prefix for seeded secrets and parameters, deleted at session end.
+Pin floci by digest: pull the image, record `floci/floci@sha256:…` and its
+version tag in `research.md` R7 (written in 3.1). Probe and record whether floci
+answers STS `GetCallerIdentity` and `AssumeRole`, and its readiness URL.
+Gate: `FUNCTUALIZE_REQUIRE_EMULATOR=1 AWS_ENDPOINT_URL= uv run pytest tests/test_integration_floci.py`
+exits non-zero with that message; with the emulator up, the same command at
+`AWS_ENDPOINT_URL=http://localhost:4576` passes with **0 skipped**.
+
+**1.2 Journey harness.**
+[F] `tests/_journey.py` (new), `tests/test_harness.py` (new).
+Project writer, `func` runner with fresh `HOME` + four `XDG_*` roots, network
+guard (`sitecustomize` recording and refusing `AF_INET`/`AF_INET6` connects;
+in-process context manager for the App door), leak scanner (`plan.md` §2.2).
+Gate: `test_harness.py` proves the guard records and refuses one deliberate
+connect in a child and in-process, lets an `AF_UNIX` socket through, and that
+the scanner reports a planted sentinel in each surface it scans.
+
+### Wave 1: measure (red-first; no `src/` change)
+
+**2.1 Boot cost and inertness, measured.** [F] `tests/test_loading.py` (new).
+Fresh-interpreter import and instantiation of both entry points under 50 ms;
+`boto3` absent from `sys.modules` after that, and after a `func` command in a
+project with no `[[vault_secret]]` naming the plugin. Expected **red** (R2).
+
+**2.2 Readiness, measured.** [F] `tests/test_readiness.py` (new).
+Against the emulator: `?profile=<p>` with an empty ambient chain and `<p>`
+defined in an isolated `AWS_CONFIG_FILE` with static keys; and an SSO profile
+with an expired token cache built offline in the isolated `HOME`. Asserts B4.
+Expected **red** (R3), with the actual `vault sync` text captured.
+
+**2.3 Refusals through `vault sync`, measured.** [F] `tests/test_refusals_e2e.py` (new).
+One `func builtin vault sync` per spec B8 row, asserting B8's class name, exit
+`REFUSED`, no traceback, other entries synced, and the leak scanner. Expected
+**red** for the seven new classes; green for the three existing ones.
+
+**2.4 The env-key journeys.** [F] `tests/test_journey.py` (new).
+The 9 cells with `FUNCTUALIZE_VAULT_KEY`: {SM, SSM `String`, SSM `SecureString`}
+× {`func` CWD, `func` single-file, App}, each sync → cold run → warm run with
+the network blocked, zero connection attempts, leak scan at each step. Expected
+green against unchanged source (core's path), unless the single-file door finds
+a project-identity mismatch (plan §4 risk); if so, it is reported, not patched.
+
+### Wave 2: checkpoint
+
+**3.1 Record the measurements.** [F] `.spec/features/secrets-aws-tier-1/research.md`.
+R7 floci (digest, version, STS support, readiness URL); R8 boot cost (number);
+R9 readiness (what sync printed); R10 single-file identity. Each wave-1 red is
+red **for the reason its task states**, or the plan is revised. If a finding
+changes scope (for example a core defect), stop and ask the member.
+
+### Wave 3: source, part 1
+
+**4.1 One home for the failure vocabulary.**
+[F] `src/functualize_secrets_aws/_errors.py` (new), `src/functualize_secrets_aws/_reference.py`,
+`src/functualize_secrets_aws/_session.py`, `src/functualize_secrets_aws/__init__.py`, `tests/test_errors.py` (new).
+Move the 3 existing exception classes into `_errors.py` (G2 at authoring: 3
+`class …Error(` definitions in 3 files); add the 7 from spec B8 and
+`translate(exc, ref)` with botocore imported inside it; `_reference.py` raises
+`UnknownOverrideError` for an unknown key. Public import paths unchanged.
+Gate: `rg -n "^class \w+Error\(" src` lists 10 classes, all in `_errors.py`;
+`test_errors.py` maps a real botocore instance of every B8 AWS-side failure to
+its class, checks bases, and checks each message holds no value or credential.
+
+### Wave 4: source, part 2
+
+**5.1 Per-provider resolver, lazy boto3, translated fetch, truthful readiness.**
+[F] `src/functualize_secrets_aws/_session.py`, `src/functualize_secrets_aws/__init__.py`,
+`tests/conftest.py`, `tests/test_providers.py`.
+`_SessionResolver` with instance-held cache and lock; one `_boto3()` accessor;
+delete `_ASSUMED`, `_LOCK` and the module `clear_credential_cache` (G1 at
+authoring: 19 hits in exactly these 4 files); provider method
+`clear_credential_cache()`; `fetch` wraps the call in `_errors.translate`;
+binary secret → `BinarySecretError` (G4: 1 site, `__init__.py:171`); `is_ready`
+per the rule 3.1 settled.
+Gate: 2.1, 2.2 and 2.3 turn green; spec AC-7a; G1 re-run returns only the
+method's definition and its callers; the existing 72 tests pass after their
+updates. Sabotage: restore the module-level `import boto3` → 2.1 fails; drop the
+`translate` call → 2.3 fails.
+
+### Wave 5: coverage
+
+**6.1 Grammar properties (K-C1).** [F] `tests/test_reference_properties.py` (new), `pyproject.toml` (plugin: `hypothesis` in `dev`).
+Round-trip over names × every override subset; one property per B1 refusal.
+Gate: spec AC-2.
+
+**6.2 Identity on the emulator (K-C4).** [F] `tests/test_identity_emulator.py` (new).
+None, `profile`, `region`, `account` match and mismatch, each × {SM, SSM};
+`role` where floci supports `AssumeRole` (R7), fakes otherwise; nothing written
+under the isolated `HOME` except what the test put there.
+
+**6.3 Journey edges, env key.** [F] `tests/test_journey_edges.py` (new).
+No key, wrong key (no AWS contact, asserted with the network guard); group / job
+/ `prod` overlay identities; fallback chain `aws-sm | aws-ssm`; stale vault warns.
+
+**6.4 The artifact.** [F] `tests/test_package.py` (new).
+`__all__` snapshot (15 names); AST: no `functualize._*` import, every runtime
+import declared, no module-level mutable container or lock; `py.typed` and
+classifiers read from a built wheel; the unit suite in a fresh venv with
+`boto3==1.34.0`.
+
+**6.5 Loading and coexistence.** [F] `tests/test_loading.py`.
+L1 real loader, `vault status` lists `aws-sm, aws-ssm`; L3 every workspace
+plugin installed, entry points iterated forward and reversed, same journey
+result; L5 `boto3` made unimportable in the child: unrelated commands work and
+sync names the failure.
+
+### Wave 6: documentation and examples
+
+**7.1 README on the Tier 1 template.** [F] `README.md`, `tests/test_readme.py` (new).
+Gate: spec AC-7's inline-form search returns nothing (P10 at authoring: 4 lines,
+8-11); Python blocks parse; failure table == `_errors.py` classes.
+
+**7.2 The journey example.** [F] `examples/README.md` (new), `examples/conftest.py` (new), `examples/vault_sync_journey/**` (new).
+Registers the plugin for real, seeds the emulator, syncs, runs, asserts the
+hash; calls both providers' `fetch` and `clear_credential_cache()` and each
+refusal class.
+
+**7.3 The reference checker example.** [F] `examples/check_references/**` (new).
+Offline; uses `parse_reference`, `AwsReference`, `HONOURED_KEYS`,
+`InvalidReferenceError`, `UnknownOverrideError`.
+
+**7.4 Changelog.** [F] `CHANGELOG.md` (this plugin's `[Unreleased]` entry only).
+
+### Wave 7: published commands
+
+**8.1 Scenario manifest and uninstall sabotage.** [F] `scenarios.toml` (new), `tests/test_scenarios.py` (new), `tests/test_uninstall_sabotage.py` (new).
+Gate: spec AC-6 and AC-7 (scenarios part).
+
+### Wave 8: external dependency (blocked until the bitwarden PR merges)
+
+**9.1 Rebase and read the shared pieces.** [F] none (git only).
+`git fetch && git rebase origin/master`; read `functualize.testing.FakeKeyring`
+and `.github/scripts/check_plugin_wheel.py` before relying on them; confirm the
+`plugin-credentials` job's shape.
+
+### Wave 9: keyring cells and CI row
+
+**10.1 Keyring journeys and edges.** [F] `tests/test_journey.py`, `tests/test_journey_edges.py`.
+The 9 keyring cells (`FakeKeyring.env()` for `func`, `.activate()` for the App);
+locked keyring, keyring extra absent: refusal and no AWS contact.
+
+**10.2 The CI row.** [F] `.github/workflows/ci.yml` (one `plugin:` entry, one `include:` row).
+Gate: spec AC-9 on the pushed PR.
+
+### Wave 10: verify
+
+**11.1 Wiring sabotage and evidence.** [F] none committed; evidence collected for the PR body.
+Per production path (sync fetch, run read, each door, cold and warm): commit,
+break, watch a named test fail, restore. Full plugin suite and examples with
+`FUNCTUALIZE_REQUIRE_EMULATOR=1`; step tier for the diff; `ruff`, `mypy src/`,
+`mypy` over the plugin `src`, `lint-imports`.
+
+### Wave 11: operator-only
+
+**12.1 Real-AWS check (spec B16).** [F] none.
+Show the member every command first; create one secret and one `SecureString`
+under a throwaway prefix; sync, run, `account` match and mismatch; delete both
+and confirm deletion. Nothing account-specific is written to a file.
+
+### Wave 12: close-out
+
+**13.1 Tier 1 row and the floor.** [F] `plugins/PUBLISHING.md` (this plugin's row and sentence), `pyproject.toml` (plugin: core range).
+See `plan.md` §4 and the open question on the floor commit raised with the
+member at plan review. The `pyproject.toml` change is the last code commit
+before the deletion-only cleanup commit.
+
+---
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["1.1", "1.2"] },
+    { "id": 1, "tasks": ["2.1", "2.2", "2.3", "2.4"] },
+    { "id": 2, "tasks": ["3.1"] },
+    { "id": 3, "tasks": ["4.1"] },
+    { "id": 4, "tasks": ["5.1"] },
+    { "id": 5, "tasks": ["6.1", "6.2", "6.3", "6.4", "6.5"] },
+    { "id": 6, "tasks": ["7.1", "7.2", "7.3", "7.4"] },
+    { "id": 7, "tasks": ["8.1"] },
+    { "id": 8, "tasks": ["9.1"] },
+    { "id": 9, "tasks": ["10.1", "10.2"] },
+    { "id": 10, "tasks": ["11.1"] },
+    { "id": 11, "tasks": ["12.1"] },
+    { "id": 12, "tasks": ["13.1"] }
+  ]
+}
+```
