@@ -287,10 +287,21 @@ selects the plugin tests and 33 root files; together they collide on
 
 ### Wave 11: operator-only
 
-- [ ] **12.1 Real-AWS check (spec B16).** [F] none.
+- [x] **12.1 Real-AWS check (spec B16).** [F] none.
 Show the member every command first; create one secret and one `SecureString`
 under a throwaway prefix; sync, run, `account` match and mismatch; delete both
 and confirm deletion. Nothing account-specific is written to a file.
+  - **Passed on 2026-12-02** (operator-only; not reproducible by QA). Commands
+    shown to and approved by the member first. SSO profile, region pinned with
+    `?region=`. Matching `account`: `2 synced, 0 failed`, and the job read both
+    values (fingerprints matched; no raw value in its output). Different
+    `account`: `0 synced, 2 failed`, `AccountMismatchError during fetch` for both
+    doors, non-zero exit. Both resources deleted and confirmed absent, including
+    secrets pending deletion. Nothing account-specific written to a file.
+  - Observed, not changed: with an SSO profile, botocore's own INFO line
+    `Loading cached SSO token for <sso-session>` reaches the sync output. It names
+    the SSO session, never a token or value. Left as is, in line with the
+    member's decision that boto's own behaviour stays boto's.
 
 ### Wave 12: close-out
 
