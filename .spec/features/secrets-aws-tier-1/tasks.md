@@ -36,7 +36,7 @@ skipped; whole plugin suite with the emulator → `82 passed`. Pinned floci 2.5.
 `GetCallerIdentity` (account `000000000000`) and `AssumeRole` both work; 2.5.0
 encrypts `SecureString`, so the decryption test now proves rather than skips.
 
-- [ ] **1.2 Journey harness.**
+- [x] **1.2 Journey harness.**
 [F] `tests/_journey.py` (new), `tests/test_harness.py` (new).
 Project writer, `func` runner with fresh `HOME` + four `XDG_*` roots, network
 guard (`sitecustomize` recording and refusing `AF_INET`/`AF_INET6` connects;
@@ -47,32 +47,37 @@ the scanner reports a planted sentinel in each surface it scans.
 
 ### Wave 1: measure (red-first; no `src/` change)
 
-- [ ] **2.1 Boot cost and inertness, measured.** [F] `tests/test_loading.py` (new).
+- [x] **2.1 Boot cost and inertness, measured.** [F] `tests/test_loading.py` (new).
 Fresh-interpreter import and instantiation of both entry points under 50 ms;
 `boto3` absent from `sys.modules` after that, and after a `func` command in a
 project with no `[[vault_secret]]` naming the plugin. Expected **red** (R2).
 
-- [ ] **2.2 Readiness, measured.** [F] `tests/test_readiness.py` (new).
+- [x] **2.2 Readiness, measured.** [F] `tests/test_readiness.py` (new).
 Against the emulator: `?profile=<p>` with an empty ambient chain and `<p>`
 defined in an isolated `AWS_CONFIG_FILE` with static keys; and an SSO profile
 with an expired token cache built offline in the isolated `HOME`. Asserts B4.
 Expected **red** (R3), with the actual `vault sync` text captured.
 
-- [ ] **2.3 Refusals through `vault sync`, measured.** [F] `tests/test_refusals_e2e.py` (new).
+- [x] **2.3 Refusals through `vault sync`, measured.** [F] `tests/test_refusals_e2e.py` (new).
 One `func builtin vault sync` per spec B8 row, asserting B8's class name, exit
 `REFUSED`, no traceback, other entries synced, and the leak scanner. Expected
 **red** for the seven new classes; green for the three existing ones.
 
-- [ ] **2.4 The env-key journeys.** [F] `tests/test_journey.py` (new).
+- [x] **2.4 The env-key journeys.** [F] `tests/test_journey.py` (new).
 The 9 cells with `FUNCTUALIZE_VAULT_KEY`: {SM, SSM `String`, SSM `SecureString`}
 × {`func` CWD, `func` single-file, App}, each sync → cold run → warm run with
 the network blocked, zero connection attempts, leak scan at each step. Expected
 green against unchanged source (core's path), unless the single-file door finds
 a project-identity mismatch (plan §4 risk); if so, it is reported, not patched.
 
+**Added during wave 1:** `tests/test_debug_logging.py` (R11, found while
+measuring 2.3) and `_journey.py` widened in 2.3 (a second secret job and
+`declare_jobs`) and 2.4 (the App door moved to `.door/` so discovery never
+imports it).
+
 ### Wave 2: checkpoint
 
-- [ ] **3.1 Record the measurements.** [F] `.spec/features/secrets-aws-tier-1/research.md`.
+- [x] **3.1 Record the measurements.** [F] `.spec/features/secrets-aws-tier-1/research.md`.
 R7 floci (digest, version, STS support, readiness URL); R8 boot cost (number);
 R9 readiness (what sync printed); R10 single-file identity. Each wave-1 red is
 red **for the reason its task states**, or the plan is revised. If a finding

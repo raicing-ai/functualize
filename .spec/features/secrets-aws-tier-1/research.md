@@ -117,3 +117,80 @@ in this README).
 (`test_integration_floci.py`). The last module skips without
 `AWS_ENDPOINT_URL`, and `rg -c hypothesis plugins/credentials/functualize-secrets-aws`
 finds nothing. No test boots an app, runs `func`, or reads the vault.
+
+---
+
+## Wave 1 measurements (2026-12-01, floci 2.5.0, Python 3.13)
+
+### R7 — The emulator
+
+- Pinned `floci/floci@sha256:a0fbf944d7f338cc0856f1ef83831ea749ff2be71956eb7a7fce08fc21458e19`
+  (tag `2.5.0`, released 2026-11-15; `2.6.0` was one day old and not taken).
+  Readiness URL `http://<host>/_localstack/health` answers within 2 s of start.
+- STS works: `GetCallerIdentity` → account `000000000000`; `AssumeRole` returns
+  credentials and the assumed identity
+  `arn:aws:sts::000000000000:assumed-role/<role>/<session>`. So identity tests
+  (K-C4: `account` match and mismatch, `role`) run against the emulator, not
+  fakes. `test_refusals_e2e.py[account-mismatch]` already does.
+- 2.5.0 **encrypts** `SecureString`: the existing "decryption is proven wherever
+  the endpoint encrypts" test passed instead of skipping. The old note
+  "Floci does not actually encrypt" described an older release.
+- IAM is **not enforced**: a role carrying an explicit `Deny *` still read a
+  secret. Access-denied stays a unit test against a real botocore
+  `ClientError` (task 4.1).
+
+### R8 — Boot cost (confirms R2)
+
+- `ep.load()` + instantiate of both entry points, fresh interpreter: 173-249 ms
+  (budget 50 ms), with `boto3` and `botocore` imported.
+- `func greet` and `func --help` in a project with no `[[vault_secret]]` both
+  import `boto3` (`PYTHONPROFILEIMPORTTIME`: 150-175 ms cumulative).
+- Pinned by `tests/test_loading.py` (4 strict xfails, 1 plain pass for
+  behavioural inertness).
+
+### R9 — Readiness and refusals (confirms R1, R3)
+
+What `func builtin vault sync` prints today:
+
+| Case | Output |
+|---|---|
+| `?profile=` with static keys, empty ambient chain | `aws-sm: not ready — its credentials are not present in the environment` (value never fetched) |
+| ambient SSO profile, token expired | `aws-sm: UnauthorizedSSOTokenError during fetch`, after a botocore warning and a 10-line traceback on stderr (see R11) |
+| `?profile=<sso>`, token expired, empty ambient | `not ready — … not present in the environment` |
+| unknown override / binary secret | `InvalidReferenceError during fetch` (both) |
+| no credentials anywhere | `not ready — … not present in the environment` |
+| no region | `NoRegionError during fetch` |
+| endpoint unreachable | `EndpointConnectionError during fetch` |
+| malformed `account`, account mismatch, missing secret, missing parameter | already the intended class |
+
+The cached SSO token never appears in any output. Pinned by
+`tests/test_readiness.py` (3 strict xfails + 1 pass) and
+`tests/test_refusals_e2e.py` (5 strict xfails + 4 passes).
+
+### R10 — The single-file door
+
+The plan's risk (single-file `func` and `vault sync` computing different
+project identities) **did not occur**: all 9 env-key journeys pass, including
+the 3 single-file ones, with zero network connections on the warm run.
+`tests/test_journey.py`; a deliberate network call in the job made the warm-run
+assertion fail (sabotage recorded at `732b4d03`).
+
+### R11 — Library logs reach the user, and at DEBUG they leak (new)
+
+`func` calls `logging.basicConfig(level=<--log-level>, format="%(message)s")`
+on the root logger (`src/functualize/_cli/main.py:277`, `:2210`; default
+`INFO`), so **every library's** records print to stderr:
+
+- every sync with an endpoint override prints botocore INFO lines such as
+  `Found endpoint for secretsmanager via: environment_global.`;
+- a failed SSO refresh prints botocore's WARNING with a full traceback (B8 says
+  no traceback reaches the user);
+- **at `--log-level DEBUG`, `vault sync` prints the synced secret value and the
+  access key id** (botocore logs the raw response body and the signed request).
+  At INFO neither appears; a job run at DEBUG leaks nothing because it never
+  calls AWS.
+
+Pinned by `tests/test_debug_logging.py` (DEBUG case strict xfail; INFO and the
+run case pass). This is a B9/K-C5 violation reachable by a documented flag. The
+cause is core's root logging setup; the exposure is this plugin's library.
+Which side fixes it is the member's decision (checkpoint question).
