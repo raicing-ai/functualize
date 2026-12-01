@@ -41,11 +41,11 @@ The warning carries the key's *name* (`api_key`) and not its value, so nothing l
 `:523`). Both resolve a *job's* or a *group's* section, never `jev`
 (`rg -n "resolve_section\(" src/ plugins/*/*/src`). So no surface displays the value.
 
-**What the spec does with it:** it keeps the approved default unchanged and adds the behaviour
-that makes it work (`spec.md` B3): the credential's spelling inside the section is not
-configuration. This is a Specify-level behaviour, not a shape revision. The binding
-`credential_env = "JEV_API_KEY"` stands, as approved. It is raised with the member as
-Question 1 because it adds a rule the shape did not state.
+**Resolved (member, 2026-12-01):** the approved default stands. `[jev]` is built from its four
+declared fields only, and every other key is ignored silently (`spec.md` B3). The same defect
+exists for any stray `JEV_*` variable or file typo, which reset the section today. The rule
+aligns Jev with ADR-042 and with how jobs and the `[ai]` / `[mcp]` plugins already treat
+unknown keys.
 
 ### R2 — No CI job will collect a package-local Jev suite before the shared matrix lands
 
@@ -59,9 +59,9 @@ The generated `plugin-suites` matrix does not exist yet. On `origin/master` at
 So **moving** `tests/plugins/test_jev_*.py` into the package removes 63 tests from
 `test-fast` and `test-full`, and nothing in CI runs them, or the new example, until the matrix
 lands. The dispatch for this ticket forbids a hand-written job. **Mirroring** keeps CI
-coverage but creates two copies that drift. This is raised with the member as Question 2.
-`spec.md` AC-7 is written so that either answer satisfies it, and says which evidence each
-answer needs.
+coverage but creates two copies that drift. **Resolved (member, 2026-12-01):** move the tests, delete the root
+copies, and add one hand-written job marked `TRANSITIONAL` until the matrix replaces it
+(`spec.md` B12, AC-7).
 
 ### R3 — `credential_env` contradicts recorded prior art, and says so
 

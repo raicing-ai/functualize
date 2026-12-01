@@ -40,13 +40,14 @@ class JevPlugin:
 | `model` | string | `jev-1.13-free` | `JEV_MODEL` |
 | `timeout_seconds` | number | `30.0` | `JEV_TIMEOUT_SECONDS` |
 
-- **Ignored keys (spec B3):** `api_key`, plus `<x>` when `credential_env` is `JEV_<X>`. They are
-  never read as settings, never warned about, and never logged.
-- **Unusable section (spec B4, B5):** an unknown key outside the ignored set, a non-numeric
-  `timeout_seconds`, or an illegal `credential_env` triggers one `WARNING` on logger
-  `functualize_decision_jev._plugin` at boot, and the defaults are used. The message names the
-  section and the offending key or reason, and never a value of `credential_env` or of an
-  ignored key.
+- **Declared keys only (spec B3):** the section is built from the four keys above. Every
+  other key the chain resolves for `jev` (from a file, or from any `JEV_*` variable, including
+  `JEV_API_KEY` as `api_key`) is ignored. It is never warned about, never logged, and never
+  causes a fallback.
+- **Unusable value (spec B4, B5):** a non-numeric `timeout_seconds`, or an illegal
+  `credential_env`, triggers one `WARNING` on logger `functualize_decision_jev._plugin` at boot,
+  and the defaults are used. The message names the section and the offending key, and never a
+  value of `credential_env`.
 
 ### C3 — Credential source
 
