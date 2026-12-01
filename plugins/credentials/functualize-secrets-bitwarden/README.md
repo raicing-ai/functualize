@@ -240,6 +240,9 @@ its row, and checks a reference before you sync.
   overnight refuses until a human unlocks it.
 - Vaultwarden cannot serve `bws://`; the Secrets Manager endpoints are not
   there.
+- Boot cost: core loads the plugin on every `func` start. It adds about 8 ms
+  and never imports the SDK, which loads only when a `bws://` value is fetched.
+  A test holds it under 50 ms.
 
 ## API Reference
 

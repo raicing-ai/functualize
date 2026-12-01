@@ -131,3 +131,41 @@ def test_a_provider_that_fails_to_load_is_named_and_the_rest_still_work(
     registry = ProviderRegistry()
     registry.discover_entry_points()
     assert "bws" in registry.list_remote_providers()
+
+
+#: N1's stated budget for what this plugin adds to a cold boot. Measured at
+#: about 8 ms on a workstation, stdlib it is first to import included; the
+#: SDK is not imported. The margin is for slow CI runners, not for growth: a
+#: module-level SDK import fails the test outright.
+BOOT_BUDGET_MS = 50
+
+
+def test_the_plugin_adds_less_than_its_budget_to_a_cold_boot() -> None:
+    """What importing the plugin costs once core is already loaded, the way
+    core's loader imports it, measured by ``-X importtime``."""
+    import subprocess
+    import sys
+
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-X",
+            "importtime",
+            "-c",
+            "import functualize._config.registry; import functualize_secrets_bitwarden",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    lines = [line for line in result.stderr.splitlines() if line.count("|") == 2]
+    assert not any("bitwarden_sdk" in line for line in lines), "the SDK was imported"
+    # The package's cumulative time: its own modules and every module it was
+    # first to import, stdlib included.
+    (cumulative_us,) = (
+        int(line.split("|")[1])
+        for line in lines
+        if line.split("|")[2].strip() == "functualize_secrets_bitwarden"
+    )
+    assert cumulative_us < BOOT_BUDGET_MS * 1000, f"{cumulative_us / 1000:.1f} ms"
