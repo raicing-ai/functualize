@@ -232,18 +232,21 @@ into the journey test, because both passed without the plugin.
 
 **Wave 7 complete.**
 
-### Wave 8: external dependency (blocked until the bitwarden PR merges)
+### Wave 8: shared pieces (stacked, not waited for)
 
-- [ ] **9.1 Rebase and read the shared pieces.** [F] none (git only).
+- [x] **9.1 Rebase and read the shared pieces.** [F] none (git only). **Changed at execution (member decision, option b):** instead of waiting for the bitwarden merge, its shared core commits were cherry-picked unchanged (patch-ids verified identical): the three `FakeKeyring` commits and the wheel-check script. Whichever PR merges first, the other's rebase drops them as duplicates; the bitwarden session reports any change to them. Both read before use: `FakeKeyring` API as sketched; `check_plugin_wheel.py functualize-secrets-aws` passes all 7 steps.
 `git fetch && git rebase origin/master`; read `functualize.testing.FakeKeyring`
 and `.github/scripts/check_plugin_wheel.py` before relying on them; confirm the
 `plugin-credentials` job's shape.
 
 ### Wave 9: keyring cells and CI row
 
-- [ ] **10.1 Keyring journeys and edges.** [F] `tests/test_journey.py`, `tests/test_journey_edges.py`.
+- [x] **10.1 Keyring journeys and edges.** [F] `tests/test_journey.py`, `tests/test_journey_edges.py`; `tests/_journey.py` (widened: a caller's `PYTHONPATH`, such as FakeKeyring's shim, no longer drops the network guard).
 The 9 keyring cells (`FakeKeyring.env()` for `func`, `.activate()` for the App);
 locked keyring, keyring extra absent: refusal and no AWS contact.
+**Done:** 18 journeys (9 env, 9 keyring; each keyring cell asserts `get_secret`
+was called and `unlock` was not); keyring locked / absent / library not
+installed each refuse sync with zero connections and no unlock request.
 
 - [ ] **10.2 The CI row.** [F] `.github/workflows/ci.yml` (one `plugin:` entry, one `include:` row).
 Gate: spec AC-9 on the pushed PR.

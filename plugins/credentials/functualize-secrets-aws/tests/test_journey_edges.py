@@ -6,8 +6,9 @@ their own identities (job, ``prod`` overlay, group option), a fallback chain
 falls through to the entry that answers, and a stale vault warns without
 stopping the run.
 
-The keyring rows of this table (locked keyring, keyring extra absent) need
-core's public ``FakeKeyring`` and land with the keyring journeys.
+The keyring rows use core's public ``FakeKeyring``: a locked keyring, no
+Secret Service at all, and the ``keyring`` library not installed. Each refuses
+before any AWS call, and nothing ever asks the keyring to unlock.
 """
 
 from __future__ import annotations
@@ -18,8 +19,10 @@ from pathlib import Path
 
 import pytest
 
+from functualize.testing import FakeKeyring
+
 from ._emulator import Seeder, credentials_env
-from ._journey import Project, leaks, sha
+from ._journey import BREAK_MODULES_VAR, Project, leaks, sha
 
 pytestmark = pytest.mark.integration
 
@@ -160,3 +163,38 @@ def test_a_stale_vault_warns_and_the_app_runs_on(
     assert "past the 1s staleness threshold" in ran.output
     assert sha(value) in ran.output
     assert ran.connections == ()
+
+
+@pytest.mark.parametrize(
+    ("state", "extra", "remedy"),
+    [
+        ("locked", {}, "func builtin vault unlock"),
+        ("absent", {}, "functualize[keychain]"),
+        ("unlocked", {BREAK_MODULES_VAR: "keyring"}, "functualize[keychain]"),
+    ],
+    ids=["keyring-locked", "keyring-absent", "keyring-extra-not-installed"],
+)
+def test_an_unusable_keyring_refuses_before_any_aws_call(
+    project: Project,
+    seeder: Seeder,
+    env: dict[str, str],
+    tmp_path: Path,
+    state: str,
+    extra: dict[str, str],
+    remedy: str,
+) -> None:
+    project.declare(
+        f"aws-sm://{seeder.secret(f'kr-{uuid.uuid4().hex[:8]}', _value('kr'))}"
+    )
+    keyring = FakeKeyring(
+        tmp_path / "keyring", state=state, key=None if state == "absent" else KEY_A
+    )
+
+    result = project.sync(
+        "cwd", env={**env, **keyring.env(), **extra}, block_network=True
+    )
+
+    assert result.returncode == REFUSED
+    assert remedy in result.output
+    assert result.connections == ()
+    assert "unlock" not in keyring.calls()

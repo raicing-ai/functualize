@@ -7,9 +7,11 @@ reads the vault, never the network). At every step nothing a user can see —
 stdout, stderr, ``vault status``/``list`` plain and ``--json`` — carries the
 secret or the credentials that fetched it.
 
-This module holds the cells whose vault key comes from
-``FUNCTUALIZE_VAULT_KEY``. The keyring half of the cross-product needs core's
-public ``FakeKeyring`` and lands once that is on master (tasks.md wave 9).
+The vault key comes from ``FUNCTUALIZE_VAULT_KEY`` or from the OS keyring.
+The keyring is core's public ``FakeKeyring`` (``functualize.testing``): the real
+``keyring`` backend and functualize's real adapter run on top of a fake Secret
+Service, so no test ever touches the machine's keyring. 3 sources × 3 doors ×
+2 key sources = 18 journeys.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ import uuid
 from pathlib import Path
 
 import pytest
+
+from functualize.testing import FakeKeyring
 
 from ._emulator import ACCESS_KEY_ID, SECRET_ACCESS_KEY, Seeder, credentials_env
 from ._journey import DOORS, Project, leaks, sha, vault_surfaces
@@ -37,10 +41,26 @@ def _declare(seeder: Seeder, kind: str, value: str) -> str:
     return f"aws-ssm://{seeder.parameter(suffix, value, secure=secure)}"
 
 
+KEY_SOURCES = ("env", "keyring")
+
+
+def _key_env(source: str, tmp_path: Path) -> tuple[dict[str, str], FakeKeyring | None]:
+    if source == "env":
+        return {"FUNCTUALIZE_VAULT_KEY": _KEY}, None
+    keyring = FakeKeyring(tmp_path / "keyring", state="unlocked", key=_KEY)
+    return keyring.env(), keyring
+
+
+@pytest.mark.parametrize("key_source", KEY_SOURCES)
 @pytest.mark.parametrize("door", DOORS)
 @pytest.mark.parametrize("kind", SOURCES)
 def test_sync_then_read_cold_then_warm_offline(
-    kind: str, door: str, seeder: Seeder, emulator_url: str, tmp_path: Path
+    kind: str,
+    door: str,
+    key_source: str,
+    seeder: Seeder,
+    emulator_url: str,
+    tmp_path: Path,
 ) -> None:
     value = f"journey-{kind}-{uuid.uuid4().hex[:12]}"
     sentinels = {
@@ -50,7 +70,8 @@ def test_sync_then_read_cold_then_warm_offline(
     }
     project = Project.create(tmp_path)
     project.declare(_declare(seeder, kind, value))
-    env = {**credentials_env(emulator_url), "FUNCTUALIZE_VAULT_KEY": _KEY}
+    key_env, keyring = _key_env(key_source, tmp_path)
+    env = {**credentials_env(emulator_url), **key_env}
 
     synced = project.sync(door, env=env)
     cold = project.job(door, env=env)
@@ -77,3 +98,7 @@ def test_sync_then_read_cold_then_warm_offline(
         **vault_surfaces(project, env=env, block_network=True),
     }
     assert leaks(surfaces, sentinels) == []
+    if keyring is not None:
+        calls = keyring.calls()
+        assert "get_secret" in calls, "the key did not come from the keyring"
+        assert "unlock" not in calls, "a run asked the keyring to unlock"

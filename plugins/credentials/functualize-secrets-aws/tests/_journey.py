@@ -248,6 +248,7 @@ class Project:
     root: Path
     home: Path
     env: dict[str, str] = field(default_factory=dict)
+    guard: Path | None = None
 
     @classmethod
     def create(cls, base: Path) -> Project:
@@ -265,6 +266,7 @@ class Project:
         (guard / "sitecustomize.py").write_text(_NETGUARD_PY)
         project = cls(root=root, home=home)
         project.env = project._base_env(guard)
+        project.guard = guard
         return project
 
     @classmethod
@@ -287,6 +289,7 @@ class Project:
         (guard / "sitecustomize.py").write_text(_NETGUARD_PY)
         project = cls(root=root, home=home)
         project.env = project._base_env(guard)
+        project.guard = guard
         return project
 
     def _base_env(self, guard: Path) -> dict[str, str]:
@@ -357,6 +360,14 @@ class Project:
         argv = tuple(args)
         child = dict(self.env)
         child.update(env or {})
+        # A caller's PYTHONPATH (FakeKeyring's shim, say) must not drop the
+        # guard: without it a "no network" assertion passes vacuously.
+        if self.guard is not None and str(self.guard) not in child.get(
+            "PYTHONPATH", ""
+        ):
+            child["PYTHONPATH"] = os.pathsep.join(
+                p for p in (child.get("PYTHONPATH", ""), str(self.guard)) if p
+            )
         log = self.home / "netguard.log"
         if log.exists():
             log.unlink()
