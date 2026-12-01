@@ -64,6 +64,12 @@ def db(log: Log, config: Config) -> None:
     log("sha256:" + hashlib.sha256(value.encode()).hexdigest())
 
 
+def cache(log: Log, config: Config) -> None:
+    """A second secret-reading job, so one failing entry can sit beside a good one."""
+    value = config.password.get_secret_value()
+    log("sha256:" + hashlib.sha256(value.encode()).hexdigest())
+
+
 def greet(log: Log) -> None:
     log("hello")
 '''
@@ -213,6 +219,14 @@ class Project:
         self._config("base", source)
         if overlay is not None:
             self._config("prod", overlay)
+
+    def declare_jobs(self, sources: Mapping[str, str]) -> None:
+        """Write one ``config.base.toml`` declaring ``password`` for each job."""
+        blocks = [
+            f'[[vault_secret]]\njob = "{job}"\nfield = "{FIELD}"\nsource = "{source}"\n'
+            for job, source in sources.items()
+        ]
+        (self.root / "config.base.toml").write_text("\n".join(blocks))
 
     def _config(self, slot: str, source: str) -> None:
         (self.root / f"config.{slot}.toml").write_text(
