@@ -73,7 +73,7 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
 
 ### Wave 2 — the provider reads the key from the config
 
-- [ ] **2.2 The provider takes its key from `JevConfig.api_key`.** [F]
+- [x] **2.2 The provider takes its key from `JevConfig.api_key`.** [F]
   `P/src/functualize_decision_jev/_provider.py` and `P/tests/test_jev_decision_provider.py`.
   `_provider` imports `JevConfig` from `_config` (and keeps it in `__all__`). The TRANSITIONAL
   dataclass, `_CREDENTIAL_VARIABLE` and `_from_environment` are deleted. The default supplier
@@ -99,9 +99,15 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   Sabotage, after committing: make the supplier return `None`. The `Bearer SENTINEL` test must
   fail. Restore.
 
+  *Done (`8046ecda`):* the `rg` gate is empty (exit 1). `uv run pytest P/tests/ -q` → `72 passed,
+  1 skipped`. Sabotage: the supplier returns `None` → `1 failed, 34 passed`
+  (`test_the_default_supplier_reads_the_configured_key`). Restored → `35 passed`. The constant is
+  renamed `_KEY_VARIABLE`, so the gate's `_CREDENTIAL_VARIABLE` pattern stays meaningful. The
+  default-endpoint assertion in `test_it_sends_one_post_to_the_endpoint_with_the_built_body`
+  follows the new default. Root decision tests: `16 passed`.
 ### Wave 3 — boot path, callers of the old default, live test
 
-- [ ] **2.3 The plugin resolves `JevConfig` directly; the failure warning carries no value.**
+- [x] **2.3 The plugin resolves `JevConfig` directly; the failure warning carries no value.**
   [F] `P/src/functualize_decision_jev/_plugin.py` and `P/tests/test_jev_plugin.py` (new).
   `_resolve_config` returns `resolve_model(_SECTION, JevConfig)`, with the `isinstance` check
   kept and no rebuild. On `ValidationError` it warns with the error locations only; on any other
@@ -129,7 +135,16 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   - the warning formats `exc` instead of the locations: (d) must fail.
 
   Restore after each.
-- [ ] **2.4 Callers that relied on the old default.** [F] `tests/hermetic_eval/comparators.py`
+  *Done (`126c427b`):* `4 passed`. Sabotage 1 (return `JevConfig()` unconditionally) → (a), (c)
+  and (d) fail. Sabotage 2 (`problem = str(error)`) → (d) fails. Restored → `4 passed`.
+  **Finding:** plugin sections are read only from the job configuration files
+  (`config.base.toml` / `config.<env>.toml`, walk B) and the environment, not from
+  `.functualize.toml`, `.functualize/.functualize.toml`, the user config or `pyproject.toml`.
+  Measured by booting an app with `[jev] endpoint` in each file in turn; only `config.base.toml`
+  reached the provider. Test (c) therefore writes `config.base.toml`. The shape's
+  `.functualize.toml` `[jev]` examples do not work today. 4.1 documents the file that does, and
+  the core gap is raised with the member.
+- [x] **2.4 Callers that relied on the old default.** [F] `tests/hermetic_eval/comparators.py`
   and `examples/standalone/hermetic_router/tests/test_router.py`.
   - In `comparators.py`, `hermetic()` passes `credential=lambda: os.environ.get("OPENCODE_API_KEY")`
     beside its pinned opencode endpoint, keeping `contributor/reference/hermetic-evaluation.md`
@@ -140,13 +155,19 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
   - `rg -n 'OPENCODE_API_KEY' tests/hermetic_eval/comparators.py` → 1;
   - `rg -n 'delenv\("JEV_API_KEY"' examples/standalone/hermetic_router/tests/test_router.py` → 1;
   - `uv run pytest examples/standalone/hermetic_router tests/hermetic_eval -q` is green.
-- [ ] **2.5 The live test reads `JEV_*` the way the app does.** [F] `P/tests/test_jev_live.py`.
+  *Done (`76270fdc`):* 1 hit, 1 hit; `100 passed`.
+- [x] **2.5 The live test reads `JEV_*` the way the app does.** [F] `P/tests/test_jev_live.py`.
   At import, capture `JEV_API_KEY`, `JEV_ENDPOINT` and `JEV_MODEL`, and build `JevConfig` from
   them. Skip the module with a reason starting `JEV_API_KEY is not set` when there is no key.
   The `429` skip is unchanged, and the key is never printed (spec B11, contracts C7).
   Gate: `uv run pytest P/tests/test_jev_live.py -q -rs` → 1 skipped, and the reason contains
   `JEV_API_KEY is not set`.
 
+  *Done (`98f69fc5`):* `1 skipped`, reason `JEV_API_KEY is not set: …`. A keyed run against a dead
+  loopback port (`JEV_API_KEY=<sentinel> JEV_ENDPOINT=http://127.0.0.1:9/…`) runs the test and
+  fails with `live decision failed: jev unreachable: …`. Without a traceback, the sentinel appears
+  0 times in pytest's output, also under `-l --tb=long`. With the original `raise`, pytest's
+  traceback printed the transport's request headers, and the sentinel appeared 4 times.
 ### Wave 4 — the example
 
 - [ ] **3.1 The runnable scenario and its test.** [F] `P/examples/README.md`,
@@ -166,7 +187,8 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
 - [ ] **4.1 Tier 1 README and package description.** [F] `P/README.md` and `P/pyproject.toml`
   (`description` only; the version and classifiers are unchanged per spec P3).
   Spec B6, B8 and B10: the template headings; configuration (four keys, spellings, defaults, and
-  that a bad `timeout_seconds` resets the section including the key); where the key comes from
+  that a bad `timeout_seconds` resets the section including the key; the `[jev]` section goes in
+  `config.base.toml`, not `.functualize.toml`, per 2.3's finding); where the key comes from
   (environment, an uncommitted `.env`, or the vault; never commit it; no vault-provisioning
   promise); `Using opencode's System One service`; `Upgrading from 0.1.0`; and the example
   command.
