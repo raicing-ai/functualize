@@ -21,7 +21,7 @@ what a test observes is what a user's run would do. Usage::
 
     assert "unlock" not in keyring.calls()   # a run never asked for an unlock
 
-Requires the ``keyring`` extra (``functualize[keyring]``). Linux only: on macOS
+Requires the ``keychain`` extra (``functualize[keychain]``). Linux only: on macOS
 and Windows functualize reads the platform's own keyring through a different
 adapter, so a Secret Service fake would test nothing a user runs there.
 """

@@ -292,7 +292,7 @@ assert "unlock" not in keyring.calls()        # a run never asked to unlock
 
 `tests/test_keyring_states.py` runs all three: unlocked delivers the secret,
 locked and absent refuse with the way out, and none of them prompts. Linux
-only, and it needs the `keyring` extra.
+only, and it needs the `keychain` extra.
 
 ## Tests
 

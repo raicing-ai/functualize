@@ -70,7 +70,7 @@ Core's keyring E2E moves onto it and the private copy is deleted: one fake.
 - Linux only. On macOS and Windows core reads the keyring through other
   adapters, so a Secret Service fake would test nothing a user runs there;
   construction raises `RuntimeError` saying so rather than passing vacuously.
-- Requires the `keyring` extra.
+- Requires the `keychain` extra (`functualize[keychain]`).
 
 ### Neutral
 

@@ -152,7 +152,7 @@ assert "unlock" not in keyring.calls() # and a run never prompts
 
 **Platform.** Linux only: on macOS and Windows functualize reads the platform's
 own keyring through a different adapter, so constructing a `FakeKeyring` there
-raises `RuntimeError`. **Requires** the `keyring` extra. It serves a stored key;
+raises `RuntimeError`. **Requires** the `keychain` extra (`functualize[keychain]`). It serves a stored key;
 it does not accept new items. Its environment also points the D-Bus session bus
 at an address nothing listens on, so a test that somehow misses the fake fails
 rather than reaching the developer's real keyring.
