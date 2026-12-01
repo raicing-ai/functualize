@@ -153,7 +153,7 @@ Gate prompts (P10) follow the same rows.
 | Declaration | Behaviour | Shape |
 |---|---|---|
 | `tty: TTY` | EXCLUSIVE on a real terminal; refused before the body off one, with the existing actionable message and `ExitCode.REFUSED` (`surface_gate.refuse_without_terminal`). `tty.run(app)` attaches that app's modal for its window | L125, L92 |
-| `tty: TTY \| None` | Does not itself force EXCLUSIVE. Direct CLI on a TTY: a handle is injected and the job may call `tty.run`. No terminal: `None`, and the job takes its non-TTY path. **Started from the inline TUI (Q4 → b, refined; awaiting confirmation):** the job never runs in PANEL. The TUI hands the terminal off as for STDOUT (H5), the job gets a real handle, and calling `tty.run` makes that window EXCLUSIVE. If the job does not call it, its output goes to the terminal scrollback; the TUI returns afterwards either way. A job that wants to stay inside the TUI declares `live: Live` and uses `live.panel`, not an optional TTY | L126 |
+| `tty: TTY \| None` | Does not itself force EXCLUSIVE. Direct CLI on a TTY: a handle is injected and the job may call `tty.run`. No terminal: `None`, and the job takes its non-TTY path. **Started from the inline TUI (Q4 → b, refined; confirmed as A):** the job never runs in PANEL. The TUI hands the terminal off as for STDOUT (H5), the job gets a real handle, and calling `tty.run` makes that window EXCLUSIVE. If the job does not call it, its output goes to the terminal scrollback; the TUI returns afterwards either way. A job that wants to stay inside the TUI declares `live: Live` and uses `live.panel`, not an optional TTY | L126 |
 | No `tty` | PANEL in the inline TUI; the direct CLI or a handoff may use STDOUT. No implicit terminal takeover | L127 |
 | `live: Live` in PANEL | Updates stay in `PanelLiveZone`; a prompt takes panel focus; updates made while the prompt is open are shown after it closes, in the same panel and run | L128 |
 | `live: Live` in STDOUT | Updates stay in the stdout live zone; its refresh pauses for the prompt and resumes after the answer in the same run | L129 |
@@ -228,8 +228,8 @@ of run R" (shape:L183):
 `pip install "functualize[cli]"` supplies every terminal presentation. No separate
 distribution, `[all]` member, catalog entry, scaffold dependency or entry point named
 `functualize-inline`/`functualize_inline` remains in the workspace (shape:L137). One
-exception, contingent on Q7′ (a): a code-free tombstone directory may stay until the release
-that publishes it is tagged (B10). Core's Textual
+exception (Q7′ → a): a code-free tombstone directory stays until the release that publishes
+it is tagged, then the first commit after the tag deletes it (B10). Core's Textual
 floor stays `textual>=8.0`, tested at that floor and at the latest release (K-T6;
 shape:L137, L221).
 
@@ -273,14 +273,23 @@ building and uploading it. The retirement follows the usual PyPI practice:
 3. **Archive the project on PyPI** (owner action, project settings; available since
    2025-01-30). It shows an "archived" banner and accepts no further uploads. Then remove its
    trusted publisher.
-4. **Core refuses the stale plugin** (**Q8**). A user who upgrades `functualize` but keeps an old
+4. **Core refuses the stale plugin** (Q8 → yes). A user who upgrades `functualize` but keeps an old
    `functualize-inline` still has its `functualize.plugins` entry point. Its collector would be
    consulted whenever no host owns the terminal (B1, Q1 → a), and its fallback calls `input()`,
    so a piped run could block. Recommended: the plugin loader skips that one distribution's entry
    point and logs once: *"functualize-inline is retired; its prompts are built into
    functualize[cli]. Run `pip uninstall functualize-inline`."*
 
-How the tombstone gets built is **Q7′**.
+5. **Tombstone build route (Q7′ → a).** This feature cuts
+   `plugins/adapters/functualize-inline/` down to the tombstone: `pyproject.toml` (new version,
+   `7 - Inactive`, the `functualize[cli]` dependency, no entry point), `README.md`, `LICENSE`,
+   `NOTICE`. `src/`, `tests/` and `examples/` are deleted. It stays a workspace member, so the
+   next core release publishes it once through `release.yml` and its existing trusted
+   publisher. It is **not** in `[all]`, the catalog, the scaffold or `[tool.uv.sources]`. The
+   directory carries a `TRANSITIONAL(retire-after-tag)` marker in its README and
+   `plugins/PUBLISHING.md` row. The first commit after that release tag deletes it and drops
+   the PUBLISHING counts by one. Archiving the project and removing its trusted publisher are
+   member actions after the upload.
 
 ### 6. Acceptance criteria
 
@@ -343,10 +352,10 @@ bounded wall-clock budget with stdin left open and unwritten.
   `test_tests_for_diff.py`). `uv lock --check` passes. `func builtin plugins` (catalog) and a
   scaffolded `full-interactivity` project name no such package, and the scaffolded project's
   prompt still renders (one PTY test). `plugins/PUBLISHING.md` states the reduced counts.
-  Under Q7′ option (a), the only remaining hits until the tag are the tombstone directory and
+  Under Q7′ (a), the only remaining hits until the tag are the tombstone directory and
   its `PUBLISHING.md` row. They are marked `TRANSITIONAL(retire-after-tag)` and removed by the
   first commit after the release tag.
-- **AC-17 (B10, Q8).** With an old `functualize-inline` (≤ `0.4.0`) installed beside the new
+- **AC-17 (B10, Q8 → yes).** With an old `functualize-inline` (≤ `0.4.0`) installed beside the new
   core, a piped `func <job>` that prompts does not block. It logs the retirement line once, and
   `app.extensions` holds no collector from that distribution. Removing the loader guard turns the
   test red.
@@ -364,7 +373,7 @@ bounded wall-clock budget with stdin left open and unwritten.
 - **AC-16 (dead-code delta, advisory).** `uv run python .github/scripts/dead_code_delta.py
   <base> <head>` is run and every finding is classified KNOWN or UNMARKED in the hand-off.
 
-### 7. Member answers and remaining questions
+### 7. Member answers
 
 **Answered on MCH-288 (2026-12-01):** Q1 → (a), registered collectors sit below the attached
 host (B1). Q2 → (b), the plain fallback honours timeouts (B5). Q3 → 3a keep, 3b never return a
@@ -374,27 +383,16 @@ disabled choice, 3c default labelled `default`, 3d yes, 3e the default (B4, B5).
 non-interactive behaviour (B5, AC-10). Q7 → (b), publish a final release and stop publishing
 afterwards (B10).
 
-**Q4 — answered (b), with a request to assess the user experience first.** The assessment is
-in `research.md` R10. The spec now carries a refined (b) (B3, AC-6): from the inline TUI, a
-`tty: TTY | None` job is handed off like a STDOUT job and gets a real handle; EXCLUSIVE begins
-only when it calls `tty.run`. It no longer contradicts shape:L126, because the optional TTY
-still "does not itself force EXCLUSIVE". **Awaiting the member's confirmation of the refinement.**
+**Q4 → (b), refined** — confirmed (A). Assessment in `research.md` R10; behaviour in B3 and
+AC-6. The refined form keeps shape:L126 true, so the approved shape stands.
 
-**Q7′ — How the tombstone is built (recommended: (a)).**
-- (a) In this feature the plugin directory is cut down to the tombstone (metadata and README
-  only), not deleted, so the next core release publishes it once through the existing
-  `release.yml` and its trusted publisher. The first commit after that tag deletes the
-  directory. Cost: the issue's "gone from the workspace" holds only after the tag.
-- (b) This feature deletes the directory outright. The member builds and uploads the tombstone
-  once by hand with a project-scoped PyPI token (trusted publishing is bound to `release.yml`).
-  Cost: a manual credentialed upload.
+**Q7′ → (a)** — confirmed (B). The tombstone rides the next core release; the directory is
+deleted by the first commit after that tag (B10 step 5, AC-13).
 
-**Q8 — Refuse a stale `functualize-inline` still installed beside the new core (recommended:
-yes).** B10 step 4, AC-17. Without it, an upgraded user who never uninstalls the plugin can see
-a piped run block in its `input()` fallback.
+**Q8 → yes** — confirmed (C). The loader skips a stale `functualize-inline` entry point and
+logs once (B10 step 4, AC-17).
 
-**Q9 — Is a PANEL job's `print()` output in scope? (recommended: no, file it separately).**
-From reading (not run): inside the TUI, Textual replaces `sys.stdout` with a capture object,
-and nothing in `src/` subscribes to it (`git grep -n "begin_capture_print" -- src` → 0), so a
-PANEL job's `print()` appears to go nowhere visible (`research.md` R10). It concerns job output,
-not prompt routing.
+**Q9 → out of scope** — confirmed (D). A PANEL job's lost `print()` output is tracked
+separately as MCH-334 (`research.md` R10).
+
+No open questions remain. Specify is complete; Plan starts from this spec.
