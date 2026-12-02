@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — runtime store documentation names the file read at boot
+
+The workflow, hosting and SQLite plugin guides now place `[runtime_store]` in
+`config.base.toml`. Putting that table in `.functualize.toml` left the document
+store selected even when the guide appeared to choose SQLite. The workflow
+guide also names the environment overlay and `RUNTIME_STORE_URL` spelling.
+
 ### Fixed — `ai: AI` and `tasks: Tasks` are injected
 
 With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
