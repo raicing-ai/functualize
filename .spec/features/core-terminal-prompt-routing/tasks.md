@@ -118,7 +118,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `tests/test_top_level_exports.py` updated only if they enumerate `functualize.ui` (check, record).
   **Evidence:** `tests/test_public_api_surface.py` and `tests/test_top_level_exports.py` do not enumerate `functualize.ui` (`grep` → 0 hits), so neither changed. Call path at this task: `inline_prompt_session` is reached from `examples/standalone/showcase/jobs/surfaces.py:_run_region_with_inline_prompts` only; the production doors (cold `click_params`, warm `lazy_command`, TUI handoff) are wired by 4.2 / 4.4, whose sabotage covers AC-9 H1. Sabotage (AC-11 H1 busy rung): the `SingleFlight` refusal bypassed → `test_a_second_concurrent_prompt_is_busy` red (the second prompt started a second Textual app over the first); restored. Gates: 21 passed in `tests/ui/test_inline_prompt.py`; showcase example suite 33 passed; ruff, format, mypy green; lint-imports 7 kept.
 
-- [ ] **3.3 Threaded bridge; modal and TextualApp on the shared presentation** —
+- [x] **3.3 Threaded bridge; modal and TextualApp on the shared presentation** —
   `ui/_threaded_prompt.py`: the worker-thread bridge (`call_from_thread` show, `threading.Event`
   wait bounded by `request.timeout`, dismiss on timeout, `SingleFlight`), behind a small
   `Protocol` for "show this view / dismiss it" (no implicit `Callable` port). `PromptModal`
@@ -131,6 +131,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Sabotage (AC-9, H6): skip the `push_surface` in `TTY.run` in a scratch commit → the H6 routing
   test in `tests/ui/test_textual_app.py` red; revert.
   Acceptance: tests green.
+  **Evidence:** Hit set re-run: `git grep -ln "PromptModal\\|TextualApp" -- src tests examples` → 13 files (`_prompt_widgets.py` and the showcase `surfaces.py` are new since plan; prose/imports only). Edited: `_threaded_prompt.py` (new), `_prompt_modal.py`, `textual_app.py`, `tests/ui/test_textual_app.py`; `tests/ui/test_fullscreen_app.py` passes unchanged. Call path: `Prompt.ask → active_collector → TextualApp (pushed by TTY.run) .collect → ThreadedPrompt.collect → _ModalPresenter.show_prompt → PromptModal → PromptView`. Sabotage (AC-9, H6): the `push_surface` branch in `TTY.run` disabled → `test_h6_tty_run_routes_the_jobs_prompt_to_the_app_modal` red; (AC-11, H6 busy): the bridge's `SingleFlight` bypassed → `test_a_second_concurrent_prompt_is_busy` red; both restored. Gates: `tests/ui/test_textual_app.py` + `test_fullscreen_app.py` 20 passed; `tests/ui/` 87 passed with all 15 snapshots; ruff, format, mypy green.
 
 ### Wave 3
 
