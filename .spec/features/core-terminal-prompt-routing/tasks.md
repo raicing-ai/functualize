@@ -13,7 +13,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 0 — foundations
 
-- [ ] **1.1 Shared intent semantics** — `_primitives/prompt_answers.py`: `answer(request, raw)`,
+- [x] **1.1 Shared intent semantics** — `_primitives/prompt_answers.py`: `answer(request, raw)`,
   `empty(request)`, `cancelled()`, `timed_out(request)`, `no_owner(request, reason)`,
   `SingleFlight`. Implements spec B4 table, B5 cancel/timeout rows, B6 and C6 wording (job,
   question, reason `no terminal owner` | `terminal busy with another prompt`, remedy; no secret).
@@ -26,6 +26,7 @@ re-run at execution time. Drift is reported, not absorbed.
   value outside the enabled choices for `SELECT`/`MULTI_SELECT`; `no_owner` raises with all four
   C6 parts and never contains a `SECRET_INPUT` default.
   Acceptance: tests green; `uv run lint-imports` green; `uv run pytest tests/test_primitives_isolation.py -q` green.
+  **Evidence:** Call path: none yet — `prompt_answers` is unwired at this task; 2.3 wires `Prompt.ask → prompt_answers.no_owner` and 2.1 wires `PlainPrompter`. Sabotage (vacuity): `no_owner` made never to raise (`if False:`) → 3 red in `tests/primitives/test_prompt_answers.py` (`test_no_owner_required_raises_with_all_four_parts_in_order[×2]`, `test_no_owner_never_carries_a_secret_default`); restored with `git checkout --`. Gates: 49 + isolation 81 green; step tier 264 passed / 72 skipped; ruff, format, mypy, lint-imports (7 kept) green.
 
 - [ ] **1.2 ADR-046** — `contributor/adr/046-host-owned-terminal-prompts.md`: hosts attach a
   collector for their window; the ladder is unchanged; new public names `functualize.ui.PromptDock`,
