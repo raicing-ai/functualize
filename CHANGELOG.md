@@ -15,6 +15,13 @@ provider selection in `.functualize.toml` and model settings in
 application configuration chain and explain that provider selection has no
 environment spelling. A booted-project test checks the documented examples.
 
+### Fixed — runtime store documentation names the file read at boot
+
+The workflow, hosting and SQLite plugin guides now place `[runtime_store]` in
+`config.base.toml`. Putting that table in `.functualize.toml` left the document
+store selected even when the guide appeared to choose SQLite. The workflow
+guide also names the environment overlay and `RUNTIME_STORE_URL` spelling.
+
 ### Fixed — `ai: AI` and `tasks: Tasks` are injected
 
 With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
