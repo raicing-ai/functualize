@@ -5060,3 +5060,10 @@ now uses its recorded `workflow.nodes` for branched workflows, which works on
 cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
 descriptor, so the existing ambient eligibility limitation for ordinary jobs
 remains; addressing that needs a separate metadata decision.
+
+Four post-commit sabotages went red: forcing `_enabled` true broke file false
+(`True is False`); changing the resolved section so its env name would be
+`FUNCTUALIZE_FLOW_VIZ_ENABLED` broke the `FLOW_VIZ_ENABLED=false` case (one
+unexpected construct); reading `app.settings` broke file false (`True is
+False`); and removing the ready-hook registration broke default-on (`False is
+True`). The plugin file was restored to the committed version after each.
