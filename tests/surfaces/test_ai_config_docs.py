@@ -74,13 +74,15 @@ def _boot(
     *,
     files: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
+    root: bool = True,
+    user_data: str | None = None,
 ) -> dict[str, Any]:
     project = tmp_path / "project"
     project.mkdir()
     (project / "jobs").mkdir()
     (project / "jobs" / "work.py").write_text("def ping(): return 'pong'\n")
     (project / ".functualize").mkdir()
-    settings = "root = true\n"
+    settings = "root = true\n" if root else ""
     if files and ".functualize.toml" in files:
         settings += files[".functualize.toml"]
     (project / ".functualize.toml").write_text(settings, encoding="utf-8")
@@ -101,6 +103,10 @@ def _boot(
 
     home = tmp_path / "home"
     home.mkdir()
+    if user_data is not None:
+        data_dir = home / "data" / "functualize"
+        data_dir.mkdir(parents=True)
+        (data_dir / ".functualize.toml").write_text(user_data, encoding="utf-8")
     clean_env = {
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / "config"),
@@ -246,6 +252,26 @@ def test_documented_pyproject_root_boundary_excludes_ancestor_settings(
     assert observed["tasks_active"] == "local"
 
 
+def test_documented_user_data_is_the_trailing_walk_layer(tmp_path: Path) -> None:
+    _, parsed, snippet = _toml(GUIDE, "user-data")
+    assert parsed["ai"]["provider"] == "pydantic"
+    files = {".functualize.toml": 'jobs_directories = ["jobs"]\n'}
+    # Without root = true the walk reaches the trailing user data layer. The
+    # configured name is what proves the layer was read — the active provider
+    # is the installed one either way.
+    unrooted = tmp_path / "noroot"
+    unrooted.mkdir()
+    observed = _boot(unrooted, files=files, root=False, user_data=snippet)
+    assert observed["ai_configured"] == "pydantic"
+    # Boundary: root = true in the project file excludes the trailing layer
+    # outright, so nothing is configured and the installed provider is active.
+    rooted = tmp_path / "root"
+    rooted.mkdir()
+    boundary = _boot(rooted, files=files, user_data=snippet)
+    assert boundary["ai_configured"] is None
+    assert boundary["ai_active"] == "pydantic"
+
+
 @pytest.mark.parametrize(
     ("key", "expected"),
     [
@@ -258,11 +284,12 @@ def test_documented_pyproject_root_boundary_excludes_ancestor_settings(
 def test_documented_ai_environment_spelling_resolves(
     tmp_path: Path, key: str, expected: object
 ) -> None:
-    exports = dict(
-        re.findall(
-            r"^export (AI_[A-Z_]+)=(\S+)$", _fence(GUIDE, "environment", "bash"), re.M
-        )
-    )
+    fence = _fence(GUIDE, "environment", "bash")
+    export_lines = len(re.findall(r"^export ", fence, re.M))
+    exports = dict(re.findall(r"^export (AI_[A-Z_]+)=(\S+)$", fence, re.M))
+    # Every export line must be its own parsed spelling: a second non-AI_*
+    # line or a duplicate key would otherwise slip past the dict unnoticed.
+    assert export_lines == len(exports), fence
     spelling = f"AI_{key.upper()}"
     assert spelling in exports
     observed = _boot(tmp_path, env={spelling: exports[spelling]})
@@ -292,13 +319,9 @@ def test_prefixed_ai_environment_spellings_do_not_resolve(tmp_path: Path) -> Non
 def test_documented_provider_environment_reaches_the_ai_sdk_only(
     tmp_path: Path,
 ) -> None:
-    exports = dict(
-        re.findall(
-            r"^export (AI_[A-Z_]+)=(\S+)$",
-            _fence(GUIDE, "provider-environment", "bash"),
-            re.M,
-        )
-    )
+    fence = _fence(GUIDE, "provider-environment", "bash")
+    assert len(re.findall(r"^export ", fence, re.M)) == 1, fence
+    exports = dict(re.findall(r"^export (AI_[A-Z_]+)=(\S+)$", fence, re.M))
     assert len(exports) == 1, exports
     spelling, value = next(iter(exports.items()))
     # A decoy in the application configuration file makes the documented
