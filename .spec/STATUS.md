@@ -5036,3 +5036,27 @@ default substrate writes `.functualize/tasks.json` (and its
 
 Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki
 before this clearing (PR #147).
+
+## flow-viz-enabled-switch — implementation branch 2026-12-02
+
+The installed flow visualization entry point registers its ambient construct at
+`APP_READY`, after the app's resolution chain is built. Its plugin-local
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from `config.base.toml` or the
+environment. The default is `true`; the unprefixed environment spelling is
+`FLOW_VIZ_ENABLED`. A resolution error logs a warning and keeps the default-on
+behavior. Registration uses the public hook, configuration, and extensions
+facades; no framework settings declaration is added.
+
+The real-boot plugin tests isolate the project and user roots, discover the
+installed entry point, disable the other installed plugins, and inspect
+`app.extensions.resolve_ambient_constructs(descriptor)` for a workflow with
+child steps. They cover default, explicit file false and true, environment
+false, environment overriding file true, and invalid-value fallback. The
+plugin suite passed with 22 tests before commit.
+
+An adjacent plugin predicate defect became visible through the real descriptor:
+`JobDescriptor` has neither `uses_invoke` nor `workflow_steps`. The predicate
+now uses its recorded `workflow.nodes` for branched workflows, which works on
+cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
+descriptor, so the existing ambient eligibility limitation for ordinary jobs
+remains; addressing that needs a separate metadata decision.

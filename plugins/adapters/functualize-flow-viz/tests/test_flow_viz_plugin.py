@@ -13,11 +13,16 @@ written around those. What matters now is:
 from __future__ import annotations
 
 import io
+import os
+from importlib.metadata import entry_points
+from pathlib import Path
 from typing import Any
 
 import pytest
 from functualize_flow_viz import FlowVizConstruct, FlowVizPlugin, TreeNode
 from rich.console import Console
+
+from functualize.app import FunctualizeApp, JobSources, PluginSources
 
 
 class _Event:
@@ -174,101 +179,118 @@ def test_pending_node_has_no_duration_suffix() -> None:
 # ─── Plugin registration ──────────────────────────────────────────────
 
 
-class _FakeSettings:
-    def __init__(self, values: dict[str, Any] | None = None) -> None:
-        self._values = values or {}
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isolate both project and user roots for a standard discovery boot."""
+    monkeypatch.chdir(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for key in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+        directory = tmp_path / key.lower()
+        directory.mkdir()
+        monkeypatch.setenv(key, str(directory))
+    for key in list(os.environ):
+        if key.startswith("FUNCTUALIZE_") or key == "FLOW_VIZ_ENABLED":
+            monkeypatch.delenv(key)
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._values.get(key, default)
-
-
-class _FakeApp:
-    def __init__(self, settings: _FakeSettings | None = None) -> None:
-        self.settings = settings
-        self.registered: list[tuple[Any, str, Any]] = []
-
-    @property
-    def extensions(self) -> _FakeExtensions:
-        """`app.extensions` — where a plugin registers, since
-        `engine-sealed-construction`/T9. The fake mirrors the real shape."""
-        return _FakeExtensions(self)
-
-
-class _FakeExtensions:
-    def __init__(self, app: _FakeApp) -> None:
-        self._app = app
-
-    def register_ambient_construct(
-        self, factory: Any, *, name: str | None = None, predicate: Any = None
-    ) -> None:
-        self._app.registered.append((factory, name or "", predicate))
-
-
-class _Descriptor:
-    def __init__(self, uses_invoke: bool = False, workflow_steps: Any = None) -> None:
-        self.uses_invoke = uses_invoke
-        self.workflow_steps = workflow_steps or []
+    (tmp_path / ".functualize.toml").write_text(
+        'root = true\njobs_directories = ["jobs"]\n'
+    )
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    (jobs / "pipeline.py").write_text(
+        "from functualize.workflow import END, Edge, Step, workflow\n"
+        "def child() -> None:\n    pass\n"
+        "def other() -> None:\n    pass\n"
+        "@workflow(\n"
+        "    steps=[Step('child'), Step('other')],\n"
+        "    edges=[Edge('child', 'other'), Edge('other', END)],\n"
+        ")\n"
+        "def parent() -> None:\n    pass\n"
+    )
+    return tmp_path
 
 
-def test_plugin_registers_an_ambient_construct() -> None:
-    app = _FakeApp()
-    FlowVizPlugin()(app)
+def _boot() -> FunctualizeApp:
+    """Discover the installed entry point while disabling its installed peers."""
+    installed = list(entry_points(group="functualize.plugins"))
+    flow_viz = [entry for entry in installed if entry.name == "flow-viz"]
+    assert len(flow_viz) == 1, "install workspace packages before this test"
+    disabled = [entry.name for entry in installed if entry.name != "flow-viz"]
+    app = FunctualizeApp(
+        name="flow-viz-test",
+        job_sources=JobSources(directories=["jobs"]),
+        plugin_sources=PluginSources(disabled=disabled),
+    )
+    loaded = [
+        plugin
+        for plugin in app.plugin_loader.loaded_instances
+        if isinstance(plugin, FlowVizPlugin)
+    ]
+    assert len(loaded) == 1
+    assert type(loaded[0]) is flow_viz[0].load()
+    return app
 
-    assert len(app.registered) == 1
-    factory, name, predicate = app.registered[0]
-    assert factory is FlowVizConstruct
-    assert name == "flow-viz"
-    assert predicate is not None
 
-
-def test_plugin_registers_a_factory_not_an_instance() -> None:
-    """Each run needs fresh tree state, so registration must pass the class."""
-    app = _FakeApp()
-    FlowVizPlugin()(app)
-
-    factory = app.registered[0][0]
-    assert isinstance(factory(), FlowVizConstruct)
-    assert factory() is not factory()
+def _flow_viz_for(app: FunctualizeApp, job: str) -> list[FlowVizConstruct]:
+    descriptor = app.get_job(job)
+    assert descriptor is not None, f"job {job!r} was not discovered"
+    return [
+        construct
+        for construct in app.extensions.resolve_ambient_constructs(descriptor)
+        if isinstance(construct, FlowVizConstruct)
+    ]
 
 
 @pytest.mark.parametrize(
-    ("descriptor", "expected"),
-    [
-        (_Descriptor(uses_invoke=True), True),
-        (_Descriptor(workflow_steps=["a", "b"]), True),
-        (_Descriptor(uses_invoke=False), False),
-        (_Descriptor(workflow_steps=["only-one"]), False),
-        (None, False),
-    ],
+    ("file_value", "enabled"),
+    [(None, True), ("false", False), ("true", True)],
 )
-def test_predicate_targets_jobs_with_branches(descriptor: Any, expected: bool) -> None:
-    """The tree renders only where it has something to show."""
-    app = _FakeApp()
-    FlowVizPlugin()(app)
-    predicate = app.registered[0][2]
+def test_installed_plugin_uses_project_config_at_app_ready(
+    project: Path, file_value: str | None, enabled: bool
+) -> None:
+    if file_value is not None:
+        (project / "config.base.toml").write_text(
+            f"[flow-viz]\nenabled = {file_value}\n"
+        )
+    app = _boot()
 
-    assert predicate(descriptor) is expected
-
-
-def test_disabled_by_config_skips_registration() -> None:
-    app = _FakeApp(_FakeSettings({"flow-viz.enabled": False}))
-    FlowVizPlugin()(app)
-
-    assert app.registered == []
-
-
-def test_disabled_by_string_config_skips_registration() -> None:
-    app = _FakeApp(_FakeSettings({"flow-viz.enabled": "false"}))
-    FlowVizPlugin()(app)
-
-    assert app.registered == []
+    constructs = _flow_viz_for(app, "parent")
+    assert bool(constructs) is enabled
+    if enabled:
+        assert len(constructs) == 1
+        assert _flow_viz_for(app, "child") == []
+        assert _flow_viz_for(app, "parent")[0] is not constructs[0]
 
 
-def test_enabled_by_default_without_settings() -> None:
-    app = _FakeApp(_FakeSettings({}))
-    FlowVizPlugin()(app)
+def test_env_switch_uses_unprefixed_section_spelling(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FLOW_VIZ_ENABLED", "false")
+    app = _boot()
 
-    assert len(app.registered) == 1
+    assert _flow_viz_for(app, "parent") == []
+
+
+def test_env_false_overrides_file_true(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "config.base.toml").write_text("[flow-viz]\nenabled = true\n")
+    monkeypatch.setenv("FLOW_VIZ_ENABLED", "false")
+    app = _boot()
+
+    assert _flow_viz_for(app, "parent") == []
+
+
+def test_invalid_switch_logs_and_keeps_default_on(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (project / "config.base.toml").write_text('[flow-viz]\nenabled = "indeterminate"\n')
+    app = _boot()
+
+    assert len(_flow_viz_for(app, "parent")) == 1
+    assert "Failed to resolve [flow-viz] config" in caplog.text
 
 
 def test_plugin_is_not_a_prompt_collector() -> None:
