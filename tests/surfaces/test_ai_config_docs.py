@@ -75,7 +75,7 @@ def _boot(
     files: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
     root: bool = True,
-    user_data: str | None = None,
+    user_data: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     project = tmp_path / "project"
     project.mkdir()
@@ -104,9 +104,9 @@ def _boot(
     home = tmp_path / "home"
     home.mkdir()
     if user_data is not None:
-        data_dir = home / "data" / "functualize"
-        data_dir.mkdir(parents=True)
-        (data_dir / ".functualize.toml").write_text(user_data, encoding="utf-8")
+        path, text = user_data
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
     clean_env = {
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / "config"),
@@ -253,23 +253,55 @@ def test_documented_pyproject_root_boundary_excludes_ancestor_settings(
 
 
 def test_documented_user_data_is_the_trailing_walk_layer(tmp_path: Path) -> None:
-    _, parsed, snippet = _toml(GUIDE, "user-data")
+    filename, parsed, snippet = _toml(GUIDE, "user-data")
     assert parsed["ai"]["provider"] == "pydantic"
+    # The fence's own path decides where the probe writes, so a wrong path in
+    # the prose fails here instead of passing against a hard-coded location.
+    prefix = "$XDG_DATA_HOME/functualize/"
+    assert filename.startswith(prefix), filename
+    rel = filename.removeprefix(prefix)
     files = {".functualize.toml": 'jobs_directories = ["jobs"]\n'}
     # Without root = true the walk reaches the trailing user data layer. The
     # configured name is what proves the layer was read — the active provider
     # is the installed one either way.
     unrooted = tmp_path / "noroot"
     unrooted.mkdir()
-    observed = _boot(unrooted, files=files, root=False, user_data=snippet)
+    user_data = (unrooted / "home" / "data" / "functualize" / rel, snippet)
+    observed = _boot(unrooted, files=files, root=False, user_data=user_data)
     assert observed["ai_configured"] == "pydantic"
     # Boundary: root = true in the project file excludes the trailing layer
     # outright, so nothing is configured and the installed provider is active.
     rooted = tmp_path / "root"
     rooted.mkdir()
-    boundary = _boot(rooted, files=files, user_data=snippet)
+    boundary = _boot(
+        rooted,
+        files=files,
+        user_data=(rooted / "home" / "data" / "functualize" / rel, snippet),
+    )
     assert boundary["ai_configured"] is None
     assert boundary["ai_active"] == "pydantic"
+
+
+def test_user_data_directory_is_searched_for_the_same_three_declarations(
+    tmp_path: Path,
+) -> None:
+    # The trailing directory is searched for the same three candidates as any
+    # project directory: with only pyproject.toml present — no .functualize.toml
+    # in that directory at all — the walk still reads it. The declared name is
+    # what proves the layer was read.
+    unrooted = tmp_path / "noroot"
+    unrooted.mkdir()
+    observed = _boot(
+        unrooted,
+        files={".functualize.toml": 'jobs_directories = ["jobs"]\n'},
+        root=False,
+        user_data=(
+            unrooted / "home" / "data" / "functualize" / "pyproject.toml",
+            '[tool.functualize.ai]\nprovider = "pydantic"\n',
+        ),
+    )
+    assert observed["ai_configured"] == "pydantic"
+    assert observed["ai_active"] == "pydantic"
 
 
 @pytest.mark.parametrize(
