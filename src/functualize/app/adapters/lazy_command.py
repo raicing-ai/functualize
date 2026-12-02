@@ -94,7 +94,7 @@ def make_lazy_command(
             deliver_job_result,
             prelude_refusal,
         )
-        from functualize.app.adapters.surface_gate import wants_stdout_surface
+        from functualize.app.adapters.surface_gate import terminal_host
 
         engine = app.execution_engine
         try:
@@ -126,10 +126,7 @@ def make_lazy_command(
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
 
-        from functualize.app.adapters._request_builder import (
-            build_request,
-            request_stdout_session,
-        )
+        from functualize.app.adapters._request_builder import build_request
 
         with prelude_refusal():
             # The `--wf-*` family resolves here, inside the refusal mapping: it
@@ -159,16 +156,19 @@ def make_lazy_command(
                 force=force,
                 app=app,
             )
-            # The surface opens from the built request — its stream from the
-            # run's resolved format, its push bound to the run's lineage — and
-            # the same request goes to the engine (F3).
-            with request_stdout_session(
+            # Who owns the terminal for this run: a StdoutSurface zone (a `live:
+            # Live` job, an eligible ambient construct, or an explicit STDOUT
+            # preference), the inline prompt at an interactive terminal, or
+            # nobody. Shared with the eager path and the TUI handoff through
+            # `surface_gate.terminal_host`, so the doors cannot drift. The host
+            # opens from the built request — its stream from the run's resolved
+            # format, its push bound to the run's lineage — and the same request
+            # goes to the engine (F3).
+            with terminal_host(
                 app,
                 descriptor,
                 request,
-                enabled=wants_stdout_surface(
-                    app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
-                ),
+                uses_live=getattr(descriptor, "uses_live", False),
             ):
                 result = engine.run(request)
 

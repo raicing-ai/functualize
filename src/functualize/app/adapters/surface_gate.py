@@ -18,10 +18,24 @@ gate — an EXCLUSIVE job owns the terminal and gets no StdoutSurface.
 
 Lives in the adapter layer so ``create_job_command`` (materialized path) and
 ``make_lazy_command`` (warm/lazy path) cannot drift apart.
+
+:func:`terminal_host` is the **one door decision** every direct run makes —
+cold dispatch, warm dispatch, and the inline TUI's STDOUT handoff — about who
+owns the terminal for the run and therefore who answers its prompts (spec B2):
+
+- the gate above is open → a ``StdoutSurface`` zone (H2);
+- otherwise, at an interactive terminal → the inline Textual prompt (H1);
+- otherwise → nothing, and a prompt takes the headless rung (H3).
+
+Before it existed the TUI handoff carried a third copy with a narrower
+predicate, so one job got two different collectors depending on the door.
 """
 
 from __future__ import annotations
 
+import contextlib
+import sys
+from collections.abc import Iterator
 from typing import Any
 
 from functualize._types.functualize_settings import DEFAULT_SURFACE
@@ -31,6 +45,7 @@ __all__ = [
     "explicit_surface",
     "has_interactive_tty",
     "resolve_surface",
+    "terminal_host",
     "wants_ambient",
     "wants_stdout_surface",
 ]
@@ -163,3 +178,86 @@ def refuse_without_terminal(job_name: str) -> None:
         file=sys.stderr,
     )
     raise SystemExit(ExitCode.REFUSED)
+
+
+def _is_tty(stream: Any) -> bool:
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _owns_terminal(request: Any) -> bool:
+    """Whether ``request``'s run may prompt at an interactive terminal.
+
+    The run's interaction grant must allow a terminal, and both streams of the
+    run's pair must be TTYs: stdin with stdout — or, under ``--emit-format
+    json`` / ``ndjson``, stdin with **stderr**: stdout is then the document and
+    may be redirected to a file while the operator still answers at the
+    terminal (spec B5, ADR-048). The router applies the same rule when the
+    prompt is asked; this only decides whether a host is worth attaching.
+    """
+    from functualize._types.run_request import is_machine_format
+
+    grant = getattr(request, "interaction", None)
+    if grant is None or not grant.terminal:
+        return False
+    machine = is_machine_format(getattr(request, "output_format", None) or "auto")
+    screen = sys.stderr if machine else sys.stdout
+    return _is_tty(sys.stdin) and _is_tty(screen)
+
+
+@contextlib.contextmanager
+def terminal_host(
+    app: Any, descriptor: Any, request: Any, *, uses_live: bool
+) -> Iterator[Any]:
+    """Attach who owns the terminal for one direct run; yield it, or ``None``.
+
+    Args:
+        app: The application whose surface stack the host is pushed onto.
+        descriptor: The job about to run (None when unavailable).
+        request: The run's request, interaction grant resolved. Its
+            ``output_format`` picks the stream (stderr under ``json``/
+            ``ndjson``) and its lineage binds the push, so the host answers
+            only this run's prompts (ADR-048). The same object goes to the
+            engine.
+        uses_live: The job's ``live: Live`` marker.
+
+    Decision, in order (spec B2 H1–H3):
+
+    1. :func:`wants_stdout_surface` → a ``StdoutSurface`` zone, on stderr for a
+       machine format. It is pushed off a terminal too, so a live job still
+       prints its final state; its prompts then take the headless rung.
+    2. :func:`_owns_terminal` → the inline Textual prompt
+       (``functualize.ui.inline_prompt_session``). A ``tty: TTY`` job lands here:
+       its prompts before ``tty.run`` are inline, and ``tty.run`` pushes the job
+       app on top for its window.
+    3. Otherwise nothing is pushed.
+
+    Either way the run's console host collector (missing-input collection,
+    ADR-049) presents through the attached host for the window and is closed
+    when it ends. Without the ``[cli]`` extra nothing is pushed; prompts then
+    fall to the kernel's stdin fallback or the headless rung.
+    """
+    from functualize.app.adapters._request_builder import request_stdout_session
+
+    if wants_stdout_surface(app, descriptor, uses_live=uses_live):
+        with request_stdout_session(app, descriptor, request, enabled=True) as zone:
+            yield zone
+        return
+    if _owns_terminal(request):
+        try:
+            from functualize.ui import inline_prompt_session
+        except ImportError:
+            pass
+        else:
+            with (
+                inline_prompt_session(app, request=request) as collector,
+                request_stdout_session(
+                    app, descriptor, request, enabled=False, presentation=collector
+                ),
+            ):
+                yield collector
+            return
+    with request_stdout_session(app, descriptor, request, enabled=False):
+        yield None

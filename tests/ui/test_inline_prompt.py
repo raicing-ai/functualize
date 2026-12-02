@@ -225,19 +225,43 @@ def test_a_second_concurrent_prompt_is_busy(
 class _Host:
     def __init__(self) -> None:
         self._surface_stack: list[Any] = []
+        self.lineages: list[object] = []
 
-    def push_surface(self, s: Any) -> None:
+    def push_surface(self, s: Any, *, lineage: object = None) -> None:
         self._surface_stack.append(s)
+        self.lineages.append(lineage)
 
     def pop_surface(self, s: Any = None) -> None:
-        self._surface_stack.remove(s)
+        i = self._surface_stack.index(s)
+        del self._surface_stack[i]
+        del self.lineages[i]
+
+
+def _request() -> Any:
+    from functualize.app.utils import RunRequest, with_interaction
+
+    return with_interaction(RunRequest(job_name="deploy", surface="app.execute"))
 
 
 def test_session_attaches_for_the_window_and_pops_on_error() -> None:
-    from functualize._engine.surface_routing import active_collector
-
     host = _Host()
-    with contextlib.suppress(RuntimeError), inline_prompt_session(host) as collector:
-        assert active_collector(host) is collector
+    request = _request()
+    with (
+        contextlib.suppress(RuntimeError),
+        inline_prompt_session(host, request=request) as collector,
+    ):
+        assert host._surface_stack == [collector]
+        # Bound to the run that attached it, so it answers no other run.
+        assert host.lineages == [request.interaction.lineage]
         raise RuntimeError("job failed")
     assert host._surface_stack == []
+
+
+def test_the_collector_is_terminal_bound_and_presents_on_stderr() -> None:
+    """The router offers it only to a terminal run, and under a machine format
+    only because it shows that it draws on stderr (ADR-048)."""
+    from functualize._types.interactivity import needs_terminal
+
+    collector = InlinePromptCollector()
+    assert needs_terminal(collector)
+    assert collector.prompt_output is sys.stderr

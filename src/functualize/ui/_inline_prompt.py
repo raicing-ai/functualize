@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from textual.app import ComposeResult
 
     from functualize._types.interactivity import PromptRequest, PromptResponse
+    from functualize._types.run_request import RunRequest
 
 __all__ = ["InlinePromptCollector", "inline_prompt_session"]
 
@@ -82,10 +83,22 @@ def _is_tty(stream: Any) -> bool:
 
 
 class InlinePromptCollector:
-    """``PromptCollector`` for a direct CLI run that owns the terminal (H1)."""
+    """``PromptCollector`` for a direct CLI run that owns the terminal (H1).
+
+    Terminal-dependent, and it presents on stderr: the router offers it only to
+    a run whose grant allows a terminal, and under a machine format only because
+    it shows ``prompt_output`` is stderr (ADR-048).
+    """
+
+    needs_terminal = True
 
     def __init__(self) -> None:
         self._flight = prompt_answers.SingleFlight()
+
+    @property
+    def prompt_output(self) -> Any:
+        """Where the prompt draws: stderr, never the run's document stream."""
+        return sys.stderr
 
     def collect(self, request: PromptRequest) -> PromptResponse:
         """Ask ``request`` inline, or plainly when a widget cannot be drawn."""
@@ -140,23 +153,35 @@ def _summarise(request: PromptRequest, response: PromptResponse) -> None:
 
 
 @contextlib.contextmanager
-def inline_prompt_session(app: Any) -> Iterator[InlinePromptCollector]:
+def inline_prompt_session(
+    app: Any, *, request: RunRequest
+) -> Iterator[InlinePromptCollector]:
     """Attach the direct CLI's inline collector to ``app`` for one run's window.
 
-    The collector is pushed onto ``app``'s surface stack, so it answers every
-    prompt of the run (and its gate prompts) until the window ends; it is popped
-    in ``finally``, error or not. A job-owned app started by ``tty.run`` inside
-    the window is pushed on top and answers while it is mounted.
+    The collector is pushed onto ``app``'s surface stack bound to ``request``'s
+    lineage, so it answers that run's prompts (and its gate prompts) — never an
+    unrelated concurrent run's — until the window ends; it is popped in
+    ``finally``, error or not. A job-owned app started by ``tty.run`` inside the
+    window is pushed on top and answers while it is mounted.
+
+    Args:
+        app: The application whose surface stack to push onto.
+        request: The run's request with its interaction grant resolved
+            (``functualize.app.utils.with_interaction``); the same object is
+            the one to run.
 
     Example::
 
+        from functualize.app.utils import with_interaction
         from functualize.ui import inline_prompt_session
 
-        with inline_prompt_session(app):
-            app.execute("deploy")
+        request = with_interaction(run_request)  # the run's own request
+        with inline_prompt_session(app, request=request):
+            app.execute(request)
     """
     collector = InlinePromptCollector()
-    app.push_surface(collector)
+    grant = request.interaction
+    app.push_surface(collector, lineage=grant.lineage if grant is not None else None)
     try:
         yield collector
     finally:

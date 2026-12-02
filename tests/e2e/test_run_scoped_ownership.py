@@ -96,7 +96,9 @@ def test_two_processes_on_one_terminal_one_reads_the_other_is_busy(
         )
         second.wait(timeout=30)
         _read_until(master, b"RESULT:False|default", shown)
-        os.write(master, b"mine\n")
+        # The first run asks in core's inline prompt, which reads keys in raw
+        # mode: Enter is a carriage return (a plain prompt maps it too).
+        os.write(master, b"mine\r")
         first.wait(timeout=30)
         _read_until(master, b"RESULT:'mine'|user", shown)
     finally:

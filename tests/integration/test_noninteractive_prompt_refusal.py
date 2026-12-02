@@ -434,7 +434,9 @@ def test_both_tty_is_the_reachable_interactive_cell(
     try:
         child.expect("Answer?")
         answer = "MASKED-SECRET-3af2" if intent == "secret_input" else "yes"
-        child.sendline(answer)
+        # Both streams are a terminal, so core's inline prompt answers: it reads
+        # keys in raw mode, where Enter is a carriage return.
+        child.send(answer + "\r")
         child.expect("RAN_REQUIRED")
         output = child.before
         child.expect(pexpect.EOF)

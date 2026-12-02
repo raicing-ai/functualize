@@ -293,9 +293,14 @@ def _run_region_with_inline_prompts(app):  # an embedder's door, not a job
 
     An embedder driving `FunctualizeApp` from its own program at a terminal gets
     the plain stdin prompt by default; wrapping the run in
-    `inline_prompt_session` gives it the same inline widgets `func` draws.
+    `inline_prompt_session` gives it the same inline widgets `func` draws. The
+    session opens from the run's own request, so it answers that run's prompts
+    and no other run's.
     """
+    from functualize.app.utils import with_interaction
+    from functualize.types import RunRequest
     from functualize.ui import inline_prompt_session
 
-    with inline_prompt_session(app):
-        return app.execute("region")
+    request = with_interaction(RunRequest(job_name="region", surface="app.execute"))
+    with inline_prompt_session(app, request=request):
+        return app.execute(request)

@@ -226,11 +226,22 @@ def _is_terminal_collector(surface: Any) -> bool:
 
 @contextlib.contextmanager
 def request_stdout_session(
-    app: Any, descriptor: Any, request: RunRequest, *, enabled: bool
-) -> Iterator[None]:
-    """Open the run's surface and bind its console collector for that lifetime."""
+    app: Any,
+    descriptor: Any,
+    request: RunRequest,
+    *,
+    enabled: bool,
+    presentation: PromptCollector | None = None,
+) -> Iterator[Any]:
+    """Open the run's surface and bind its console collector for that lifetime.
+
+    Yields the opened ``StdoutSurface``, or ``presentation`` when no surface is
+    opened. A terminal surface — or the ``presentation`` a host attached for the
+    run, such as the inline prompt — answers the run's console host collector
+    for the window; the collector is closed when it ends.
+    """
     collector = request.input_collector
-    live_ctx: Any = contextlib.nullcontext()
+    live_ctx: Any = contextlib.nullcontext(presentation)
     if enabled:
         with contextlib.suppress(ImportError):
             from functualize.ui import stdout_live_session
@@ -238,11 +249,12 @@ def request_stdout_session(
             live_ctx = stdout_live_session(app, descriptor, request=request)
     try:
         with live_ctx as surface:
-            if isinstance(collector, _ConsoleHostCollector) and _is_terminal_collector(
-                surface
+            if isinstance(collector, _ConsoleHostCollector) and (
+                (presentation is not None and surface is presentation)
+                or _is_terminal_collector(surface)
             ):
                 collector._surface = surface
-            yield
+            yield surface
     finally:
         if isinstance(collector, _ConsoleHostCollector):
             collector.close()
@@ -348,7 +360,7 @@ def execute_reduced_invocation(
         deliver_job_result,
         prelude_refusal,
     )
-    from functualize.app.adapters.surface_gate import wants_stdout_surface
+    from functualize.app.adapters.surface_gate import terminal_host
     from functualize.app.adapters.workflow_flags import apply_workflow_flags
 
     refused = _refused_parameter(app, name)
@@ -391,15 +403,14 @@ def execute_reduced_invocation(
                         surface=surface,
                         app=app,
                     )
-                    with request_stdout_session(
+                    # The same door decision as the click paths and the TUI
+                    # handoff (`surface_gate.terminal_host`): a StdoutSurface
+                    # zone, the inline prompt, or nobody, for this run only.
+                    with terminal_host(
                         app,
                         descriptor,
                         request,
-                        enabled=wants_stdout_surface(
-                            app,
-                            descriptor,
-                            uses_live=bool(getattr(descriptor, "uses_live", False)),
-                        ),
+                        uses_live=bool(getattr(descriptor, "uses_live", False)),
                     ):
                         result = app.execution_engine.run(request)
                 deliver_job_result(result, name, app)
