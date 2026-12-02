@@ -260,9 +260,9 @@ B9 retirement set. Not edited: `_engine/surface_routing.py`, `_cli/tui/app.py`, 
 | Smell (catalogue) | Where | Why accepted | Maintainer review |
 |---|---|---|---|
 | **Switch Statements** | two presentations dispatch on `PromptIntent`: `ui/_prompt_widgets.PromptView` and `_primitives/plain_prompt.PlainPrompter` | Each presentation genuinely draws each intent differently (option list vs numbered list). The *meaning* is one table in `prompt_answers` — the *Shotgun Surgery* is removed, which is what the smell was costing. Replacing the dispatch with one class per intent per presentation would be *Parallel Inheritance Hierarchies* (14 classes) | no |
-| **Magic literal** (a hard-coded distribution name) | `_plugins/loader.py` retired-distribution constant `"functualize-inline"` | It is the guard's whole purpose (decision C); one immutable module constant, not state. It is permanent core code naming a dead package | **yes** — when it may be deleted |
+| **Magic literal** (a hard-coded distribution name) | `_plugins/loader.py` retired-distribution constant `"functualize-inline"` | It is the guard's whole purpose (decision C); one immutable module constant, not state. It is permanent core code naming a dead package | **answered Q1 → (a)**: kept until `1.0.0`, deleted in the 1.0 cleanup |
 | **Dead Code**, transitional | `plugins/adapters/functualize-inline/` tombstone | Decision B: it exists only so the next core release uploads it once; marked `TRANSITIONAL(retire-after-tag)`; deleted by the first commit after that tag | no (decided as B) |
-| **Large Class** (pre-existing; *Forbidden Patterns*: god-object growth) | `_cli/tui/app.py` `FunctualizeInlineTUI` | **Not carried as growth**: this plan adds 0 lines to it (T4.3's acceptance asserts `git diff --stat` leaves the file untouched). Decomposing it is out of scope; named so nobody reads the AFTER as having fixed it | **yes** — confirm "no growth" is the bar for this feature |
+| **Large Class** (pre-existing; *Forbidden Patterns*: god-object growth) | `_cli/tui/app.py` `FunctualizeInlineTUI` | **Not carried as growth**: this plan adds 0 lines to it (T4.3's acceptance asserts `git diff --stat` leaves the file untouched). Decomposing it is out of scope; named so nobody reads the AFTER as having fixed it | **answered Q2 → (a)**: no growth is the bar; splitting it is a separate refactor |
 
 Removed by the AFTER: *Shotgun Surgery* (intent semantics), *Duplicate Code* (three door
 decisions → `terminal_host`), *Long Method* growth in `run_job` (route extracted), *Global mutable
@@ -271,7 +271,15 @@ kept deliberately as plugin API (Q1 → a), so it is not a smell of this design 
 
 ### 9. Raised with the member at task review
 
-1. The two *needs maintainer review* smells above.
+Answered 2026-12-02T02:00:01Z in tracker comment `01a2347a-ee53-7ec4-8a86-e1df7f63cd65`:
+**(a)** to all three.
+
+1. The two *needs maintainer review* smells above — **Q1 → (a)**: the retired-distribution name
+   stays in core until `1.0.0` and is deleted in the 1.0 cleanup; **Q2 → (a)**: "no growth" is the
+   bar for `FunctualizeInlineTUI`, splitting it is a separate refactor.
 2. Three new public names (`ui.PromptDock`, `ui.inline_prompt_session`,
-   `surface_gate.terminal_host`) and ADR-046.
-3. The `--emit-format json` ownership revision (§6, row 2).
+   `surface_gate.terminal_host`) and ADR-046 — **Q3 → (a)**: approved as written.
+3. The `--emit-format json` ownership revision (§6, row 2) — **Q3 → (a)**: approved as written.
+
+ADR-046 (T1.2) records the answers; T1.3 carries the `1.0.0` deletion horizon in the guard's
+docstring.
