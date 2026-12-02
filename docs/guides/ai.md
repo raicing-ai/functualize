@@ -148,22 +148,40 @@ Budget is tracked per `WorkflowScope` via the `ai:budget_spent` state key.
 
 ## Configuration
 
-Configure via the `[ai]` section in your config file:
+Select the implementation in the framework settings file. This is read before
+the application configuration chain exists:
 
+<!-- ai-config:provider -->
 ```toml
+# .functualize.toml
 [ai]
 provider = "pydantic"
+```
+
+Configure the provider's behavior in the application configuration file (or
+`config.<env>.toml` for an environment-specific value):
+
+<!-- ai-config:settings -->
+```toml
+# config.base.toml
+[ai]
 model = "gpt-4o"
-max_tokens = 4096
+max_tokens = 2048
 budget_usd = 5.00
 timeout_seconds = 120
 ```
 
-Or via environment variables:
+The application configuration keys also accept these environment variables.
+Provider selection has **no environment variable**; in particular,
+`FUNCTUALIZE_AI_PROVIDER` does not select it. The `FUNCTUALIZE_AI_*` spellings
+do not configure the AI plugin.
 
+<!-- ai-config:environment -->
 ```bash
-export FUNCTUALIZE_AI_PROVIDER=pydantic
-export FUNCTUALIZE_AI_MODEL=gpt-4o
+export AI_MODEL=gpt-4o
+export AI_MAX_TOKENS=2048
+export AI_BUDGET_USD=5.00
+export AI_TIMEOUT_SECONDS=120
 ```
 
 ---

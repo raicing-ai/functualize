@@ -1,0 +1,205 @@
+"""Boot projects from the AI documentation's actual TOML and env examples.
+
+Production paths: boot_standard -> boot_domain_registry -> merged framework
+settings for provider selection; boot_standard -> ResolutionChain ->
+configuration.resolve_model("ai", AIConfig) for the plugin's behavior.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("functualize_ai_pydantic")
+pytest.importorskip("functualize_tasks_local")
+
+REPO = Path(__file__).resolve().parents[2]
+GUIDE = Path("docs/guides/ai.md")
+DOMAINS = Path("docs/guides/domain-sdks.md")
+README = Path("plugins/domains/functualize-ai-pydantic/README.md")
+
+pytestmark = pytest.mark.installed_plugins
+
+PROBE = """
+import json
+from functualize.app import FunctualizeApp, JobSources
+from functualize_ai import AIConfig
+
+app = FunctualizeApp("ai-doc-probe", job_sources=JobSources(directories=["jobs"]))
+ai = app.domain_registry.get("ai")
+tasks = app.domain_registry.get("tasks")
+config = app.configuration.resolve_model("ai", AIConfig)
+print("AI_DOC_PROBE=" + json.dumps({
+    "ai_active": ai.active_provider_name if ai else None,
+    "ai_configured": ai.configured_provider_name if ai else None,
+    "tasks_active": tasks.active_provider_name if tasks else None,
+    "tasks_configured": tasks.configured_provider_name if tasks else None,
+    "config": config.model_dump(),
+}))
+"""
+
+
+def _fence(doc: Path, marker: str, language: str) -> str:
+    source = (REPO / doc).read_text(encoding="utf-8")
+    pattern = rf"<!-- ai-config:{marker} -->\s*```{language}\n(.*?)\n```"
+    matches = re.findall(pattern, source, flags=re.DOTALL)
+    assert len(matches) == 1, (doc, marker, matches)
+    return matches[0]
+
+
+def _toml(doc: Path, marker: str) -> tuple[str, dict[str, Any], str]:
+    snippet = _fence(doc, marker, "toml")
+    filename = re.search(r"^# (\S+\.toml)$", snippet, flags=re.MULTILINE)
+    assert filename, (doc, marker)
+    return filename.group(1), tomllib.loads(snippet), snippet
+
+
+def _boot(
+    tmp_path: Path,
+    *,
+    files: dict[str, str] | None = None,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "jobs").mkdir()
+    (project / "jobs" / "work.py").write_text("def ping(): return 'pong'\n")
+    (project / ".functualize").mkdir()
+    settings = "root = true\n"
+    if files and ".functualize.toml" in files:
+        settings += files[".functualize.toml"]
+    (project / ".functualize.toml").write_text(settings, encoding="utf-8")
+    if files and "config.base.toml" in files:
+        (project / "config.base.toml").write_text(
+            files["config.base.toml"], encoding="utf-8"
+        )
+
+    home = tmp_path / "home"
+    home.mkdir()
+    clean_env = {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "XDG_DATA_HOME": str(home / "data"),
+        "XDG_CACHE_HOME": str(home / "cache"),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        **(env or {}),
+    }
+    env_binary = shutil.which("env")
+    assert env_binary
+    result = subprocess.run(
+        [
+            env_binary,
+            "-i",
+            *(f"{key}={value}" for key, value in clean_env.items()),
+            sys.executable,
+            "-c",
+            PROBE,
+        ],
+        cwd=project,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    lines = [
+        line for line in result.stdout.splitlines() if line.startswith("AI_DOC_PROBE=")
+    ]
+    assert len(lines) == 1, (result.stdout, result.stderr)
+    return json.loads(lines[0].removeprefix("AI_DOC_PROBE="))
+
+
+@pytest.mark.parametrize(
+    ("doc", "marker"),
+    [(GUIDE, "provider"), (DOMAINS, "providers"), (README, "provider")],
+)
+def test_documented_provider_selection_boots(
+    tmp_path: Path, doc: Path, marker: str
+) -> None:
+    filename, parsed, snippet = _toml(doc, marker)
+    assert parsed["ai"]["provider"] == "pydantic"
+    observed = _boot(tmp_path, files={filename: snippet})
+    assert (observed["ai_active"], observed["ai_configured"]) == (
+        "pydantic",
+        "pydantic",
+    )
+    if "tasks" in parsed:
+        assert parsed["tasks"]["provider"] == "local"
+        assert (observed["tasks_active"], observed["tasks_configured"]) == (
+            "local",
+            "local",
+        )
+
+
+@pytest.mark.parametrize(("doc", "marker"), [(GUIDE, "settings"), (README, "settings")])
+def test_documented_ai_settings_resolve(tmp_path: Path, doc: Path, marker: str) -> None:
+    filename, parsed, snippet = _toml(doc, marker)
+    observed = _boot(tmp_path, files={filename: snippet})
+    for key, expected in parsed["ai"].items():
+        assert observed["config"][key] == expected, (doc, key, observed)
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("model", "gpt-4o"),
+        ("max_tokens", 2048),
+        ("budget_usd", 5.0),
+        ("timeout_seconds", 120),
+    ],
+)
+def test_documented_ai_environment_spelling_resolves(
+    tmp_path: Path, key: str, expected: object
+) -> None:
+    exports = dict(
+        re.findall(
+            r"^export (AI_[A-Z_]+)=(\S+)$", _fence(GUIDE, "environment", "bash"), re.M
+        )
+    )
+    spelling = f"AI_{key.upper()}"
+    assert spelling in exports
+    observed = _boot(tmp_path, env={spelling: exports[spelling]})
+    assert observed["config"][key] == expected
+
+
+def test_prefixed_ai_environment_spellings_do_not_resolve(tmp_path: Path) -> None:
+    observed = _boot(
+        tmp_path,
+        env={
+            "FUNCTUALIZE_AI_MODEL": "wrong-model",
+            "FUNCTUALIZE_AI_PROVIDER": "nosuch",
+            "AI_PROVIDER": "nosuch",
+            "TASKS_PROVIDER": "nosuch",
+        },
+    )
+    assert observed["config"]["model"] != "wrong-model"
+    assert observed["ai_configured"] is None
+    assert observed["ai_active"] == "pydantic"
+    assert observed["tasks_configured"] is None
+    assert observed["tasks_active"] == "local"
+
+
+def test_provider_in_chain_is_ignored_by_selection(tmp_path: Path) -> None:
+    observed = _boot(
+        tmp_path, files={"config.base.toml": '[ai]\nprovider = "nosuch"\n'}
+    )
+    assert observed["ai_active"] == "pydantic"
+    assert observed["ai_configured"] is None
+    assert observed["config"]["provider"] == "nosuch"
+
+
+def test_provider_in_framework_settings_controls_selection(tmp_path: Path) -> None:
+    observed = _boot(
+        tmp_path, files={".functualize.toml": '[ai]\nprovider = "nosuch"\n'}
+    )
+    assert observed["ai_active"] is None
+    assert observed["ai_configured"] == "nosuch"

@@ -134,9 +134,14 @@ for a complete walkthrough.
 
 When only one implementation plugin is installed for a domain, functualize auto-selects it. No configuration needed.
 
-When multiple implementations are installed, specify your choice in the config file:
+When multiple implementations are installed, specify your choice in
+`.functualize.toml`, the framework settings file. Neither key has an
+environment variable spelling. Provider selection does not read
+`config.base.toml` or `config.<env>.toml`; provider-specific behavior does.
 
+<!-- ai-config:providers -->
 ```toml
+# .functualize.toml
 [ai]
 provider = "pydantic"
 

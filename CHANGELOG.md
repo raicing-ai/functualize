@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — AI configuration examples name the files their readers use
+
+The AI and domain SDK guides and the Pydantic AI plugin README now place
+provider selection in `.functualize.toml` and model settings in
+`config.base.toml`. They name the `AI_*` environment variables read by the
+application configuration chain and explain that provider selection has no
+environment spelling. A booted-project test checks the documented examples.
+
 ### Fixed — `ai: AI` and `tasks: Tasks` are injected
 
 With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
