@@ -1,7 +1,11 @@
+# TRANSITIONAL(retire-after-tag): a code-free tombstone. The next core release
+# uploads this one final version so `pip install -U functualize-inline` moves a
+# user onto `functualize[cli]`; the first commit after that release's tag
+# deletes this directory (see README.md).
 [project]
 name = "functualize-inline"
-version = "0.4.0"
-description = "Textual inline interactivity plugin for functualize prompts"
+version = "0.5.0"
+description = "Retired: terminal prompts are built into functualize[cli]. Uninstall this package."
 readme = "README.md"
 license = "Apache-2.0"
 authors = [
@@ -9,25 +13,17 @@ authors = [
 ]
 requires-python = ">=3.11"
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 7 - Inactive",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    "Typing :: Typed",
 ]
+# TRANSITIONAL(retire-after-tag): the release commit raises this floor to the
+# core version it publishes; the workspace still resolves core at its current
+# version, which a higher floor would not satisfy.
 dependencies = [
-    "functualize>=0.1.0,<1.0.0",
-    "textual>=0.40.0",
-]
-
-[project.entry-points."functualize.plugins"]
-inline = "functualize_inline:InlinePlugin"
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.4.0",
-    "pytest-cov>=4.1.0",
+    "functualize[cli]>=0.4.0",
 ]
 
 [build-system]
@@ -37,5 +33,6 @@ build-backend = "hatchling.build"
 [tool.uv.sources]
 functualize = { workspace = true }
 
+# No module and no entry point: the wheel carries only metadata.
 [tool.hatch.build.targets.wheel]
-packages = ["src/functualize_inline"]
+bypass-selection = true

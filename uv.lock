@@ -1453,27 +1453,14 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-inline"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "plugins/adapters/functualize-inline" }
 dependencies = [
-    { name = "functualize" },
-    { name = "textual" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "pytest-cov" },
+    { name = "functualize", extra = ["cli"] },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "functualize", editable = "." },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1.0" },
-    { name = "textual", specifier = ">=0.40.0" },
-]
-provides-extras = ["dev"]
+requires-dist = [{ name = "functualize", extras = ["cli"], editable = "." }]
 
 [[package]]
 name = "functualize-lambda"
