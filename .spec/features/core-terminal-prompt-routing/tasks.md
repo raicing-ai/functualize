@@ -33,13 +33,17 @@ re-run at execution time. Drift is reported, not absorbed.
   the first runtime `ui → _primitives` import; retirement of `functualize-inline` (tombstone +
   loader guard). Cites ADR-001 §Alternatives (widget embedding still rejected: the host renders).
   [F] the ADR (new) only — `contributor/adr/` has no index file (`ls contributor/adr/README.md` fails).
-  Acceptance: `uv run pytest tests/test_contributor_docs.py -q` green. **Blocked on the member's
-  answer to plan §9 item 2**; if the names change, this task and 3.2/4.1/4.2 follow the answer.
+  The ADR records the member's answers (plan §9, comment `01a2347a-ee53-7ec4-8a86-e1df7f63cd65`,
+  2026-12-02T02:00:01Z): the retired distribution name stays in core until `1.0.0` (Q1 → a), the
+  TUI class is not grown by this feature (Q2 → a), and the three public names plus the
+  `--emit-format` stderr rule are approved as written (Q3 → a).
+  Acceptance: `uv run pytest tests/test_contributor_docs.py -q` green.
 
 - [ ] **1.3 Retired-plugin loader guard** (spec B10 step 4, C3, AC-17) — in
   `_plugins/loader.py` `PluginLoader.load_all`, before `ep.load()`, skip an entry point whose
   distribution (`ep.dist.name`, normalised) is in an immutable retired-distribution mapping
-  `{"functualize-inline": <C3 message>}`; log the C3 line once per loader instance.
+  `{"functualize-inline": <C3 message>}`; log the C3 line once per loader instance. The mapping is
+  removed in the `1.0.0` cleanup (plan §9 Q1 → a); the constant's docstring says so.
   [F] `src/functualize/_plugins/loader.py`, `tests/plugins/test_retired_plugin_guard.py` (new).
   Tests: a fake entry point from distribution `functualize-inline` is never loaded and nothing it
   would register reaches `app.extensions`; the line is logged once for two such entry points;
