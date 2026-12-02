@@ -208,10 +208,11 @@ Two things to do about it:
    dependencies = ["functualize", "functualize-substrate-sqlite"]
    ```
 
-   Then select its store in your own config defaults, pointing the file
+   Then select its store in `config.base.toml`, pointing the file
    somewhere that outlives the process:
 
    ```toml
+   # config.base.toml
    [runtime_store]
    url = "sqlite:///var/lib/yourapp/state.db"
    ```
