@@ -79,7 +79,7 @@ re-run at execution time. Drift is reported, not absorbed.
   columns; a secret-typed snapshot contains no secret characters.
   Acceptance: tests green (K-T1).
 
-- [ ] **2.3 Headless rung uses the shared wording** — `_engine/capabilities/prompt.py`
+- [x] **2.3 Headless rung uses the shared wording** — `_engine/capabilities/prompt.py`
   `Prompt.ask`: no provider → `prompt_answers.no_owner(filled, "no terminal owner")`.
   [F] `src/functualize/_engine/capabilities/prompt.py`, `tests/context/test_runcontext_prompt.py`.
   Hit set: `git grep -n "No InputProvider registered" -- src tests docs` (re-run; update every hit
@@ -87,6 +87,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Tests: required + no host → `InputNotAvailable` containing job, question, `no terminal owner`,
   remedy; with default → `(default, "default")`; no `input` call (spy that fails the test).
   Sabotage: return the default for a required prompt → red. Acceptance: tests green.
+  **Evidence:** Hit set re-run: `git grep -n "No InputProvider registered" -- src tests docs` → 1 hit (`prompt.py` itself); no test asserted the old wording, so [F] is unchanged. Call path: `rc.prompts.ask / prompt: Prompt → Prompt.ask → _get_input_provider() is None → prompt_answers.no_owner(filled, NO_TERMINAL_OWNER)` (also reached by the gate strategy through the same `Prompt`). Sabotage: `no_owner` call replaced by `return PromptResponse(filled.default, "default")` → 4 red in `tests/context/test_runcontext_prompt.py` (`TestHeadlessRung::test_required_raises_naming_job_question_reason_and_remedy`, `TestPrompt::test_no_provider_required_no_default_raises`, `::test_no_engine_required_raises`, `TestStdinFallback::test_bare_app_non_tty_still_raises`); restored. Gates: step tier (26 files) 404 passed / 72 skipped; ruff, format, mypy green; `_engine → _primitives` edge, lint-imports 7 kept.
 
 ### Wave 2
 

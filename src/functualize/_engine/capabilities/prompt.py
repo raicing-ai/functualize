@@ -25,8 +25,8 @@ import dataclasses
 from typing import TYPE_CHECKING, Any, cast
 
 from functualize._engine.capabilities.spec import CapabilitySpec
+from functualize._primitives import prompt_answers
 from functualize._types.interactivity import (
-    InputNotAvailable,
     PromptChoice,
     PromptIntent,
     PromptRequest,
@@ -125,14 +125,8 @@ class Prompt:
         filled = dataclasses.replace(request, source_job=self._job_name)
         provider = self._get_input_provider()
         if provider is None:
-            if filled.required and filled.default is None:
-                raise InputNotAvailable(
-                    f"No InputProvider registered and prompt requires input "
-                    f"(job={self._job_name!r}, question={filled.question!r}). "
-                    f"Prompts need either an interactive terminal or a "
-                    f"registered surface (see docs/guides/interactivity.md)."
-                )
-            return PromptResponse(value=filled.default, source="default")
+            # Rung 3: nobody owns a terminal for this run (spec B1, B6).
+            return prompt_answers.no_owner(filled, prompt_answers.NO_TERMINAL_OWNER)
         return provider.collect(filled)
 
     def confirm(
