@@ -76,7 +76,7 @@ CASES = [
     # The grouped plugin layout — what T3 creates. The old predicate said False
     # for every one of these, and said it silently.
     ("plugins/adapters/functualize-http/src/functualize_http/x.py", True),
-    ("plugins/adapters/functualize-inline/src/functualize_inline/plugin.py", True),
+    ("plugins/adapters/functualize-flow-viz/src/functualize_flow_viz/plugin.py", True),
     ("plugins/substrates/functualize-substrate-sqlite/src/pkg/substrate.py", True),
     (
         "plugins/credentials/functualize-secrets-aws/src/functualize_secrets_aws/__init__.py",
