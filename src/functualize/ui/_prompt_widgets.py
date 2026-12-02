@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from textual import on
+from textual import events, on
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
 from textual.message import Message
@@ -195,6 +195,23 @@ class PromptView(Widget):
         )
         if focusable:
             focusable.first().focus()
+
+    # ── keys ─────────────────────────────────────────────────────────────
+
+    async def on_key(self, event: events.Key) -> None:
+        """Keep the prompt's keys away from a host that dispatches keys itself.
+
+        A key the focused input does not consume itself bubbles up to the app,
+        and Textual runs the focused widget's bindings (Enter on an option list,
+        Tab, this view's Escape) only if nothing on the way prevented it. A host
+        with its own key dispatcher — the inline TUI's ``on_key`` — would take
+        Enter and the arrows first. So while the view has focus it resolves the
+        key through the binding chain itself and stops it here. Priority
+        bindings already ran before the key reached the view.
+        """
+        event.stop()
+        event.prevent_default()
+        await self.app._check_bindings(event.key)
 
     # ── answers ──────────────────────────────────────────────────────────
 

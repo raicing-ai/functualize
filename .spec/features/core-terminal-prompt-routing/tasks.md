@@ -167,7 +167,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 4
 
-- [ ] **4.3 H4 panel collector** — `_cli/tui/panel_prompt.py`: `panel_prompt_window(app, zone)`
+- [x] **4.3 H4 panel collector** — `_cli/tui/panel_prompt.py`: `panel_prompt_window(app, zone)`
   mounts a `PromptDock` before `#output-log`, pushes `_PausingCollector(dock, zone)` (Decorator:
   `zone.pause()`/`resume()` around `collect`), pops and unmounts in `finally`; pushed
   independently of the live zone's degradable push. `PanelLiveZone` gains `pause()`/`resume()`
@@ -183,6 +183,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Sabotage (AC-9, H4): remove the push → the `input` spy or the `InputNotAvailable` assertion red.
   Acceptance: tests green; `git diff --stat <base>..HEAD -- src/functualize/_cli/tui/app.py` is
   empty (plan: *Large Class* not grown).
+  **Evidence:** Call path: `run_job → (thread worker) execute_job_sync → with _panel_live_zone(...) as zone, panel_prompt_window(app, zone) → push _PausingCollector(PromptDock)`; a job's `rc.prompts.*` → `Prompt.ask → active_collector → _PausingCollector.collect → zone.pause → PromptDock.collect → ThreadedPrompt`. Sabotage (AC-9, H4): the push (and its pop) removed → all 5 tests in `tests/tui/test_panel_prompt.py` red (no dock ever opened, the job's prompt went to the headless rung); restored. `git diff --stat e7b74dcc..HEAD -- src/functualize/_cli/tui/app.py` → empty. Scope drift, disclosed: `ui/_prompt_widgets.py` (2.2) gained `PromptView.on_key` — the TUI's own key dispatcher (`_cli/tui/key_handler.py`, reached from `app.py` `on_key`) consumed Enter/arrows before Textual's bindings, and neither of those files may change here; `_panel_live_zone` now yields its zone (one-line signature change). Gates: step tier (324 files) + `tests/tui_audit` → 6021 passed / 585 skipped; ruff, format, mypy, lint-imports (7 kept) green.
 
 ### Wave 5
 
