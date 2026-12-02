@@ -78,6 +78,10 @@ def _boot(
     if files and ".functualize.toml" in files:
         settings += files[".functualize.toml"]
     (project / ".functualize.toml").write_text(settings, encoding="utf-8")
+    if files and "pyproject.toml" in files:
+        (project / "pyproject.toml").write_text(
+            files["pyproject.toml"], encoding="utf-8"
+        )
     if files and "config.base.toml" in files:
         (project / "config.base.toml").write_text(
             files["config.base.toml"], encoding="utf-8"
@@ -146,6 +150,53 @@ def test_documented_ai_settings_resolve(tmp_path: Path, doc: Path, marker: str) 
     observed = _boot(tmp_path, files={filename: snippet})
     for key, expected in parsed["ai"].items():
         assert observed["config"][key] == expected, (doc, key, observed)
+
+
+@pytest.mark.parametrize(
+    ("doc", "marker"),
+    [
+        (GUIDE, "pyproject"),
+        (DOMAINS, "providers-pyproject"),
+        (README, "provider-pyproject"),
+    ],
+)
+def test_documented_pyproject_provider_selection_boots(
+    tmp_path: Path, doc: Path, marker: str
+) -> None:
+    filename, parsed, snippet = _toml(doc, marker)
+    ai = parsed["tool"]["functualize"]["ai"]
+    assert ai["provider"] == "pydantic"
+    observed = _boot(tmp_path, files={filename: snippet})
+    assert (observed["ai_active"], observed["ai_configured"]) == (
+        "pydantic",
+        "pydantic",
+    )
+    if "tasks" in parsed["tool"]["functualize"]:
+        assert parsed["tool"]["functualize"]["tasks"]["provider"] == "local"
+        assert (observed["tasks_active"], observed["tasks_configured"]) == (
+            "local",
+            "local",
+        )
+
+
+def test_documented_pyproject_shadows_dot_functualize_in_same_directory(
+    tmp_path: Path,
+) -> None:
+    _, pyproject, snippet = _toml(GUIDE, "pyproject")
+    assert pyproject["tool"]["functualize"]["ai"]["provider"] == "pydantic"
+    observed = _boot(
+        tmp_path,
+        files={
+            "pyproject.toml": snippet,
+            ".functualize.toml": '[ai]\nprovider = "nosuch"\n',
+        },
+    )
+    # The pyproject table wins in one directory: the .functualize.toml
+    # provider is never read.
+    assert (observed["ai_active"], observed["ai_configured"]) == (
+        "pydantic",
+        "pydantic",
+    )
 
 
 @pytest.mark.parametrize(

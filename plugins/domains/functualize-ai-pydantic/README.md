@@ -13,8 +13,20 @@ pip install functualize-ai-pydantic
 ## Quick Start
 
 Once installed, the plugin registers itself via the `functualize.ai_providers`
-entry point. Select the provider in `.functualize.toml` (no environment
-variable selects it):
+entry point. Select the provider in the framework settings file —
+`[tool.functualize.ai]` in `pyproject.toml` (first choice in a directory) or
+`[ai]` in `.functualize.toml` (second choice; where both declare settings in
+one directory, the `pyproject.toml` table wins). No environment
+variable selects it:
+
+<!-- ai-config:provider-pyproject -->
+```toml
+# pyproject.toml
+[tool.functualize.ai]
+provider = "pydantic"
+```
+
+The same key as a standalone file, the second choice in its directory:
 
 <!-- ai-config:provider -->
 ```toml

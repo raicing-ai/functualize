@@ -134,10 +134,27 @@ for a complete walkthrough.
 
 When only one implementation plugin is installed for a domain, functualize auto-selects it. No configuration needed.
 
-When multiple implementations are installed, specify your choice in
-`.functualize.toml`, the framework settings file. Neither key has an
+When multiple implementations are installed, specify your choice in the
+framework settings file: `[tool.functualize]` in `pyproject.toml` is the first
+choice in a directory, `.functualize.toml` the second — where both declare
+settings in one directory, the `pyproject.toml` table wins and
+`.functualize.toml` is not read. (See the declaration table in
+[Where project configuration is declared](configuration.md#where-project-configuration-is-declared),
+rows 1–3.) Neither key has an
 environment variable spelling. Provider selection does not read
 `config.base.toml` or `config.<env>.toml`; provider-specific behavior does.
+
+<!-- ai-config:providers-pyproject -->
+```toml
+# pyproject.toml
+[tool.functualize.ai]
+provider = "pydantic"
+
+[tool.functualize.tasks]
+provider = "local"
+```
+
+The same keys as a standalone file, the second choice in its directory:
 
 <!-- ai-config:providers -->
 ```toml

@@ -149,7 +149,22 @@ Budget is tracked per `WorkflowScope` via the `ai:budget_spent` state key.
 ## Configuration
 
 Select the implementation in the framework settings file. This is read before
-the application configuration chain exists:
+the application configuration chain exists. In each project directory,
+`[tool.functualize]` in `pyproject.toml` is the first choice and
+`.functualize.toml` the second: where both files declare settings in the same
+directory, the `pyproject.toml` table wins and `.functualize.toml` is not read.
+(The declaration table in
+[Where project configuration is declared](configuration.md#where-project-configuration-is-declared)
+covers this precedence; rows 1–3 are the ones that apply here.)
+
+<!-- ai-config:pyproject -->
+```toml
+# pyproject.toml
+[tool.functualize.ai]
+provider = "pydantic"
+```
+
+The same key as a standalone file, the second choice in its directory:
 
 <!-- ai-config:provider -->
 ```toml
