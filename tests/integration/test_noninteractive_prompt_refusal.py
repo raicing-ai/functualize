@@ -13,7 +13,6 @@ import select
 import signal
 import subprocess
 import sys
-from importlib.metadata import entry_points
 from pathlib import Path
 
 import pexpect
@@ -160,13 +159,10 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-def _configure(root: Path, *, inline: bool) -> None:
-    assert any(
-        ep.name == "inline" for ep in entry_points(group="functualize.plugins")
-    ), "sync all workspace packages before comparing core and inline routes"
+def _configure(root: Path) -> None:
+    # The retired inline plugin is no longer a second route to compare: its
+    # prompts are core's, and the loader skips an old installed copy.
     config = 'jobs_directories = ["jobs"]\nroot = true\n'
-    if not inline:
-        config += '\n[plugins]\ndisabled = ["inline"]\n'
     (root / ".functualize.toml").write_text(config)
 
 
@@ -244,7 +240,6 @@ def _run(
         os.close(master)
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
 @pytest.mark.parametrize(
     ("stdin_mode", "stdout_mode"),
     [
@@ -256,9 +251,9 @@ def _run(
     ],
 )
 def test_off_terminal_intent_default_matrix(
-    project: Path, inline: bool, stdin_mode: str, stdout_mode: str
+    project: Path, stdin_mode: str, stdout_mode: str
 ) -> None:
-    _configure(project, inline=inline)
+    _configure(project)
     code, output = _run(
         project,
         "matrix",
@@ -266,7 +261,7 @@ def test_off_terminal_intent_default_matrix(
         stdout_mode=stdout_mode,
         read_pipe=stdin_mode == "pipe",
     )
-    coordinate = f"inline={inline}, stdin={stdin_mode}, stdout={stdout_mode}"
+    coordinate = f"stdin={stdin_mode}, stdout={stdout_mode}"
     assert code == 0, f"{coordinate}: {output}"
     declared = {"select": "'one'", "multi_select": "['one']"}
     for intent in _INTENTS:
@@ -279,15 +274,14 @@ def test_off_terminal_intent_default_matrix(
     assert "Password input may be echoed" not in output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
 @pytest.mark.parametrize(
     ("stdin_mode", "stdout_mode"),
     [("pipe", "pipe"), ("closed", "pipe"), ("pipe", "tty"), ("tty", "pipe")],
 )
 def test_missing_secret_keeps_validation_panel(
-    project: Path, inline: bool, stdin_mode: str, stdout_mode: str
+    project: Path, stdin_mode: str, stdout_mode: str
 ) -> None:
-    _configure(project, inline=inline)
+    _configure(project)
     code, output = _run(
         project, "deploy", stdin_mode=stdin_mode, stdout_mode=stdout_mode
     )
@@ -302,13 +296,12 @@ def test_missing_secret_keeps_validation_panel(
     assert not (project / "ran-deploy").exists()
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
 @pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
 def test_unexpected_isatty_error_preserves_validation_and_pipe(
-    project: Path, inline: bool, failed_stream: str
+    project: Path, failed_stream: str
 ) -> None:
     """A custom stream's arbitrary probe error keeps D1=A and all pipe bytes."""
-    _configure(project, inline=inline)
+    _configure(project)
     env = _env(project)
     env["PROBE_FAILED_STREAM"] = failed_stream
     result = subprocess.run(  # noqa: S603
@@ -322,7 +315,7 @@ def test_unexpected_isatty_error_preserves_validation_and_pipe(
         check=False,
     )
     output = (result.stdout + result.stderr).decode(errors="replace")
-    coordinate = f"inline={inline}, failed_stream={failed_stream}"
+    coordinate = f"failed_stream={failed_stream}"
     assert result.returncode == 2, f"{coordinate}: {output}"
     assert "Required input 'token' is missing" in output, f"{coordinate}: {output}"
     assert "Validation failed for deploy" in output, f"{coordinate}: {output}"
@@ -343,7 +336,7 @@ def test_second_isatty_error_preserves_validation_and_pipe(
     The wrapper first probes successfully. The console delivery probe must
     detect that the same streams can no longer be used for collection.
     """
-    _configure(project, inline=False)
+    _configure(project)
     env = _env(project)
     env["PROBE_FAILED_STREAM"] = failed_stream
     env["PROBE_SECOND_ONLY"] = "1"
@@ -372,12 +365,9 @@ def test_second_isatty_error_preserves_validation_and_pipe(
     assert not (project / "ran-deploy").exists(), output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
 @pytest.mark.parametrize("intent", ["secret_input", "confirm_destructive"])
-def test_required_prompt_refuses_without_reading(
-    project: Path, inline: bool, intent: str
-) -> None:
-    _configure(project, inline=inline)
+def test_required_prompt_refuses_without_reading(project: Path, intent: str) -> None:
+    _configure(project)
     code, output = _run(
         project, "required", stdin_mode="pipe", stdout_mode="pipe", intent=intent
     )
@@ -387,42 +377,34 @@ def test_required_prompt_refuses_without_reading(
     assert "GetPassWarning" not in output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
-def test_default_keeps_piped_stdin_intact(project: Path, inline: bool) -> None:
-    _configure(project, inline=inline)
+def test_default_keeps_piped_stdin_intact(project: Path) -> None:
+    _configure(project)
     code, output = _run(project, "defaulted", stdin_mode="pipe", stdout_mode="pipe")
     assert code == 0, output
     assert "DEFAULT:default:False" in output, output
     assert f"PIPE:{_PIPE!r}" in output, output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
-def test_live_job_refuses_piped_confirmation_with_tty_output(
-    project: Path, inline: bool
-) -> None:
-    _configure(project, inline=inline)
+def test_live_job_refuses_piped_confirmation_with_tty_output(project: Path) -> None:
+    _configure(project)
     code, output = _run(project, "live_required", stdin_mode="pipe", stdout_mode="tty")
     assert code == 1, output
     assert "InputNotAvailable" in output, output
     assert "RAN_LIVE" not in output and "PIPE-SENTINEL" not in output, output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
-def test_sudo_without_password_keeps_typed_refusal(project: Path, inline: bool) -> None:
-    _configure(project, inline=inline)
+def test_sudo_without_password_keeps_typed_refusal(project: Path) -> None:
+    _configure(project)
     code, output = _run(project, "sudo", stdin_mode="closed", stdout_mode="pipe")
     assert code == 2, output
     assert "SHELL_SUDO_PASSWORD" in output, output
     assert "RAN_SUDO" not in output, output
 
 
-@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
 @pytest.mark.parametrize("intent", ["secret_input", "confirm_destructive"])
-def test_both_tty_is_the_reachable_interactive_cell(
-    project: Path, inline: bool, intent: str
-) -> None:
+def test_both_tty_is_the_reachable_interactive_cell(project: Path, intent: str) -> None:
     """The off-terminal matrix excludes tty/tty; this cell must still answer."""
-    _configure(project, inline=inline)
+    _configure(project)
     child = pexpect.spawn(
         _FUNC,
         ["required"],

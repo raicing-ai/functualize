@@ -31,15 +31,13 @@ RESULT = re.compile(r"RESULT:(.*?)\|(user|default|timeout|cancelled)")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-def make_project(tmp_path: Path, *, inline: bool = False) -> Path:
-    """A project whose ``jobs/probes.py`` is the fixture; inline plugin on or off."""
+def make_project(tmp_path: Path) -> Path:
+    """A project whose ``jobs/probes.py`` is the fixture."""
     root = tmp_path / "project"
     (root / ".functualize").mkdir(parents=True)
     (root / "jobs").mkdir()
     shutil.copy(FIXTURE, root / "jobs" / "probes.py")
     config = 'jobs_directories = ["jobs"]\nroot = true\n'
-    if not inline:
-        config += '\n[plugins]\ndisabled = ["inline"]\n'
     (root / ".functualize.toml").write_text(config)
     return root
 
@@ -234,29 +232,3 @@ def run_on_terminal(
             os.close(out_master)
         if stdout_to is not None:
             sink.close()
-
-
-SPY_WRAPPER = """
-import os, sys
-from functualize_inline import plugin as inline_plugin
-from functualize.plugin import PromptResponse
-
-def spied(self, request):
-    with open(os.environ["SPY_FILE"], "a") as fh:
-        fh.write(request.question + "\\n")
-    return PromptResponse(value="from-plugin", source="user")
-
-inline_plugin.InlinePlugin.collect = spied
-from functualize._cli.main import main
-sys.argv = [os.path.join(os.path.dirname(sys.executable), "func"), *sys.argv[1:]]
-main()
-"""
-"""Runs ``func`` with the inline plugin's ``collect`` replaced by a recorder.
-
-The recorder appends each question to ``$SPY_FILE`` and answers
-``from-plugin``, so a test can tell whether the plugin was the collector.
-"""
-
-
-def spy_command() -> list[str]:
-    return [sys.executable, "-c", SPY_WRAPPER]
