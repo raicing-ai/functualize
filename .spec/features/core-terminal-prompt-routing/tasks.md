@@ -92,7 +92,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 2
 
-- [ ] **3.1 StdinCollector over PlainPrompter, no global** — `StdinCollector` keeps
+- [x] **3.1 StdinCollector over PlainPrompter, no global** — `StdinCollector` keeps
   `is_available()` (TTY gate) and delegates `collect` to `PlainPrompter`; `_STDIN_COLLECTOR` and
   the `global` are removed; `get_stdin_collector()` returns a new instance or `None`.
   [F] hit set of `git grep -ln "StdinCollector\|get_stdin_collector" -- src tests` — 4 files at plan
@@ -102,6 +102,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Tests: identity across calls is no longer asserted; stdin rung answers at a TTY (pty pair) and
   is `None` off one. Sabotage (AC-9, stdin rung): make `get_stdin_collector` return `None`
   always → the TTY test red. Acceptance: tests green; `git grep -n "_STDIN_COLLECTOR" -- src` empty.
+  **Evidence:** Hit set re-run: `git grep -ln "StdinCollector\\|get_stdin_collector" -- src tests` → 5 files (plan time: 4; drift: `_primitives/plain_prompt.py` from 2.1, docstring only, unchanged here). Edited: `stdin_collector.py`, `tests/execution/test_surface_routing.py`; `surface_routing.py` docstring still accurate, untouched. Call path: `Prompt.ask → app.collector() → surface_routing.active_collector → get_stdin_collector() → StdinCollector.collect → PlainPrompter.ask`. Sabotage (AC-9, stdin rung): `get_stdin_collector` made to return `None` always (`if True:`) → `test_stdin_rung_answers_at_a_terminal` red; restored. `git grep -n "_STDIN_COLLECTOR" -- src` → empty. Gates: 50 passed across the three touched test files; ruff, format green.
 
 - [ ] **3.2 H1 inline collector** — `ui/_inline_prompt.py` `InlinePromptCollector` (Textual inline
   app hosting `PromptView`, run with `app.run(inline=True)`; `PlainPrompter` when `TERM=dumb`,

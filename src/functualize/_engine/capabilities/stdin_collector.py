@@ -19,25 +19,31 @@ and :func:`get_stdin_collector` returns None, so the caller keeps its
 read that will never come.
 
 It is a :class:`PromptCollector` only, not a :class:`Surface`: it asks
-questions and renders nothing.
+questions and renders nothing. The presentation — wording, layout, the bounded
+read that honours ``request.timeout`` — is
+:class:`~functualize._primitives.plain_prompt.PlainPrompter`; the values are
+``prompt_answers``'s, the table every presentation shares.
+
+**Stateless, so not cached.** :func:`get_stdin_collector` returns a new
+instance per call: a module-level cache would be global mutable state for an
+object that holds none, and would outlive any window that asked for it.
 """
 
 from __future__ import annotations
 
-import getpass
 import sys
+from typing import TYPE_CHECKING
 
-from functualize._types.interactivity import (
-    PromptIntent,
-    PromptRequest,
-    PromptResponse,
-)
+from functualize._primitives.plain_prompt import PlainPrompter
+
+if TYPE_CHECKING:
+    from functualize._types.interactivity import PromptRequest, PromptResponse
 
 __all__ = ["StdinCollector", "get_stdin_collector"]
 
 
 class StdinCollector:
-    """Minimal kernel PromptCollector using ``input()`` / ``getpass``.
+    """Minimal kernel PromptCollector over the plain prompt presentation.
 
     Only usable at an interactive terminal (see :meth:`is_available`). Callers
     must check :meth:`is_available` before dispatching to :meth:`collect`;
@@ -65,138 +71,24 @@ class StdinCollector:
     # This class has no handle_event: it is a collector, not a Surface.
 
     def collect(self, request: PromptRequest) -> PromptResponse:
-        """Collect input for ``request`` by dispatching on its intent.
-
-        Args:
-            request: The structured prompt request.
+        """Ask ``request`` on ``sys.stdin`` / ``sys.stdout``.
 
         Returns:
-            A :class:`PromptResponse`. On ``KeyboardInterrupt``/``EOFError``
-            (Ctrl-C, Ctrl-D, or a stream that closes mid-read) returns a
-            ``cancelled`` response rather than raising.
+            A :class:`PromptResponse`. Ctrl-C, Ctrl-D or a stream that closes
+            mid-read is ``cancelled``; an elapsed ``request.timeout`` is the
+            default labelled ``timeout``. Never raises for either.
         """
-        intent = request.intent
-        try:
-            if intent == PromptIntent.CONFIRM_DESTRUCTIVE:
-                return self._confirm_destructive(request)
-            if intent in (PromptIntent.CONFIRM_NEUTRAL, PromptIntent.CONFIRM_PROCEED):
-                return self._confirm_neutral(request)
-            if intent == PromptIntent.SELECT:
-                return self._select(request)
-            if intent == PromptIntent.MULTI_SELECT:
-                return self._multi_select(request)
-            if intent == PromptIntent.SECRET_INPUT:
-                return self._secret_input(request)
-            if intent == PromptIntent.ACKNOWLEDGE:
-                return self._acknowledge(request)
-            return self._text_input(request)
-        except (KeyboardInterrupt, EOFError):
-            return PromptResponse(value=None, source="cancelled")
-
-    # ─── Per-intent handlers ─────────────────────────────────────────
-
-    def _confirm_destructive(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        response = input(f"⚠ {request.question} (type 'yes' to confirm): ")
-        return PromptResponse(value=response.strip().lower() == "yes", source="user")
-
-    def _confirm_neutral(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        default_hint = "[Y/n]" if request.default is True else "[y/N]"
-        val = input(f"{request.question} {default_hint}: ").strip().lower()
-        if val == "":
-            result = request.default if request.default is not None else True
-        elif val in ("y", "yes"):
-            result = True
-        else:
-            result = False
-        return PromptResponse(value=result, source="user")
-
-    def _select(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        print(request.question)
-        choices = request.choices or []
-        for i, choice in enumerate(choices, 1):
-            label = choice.label or choice.value
-            disabled = " [disabled]" if choice.disabled else ""
-            desc = f" — {choice.description}" if choice.description else ""
-            print(f"  {i}. {label}{desc}{disabled}")
-        response = input("Select (number): ")
-        try:
-            idx = int(response.strip()) - 1
-            if 0 <= idx < len(choices):
-                selected = choices[idx]
-                if selected.disabled:
-                    print("  That option is disabled.")
-                    return PromptResponse(value=request.default, source="user")
-                return PromptResponse(value=selected.value, source="user")
-        except (ValueError, IndexError):
-            pass
-        if request.default is not None:
-            return PromptResponse(value=request.default, source="default")
-        return PromptResponse(value=None, source="cancelled")
-
-    def _multi_select(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        print(request.question)
-        choices = request.choices or []
-        for i, choice in enumerate(choices, 1):
-            label = choice.label or choice.value
-            disabled = " [disabled]" if choice.disabled else ""
-            desc = f" — {choice.description}" if choice.description else ""
-            print(f"  {i}. {label}{desc}{disabled}")
-        response = input("Select (comma-separated numbers): ")
-        selected: list[str] = []
-        for part in response.split(","):
-            part = part.strip()
-            try:
-                idx = int(part) - 1
-                if 0 <= idx < len(choices) and not choices[idx].disabled:
-                    selected.append(choices[idx].value)
-            except (ValueError, IndexError):
-                continue
-        return PromptResponse(value=selected, source="user")
-
-    def _secret_input(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        value = getpass.getpass(f"{request.question}: ")
-        return PromptResponse(value=value, source="user")
-
-    def _acknowledge(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        input(f"{request.question} [Press Enter to continue]: ")
-        return PromptResponse(value=True, source="user")
-
-    def _text_input(self, request: PromptRequest) -> PromptResponse:
-        if request.context_message:
-            print(f"  {request.context_message}")
-        default_hint = f" [{request.default}]" if request.default is not None else ""
-        value = input(f"{request.question}{default_hint}: ")
-        if not value and request.default is not None:
-            return PromptResponse(value=request.default, source="default")
-        return PromptResponse(value=value, source="user")
-
-
-_STDIN_COLLECTOR: StdinCollector | None = None
+        return PlainPrompter().ask(request)
 
 
 def get_stdin_collector() -> StdinCollector | None:
-    """Return a process-wide cached :class:`StdinCollector`, or ``None``.
+    """Return a new :class:`StdinCollector` at an interactive terminal, else None.
 
-    Returns the singleton only when :meth:`StdinCollector.is_available`
-    reports an interactive terminal; otherwise returns ``None`` so callers
-    preserve their non-TTY behavior. The instance is cached at module scope
-    (not on any per-invocation object) so repeated prompts reuse it.
+    ``None`` when :meth:`StdinCollector.is_available` reports no terminal, so
+    callers keep their non-TTY behaviour (the default, or
+    ``InputNotAvailable``). A fresh instance per call: the collector is
+    stateless, and a cached one would be module-level state (spec B7).
     """
     if not StdinCollector.is_available():
         return None
-    global _STDIN_COLLECTOR
-    if _STDIN_COLLECTOR is None:
-        _STDIN_COLLECTOR = StdinCollector()
-    return _STDIN_COLLECTOR
+    return StdinCollector()
