@@ -7,14 +7,14 @@ register across seven, and ``functualize-secrets-aws`` is the plain case — it 
 only under ``functualize.remote_providers``, which ``_config`` reads and the
 loader never sees, so a listing built from ``loaded_plugins`` would omit it.
 
-Until `plugin-taxonomy`/T5 this paragraph named ``functualize-inline`` and a
-group **nothing** consulted. That was a defect rather than an illustration:
-installing the plugin did nothing at all. It now registers under
-``functualize.plugins``.
+Until `plugin-taxonomy`/T5 this paragraph named the terminal-prompt plugin
+(whose prompts are now built into ``functualize[cli]``) and a group **nothing**
+consulted. That was a defect rather than an illustration: installing the plugin
+did nothing at all.
 
 **Two names per entry, because they differ and both are needed.** The
-registered name is what the framework calls it (``inline``); the distribution is
-what a package manager calls it (``functualize-inline``). ``uninstall`` needs
+registered name is what the framework calls it (``flow-viz``); the distribution
+is what a package manager calls it (``functualize-flow-viz``). ``uninstall`` needs
 the second, and a user reading a report needs the first.
 
 **Groups are discovered, never listed.** A hard-coded set of group names goes

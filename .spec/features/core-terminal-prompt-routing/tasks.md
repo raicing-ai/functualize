@@ -205,7 +205,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 6 — retirement, references first
 
-- [ ] **5.2 Retire from source, catalog and scaffold** — remove the catalog row, the scaffold
+- [x] **5.2 Retire from source, catalog and scaffold** — remove the catalog row, the scaffold
   dependency/entry point/README mention, correct `entry_point_groups.py` prose and the
   `plugin_cmd.py` docstring (history line may stay without naming an installable package).
   [F] hit set of `git grep -n "functualize-inline\|functualize_inline" -- src tests/cli tests/scaffold tests/_cli/test_plugin_cmd.py`:
@@ -215,6 +215,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `tests/scaffold/test_registry.py` (1), `tests/scaffold/test_full_interactivity_template.py` (4: keep the
   two absence assertions, flip the two presence ones), plus `tests/cli/test_plugin_catalog.py` (0 hits; must still pass).
   Acceptance: those tests green; the grep returns only kept rows.
+  **Evidence:** Hit set re-run: 18 hits at execution, as planned plus the loader guard rows from 1.3 (kept). After: the grep returns only the kept rows — `_plugins/loader.py` (guard, 4 lines) and the two absence assertions in `test_full_interactivity_template.py` (:268, :278). Drift, disclosed: (1) `tests/scaffold/test_full_interactivity_template.py::test_entry_points_has_inline` asserted the bare entry-point name `inline`, which the hit-set pattern cannot match — flipped to an absence assertion (three presence assertions flipped, not two); (2) `tests/cli/test_plugin_catalog.py` requires recommended == `[all]`, so the `[all]` line in `pyproject.toml` and its `uv.lock` entry (2 lines) moved here from 5.1. Call path: `func builtin plugins` / `plugin_cmd` → `_cli/data/plugin_catalog.toml`; `func scaffold full-interactivity` → `scaffold/registry.py` + templates. Sabotage: the catalog row re-added → `test_recommended_set_matches_the_all_extra` red; restored. Gates: `tests/cli/test_plugin_catalog.py`, `tests/_cli/test_plugin_cmd.py`, `tests/scaffold` 348 passed; mapper exit 3 (`pyproject.toml`/`uv.lock`), so the wave tier ran instead: `tests/cli tests/_cli tests/scaffold` 3539 passed, 4 failed — exactly the four `test_invalid_call_rendering.py` cases disclosed under 1.3 as transitional until 5.1; `uv lock --check` green.
 
 - [ ] **5.3 Retire from the remaining tests** — re-point at an installed workspace plugin or
   delete the assertion. [F] `tests/conftest.py` (1), `tests/_cli/test_builtin_command_pilot.py` (1),

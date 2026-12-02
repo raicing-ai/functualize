@@ -177,8 +177,9 @@ class TestFullInteractivityPluginDependencies:
         deps = data["project"]["dependencies"]
         assert any("functualize" in d for d in deps)
 
-    def test_has_inline_plugin_dependency(self, full_project):
-        """pyproject.toml lists functualize-inline as a dependency."""
+    def test_has_no_retired_prompt_plugin(self, full_project):
+        """Prompts come from functualize[cli]: no dependency or entry point
+        names the retired prompt plugin."""
         try:
             import tomllib
         except ImportError:
@@ -187,7 +188,10 @@ class TestFullInteractivityPluginDependencies:
         content = (full_project / "pyproject.toml").read_text()
         data = tomllib.loads(content)
         deps = data["project"]["dependencies"]
-        assert any("functualize-inline" in d for d in deps)
+        assert not any("inline" in d for d in deps)
+        assert "functualize[cli]" in "".join(deps)
+        entry_points = data["project"]["entry-points"]["functualize.plugins"]
+        assert "inline" not in entry_points
 
     def test_has_flow_viz_plugin_dependency(self, full_project):
         """pyproject.toml lists functualize-flow-viz as a dependency."""
@@ -225,8 +229,8 @@ class TestFullInteractivityPluginDependencies:
         entry_points = data.get("project", {}).get("entry-points", {})
         assert "functualize.plugins" in entry_points
 
-    def test_entry_points_has_inline(self, full_project):
-        """Entry points configure the inline plugin."""
+    def test_entry_points_have_no_retired_prompt_plugin(self, full_project):
+        """No entry point registers the retired prompt plugin."""
         try:
             import tomllib
         except ImportError:
@@ -235,7 +239,7 @@ class TestFullInteractivityPluginDependencies:
         content = (full_project / "pyproject.toml").read_text()
         data = tomllib.loads(content)
         plugins = data["project"]["entry-points"]["functualize.plugins"]
-        assert "inline" in plugins
+        assert "inline" not in plugins
 
     def test_entry_points_has_execution_state(self, full_project):
         """Entry points configure the execution-state plugin."""
