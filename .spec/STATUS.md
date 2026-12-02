@@ -5041,11 +5041,13 @@ before this clearing (PR #147).
 
 The installed flow visualization entry point registers its ambient construct at
 `APP_READY`, after the app's resolution chain is built. Its plugin-local
-`FlowVizConfig` reads `[flow-viz] enabled: bool` from `config.base.toml` or the
-environment. The default is `true`; the unprefixed environment spelling is
-`FLOW_VIZ_ENABLED`. A resolution error logs a warning and keeps the default-on
-behavior. Registration uses the public hook, configuration, and extensions
-facades; no framework settings declaration is added.
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from the project
+`config.base.toml`, a `config.<env>.toml` environment overlay, or the
+unprefixed `FLOW_VIZ_ENABLED` variable in the process environment. The default
+is `true`; the unprefixed environment spelling is `FLOW_VIZ_ENABLED`. A
+resolution error logs a warning and keeps the default-on behavior. Registration
+uses the public hook, configuration, and extensions facades; no new public API
+and no framework setting is added.
 
 The real-boot plugin tests isolate the project and user roots, discover the
 installed entry point, disable the other installed plugins, and inspect
