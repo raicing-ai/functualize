@@ -299,15 +299,27 @@ def test_documented_provider_environment_reaches_the_ai_sdk_only(
             re.M,
         )
     )
-    assert exports == {"AI_PROVIDER": "pydantic"}
-    observed = _boot(tmp_path, env={"AI_PROVIDER": exports["AI_PROVIDER"]})
-    # The documented spelling feeds the plugin's AIConfig through the
-    # application configuration chain and resolves there — while boot-time
-    # selection, which reads the framework settings file only, is untouched.
-    assert observed["config"]["provider"] == "pydantic"
+    assert len(exports) == 1, exports
+    spelling, value = next(iter(exports.items()))
+    # A decoy in the application configuration file makes the documented
+    # spelling carry the weight: only an environment rung that the application
+    # configuration chain actually reads can outrank it. Boot-time selection,
+    # which reads the framework settings file only, stays untouched either way.
+    decoy = {"config.base.toml": '[ai]\nprovider = "nosuch"\n'}
+    with_env = tmp_path / "with-env"
+    with_env.mkdir()
+    observed = _boot(with_env, files=decoy, env={spelling: value})
+    assert observed["config"]["provider"] == value
     assert observed["resolve"] == "ok"
     assert observed["ai_configured"] is None
     assert observed["ai_active"] == "pydantic"
+    # Control: identical files without the documented export — the decoy wins
+    # and the resolver errors, so the assertions above came from the variable.
+    without_env = tmp_path / "without-env"
+    without_env.mkdir()
+    control = _boot(without_env, files=decoy)
+    assert control["config"]["provider"] == "nosuch"
+    assert control["resolve"].startswith("AINotAvailableError")
 
 
 def test_documented_provider_environment_names_an_uninstalled_provider_errors(
