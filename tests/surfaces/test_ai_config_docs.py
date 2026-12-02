@@ -79,8 +79,14 @@ def _boot(
         settings += files[".functualize.toml"]
     (project / ".functualize.toml").write_text(settings, encoding="utf-8")
     if files and "pyproject.toml" in files:
+        # The probe's pyproject.toml stands in for a real project file, so it
+        # carries the same root boundary marker the synthesized
+        # .functualize.toml gets — without it the probe would inherit settings
+        # from outside the fixture. The documented lines are preserved verbatim
+        # below the marker.
+        first, _, rest = files["pyproject.toml"].partition("\n")
         (project / "pyproject.toml").write_text(
-            files["pyproject.toml"], encoding="utf-8"
+            f"{first}\n[tool.functualize]\nroot = true\n{rest}", encoding="utf-8"
         )
     if files and "config.base.toml" in files:
         (project / "config.base.toml").write_text(
@@ -197,6 +203,41 @@ def test_documented_pyproject_shadows_dot_functualize_in_same_directory(
         "pydantic",
         "pydantic",
     )
+
+
+def test_documented_pyproject_absent_provider_leaves_dot_functualize_unread(
+    tmp_path: Path,
+) -> None:
+    filename, pyproject, snippet = _toml(GUIDE, "pyproject")
+    assert pyproject["tool"]["functualize"]["ai"]["provider"] == "pydantic"
+    # Drop the documented [tool.functualize.ai] table: [tool.functualize] stays
+    # present but declares no provider.
+    trimmed = snippet.split("[tool.functualize.ai]")[0]
+    observed = _boot(
+        tmp_path,
+        files={
+            filename: trimmed,
+            ".functualize.toml": '[ai]\nprovider = "nosuch"\n',
+        },
+    )
+    # The absent key is not filled from the shadowed file: the decoy provider
+    # is unread, not merely outranked.
+    assert observed["ai_configured"] is None
+    assert observed["ai_active"] == "pydantic"
+
+
+def test_documented_pyproject_root_boundary_excludes_ancestor_settings(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".functualize.toml").write_text(
+        '[tasks]\nprovider = "nosuch"\n', encoding="utf-8"
+    )
+    filename, _, snippet = _toml(GUIDE, "pyproject")
+    observed = _boot(tmp_path, files={filename: snippet})
+    # The documented pyproject declares the root boundary: ancestor settings
+    # stop at the project instead of leaking into it.
+    assert observed["tasks_configured"] is None
+    assert observed["tasks_active"] == "local"
 
 
 @pytest.mark.parametrize(
