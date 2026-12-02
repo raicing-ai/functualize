@@ -195,14 +195,18 @@ second, `.functualize/.functualize.toml` third, one per directory) from the
 working directory upward, stopping at the first layer that declares
 `root = true` — that layer included. No environment variable selects the boot
 provider, and it does not read the application configuration file. When no
-root stops the walk, the trailing layer is the user data file —
-`$XDG_DATA_HOME/functualize/.functualize.toml`, by default
-`~/.local/share/functualize/.functualize.toml` — and a project file outranks
-it:
+root stops the walk, the trailing layer is the user data directory, searched
+for the same three declarations as every project directory — `pyproject.toml`
+first, `.functualize.toml` second, `.functualize/.functualize.toml` third. The
+directory is `$XDG_DATA_HOME/functualize` when `XDG_DATA_HOME` is set,
+`%LOCALAPPDATA%\functualize` on Windows (falling back to
+`~/AppData/Local/functualize`), and `~/.local/share/functualize` as the Unix
+default. A project file outranks it. One of the three candidates, at the path
+the variable spells:
 
 <!-- ai-config:user-data -->
 ```toml
-# ~/.local/share/functualize/.functualize.toml
+# $XDG_DATA_HOME/functualize/.functualize.toml
 [ai]
 provider = "pydantic"
 ```
