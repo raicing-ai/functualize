@@ -234,8 +234,8 @@ def test_documented_pyproject_root_boundary_excludes_ancestor_settings(
     )
     filename, _, snippet = _toml(GUIDE, "pyproject")
     observed = _boot(tmp_path, files={filename: snippet})
-    # The documented pyproject declares the root boundary: ancestor settings
-    # stop at the project instead of leaking into it.
+    # The probe's pyproject table carries the boundary marker _boot injects,
+    # so ancestor settings stop at the project instead of leaking into it.
     assert observed["tasks_configured"] is None
     assert observed["tasks_active"] == "local"
 
