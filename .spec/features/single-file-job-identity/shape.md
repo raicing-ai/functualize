@@ -1,11 +1,11 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring (revision 2) |
+| Status | Exploring (revision 3) |
 | Authority | Proposed |
 | Owner | m.hakim.adiprasetya |
 | Product | Functualize |
-| Last reviewed | Rev 1 (`6cba57a5`) sent back 2026-12-02: add the job-identity parity matrix (G8), and close normalization, script-door spelling and in-process identity |
+| Last reviewed | Rev 1 (`6cba57a5`) sent back 2026-12-02: add the job-identity parity matrix (G8), and close normalization, script-door spelling and in-process identity. Rev 2 (`5b648b38`) sent back 2026-12-03: D1 accepted; the `invoke(fn)` lazy fallback keeps the module-name lookup for lazy entries with no filesystem source |
 | Carried by | MCH-332 |
 | Depends on | None |
 | Related | MCH-343 (class job via the script door, filed from G8); MCH-330 / PR #154 (Bitwarden Tier 1, blocking finding 1); MCH-333 (separate, §8); MCH-189 (`name_`); MCH-194 (one job namespace); `CHANGELOG.md:17` (the claim this restores); SD/3080295 v3 |
@@ -271,7 +271,26 @@ identity(fn):
 - **Step 1 matches by site, not by name.** It finds the registered `ops.rotate-keys` for `rotate_keys`. It finds the project job reached through a symlink or a `..` path, and the same file imported under two module names (module name is not part of `site`). It holds whether the descriptor is lazy or materialized.
 - **Step 2 is the bare canonical name** for a file no project discovers: `ship-by-string`, `make-thing`, `infra.provision-db`, `name` for `name_`.
 - **Step 3 is the only path to a file-qualified name.** It is used for a different file, including a byte-identical copy. It replaces today's raw `<stem>.<function_name>`, so `copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. The env prefix is unchanged (`COPY_OF_DEPLOY_SHIP_BY_STRING_`), and so is `deploy.deploy` / `DEPLOY_DEPLOY_`.
-- **One rule, three call sites.** The same `identity(fn)` decides (a) the script-door target (`main.py:1883-1886`); (b) each peer the script door registers (`main.py:1654-1694`), so a colliding file's own peers exist under their qualified names; and (c) the lazy-entry fallback of `invoke(fn)` (`invoke.py:733-748`), which matches on `site` instead of `__module__`. Without (b) and (c), UC-4's `invoke(deploy)` keeps running another file's code on a warm cache. That is decision D1 in §12; this shape recommends it.
+- **One rule, three call sites.** The same `identity(fn)` decides (a) the script-door target (`main.py:1883-1886`); (b) each peer the script door registers (`main.py:1654-1694`), so a colliding file's own peers exist under their qualified names; and (c) the lazy-entry fallback of `invoke(fn)` (`invoke.py:733-753`). Without (b) and (c), UC-4's `invoke(deploy)` keeps running another file's code on a warm cache. D1 accepted these in scope (2026-12-03).
+
+### The `invoke(fn)` lazy fallback (binding)
+
+The identity and `__wrapped__` checks that come before the fallback (`invoke.py:719-731`) are unchanged. The fallback then runs two passes over **lazy entries only**:
+
+```text
+1. site pass      lazy entries WITH a filesystem source, whose site == site(fn)
+                    exactly one  → that job
+                    more than one → AmbiguousJobError (the existing refusal, invoke.py:749-752)
+2. legacy pass    only if pass 1 found none:
+                  lazy entries WITHOUT a filesystem source, whose __module__ + __qualname__ == fn's
+                    exactly one  → that job
+                    more than one → AmbiguousJobError
+3. neither        → JobNotFoundError (unchanged)
+```
+
+- **"Has a filesystem source"** means the entry's descriptor has a non-empty `source_file` that is not one of discovery's provenance markers. The marker set already exists: `_PROVENANCE_MARKERS = {"<entry_point>", "<dynamic>"}` at `_discovery/collisions.py:203`. The rule reuses that one set and does not start a second list. Entry-point jobs carry `source_file="<entry_point>"` (`_discovery/providers.py:924-926`, and also `:973`, `:1020-1022`).
+- **A lazy entry with a real source path never takes the legacy pass.** If `scripts/deploy.py`'s `deploy` misses the project's `jobs/deploy.py` entry on site, it may not then match it on `__module__ == "deploy"`. That one-way rule is what closes UC-4.
+- **Pass 2 keeps today's entry-point lookup.** An installed plugin job registered from an entry point stays lazy, and has no file to compare. A caller that imports the plugin's function and calls `invoke(that_function)` still finds it through `__module__` + `__qualname__`, as it does today.
 - **The script door resolves the typed name through `resolve_name`**, over the file's own jobs (their canonical names), before importing the function. `ship-by-string` and `shipByString` find `ship_by_string`. An unknown name keeps today's `Function '<x>' not found` message.
 
 ## 6. Diagrams (shape)
@@ -287,7 +306,8 @@ _cli/main.py _handle_single_file                    _cli/main.py _handle_single_
   run_name = raw                                       ├─ peer registration
   peers: skip if name taken                            └─ (shared with) _engine invoke(fn) fallback
 _engine/capabilities/invoke.py                      _engine/capabilities/invoke.py
-  lazy fallback: __module__ + __qualname__            lazy fallback: site(fn) == entry site
+  lazy fallback: __module__ + __qualname__            lazy fallback: site pass; then module pass for
+                                                      entries with no filesystem source only
 
   every per-job key reads the run's name:  registry · rc.name · run record · config section
                                            env prefix · vault entry · fingerprint/history · events
@@ -316,7 +336,8 @@ State: not applicable. Identity is decided once per resolution and holds no stat
 | `identity(fn)` steps 1–3 and `site(fn)` as written in §5 | Binding |
 | `site` reads descriptor fields only; correct for lazy and materialized descriptors | Binding |
 | Module name is not part of `site`; resolved path is | Binding |
-| Same rule for the target, the script door's peers, and the `invoke(fn)` lazy fallback | Binding if D1 is accepted |
+| Same rule for the target, the script door's peers, and the `invoke(fn)` lazy fallback | Binding (D1 accepted) |
+| `invoke(fn)` lazy fallback: site pass first; module + qualname pass only for lazy entries with no filesystem source (`_PROVENANCE_MARKERS`); the existing `AmbiguousJobError` in both passes; no module-name fallback after a site miss | Binding |
 | Canonical name = discovery's name for the function in its own file (declared group + `normalize_name`) | Binding |
 | Collision name = `normalize_name(<file stem>.<canonical>)`; collision env prefix stays file-qualified (`DEPLOY_DEPLOY_`) | Binding (prefix unchanged from rev 1 Q3) |
 | The script door accepts every spelling `resolve_name` accepts for the file's own jobs | Binding |
@@ -339,7 +360,7 @@ State: not applicable. Identity is decided once per resolution and holds no stat
 | --- | --- | --- |
 | Identity decision (`identity`, `site`) | core, a layer `_cli` and `_engine` may both import | decided from sites and canonical names, never from object identity |
 | Script-door name resolution | core CLI (`_cli`) | the one `resolve_name` policy |
-| `invoke(fn)` lazy fallback | core engine (`_engine/capabilities`) | matches on `site` |
+| `invoke(fn)` lazy fallback | core engine (`_engine/capabilities`) | site first; module + qualname only for entries with no filesystem source |
 | Vault keying | core vault | keyed by the run's name; unchanged |
 | Bitwarden journey test | plugin (PR #154) | only the xfail marker moves |
 
@@ -381,7 +402,7 @@ $ DEPLOY_TOKEN=prod func scripts/deploy.py deploy   →  exit 0, the scratch scr
 
 - **H1** Every discovery path that registers a job fills `source_file` (absolute) and `python_name`, and `owner_class` for a class job. Verified for the directory scan, cold and warm (rev 1 §3). The matrix's plugin-`JobProvider` and child-mount cells are what verify the rest. A descriptor with no `source_file` never matches a site, so it behaves as today (it collides).
 - **H2** "The name discovery derives for `fn` from its own file" is computable without scanning a project. Declared groups (`JOB_GROUP`, `@job(group=)`, a class job's group) live in the file. If discovery also derives a group from the directory under a jobs root, only a project can supply it, and step 1 already covers files the project discovers.
-- **H3** Moving the `invoke(fn)` fallback from `__module__` to `site` does not break a currently-green lookup. The fallback only applies to lazy entries, and every lazy entry has a `source_file`.
+- **H3** (revised in rev 3) Rev 2 assumed every lazy entry has a real `source_file`. That is false: entry-point jobs carry `source_file="<entry_point>"` (`_discovery/providers.py:924-926`), and today they resolve only through the module-name lookup (`invoke.py:733-753`). A site-only rule would make `invoke(fn)` against such an entry raise `JobNotFoundError`. The two-pass rule in §5 keeps that lookup for entries with no filesystem source, and only for them. G9 guards it. What remains to verify: every lazy entry whose descriptor names a real file has a `source_file` that resolves to that file. The matrix's plugin `JobProvider` and child-mount cells check this.
 - **R1** Values stored under an old name (`deploy.deploy`, `ship_by_string`) become unread. Pre-release; re-sync (binding, no alias).
 - **R2** Outside a project, a multi-word or grouped job's env prefix changes (`provision_db` → `infra.provision-db`, so `PROVISION_DB_` → `INFRA_PROVISION_DB_`). That is the fix, but it is user-visible; the changelog entry says so.
 - **R3** `<stem>` qualification can coincide across directories (§8).
@@ -406,6 +427,7 @@ $ DEPLOY_TOKEN=prod func scripts/deploy.py deploy   →  exit 0, the scratch scr
 | G6 | sabotage: compare function to function (model B) → G1's warm run and G8's warm in-project rows go red |
 | G7 | `func jobs/deploy.py` listing output unchanged |
 | **G8** | **the job-identity parity matrix, below** |
+| **G9** | regression, entry-point `invoke(fn)`. A job is registered from an entry point and is still lazy: `function` is a `LazyJobFunction`, and `source_file == "<entry_point>"`. A caller imports the real function from that module and calls `rc.invoke(fn)`. Pass: it resolves to the entry-point job's name, **without materializing the entry first**. A second entry-point entry with the same module + qualname raises the existing `AmbiguousJobError`. Red under S7. Measured green at `6699d442` through `WiredInvoke._resolve_job_name` (`invoke.py:706`), driven directly with a registry holding one, then two, `LazyJobFunction` entries for `source_file="<entry_point>"`: one entry resolved to `ep-job` with `_real_fn` still `None`; two entries raised `AmbiguousJobError … Candidates: ['ep-job', 'ep-job-2']`. It must stay green. |
 
 ### G8 — the job-identity parity matrix (binding)
 
@@ -426,7 +448,7 @@ $ DEPLOY_TOKEN=prod func scripts/deploy.py deploy   →  exit 0, the scratch scr
 - the project's own `main.py` door (`cli_run`);
 - `app.execute(RunRequest(job=…))`;
 - `rc.invoke("name")`, including a bare last segment and a dotted name;
-- `rc.invoke(fn)`, covering identity, `__wrapped__` and the lazy fallback;
+- `rc.invoke(fn)`, covering identity, `__wrapped__` and both passes of the lazy fallback (a real-file lazy entry, and a still-lazy entry-point entry);
 - `invoke.parallel` and `func builtin parallel`;
 - `Deps("name")` and `Deps(fn)`;
 - a `@workflow` step;
@@ -463,8 +485,9 @@ Not every pairing exists (for example, MCP never takes a file path). Such a cell
 | S2 = G6, function-to-function | every warm in-project script-door row |
 | S3 `run_name = function_name` (no canonicalization) | every multi-word, trailing-underscore and grouped script-door row, inside and outside a project |
 | S4 remove `resolve_name` from the script door | the canonical-spelling and camel-spelling script-door rows |
-| S5 restore the `__module__` match in the `invoke(fn)` lazy fallback (if D1 is accepted) | the warm `scripts/deploy.py ship_by_ref` row |
-| S6 restore skip-if-taken peer registration (if D1 is accepted) | the cold `scripts/deploy.py ship_by_ref` and `scripts/copy_of_deploy.py ship_by_ref` rows |
+| S5 let real-file lazy entries fall through to the `__module__` + `__qualname__` pass after a site miss | the warm `scripts/deploy.py ship_by_ref` row |
+| S6 restore skip-if-taken peer registration | the cold `scripts/deploy.py ship_by_ref` and `scripts/copy_of_deploy.py ship_by_ref` rows |
+| S7 make the fallback site-only (drop the module + qualname pass) | G9 |
 
 ### Per-cell scope — what MCH-332 fixes, and what is recorded instead
 
@@ -481,7 +504,8 @@ Not every pairing exists (for example, MCP never takes a file path). Such a cell
 | script door through a symlink or `..` | `deploy.ship_by_string` | **fixed here** (gap 1, by `site` on the resolved path) |
 | direct-door identity = invoked identity in one process (`deploy` vs `invoke("deploy")` / `invoke(deploy)`) | `deploy.deploy` vs `deploy` | **fixed here** (gap 3) |
 | collision: different file / byte-identical copy | `deploy.deploy` ✓, `copy_of_deploy.ship_by_string` (raw) | **fixed here**: kept qualified, now canonical (`copy-of-deploy.ship-by-string`) |
-| collision file's own `invoke(fn)` — wrong code on warm, `JobNotFoundError` on cold | ✗ | **fixed here if D1 is accepted**; otherwise xfail on a new issue |
+| collision file's own `invoke(fn)` — wrong code on warm, `JobNotFoundError` on cold | ✗ | **fixed here** (D1 accepted) |
+| `invoke(fn)` against a still-lazy entry-point job | ✓ (module-name lookup, `invoke.py:733-753`) | **regression row** (G9); must stay green |
 | PEP 723 entry point, no re-exec | `ship_it` | **fixed here** (gap 1) |
 | PEP 723 entry point, `maybe_delegate_to_uv` re-exec | not measured | **fixed here** if it is the same script-door code path in the child process; otherwise xfail on a new issue. Wave 0 decides (below) |
 | project door: `func <job>`, spellings, alias, group navigation | ✓ | regression row (already green) |
@@ -492,20 +516,17 @@ Not every pairing exists (for example, MCP never takes a file path). Such a cell
 | plugin `JobProvider` job; child-mount job | not measured | Wave 0 measures them; Q5 (no `source_file` → no site match) holds |
 | observables beyond `rc.name`, panel and env (vault-sync key, fingerprint/history, events, `builtin info`, completion) | not measured | Wave 0 measures them |
 
-**Wave 0 rule (binding for the plan).** The first wave builds G8 and runs it against the unfixed base before any fix lands. It records every red cell. A red cell this table assigns to "fixed here" is expected. A red cell outside gaps 0–3 (and outside D1, if accepted) gets a filed issue and a strict xfail naming it, inside Wave 0. Its issue key is added to this table in the spec. No cell may be left without a status, and the fix is not widened silently. The 0.5.0 bar: the matrix exists, and every cell is green, a refusal, an unreachable-with-reason, or a strict xfail on a filed issue.
+**Wave 0 rule (binding for the plan).** The first wave builds G8 and runs it against the unfixed base before any fix lands. It records every red cell. A red cell this table assigns to "fixed here" is expected. A red cell outside gaps 0–3 and D1 gets a filed issue and a strict xfail naming it, inside Wave 0. Its issue key is added to this table in the spec. No cell may be left without a status, and the fix is not widened silently. The 0.5.0 bar: the matrix exists, and every cell is green, a refusal, an unreachable-with-reason, or a strict xfail on a filed issue.
 
 ## 12. Open questions
 
-**D1 — do `invoke(fn)` and the script door's peers adopt the same rule in MCH-332?** (needs a member decision)
+**D1 (closed, accepted 2026-12-03)** — `invoke(fn)` and the script door's peers adopt the same rule in MCH-332. The warm-cache case runs a different file's job, so this is a correctness fix, not a naming one. The member's condition on accepting it is the two-pass fallback in §5: site first, and the module-name lookup kept only for lazy entries with no filesystem source.
 
 ```console
-# without D1 (only the target is fixed)        # with D1 (recommended)
-$ func scripts/deploy.py ship_by_ref            $ func scripts/deploy.py ship_by_ref
-RAN-SCRIPT deploy.ship-by-ref                   RAN-SCRIPT deploy.ship-by-ref
-RAN deploy        ← project's code (warm)       RAN-SCRIPT deploy.deploy
+$ func scripts/deploy.py ship_by_ref     # cold and warm, after
+RAN-SCRIPT deploy.ship-by-ref
+RAN-SCRIPT deploy.deploy
 ```
-
-Recommendation: include it. It is the same rule (one `identity` function), at two more call sites: `main.py:1654-1694` and `invoke.py:733-748`. Leaving it out ships 0.5.0 with a known path where a script runs another file's job. Cost: one more module touched (`_engine/capabilities/invoke.py`), and two more sabotage rows (S5, S6).
 
 **Q4 (closed, binding)** — no alias or migration for old names.
 
@@ -513,4 +534,4 @@ Recommendation: include it. It is the same rule (one `identity` function), at tw
 
 ## 13. Outcome
 
-Rev 1 `6cba57a5` sent back 2026-12-02. Rev 2 awaiting review.
+Rev 1 `6cba57a5` sent back 2026-12-02. Rev 2 `5b648b38` sent back 2026-12-03 (D1 accepted, with the entry-point condition). Rev 3 awaiting review.
