@@ -242,7 +242,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 8 — PTY acceptance
 
-- [ ] **6.1 Direct CLI PTY suite** (AC-1, AC-3, AC-4, AC-10, AC-13 scaffold, K-T2/K-T3/K-T5) —
+- [x] **6.1 Direct CLI PTY suite** (AC-1, AC-3, AC-4, AC-10, AC-13 scaffold, K-T2/K-T3/K-T5) —
   pexpect: the shape §1 job answered by keys on cold and warm paths; piped stdin, piped stdout,
   `CI=1` without PTY, MCP-style `app.execute` → no block, no Textual app, no `input`;
   `NO_COLOR`, `TERM=dumb`, Ctrl-C and EOF mid-prompt; 40 columns; `--emit-format json` with
@@ -251,6 +251,21 @@ re-run at execution time. Drift is reported, not absorbed.
   `full-interactivity` project's prompt renders.
   [F] `tests/e2e/test_prompt_routing_pty.py` (new), fixture jobs under `tests/e2e/fixtures/prompt_routing_cli/` (new).
   Acceptance: green except the cells spec AC-7 marks blocked on MCH-309, which are reported red with that reason.
+  **Evidence:** `func <file> run` → cold/warm dispatch → `terminal_host` →
+  `inline_prompt_session` → `InlinePromptCollector.collect`; the no-owner path
+  reaches `prompt_answers.no_owner`. Real PTY suite: 16 passed (`--run-slow`),
+  covering destructive confirm and selection by keys, cold/warm, `TERM=dumb`,
+  `NO_COLOR`, CI on a PTY, 40 columns, Ctrl-C, EOF on the plain terminal path,
+  three pipe/CI combinations with stdin left open, no `input`/Textual app in
+  headless children, embedder `app.execute`, defaults, JSON stdout with and
+  without an eligible flow-viz construct, and a generated interactive job.
+  Sabotage after commit: disconnecting `terminal_host`'s `_owns_terminal`
+  branch made both cold and warm PTY cases red; restored.
+  Gates: default `tests-for-diff` exits 3 because earlier waves changed
+  `pyproject.toml`; `--base HEAD` selected this new PTY file and the required
+  step command exited 0 (16 skipped by the fast profile). `ruff check` pass;
+  `ruff format --check` 1847 files formatted; `mypy src/` with cli/keychain
+  extras 429 files clean; `lint-imports` 7 kept, 0 broken.
 
 - [ ] **6.2 Inline TUI PTY suite** (AC-2 PTY half, AC-5, AC-6, AC-7) — bare `func`: PANEL prompt
   by keys; STDOUT-hinted job → H1 widget after handoff; `tty: TTY` → modal while the TUI draws
