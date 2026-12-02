@@ -40,7 +40,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `--emit-format` stderr rule are approved as written (Q3 → a).
   Acceptance: `uv run pytest tests/test_contributor_docs.py -q` green.
 
-- [ ] **1.3 Retired-plugin loader guard** (spec B10 step 4, C3, AC-17) — in
+- [x] **1.3 Retired-plugin loader guard** (spec B10 step 4, C3, AC-17) — in
   `_plugins/loader.py` `PluginLoader.load_all`, before `ep.load()`, skip an entry point whose
   distribution (`ep.dist.name`, normalised) is in an immutable retired-distribution mapping
   `{"functualize-inline": <C3 message>}`; log the C3 line once per loader instance. The mapping is
@@ -51,6 +51,7 @@ re-run at execution time. Drift is reported, not absorbed.
   a piped `func <job>` with that fake installed (via `entry_points` monkeypatched at the loader's
   import site, not by patching the guard) does not block (AC-17).
   Sabotage: delete the skip → the first test red.
+  **Evidence:** Call path: `FunctualizeApp.__init__ → _app/boot (plugins step) → PluginLoader.load_all → _retired_message(ep)` skip, before `ep.load()`. Sabotage: the skip disabled (`if False:`) → all 6 guard tests red, including `test_piped_func_job_with_stale_plugin_installed_does_not_block[func]` and `[app]` (the run blocked on the open, unwritten stdin pipe past the 20 s budget); restored with `git checkout --`. Gates: 7 guard tests green; step tier 264 passed / 72 skipped; ruff, format, mypy, lint-imports (7 kept) green; no new import edge.
 
 ### Wave 1
 
