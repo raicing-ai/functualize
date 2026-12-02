@@ -186,10 +186,22 @@ budget_usd = 5.00
 timeout_seconds = 120
 ```
 
-The application configuration keys also accept these environment variables.
-Provider selection has **no environment variable**; in particular,
-`FUNCTUALIZE_AI_PROVIDER` does not select it. The `FUNCTUALIZE_AI_*` spellings
-do not configure the AI plugin.
+Provider selection is read twice, and the readers differ. Boot-time selection —
+which installed implementation loads — reads the framework settings file above
+and nothing else: no environment variable selects it, and it does not read the
+application configuration file. The AI plugin's own `AIConfig`, the object
+`resolve_ai_provider(app)` selects from, is read through the application
+configuration chain, so it accepts `AI_PROVIDER` like any other key:
+
+<!-- ai-config:provider-environment -->
+```bash
+export AI_PROVIDER=pydantic
+```
+
+`AI_PROVIDER` therefore does not change which provider boots; it changes what
+`resolve_ai_provider(app)` selects, and a provider name that is not installed
+raises `AINotAvailableError` there. The `FUNCTUALIZE_AI_*` spellings configure
+neither path.
 
 <!-- ai-config:environment -->
 ```bash

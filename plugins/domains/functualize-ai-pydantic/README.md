@@ -17,7 +17,10 @@ entry point. Select the provider in the framework settings file —
 `[tool.functualize.ai]` in `pyproject.toml` (first choice in a directory) or
 `[ai]` in `.functualize.toml` (second choice; where both declare settings in
 one directory, the `pyproject.toml` table wins). No environment
-variable selects it:
+variable selects it for boot-time loading. The `AIConfig` that
+`resolve_ai_provider(app)` selects from is read through the application
+configuration chain, so it accepts `AI_PROVIDER`; an uninstalled name raises
+`AINotAvailableError` there:
 
 <!-- ai-config:provider-pyproject -->
 ```toml

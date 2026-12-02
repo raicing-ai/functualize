@@ -15,9 +15,11 @@ provider selection in the framework settings file — `[tool.functualize]` in
 table winning where both declare settings in one directory — and model
 settings in `config.base.toml`. They name the four `AI_*` spellings read by
 the application configuration chain (`AI_MODEL`, `AI_MAX_TOKENS`,
-`AI_BUDGET_USD`, `AI_TIMEOUT_SECONDS`) and explain that provider selection
-has no environment spelling. A booted-project test checks the documented
-examples.
+`AI_BUDGET_USD`, `AI_TIMEOUT_SECONDS`) and state the two readers of provider
+selection: boot-time selection has no environment spelling, while the AI
+plugin's `AIConfig` accepts `AI_PROVIDER` through the same application
+configuration chain the other four spellings come from. A booted-project test
+checks the documented examples.
 
 ### Fixed — runtime store documentation names the file read at boot
 

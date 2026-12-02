@@ -140,9 +140,11 @@ choice in a directory, `.functualize.toml` the second — where both declare
 settings in one directory, the `pyproject.toml` table wins and
 `.functualize.toml` is not read. (See the declaration table in
 [Where project configuration is declared](configuration.md#where-project-configuration-is-declared),
-rows 1–3.) Neither key has an
-environment variable spelling. Provider selection does not read
-`config.base.toml` or `config.<env>.toml`; provider-specific behavior does.
+rows 1–3.) Boot-time selection reads no environment variable and does not
+read the application configuration file. `[tasks] provider` has no other
+reader; `[ai] provider` also feeds the AI plugin's own `AIConfig` through the
+application configuration chain, where `AI_PROVIDER` is accepted. The AI
+guide carries the detail.
 
 <!-- ai-config:providers-pyproject -->
 ```toml
