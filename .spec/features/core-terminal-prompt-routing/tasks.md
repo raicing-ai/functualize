@@ -187,7 +187,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 5
 
-- [ ] **4.4 TUI routing for optional TTY and the handoff door** — `job_execution.run_job`: extract
+- [x] **4.4 TUI routing for optional TTY and the handoff door** — `job_execution.run_job`: extract
   `_route_for(app, descriptor)` (`requires_tty` | `optional_tty` | STDOUT → handoff, else PANEL);
   `_cli/inline_tui._run_handoff`: `optional_tty` treated as STDOUT for logging; replace its
   `stdout_live_session` block with `terminal_host` (H5, R6).
@@ -201,6 +201,7 @@ re-run at execution time. Drift is reported, not absorbed.
   (spy on `execute_job_sync` fails the test, AC-6); a STDOUT-hinted job without `live` gets the
   inline collector after handoff (R6). Acceptance: tests green; `run_job` is shorter than at base
   (`awk` line count recorded).
+  **Evidence:** Hit set re-run: `git grep -ln "_run_handoff\\|request_handoff" -- tests` → 6 files, as at plan time; only `tests/_cli/test_orchestrator_handoff.py` changed (the other five pass unchanged: 145 passed across all six). Call paths: `run_job → _route_for → app.request_handoff` (optional TTY, required TTY, STDOUT); `launch loop → _run_handoff → terminal_host → inline_prompt_session | stdout_live_session`. Sabotage (AC-6): the `optional_tty` rung of `_route_for` removed → `test_run_job_hands_off_an_optional_tty_job_and_never_reaches_the_worker` red (the `execute_job_sync` spy fired); (H5/R6): `_run_handoff`'s `terminal_host` replaced by `nullcontext()` → `test_stdout_handoff_without_live_is_answered_by_the_inline_collector` red; both restored. `run_job`: 149 lines at base → 129 at head (`awk` from `def run_job(` to the next top-level `def`). Gates: step tier (324 files) 6023 passed / 585 skipped; ruff, format, mypy, lint-imports (7 kept) green.
 
 ### Wave 6 — retirement, references first
 
