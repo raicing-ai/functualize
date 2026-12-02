@@ -104,7 +104,7 @@ re-run at execution time. Drift is reported, not absorbed.
   always → the TTY test red. Acceptance: tests green; `git grep -n "_STDIN_COLLECTOR" -- src` empty.
   **Evidence:** Hit set re-run: `git grep -ln "StdinCollector\\|get_stdin_collector" -- src tests` → 5 files (plan time: 4; drift: `_primitives/plain_prompt.py` from 2.1, docstring only, unchanged here). Edited: `stdin_collector.py`, `tests/execution/test_surface_routing.py`; `surface_routing.py` docstring still accurate, untouched. Call path: `Prompt.ask → app.collector() → surface_routing.active_collector → get_stdin_collector() → StdinCollector.collect → PlainPrompter.ask`. Sabotage (AC-9, stdin rung): `get_stdin_collector` made to return `None` always (`if True:`) → `test_stdin_rung_answers_at_a_terminal` red; restored. `git grep -n "_STDIN_COLLECTOR" -- src` → empty. Gates: 50 passed across the three touched test files; ruff, format green.
 
-- [ ] **3.2 H1 inline collector** — `ui/_inline_prompt.py` `InlinePromptCollector` (Textual inline
+- [x] **3.2 H1 inline collector** — `ui/_inline_prompt.py` `InlinePromptCollector` (Textual inline
   app hosting `PromptView`, run with `app.run(inline=True)`; `PlainPrompter` when `TERM=dumb`,
   off the main thread, or stderr not a TTY; `SingleFlight` busy → `no_owner(..., busy)`;
   timeout via `set_timer` → `timed_out()`) and `inline_prompt_session(app)` (push/pop in
@@ -116,6 +116,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `NO_COLOR` set → no colour escapes in the rendered segments; session pops on an exception.
   Acceptance: tests green; `uv run lint-imports` green; `tests/test_public_api_surface.py` and
   `tests/test_top_level_exports.py` updated only if they enumerate `functualize.ui` (check, record).
+  **Evidence:** `tests/test_public_api_surface.py` and `tests/test_top_level_exports.py` do not enumerate `functualize.ui` (`grep` → 0 hits), so neither changed. Call path at this task: `inline_prompt_session` is reached from `examples/standalone/showcase/jobs/surfaces.py:_run_region_with_inline_prompts` only; the production doors (cold `click_params`, warm `lazy_command`, TUI handoff) are wired by 4.2 / 4.4, whose sabotage covers AC-9 H1. Sabotage (AC-11 H1 busy rung): the `SingleFlight` refusal bypassed → `test_a_second_concurrent_prompt_is_busy` red (the second prompt started a second Textual app over the first); restored. Gates: 21 passed in `tests/ui/test_inline_prompt.py`; showcase example suite 33 passed; ruff, format, mypy green; lint-imports 7 kept.
 
 - [ ] **3.3 Threaded bridge; modal and TextualApp on the shared presentation** —
   `ui/_threaded_prompt.py`: the worker-thread bridge (`call_from_thread` show, `threading.Event`

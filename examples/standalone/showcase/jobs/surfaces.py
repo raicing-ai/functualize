@@ -268,3 +268,34 @@ def report(
         time.sleep(0.2)
     rc.log(f"Reported {config.rows} rows")
     return "report (live)"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. A prompting job — answered by whoever owns the terminal.
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def region(rc: RunContext) -> str:
+    """Ask two questions. The job never knows who answers them.
+
+    `func region` at a terminal draws an inline widget per question; from the
+    TUI the prompt appears in the job's panel; piped or in CI the first
+    question has no default and fails fast instead of waiting on stdin.
+    """
+    if not rc.prompts.confirm("Deploy the release candidate?", destructive=True):
+        return "declined"
+    picked = rc.prompts.choice("Which region?", ["eu", "us", "ap"], default="eu")
+    return f"deploying to {picked}"
+
+
+def _run_region_with_inline_prompts(app):  # an embedder's door, not a job
+    """What `func region` does for you: attach the inline prompt for one run.
+
+    An embedder driving `FunctualizeApp` from its own program at a terminal gets
+    the plain stdin prompt by default; wrapping the run in
+    `inline_prompt_session` gives it the same inline widgets `func` draws.
+    """
+    from functualize.ui import inline_prompt_session
+
+    with inline_prompt_session(app):
+        return app.execute("region")
