@@ -192,7 +192,7 @@ nothing else: the three declarations of
 [Where project configuration is declared](configuration.md#where-project-configuration-is-declared)
 (rows 1–3: `[tool.functualize]` in `pyproject.toml` first, `.functualize.toml`
 second, `.functualize/.functualize.toml` third, one per directory) from the
-project directory upward, stopping at the first layer that declares
+working directory upward, stopping at the first layer that declares
 `root = true` — that layer included. No environment variable selects the boot
 provider, and it does not read the application configuration file. When no
 root stops the walk, the trailing layer is the user data file —
