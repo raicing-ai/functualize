@@ -52,7 +52,7 @@ re-run at execution time. Drift is reported, not absorbed.
   a piped `func <job>` with that fake installed (via `entry_points` monkeypatched at the loader's
   import site, not by patching the guard) does not block (AC-17).
   Sabotage: delete the skip → the first test red.
-  **Transitional (until 5.1):** this workspace still installs its own `functualize-inline` (a workspace member with an entry point), so with `uv sync --all-packages` every boot logs the retirement line. `tests/cli/test_invalid_call_rendering.py` (4 cases) and, once 5.3 stops the root conftest hiding the plugin, `tests/cli/test_run_tags_layers.py` (1 case) assert a clean stderr and are red until 5.1 removes the entry point; outside this repo the line appears only where a stale copy is installed, which is the intent.
+  **Transitional (until 5.1) — resolved by 5.1:** this workspace still installs its own `functualize-inline` (a workspace member with an entry point), so with `uv sync --all-packages` every boot logs the retirement line. `tests/cli/test_invalid_call_rendering.py` (4 cases) and, once 5.3 stops the root conftest hiding the plugin, `tests/cli/test_run_tags_layers.py` (1 case) assert a clean stderr and are red until 5.1 removes the entry point; outside this repo the line appears only where a stale copy is installed, which is the intent.
   **Evidence:** Call path: `FunctualizeApp.__init__ → _app/boot (plugins step) → PluginLoader.load_all → _retired_message(ep)` skip, before `ep.load()`. Sabotage: the skip disabled (`if False:`) → all 6 guard tests red, including `test_piped_func_job_with_stale_plugin_installed_does_not_block[func]` and `[app]` (the run blocked on the open, unwritten stdin pipe past the 20 s budget); restored with `git checkout --`. Gates: 7 guard tests green; step tier 264 passed / 72 skipped; ruff, format, mypy, lint-imports (7 kept) green; no new import edge.
 
 ### Wave 1
@@ -228,7 +228,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 7
 
-- [ ] **5.1 Tombstone and packaging** (decision B) — delete `plugins/adapters/functualize-inline/{src,tests,examples}`;
+- [x] **5.1 Tombstone and packaging** (decision B) — delete `plugins/adapters/functualize-inline/{src,tests,examples}`;
   rewrite its `pyproject.toml` (version `0.5.0`, `Development Status :: 7 - Inactive`,
   dependency `functualize[cli]>=<next core version>`, no entry point, hatch `bypass-selection = true`)
   and `README.md` (moved into `functualize[cli]`, uninstall this package,
@@ -238,6 +238,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `examples/project/monorepo_children/uv.lock` (1), `examples/project/weather_app/uv.lock` (1).
   Acceptance: `uv lock --check`; `uv build --package functualize-inline` produces a wheel with no
   Python module and no entry point (inspect with `unzip -l`); `uv sync --frozen --all-extras --all-packages` succeeds.
+  **Evidence:** Plugin directory: 15 tracked files → 4 (`pyproject.toml`, `README.md`, `LICENSE`, `NOTICE`). `pyproject.toml`: the `[tool.uv.sources]` entry removed here (the `[all]` line already went in 5.2). Locks: `uv.lock` regenerated (the package stays a workspace member, so 3 `functualize-inline` rows remain: member list, package, editable source), both example locks drop their 1 row. Acceptance: `uv lock --check` → resolved, no change; `uv build --package functualize-inline` → `functualize_inline-0.5.0-py3-none-any.whl` holding only `dist-info/{METADATA,WHEEL,RECORD,licenses/LICENSE,licenses/NOTICE}` — no module, no `entry_points.txt`; METADATA `Version: 0.5.0`, `Classifier: Development Status :: 7 - Inactive`, `Requires-Dist: functualize[cli]>=0.4.0`; `uv sync --frozen --all-extras --all-packages` → exit 0, and no `functualize.plugins` entry point from that distribution remains. Deviation, disclosed: the dependency floor is `>=0.4.0` (the workspace's core version), marked `TRANSITIONAL(retire-after-tag)` for the release commit to raise to the published core version — a higher floor fails `uv lock` inside the workspace. Packaging only: no production call path, so no sabotage applies. Gates: wave tier `tests/cli tests/_cli tests/plugins tests/scaffold tests/spec` → 4638 passed / 863 skipped, which clears every transitional failure disclosed under 1.3 and 5.3.
 
 ### Wave 8 — PTY acceptance
 
