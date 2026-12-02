@@ -32,18 +32,24 @@ pytestmark = pytest.mark.installed_plugins
 PROBE = """
 import json
 from functualize.app import FunctualizeApp, JobSources
-from functualize_ai import AIConfig
+from functualize_ai import AIConfig, resolve_ai_provider
 
 app = FunctualizeApp("ai-doc-probe", job_sources=JobSources(directories=["jobs"]))
 ai = app.domain_registry.get("ai")
 tasks = app.domain_registry.get("tasks")
 config = app.configuration.resolve_model("ai", AIConfig)
+try:
+    resolve_ai_provider(app)
+    resolve = "ok"
+except Exception as exc:
+    resolve = f"{type(exc).__name__}: {exc}"
 print("AI_DOC_PROBE=" + json.dumps({
     "ai_active": ai.active_provider_name if ai else None,
     "ai_configured": ai.configured_provider_name if ai else None,
     "tasks_active": tasks.active_provider_name if tasks else None,
     "tasks_configured": tasks.configured_provider_name if tasks else None,
     "config": config.model_dump(),
+    "resolve": resolve,
 }))
 """
 
@@ -269,15 +275,51 @@ def test_prefixed_ai_environment_spellings_do_not_resolve(tmp_path: Path) -> Non
         env={
             "FUNCTUALIZE_AI_MODEL": "wrong-model",
             "FUNCTUALIZE_AI_PROVIDER": "nosuch",
-            "AI_PROVIDER": "nosuch",
             "TASKS_PROVIDER": "nosuch",
         },
     )
+    # Neither boot-time selection nor the SDK path sees the prefixed spelling:
+    # the AIConfig provider stays at its default and resolves.
     assert observed["config"]["model"] != "wrong-model"
+    assert observed["config"]["provider"] == "pydantic"
+    assert observed["resolve"] == "ok"
     assert observed["ai_configured"] is None
     assert observed["ai_active"] == "pydantic"
     assert observed["tasks_configured"] is None
     assert observed["tasks_active"] == "local"
+
+
+def test_documented_provider_environment_reaches_the_ai_sdk_only(
+    tmp_path: Path,
+) -> None:
+    exports = dict(
+        re.findall(
+            r"^export (AI_[A-Z_]+)=(\S+)$",
+            _fence(GUIDE, "provider-environment", "bash"),
+            re.M,
+        )
+    )
+    assert exports == {"AI_PROVIDER": "pydantic"}
+    observed = _boot(tmp_path, env={"AI_PROVIDER": exports["AI_PROVIDER"]})
+    # The documented spelling feeds the plugin's AIConfig through the
+    # application configuration chain and resolves there — while boot-time
+    # selection, which reads the framework settings file only, is untouched.
+    assert observed["config"]["provider"] == "pydantic"
+    assert observed["resolve"] == "ok"
+    assert observed["ai_configured"] is None
+    assert observed["ai_active"] == "pydantic"
+
+
+def test_documented_provider_environment_names_an_uninstalled_provider_errors(
+    tmp_path: Path,
+) -> None:
+    # Not a fence value: pins the measured divergence directly — the SDK path
+    # sees AI_PROVIDER, and an uninstalled name errors in resolve_ai_provider.
+    observed = _boot(tmp_path, env={"AI_PROVIDER": "nosuch"})
+    assert observed["config"]["provider"] == "nosuch"
+    assert observed["ai_configured"] is None
+    assert observed["resolve"].startswith("AINotAvailableError")
+    assert "nosuch" in observed["resolve"]
 
 
 def test_provider_in_chain_is_ignored_by_selection(tmp_path: Path) -> None:
