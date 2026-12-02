@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from textual.widgets import RichLog, Static
 
+from functualize._cli.tui.panel_prompt import panel_prompt_window
 from functualize._cli.tui.thread_marshal import needs_marshal
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 
     from functualize._cli.data.pending_execution import PendingExecution
     from functualize._cli.tui.app import FunctualizeInlineTUI
+    from functualize._cli.tui.panel_live_zone import PanelLiveZone
 
 #: Worker name used for the job-execution thread worker; also used by the
 #: re-entry guard to detect an already-running execution.
@@ -64,7 +66,7 @@ def _needs_marshal(app: FunctualizeInlineTUI) -> bool:
 @contextlib.contextmanager
 def _panel_live_zone(
     app: FunctualizeInlineTUI, job_name: str, lineage: object
-) -> Generator[None]:
+) -> Generator[PanelLiveZone | None]:
     """Push the PANEL live zone for the duration of a job run.
 
     Makes ``active_live_zone`` resolve to the TUI's own region, so a
@@ -96,7 +98,7 @@ def _panel_live_zone(
         zone = None
 
     try:
-        yield
+        yield zone
     finally:
         if zone is not None:
             app._func_app.pop_surface(zone)
@@ -354,7 +356,10 @@ def execute_job_sync(
     lineage = grant.lineage if grant is not None else None
 
     try:
-        with _panel_live_zone(app, job_name, lineage):
+        with (
+            _panel_live_zone(app, job_name, lineage) as zone,
+            panel_prompt_window(app, zone, lineage=lineage),
+        ):
             result = app._func_app.execute(request)
     except Exception as e:
         # `execute()` is not meant to raise — it reports a failed run by
