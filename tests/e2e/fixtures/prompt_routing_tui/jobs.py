@@ -1,0 +1,71 @@
+"""Jobs driven through bare `func` by the real-terminal TUI acceptance tests."""
+
+from pathlib import Path
+from threading import Thread
+from typing import Any
+
+from functualize.job import TTY, Live, RunContext
+from functualize.job.decorators import surface_hint
+
+
+def panel(rc: RunContext) -> None:
+    region = rc.prompts.choice("Panel region?", ["eu", "ap"])
+    Path("panel-answer.txt").write_text(region)
+
+
+@surface_hint("stdout")
+def stdout_handoff(rc: RunContext) -> None:
+    region = rc.prompts.choice("Handoff region?", ["eu", "ap"])
+    Path("handoff-answer.txt").write_text(region)
+
+
+def _modal_prompt(rc: RunContext, question: str, marker: str) -> Any:
+    from textual.widgets import Static
+
+    from functualize.ui import TextualApp
+
+    class PromptingApp(TextualApp[None]):
+        def compose(self):  # noqa: ANN201
+            yield Static("job-owned terminal")
+
+        def on_mount(self) -> None:
+            def ask() -> None:
+                answer = rc.prompts.text(question)
+                Path(marker).write_text(answer)
+                self.call_from_thread(self.exit)
+
+            Thread(target=ask, daemon=True).start()
+
+    return PromptingApp()
+
+
+def required_tty(rc: RunContext, tty: TTY) -> None:
+    tty.run(_modal_prompt(rc, "Exclusive name?", "required-answer.txt"))
+
+
+def optional_plain(tty: TTY | None) -> None:
+    Path("optional-plain.txt").write_text("handle" if tty is not None else "none")
+
+
+def optional_modal(rc: RunContext, tty: TTY | None) -> None:
+    if tty is None:
+        Path("optional-modal.txt").write_text("none")
+        return
+    tty.run(_modal_prompt(rc, "Optional name?", "optional-modal.txt"))
+
+
+class _Phase:
+    value = "before"
+
+    def __rich__(self) -> str:
+        return f"phase={self.value}"
+
+
+def live_panel(rc: RunContext, live: Live) -> None:
+    phase = _Phase()
+    handle = live.panel(phase)
+    handle.update()
+    answer = rc.prompts.text("Panel live name?")
+    phase.value = "after"
+    handle.update()
+    Path("live-panel.txt").write_text(answer)
