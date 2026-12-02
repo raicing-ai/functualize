@@ -113,7 +113,6 @@ all = [
     "functualize-substrate-sqlite",
     "functualize-http",
     "functualize-lambda",
-    "functualize-inline",
     "functualize-flow-viz",
     "functualize-ai",
     "functualize-ai-pydantic",
