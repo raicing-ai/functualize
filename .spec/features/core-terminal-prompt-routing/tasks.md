@@ -28,7 +28,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Acceptance: tests green; `uv run lint-imports` green; `uv run pytest tests/test_primitives_isolation.py -q` green.
   **Evidence:** Call path: none yet — `prompt_answers` is unwired at this task; 2.3 wires `Prompt.ask → prompt_answers.no_owner` and 2.1 wires `PlainPrompter`. Sabotage (vacuity): `no_owner` made never to raise (`if False:`) → 3 red in `tests/primitives/test_prompt_answers.py` (`test_no_owner_required_raises_with_all_four_parts_in_order[×2]`, `test_no_owner_never_carries_a_secret_default`); restored with `git checkout --`. Gates: 49 + isolation 81 green; step tier 264 passed / 72 skipped; ruff, format, mypy, lint-imports (7 kept) green.
 
-- [ ] **1.2 ADR-046** — `contributor/adr/046-host-owned-terminal-prompts.md`: hosts attach a
+- [x] **1.2 ADR-046** — `contributor/adr/046-host-owned-terminal-prompts.md`: hosts attach a
   collector for their window; the ladder is unchanged; new public names `functualize.ui.PromptDock`,
   `functualize.ui.inline_prompt_session`, `functualize.app.adapters.surface_gate.terminal_host`;
   the first runtime `ui → _primitives` import; retirement of `functualize-inline` (tombstone +
@@ -39,6 +39,7 @@ re-run at execution time. Drift is reported, not absorbed.
   TUI class is not grown by this feature (Q2 → a), and the three public names plus the
   `--emit-format` stderr rule are approved as written (Q3 → a).
   Acceptance: `uv run pytest tests/test_contributor_docs.py -q` green.
+  **Evidence:** Documentation only: no production call path, so no sabotage applies. `uv run pytest tests/test_contributor_docs.py -q` → 11 passed. Records Q1/Q2/Q3 → (a).
 
 - [x] **1.3 Retired-plugin loader guard** (spec B10 step 4, C3, AC-17) — in
   `_plugins/loader.py` `PluginLoader.load_all`, before `ep.load()`, skip an entry point whose
