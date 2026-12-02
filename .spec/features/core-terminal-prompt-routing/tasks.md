@@ -68,7 +68,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Acceptance: tests green; `tests/test_typer_isolation.py` green (stdlib only).
   **Evidence:** Call path: none yet — unwired at this task; 3.1 wires `active_collector → get_stdin_collector → StdinCollector.collect → PlainPrompter.ask`. Sabotage (vacuity): the deadline check disabled (`if False:`) → `test_timeout_on_an_open_unwritten_pipe` red; restored. Gates: 22 plain-prompt tests + `tests/test_typer_isolation.py` + primitives isolation green (114 total in that run); ruff, format, mypy green; no new import edge outside `_primitives → _types`.
 
-- [ ] **2.2 One Textual presentation per intent** — `ui/_prompt_widgets.py` `PromptView(Widget)`
+- [x] **2.2 One Textual presentation per intent** — `ui/_prompt_widgets.py` `PromptView(Widget)`
   rendering a `PromptRequest` for every intent (layouts from the retired plugin's widgets are
   allowed as reference, semantics only from 1.1), posting `PromptView.Answered(response)`;
   Escape / Ctrl-C → `cancelled()`; fits 40 columns (wraps the question, scrolls choices).
@@ -78,6 +78,7 @@ re-run at execution time. Drift is reported, not absorbed.
   with and without default, cancel; `pytest-textual-snapshot` baselines per intent at 80 and 40
   columns; a secret-typed snapshot contains no secret characters.
   Acceptance: tests green (K-T1).
+  **Evidence:** Call path: none yet — hosted by 3.2 (`InlinePromptCollector`), 3.3 (`PromptModal`) and 4.1 (`PromptDock`). Sabotage (vacuity): `_on_input` made to resolve `cancelled()` → 13 of 36 pilot tests red in `tests/ui/test_prompt_view.py` (every typed-answer and empty-answer case on an `Input` intent); restored. Gates: 51 passed (36 pilot + 15 snapshots: 7 intents × 80/40 + one secret-typed; `grep` finds neither the typed secret nor the secret default in any baseline); ruff, format, mypy green; lint-imports 7 kept (`ui → _primitives` edge).
 
 - [x] **2.3 Headless rung uses the shared wording** — `_engine/capabilities/prompt.py`
   `Prompt.ask`: no provider → `prompt_answers.no_owner(filled, "no terminal owner")`.
