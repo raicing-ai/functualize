@@ -136,7 +136,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 3
 
-- [ ] **4.1 PromptDock (public)** — `ui/prompt_dock.py` `PromptDock(Widget)`: a `PromptCollector`
+- [x] **4.1 PromptDock (public)** — `ui/prompt_dock.py` `PromptDock(Widget)`: a `PromptCollector`
   that mounts `PromptView` inside itself via the 3.3 bridge, hidden when idle; export from
   `ui/__init__.py`; an `examples/` caller (a `TextualApp` subclass that docks prompts instead of
   using the modal).
@@ -144,6 +144,7 @@ re-run at execution time. Drift is reported, not absorbed.
   `tests/ui/test_prompt_dock.py` (new), one new file under `examples/standalone/showcase/`.
   Tests: pilot: collect from a worker thread, answer by keys, focus returns; busy; timeout;
   40-column snapshot of the docked prompt. Acceptance: tests green; example collected by `examples/` suite.
+  **Evidence:** Call path at this task: `examples/standalone/showcase/tests/test_docked_prompts.py:DockedApp.collect → PromptDock.collect → ThreadedPrompt → PromptDock.show_prompt → PromptView` (example caller, collected by the `examples/` suite); the production caller `_cli/tui/panel_prompt.py` is task 4.3. Sabotage (vacuity): `show_prompt` mounts nothing → 4 of 6 dock tests and the example red; restored. Gates: `tests/ui/test_prompt_dock.py` 6 passed (incl. the 40-column snapshot); showcase example suite 34 passed; mypy, lint-imports (7 kept), ruff, format green.
 
 - [x] **4.2 One door decision for the direct CLI** — `app/adapters/surface_gate.terminal_host(app,
   descriptor, *, uses_live, output_format=None)` (context manager; added to `__all__`):
