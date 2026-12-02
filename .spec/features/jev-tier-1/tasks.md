@@ -189,7 +189,7 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
 
 ### Wave 5 — the published words
 
-- [ ] **4.1 Tier 1 README and package description.** [F] `P/README.md` and `P/pyproject.toml`
+- [x] **4.1 Tier 1 README and package description.** [F] `P/README.md` and `P/pyproject.toml`
   (`description` only; the version and classifiers are unchanged per spec P3).
   Spec B6, B8 and B10: the template headings; configuration (four keys, spellings, defaults, and
   that a bad `timeout_seconds` resets the section including the key; the `[jev]` section goes in
@@ -204,6 +204,13 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
     authoring time: `README.md:3` and `pyproject.toml:4`);
   - `rg -n "OPENCODE_API_KEY" P/README.md` → hits only under the two named headings;
   - `rg -n "credential_env|JEV_CREDENTIAL_ENV|vault put" P/README.md` → empty.
+
+  *Done:* the README has 136 lines and one parseable Python block. The three
+  negative `rg` gates return no hits, and `OPENCODE_API_KEY` occurs only in
+  the two required headings. The README locates `[jev]` in `config.base.toml`,
+  documents per-environment overrides and all four environment spellings, and
+  has no `.functualize.toml` or `FUNCTUALIZE_JEV` references. The package
+  suite reports 76 passed, 1 skipped; the hermetic example reports 3 passed.
 - [x] **4.2 Surfaces outside the package.** [F] `plugins/PUBLISHING.md` (row 217 and :222-228),
   `src/functualize/_cli/data/plugin_catalog.toml:96`, `docs/guides/workflows.md:320-321`,
   `contributor/architecture/codemaps/overview.md:73`, and `CHANGELOG.md` `[Unreleased]` (spec B10,

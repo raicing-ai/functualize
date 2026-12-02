@@ -1,7 +1,7 @@
 [project]
 name = "functualize-decision-jev"
 version = "0.1.0"
-description = "Experimental decision-provider plugin for functualize — proposes a choice through the Jev model service"
+description = "Jev decision provider for functualize workflow gates"
 readme = "README.md"
 license = "Apache-2.0"
 authors = [
