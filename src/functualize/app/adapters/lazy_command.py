@@ -13,7 +13,6 @@ _detect_config_class) stays in ``functualize._discovery.lazy_wrapper``.
 
 from __future__ import annotations
 
-import contextlib
 import importlib
 import sys
 from typing import TYPE_CHECKING, Any
@@ -101,22 +100,19 @@ def make_lazy_command(
             # eager path — the same refusal reporting two codes depending on
             # whether the cache was warm (pitfalls.md §23).
             refuse_without_terminal(descriptor.name)
-        # A job that declares `live: Live` renders into a rich stdout surface
-        # for direct `func <job>` runs: push a StdoutSurface for the duration so
-        # live.add(construct) binds to its live zone (and it supersedes a stray
-        # self-rendering surface). Falls back to a no-op when the [cli] extra
-        # (rich) is absent — the job then runs with Live degraded, never broken.
-        # Shared with create_job_click_command via adapters/surface_gate.py.
-        from functualize.app.adapters.surface_gate import wants_stdout_surface
+        # Who owns the terminal for this run: a StdoutSurface zone (a `live:
+        # Live` job, an eligible ambient construct, or an explicit STDOUT
+        # preference), the inline prompt at an interactive terminal, or nobody.
+        # Shared with create_job_click_command and the TUI handoff via
+        # adapters/surface_gate.terminal_host, so the doors cannot drift.
+        from functualize.app.adapters.surface_gate import terminal_host
 
-        live_ctx: Any = contextlib.nullcontext()
-        if wants_stdout_surface(
-            app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
-        ):
-            with contextlib.suppress(ImportError):
-                from functualize.ui import stdout_live_session
-
-                live_ctx = stdout_live_session(app, descriptor)
+        live_ctx = terminal_host(
+            app,
+            descriptor,
+            uses_live=getattr(descriptor, "uses_live", False),
+            output_format=output_format,
+        )
 
         from functualize.app.adapters.click_params import (
             deliver_job_result,

@@ -52,6 +52,7 @@ re-run at execution time. Drift is reported, not absorbed.
   a piped `func <job>` with that fake installed (via `entry_points` monkeypatched at the loader's
   import site, not by patching the guard) does not block (AC-17).
   Sabotage: delete the skip → the first test red.
+  **Transitional (until 5.1):** this workspace still installs its own `functualize-inline` (a workspace member with an entry point), so with `uv sync --all-packages` every boot logs the retirement line. `tests/cli/test_invalid_call_rendering.py` asserts a clean stderr and has 4 cases red until 5.1 removes the entry point; outside this repo the line appears only where a stale copy is installed, which is the intent.
   **Evidence:** Call path: `FunctualizeApp.__init__ → _app/boot (plugins step) → PluginLoader.load_all → _retired_message(ep)` skip, before `ep.load()`. Sabotage: the skip disabled (`if False:`) → all 6 guard tests red, including `test_piped_func_job_with_stale_plugin_installed_does_not_block[func]` and `[app]` (the run blocked on the open, unwritten stdin pipe past the 20 s budget); restored with `git checkout --`. Gates: 7 guard tests green; step tier 264 passed / 72 skipped; ruff, format, mypy, lint-imports (7 kept) green; no new import edge.
 
 ### Wave 1
@@ -144,7 +145,7 @@ re-run at execution time. Drift is reported, not absorbed.
   Tests: pilot: collect from a worker thread, answer by keys, focus returns; busy; timeout;
   40-column snapshot of the docked prompt. Acceptance: tests green; example collected by `examples/` suite.
 
-- [ ] **4.2 One door decision for the direct CLI** — `app/adapters/surface_gate.terminal_host(app,
+- [x] **4.2 One door decision for the direct CLI** — `app/adapters/surface_gate.terminal_host(app,
   descriptor, *, uses_live, output_format=None)` (context manager; added to `__all__`):
   no terminal → nothing; `wants_stdout_surface` → `stdout_live_session(app, descriptor,
   stderr=<json|ndjson>)`; else `inline_prompt_session(app)`; under `json`/`ndjson` ownership is
@@ -161,6 +162,7 @@ re-run at execution time. Drift is reported, not absorbed.
   call; `requires_tty` → inline collector, never `StdoutSurface`; `--emit-format json` → zone on
   stderr. Sabotage (AC-9, H1): drop the `inline_prompt_session` branch → red on both paths.
   Acceptance: tests green; `uv run lint-imports` green.
+  **Evidence:** Hit set re-run: `git grep -n "stdout_live_session\\|wants_stdout_surface" -- src` → 16 lines in 6 files, as at plan time. Call paths: cold `func <job>` → `create_job_click_command.wrapper → terminal_host`; warm `app.cli` → `make_lazy_command.callback → terminal_host`; each → `inline_prompt_session` | `stdout_live_session(stderr=…)` | nothing. Sabotage (AC-9, H1): the inline branch disabled → 5 red (3 `TestTerminalHost` + `test_terminal_run_is_answered_inline_on_both_paths[func]`/`[app]`); per door: the warm `lazy_command` call replaced by `nullcontext()` → `[app]` cases red; the cold `click_params` call replaced → `[func]` and `[app]` red (an `app` cold boot also takes `click_params`); all restored. Deviation: off a terminal the STDOUT zone is still pushed for a live/ambient job (so its final state prints, as before) — its prompts now go to the headless rung (`StdoutSurface._ask` → `prompt_answers.no_owner`) instead of returning a fabricated default; the plan's "no terminal → nothing" holds for every job without a zone. Gates: step tier (67 files) 2086 passed / 138 skipped; ruff, format, mypy, lint-imports (7 kept) green.
 
 ### Wave 4
 

@@ -438,3 +438,104 @@ def test_inline_handoff_hint_is_the_trie_path_and_literal_leaf_runs(
     assert "e.g. `deploy web run`." in capsys.readouterr().err
     _run_handoff(app, ["tools.lint"])
     assert "LINT" in capsys.readouterr().out
+
+
+# ─── who answers a direct run's prompt (spec B2 H1–H3; AC-3, AC-4) ──────────
+
+_PROMPTING_JOBS = {
+    "ask.py": (
+        "from functualize.job import RunContext\n"
+        "def ask(rc: RunContext) -> None:\n"
+        "    print('answer=' + rc.prompts.text('Region?'))\n"
+    ),
+    "live_ask.py": (
+        "from functualize.job import Live, RunContext\n"
+        "def live_ask(rc: RunContext, live: Live) -> None:\n"
+        "    print('answer=' + rc.prompts.text('Region?'))\n"
+    ),
+}
+
+
+@pytest.fixture
+def prompt_spies(monkeypatch):
+    """Record which host collector answered; fail on any input() call."""
+    import builtins
+
+    from functualize._types.interactivity import PromptResponse
+    from functualize.ui import StdoutSurface
+    from functualize.ui._inline_prompt import InlinePromptCollector
+
+    seen: list[str] = []
+
+    def inline(self, request):
+        seen.append("inline")
+        return PromptResponse("from-inline", "user")
+
+    def zone(self, request):
+        seen.append("stdout-stderr" if self._console.stderr else "stdout")
+        return PromptResponse("from-zone", "user")
+
+    def no_input(*_a, **_k):
+        pytest.fail("a direct run must never call input()")
+
+    monkeypatch.setattr(InlinePromptCollector, "collect", inline)
+    monkeypatch.setattr(StdoutSurface, "collect", zone)
+    monkeypatch.setattr(builtins, "input", no_input)
+    return seen
+
+
+def _at_terminal(monkeypatch, *, stdout: bool = True) -> None:
+    """The ownership probe reads isatty; cli_run's captured streams are not TTYs."""
+    import functualize.app.adapters.surface_gate as gate
+
+    monkeypatch.setattr(
+        gate, "_is_tty", lambda s: s is not __import__("sys").stdout or stdout
+    )
+
+
+def _cold_and_warm(cli_run, root, args):
+    return [cli_run(args, cwd=root) for _ in ("cold", "warm")]
+
+
+def test_terminal_run_is_answered_inline_on_both_paths(
+    cli_run, project_tree, prompt_spies, monkeypatch
+):
+    root = project_tree(jobs=_PROMPTING_JOBS)
+    _at_terminal(monkeypatch)
+    for result in _cold_and_warm(cli_run, root, ["ask"]):
+        assert result.exit_code == 0, result.stderr
+        assert "answer=from-inline" in result.stdout
+    assert prompt_spies == ["inline", "inline"]
+
+
+def test_live_run_is_answered_by_the_stdout_zone_on_both_paths(
+    cli_run, project_tree, prompt_spies, monkeypatch
+):
+    root = project_tree(jobs=_PROMPTING_JOBS)
+    _at_terminal(monkeypatch)
+    for result in _cold_and_warm(cli_run, root, ["live_ask"]):
+        assert result.exit_code == 0, result.stderr
+        assert "answer=from-zone" in result.stdout
+    assert prompt_spies == ["stdout", "stdout"]
+
+
+def test_piped_run_has_no_host_and_a_required_prompt_fails_fast(
+    cli_run, project_tree, prompt_spies
+):
+    root = project_tree(jobs=_PROMPTING_JOBS)
+    for result in _cold_and_warm(cli_run, root, ["ask"]):
+        assert result.exit_code != 0
+        assert "no terminal owner" in result.stderr
+        assert "Region?" in result.stderr
+    assert prompt_spies == []
+
+
+@surfaces("func")
+def test_emit_format_json_asks_on_stderr_with_stdout_redirected(
+    cli_run, project_tree, prompt_spies, monkeypatch
+):
+    root = project_tree(jobs=_PROMPTING_JOBS)
+    _at_terminal(monkeypatch, stdout=False)
+    for result in _cold_and_warm(cli_run, root, ["--emit-format", "json", "live_ask"]):
+        assert result.exit_code == 0, result.stderr
+    assert prompt_spies == ["stdout-stderr", "stdout-stderr"]
