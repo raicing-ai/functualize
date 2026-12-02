@@ -56,7 +56,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 1
 
-- [ ] **2.1 Plain presentation** — `_primitives/plain_prompt.py` `PlainPrompter.ask(request)`:
+- [x] **2.1 Plain presentation** — `_primitives/plain_prompt.py` `PlainPrompter.ask(request)`:
   today's `StdinCollector` wording and layout, values from 1.1; Ctrl-C/EOF → `cancelled()`;
   Q2 → (b): POSIX bounded read via `select` on stdin (loop to newline or budget), `SECRET_INPUT`
   echo-off via `termios` around the same bounded read; elapsed → `timed_out()`. Off POSIX the
@@ -66,6 +66,7 @@ re-run at execution time. Drift is reported, not absorbed.
   pipe returns `(default, "timeout")` within 1 s; disabled choice by number → re-asks or returns
   the default, never the disabled value; secret never written to the captured stdout.
   Acceptance: tests green; `tests/test_typer_isolation.py` green (stdlib only).
+  **Evidence:** Call path: none yet — unwired at this task; 3.1 wires `active_collector → get_stdin_collector → StdinCollector.collect → PlainPrompter.ask`. Sabotage (vacuity): the deadline check disabled (`if False:`) → `test_timeout_on_an_open_unwritten_pipe` red; restored. Gates: 22 plain-prompt tests + `tests/test_typer_isolation.py` + primitives isolation green (114 total in that run); ruff, format, mypy green; no new import edge outside `_primitives → _types`.
 
 - [ ] **2.2 One Textual presentation per intent** — `ui/_prompt_widgets.py` `PromptView(Widget)`
   rendering a `PromptRequest` for every intent (layouts from the retired plugin's widgets are
