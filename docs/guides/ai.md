@@ -187,11 +187,29 @@ timeout_seconds = 120
 ```
 
 Provider selection is read twice, and the readers differ. Boot-time selection —
-which installed implementation loads — reads the framework settings file above
-and nothing else: no environment variable selects it, and it does not read the
-application configuration file. The AI plugin's own `AIConfig`, the object
-`resolve_ai_provider(app)` selects from, is read through the application
-configuration chain, so it accepts `AI_PROVIDER` like any other key:
+which installed implementation loads — reads the framework settings walk and
+nothing else: the three declarations of
+[Where project configuration is declared](configuration.md#where-project-configuration-is-declared)
+(rows 1–3: `[tool.functualize]` in `pyproject.toml` first, `.functualize.toml`
+second, `.functualize/.functualize.toml` third, one per directory) from the
+project directory upward, stopping at the first layer that declares
+`root = true` — that layer included. No environment variable selects the boot
+provider, and it does not read the application configuration file. When no
+root stops the walk, the trailing layer is the user data file —
+`$XDG_DATA_HOME/functualize/.functualize.toml`, by default
+`~/.local/share/functualize/.functualize.toml` — and a project file outranks
+it:
+
+<!-- ai-config:user-data -->
+```toml
+# ~/.local/share/functualize/.functualize.toml
+[ai]
+provider = "pydantic"
+```
+
+The AI plugin's own `AIConfig`, the object `resolve_ai_provider(app)` selects
+from, is read through the application configuration chain, so it accepts
+`AI_PROVIDER` like any other key:
 
 <!-- ai-config:provider-environment -->
 ```bash
