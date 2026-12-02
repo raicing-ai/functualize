@@ -1,347 +1,516 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring |
+| Status | Exploring (revision 2) |
 | Authority | Proposed |
 | Owner | m.hakim.adiprasetya |
 | Product | Functualize |
-| Last reviewed | Awaiting review |
+| Last reviewed | Rev 1 (`6cba57a5`) sent back 2026-12-02: add the job-identity parity matrix (G8), and close normalization, script-door spelling and in-process identity |
 | Carried by | MCH-332 |
 | Depends on | None |
-| Related | MCH-330 / PR #154 (Bitwarden Tier 1, blocking finding 1); MCH-333 (separate, see §8); `CHANGELOG.md:17` (the claim this restores); SD/3080295 v3 |
+| Related | MCH-343 (class job via the script door, filed from G8); MCH-330 / PR #154 (Bitwarden Tier 1, blocking finding 1); MCH-333 (separate, §8); MCH-189 (`name_`); MCH-194 (one job namespace); `CHANGELOG.md:17` (the claim this restores); SD/3080295 v3 |
 
 ## 1. The shape at a glance (shape)
 
-One job file, two ways to run it, one identity. Inside a project whose `pyproject.toml` declares `jobs_directories = ["jobs"]`:
+One job has one identity, whichever door reaches it. Inside a project whose `pyproject.toml` declares `jobs_directories = ["jobs"]`:
 
 ```console
 $ cd p
-$ func deploy
-╭─ ✗ Validation failed for deploy (1 error) ─────────────╮
-│ token  Field required  {}                              │
-│ … You can also set DEPLOY_<FIELD> in the environment.  │
-╰────────────────────────────────────────────────────────╯
-exit 2
-$ func jobs/deploy.py deploy
-╭─ ✗ Validation failed for deploy (1 error) ─────────────╮
-│ token  Field required  {}                              │
-│ … You can also set DEPLOY_<FIELD> in the environment.  │
-╰────────────────────────────────────────────────────────╯
-exit 2
-$ DEPLOY_TOKEN=s3cret func jobs/deploy.py deploy     # the project-mode variable now reaches it
-exit 0
+$ func ship-by-string
+RAN ship-by-string
+RAN deploy
+$ func jobs/deploy.py ship_by_string        # script door, Python spelling
+RAN ship-by-string
+RAN deploy
+$ func jobs/deploy.py ship-by-string        # script door, canonical spelling — accepted now
+RAN ship-by-string
+RAN deploy
+$ func jobs/decorated.py rotate_keys        # a grouped job keeps its group
+RAN ops.rotate-keys
+$ cd .. && func p/jobs/deploy.py ship_by_string
+RAN ship-by-string
+RAN deploy
 ```
 
-`jobs/deploy.py`'s `deploy` is the job the project already knows as `deploy`, so the script door runs it under that name: the same environment prefix, the same `[deploy]` config section, the same vault entry. Only a *different* file that defines a job of the same name gets a file-qualified identity.
+(`RAN <name>` is the job printing `rc.name`; the second line is the job it invoked.)
+
+The identity is **the canonical name of the job's definition site**: the name discovery gives that function in that file. The registry key, `rc.name`, the run record, the environment prefix, the config section, the vault entry and every other per-job key take that one name. Only a *different* file defining a job whose canonical name is already taken gets a file-qualified name, and that qualified name is used on every observable alike.
+
+A parity matrix (G8, §11) holds this for every door, under every condition that can change the name, cold and warm.
 
 ## 2. Problem
 
-Today (`6699d442`), the same file gets a different identity depending on the door and on the working directory:
+Today (`6699d442`), one job's name depends on the door, the working directory and the spelling. Measured, same project, cold and warm cache identical:
 
 ```console
 $ cd p
-$ func deploy
-╭─ ✗ Validation failed for deploy (1 error) ───────────────╮
-│ … You can also set DEPLOY_<FIELD> in the environment.    │
-$ func jobs/deploy.py deploy
-╭─ ✗ Validation failed for deploy.deploy (1 error) ────────╮
-│ … You can also set DEPLOY_DEPLOY_<FIELD> in the environment. │
-$ cd .. && func p/jobs/deploy.py deploy
-╭─ ✗ Validation failed for deploy (1 error) ───────────────╮
-│ … You can also set DEPLOY_<FIELD> in the environment.    │
+$ func ship-by-string
+RAN ship-by-string
+RAN deploy
+$ func jobs/deploy.py ship_by_string
+RAN deploy.ship_by_string                 # file-qualified, and not canonical
+RAN deploy
+$ func jobs/deploy.py ship-by-string
+Error: Function 'ship-by-string' not found in module 'p/jobs/deploy.py'
+$ func jobs/decorated.py rotate_keys
+RAN decorated.rotate_keys                 # the project calls it ops.rotate-keys
+$ cd .. && func p/jobs/deploy.py ship_by_string
+RAN ship_by_string                        # a third spelling
+RAN deploy
 ```
 
-It hurts because identity is what every per-job lookup keys on. The vault keys a synced secret by job name, so after `func builtin vault sync` in the project, `func jobs/deploy.py deploy` looks under `deploy.deploy`, finds nothing, and falls through to the missing-value path. A user who exported `DEPLOY_TOKEN` for project mode is told to set `DEPLOY_DEPLOY_TOKEN` instead. The release's own changelog (`CHANGELOG.md:17`) says injection "now works the same through `func file.py job`, through `func job` from a project" — that claim is false for any job file inside a declared jobs directory.
+Every per-job lookup keys on that name, so each spelling is a different job to the vault, the config chain and the run history:
+
+```console
+$ cd p
+$ PUSH_RELEASE_API_KEY=k1 func push-release
+RAN push-release k1
+$ PUSH_RELEASE_API_KEY=k1 func jobs/needs.py push_release
+✗ Validation failed for needs.push_release … You can also set NEEDS_PUSH_RELEASE_<FIELD> in the environment.
+```
+
+And in one process the same function can be two jobs. Under `func jobs/deploy.py deploy` the direct target runs as `deploy.deploy`, while `invoke("deploy")` and `invoke(deploy)` from a sibling run it as `deploy`.
+
+Worse: when a different file collides, `invoke(fn)` can run **another file's code**. `scripts/deploy.py` defines its own `deploy` and a `ship_by_ref` that calls `invoke(deploy)`:
+
+```console
+$ cd p
+$ func scripts/deploy.py ship_by_ref        # cold cache
+Error: JobNotFoundError: Callable 'deploy' is not registered in the job registry
+$ func scripts/deploy.py ship_by_ref        # warm cache
+RAN-SCRIPT deploy.ship_by_ref
+RAN deploy                                 # the PROJECT's jobs/deploy.py ran, not the script's own deploy
+```
+
+The release's changelog (`CHANGELOG.md:17`) says injection "now works the same through `func file.py job`, through `func job` from a project". This is not true for any job file a project discovers.
 
 ## 3. Current reality
 
-Measured on a scratch copy of `src/` at `6699d442` with the project above (`jobs/deploy.py` defines `deploy(config: DeployConfig)` where `DeployConfig.token: Secret[str]`). The transcripts in §2 are that run's output, trimmed.
+Measured on a scratch copy of `src/` at `6699d442`. The real `func` entry point (`functualize._cli.main:main`) was run in a subprocess, with a private `HOME` and `XDG_CONFIG_HOME` / `XDG_CACHE_HOME` / `XDG_DATA_HOME` / `XDG_STATE_HOME`. The discovery cache was cleared, then every command ran twice (cold, warm). The project:
 
-The rename is `src/functualize/_cli/main.py:1883-1886`:
-
-```python
-existing = app.get_job(function_name)
-run_name = function_name
-if existing is not None and existing.function is not target_fn:
-    run_name = f"{file_path.stem}.{function_name}"
+```text
+p/pyproject.toml          jobs_directories = ["jobs"]
+p/jobs/deploy.py          deploy, ship_by_string (invoke "deploy"), ship_by_ref (invoke(deploy)), name_
+p/jobs/infra.py           JOB_GROUP = "infra"; provision_db
+p/jobs/decorated.py       @job(group="ops") rotate_keys
+p/jobs/db.py              @job(group="pg") class LocalDb: start_up
+p/jobs/needs.py           push_release(config: Cfg[api_key: str])
+p/jobs/callers.py         call_bare → invoke("provision_db"); call_dotted → invoke("infra.provision-db")
+p/scripts/deploy.py       a different deploy; ship_by_ref → invoke(deploy)
+p/scripts/copy_of_deploy.py   byte copy of jobs/deploy.py
+p/scripts/entry.py        PEP 723 `[tool.functualize] job = "ship_it"`
+elsewhere/linked.py       symlink → ../p/jobs/deploy.py
+loose/tool_kit.py         make_thing (no project)
+$XDG_CONFIG_HOME/functualize/config.toml   [aliases] sbs = "ship-by-string"
 ```
 
-Single-file mode still discovers the surrounding project (it drops only the implicit working directory, `main.py:1805-1834`), so a declared `jobs/` directory is scanned and `deploy` is registered before the target is imported. The target is then imported a second time by `import_job` (`src/functualize/app/utils.py:579`, module name = file stem). The guard compares the two by object identity, and that comparison can never be true here — **for two different reasons, depending on the discovery cache**, measured by printing the registered descriptor inside the guard:
+Results. Each row was identical cold and warm unless marked:
 
-| Discovery cache | `existing.function` | `existing.source_file` | `existing.python_name` | guard |
-| --- | --- | --- | --- | --- |
-| cold (first run) | a real function, a different object from `target_fn` | `…/p/jobs/deploy.py` | `'deploy'` | fires |
-| warm (every later run) | `None` — the descriptor is lazy | `…/p/jobs/deploy.py` | `'deploy'` | fires |
+| cwd | Command | Ran as (`rc.name`) → invoked child | Correct? |
+| --- | --- | --- | --- |
+| `p` | `func deploy` | `deploy` | ✓ |
+| `p` | `func jobs/deploy.py deploy` | `deploy.deploy` | ✗ qualified |
+| `p` | `func ship-by-string` / `ship_by_string` / `shipByString` | `ship-by-string` → `deploy` | ✓ |
+| `p` | `func sbs` (alias) | `ship-by-string` → `deploy` | ✓ |
+| `p` | `func jobs/deploy.py ship_by_string` | `deploy.ship_by_string` → `deploy` | ✗ qualified, raw |
+| `p` | `func jobs/deploy.py ship-by-string` | `Error: Function 'ship-by-string' not found` | ✗ spelling refused |
+| `p` | `func jobs/deploy.py ship_by_ref` | `deploy.ship_by_ref` → `deploy` | ✗ qualified, raw |
+| `p` | `func name` / `func name_` | `name` | ✓ |
+| `p` | `func jobs/deploy.py name_` | `deploy.name_` | ✗ |
+| `p` | `func infra provision-db` / `infra provision_db` | `infra.provision-db` | ✓ |
+| `p` | `func infra.provision-db` | `Error: 'infra.provision-db' crosses a group; navigate groups with spaces: func infra provision-db` | refusal by design |
+| `p` | `func provision-db` | `Error: Unknown command 'provision-db'.` | refusal by design |
+| `p` | `func call-bare` / `func call-dotted` | `call-bare` → `infra.provision-db` | ✓ |
+| `p` | `func jobs/infra.py provision_db` | `infra.provision_db` (the file stem, which happens to equal the group) | ✗ |
+| `p` | `func ops rotate-keys` | `ops.rotate-keys` | ✓ |
+| `p` | `func jobs/decorated.py rotate_keys` | `decorated.rotate_keys` | ✗ group lost |
+| `p` | `func pg start-up` | `pg.start-up` | ✓ |
+| `p` | `func jobs/db.py start_up` | `Error: Function 'start_up' not found` | ✗ class job unreachable |
+| `p` | `func scripts/deploy.py deploy` | `deploy.deploy` (script's code) | ✓ collision |
+| `p` | `func scripts/copy_of_deploy.py ship_by_string` | `copy_of_deploy.ship_by_string` → `deploy` | ✓ collision, raw spelling |
+| `p` | `func scripts/deploy.py ship_by_ref` | cold: `JobNotFoundError`; **warm: → project's `deploy`** | ✗ wrong code |
+| `p` | `func scripts/copy_of_deploy.py ship_by_ref` | `JobNotFoundError` | ✗ |
+| `p` | `func scripts/entry.py` (PEP 723) | `ship_it` | ✗ raw |
+| `p/sub` | `func ../jobs/deploy.py ship_by_string` | `deploy.ship_by_string` | ✗ |
+| `p/sub` | `func ship-by-string` | `ship-by-string` | ✓ |
+| parent | `func p/jobs/deploy.py ship_by_string` | `ship_by_string` | ✗ raw |
+| parent | `func p/jobs/deploy.py deploy` | `deploy` | ✓ (one word) |
+| parent | `func p/jobs/infra.py provision_db` | `provision_db` | ✗ group lost |
+| `elsewhere` | `func linked.py ship_by_string` | `ship_by_string` | ✗ raw |
+| `p` | `func ../elsewhere/linked.py ship_by_string` | `deploy.ship_by_string` | ✗ symlink |
+| `loose` | `func tool_kit.py make_thing` | `make_thing` | ✗ raw |
+| `p` | `func jobs/needs.py push_release` | panel `needs.push_release`; resolves `NEEDS_PUSH_RELEASE_API_KEY`, not `PUSH_RELEASE_API_KEY` | ✗ |
 
-So the premise "the freshly imported function is a different object" is true only on a cold cache; on a warm cache there is no function object to compare at all. Any rule must be stated on what the descriptor carries in both states: `source_file` (absolute, resolved) and `python_name` / `owner_class`.
+The causes, each with its location:
 
-From the parent directory, `func p/jobs/deploy.py deploy` gets the bare name only because no project is discovered from that working directory, so there is nothing to collide with.
-
-The rename's own comment (`main.py:1879-1882`) claims "a job with no collision keeps its config prefix too". It does not: the environment hint is derived from the registry key (`src/functualize/app/adapters/cli.py:297`), so `deploy.deploy` reads `DEPLOY_DEPLOY_*`.
-
-The real collision the guard was written for still exists and must keep working. With `jobs/deploy.py` and an unrelated `scripts/deploy.py` that both define `deploy`:
-
-```console
-$ func scripts/deploy.py deploy
-╭─ ✗ Validation failed for deploy.deploy (1 error) ──────────╮
-│ … You can also set DEPLOY_DEPLOY_<FIELD> in the environment. │
-```
-
-| Surface | Before | After |
-| --- | --- | --- |
-| Registry key, `func jobs/deploy.py deploy` inside the project | `deploy.deploy` | `deploy` |
-| Env prefix / hint, same run | `DEPLOY_DEPLOY_<FIELD>` | `DEPLOY_<FIELD>` |
-| Vault entry read, same run | `deploy.deploy` (empty) | `deploy` (the synced value) |
-| `func scripts/deploy.py deploy` (a different file) | `deploy.deploy`, `DEPLOY_DEPLOY_<FIELD>` | unchanged |
-| `func p/jobs/deploy.py deploy` from the parent | `deploy` | unchanged |
-| `func jobs/deploy.py` (listing) | lists `deploy  — Deploy.` | unchanged |
+1. **The rename guard compares objects.** It is at `src/functualize/_cli/main.py:1883-1886`, and it is never true for a discovered file. On a cold cache the registered `JobDescriptor.function` is a different object. On a warm cache it is `None`, because the descriptor is lazy. The descriptor carries `source_file` (absolute) and `python_name` in both states (rev 1 §3).
+2. **The guard looks the target up by its raw Python name.** `app.get_job("rotate_keys")` resolves to `ops.rotate-keys` (that is why the guard fires there), and the run then registers `run_name = function_name`, the raw spelling. No path canonicalizes.
+3. **The script door does its own name lookup.** `import_job` (`src/functualize/app/utils.py:549-604`) does `getattr(module, function_name)`, so neither `resolve_name` (`src/functualize/_types/naming.py:131`) nor class jobs reach it.
+4. **Peer registration skips any name that is already taken** (`main.py:1654-1694`). In a colliding file, the file's own peers are never registered, so `invoke(peer)` fails.
+5. **The lazy-entry fallback of `invoke(fn)` matches on `__module__` + `__qualname__`** (`src/functualize/_engine/capabilities/invoke.py:733-748`). `import_job` names a module after the file stem (`utils.py:579`), and so does discovery's `module_path`. So `scripts/deploy.py`'s `deploy` matches the project's lazy `jobs/deploy.py` `deploy`, but only when that entry is lazy (warm cache).
+6. **The env hint and the resolved variable follow the registry key** (`src/functualize/app/adapters/cli.py:297`). The comment at `main.py:1879-1882` ("a job with no collision keeps its config prefix") is false.
 
 ## 4. Use cases (shape)
 
 ### UC-1 — A developer runs a project job through the script door
 
-**Actor and goal:** a developer in project `p` wants to run one job file directly, for example from an editor's "run this file" action.
+**Actor and goal:** a developer in `p` runs one job file directly from an editor action, spelling the job either way.
 
 ```console
 $ cd p
-$ export DEPLOY_TOKEN=s3cret
-$ func deploy
-exit 0
-$ func jobs/deploy.py deploy
-exit 0
+$ export PUSH_RELEASE_API_KEY=k1
+$ func push-release
+RAN push-release k1
+$ func jobs/needs.py push_release
+RAN push-release k1
+$ func jobs/needs.py push-release
+RAN push-release k1
 ```
 
-**Outcome:** both runs resolve `token` from `DEPLOY_TOKEN`; both run records name the job `deploy`.
+**Outcome:** one job, `push-release`. All three runs resolve `PUSH_RELEASE_API_KEY` and record the job as `push-release`.
 
 ### UC-2 — A secret synced in project mode is read by the script door
-
-**Actor and goal:** an operator syncs the job's secrets once and expects every door to see them.
 
 ```console
 $ cd p
 $ func builtin vault sync
-$ func jobs/deploy.py deploy            # no DEPLOY_TOKEN in the environment, no terminal
-exit 0                                  # token came from the vault entry `deploy`
+$ func jobs/deploy.py deploy            # no DEPLOY_TOKEN set, no terminal
+exit 0                                  # the value came from the vault entry `deploy`
 ```
 
-**Outcome:** the vault entry `deploy` is read; no provider is contacted at run time. This is `plugins/credentials/functualize-secrets-bitwarden/tests/test_journey_pairs.py::test_single_file_mode_reads_the_synced_value` on PR #154, a strict xfail today; after this change it passes and PR #154 removes the marker.
+**Outcome:** the vault entry `deploy` is read, and no provider is contacted at run time. This is PR #154's `test_journey_pairs.py::test_single_file_mode_reads_the_synced_value`, a strict xfail today. After this change it passes, and PR #154 removes the marker.
 
-### UC-3 — Two different files define the same job name (refusal of sharing)
-
-**Actor and goal:** a developer keeps a throwaway `scripts/deploy.py` beside the real `jobs/deploy.py` and runs the script.
+### UC-3 — A grouped job through the script door
 
 ```console
-$ cd q
+$ cd p
+$ func jobs/decorated.py rotate_keys
+RAN ops.rotate-keys
+$ cd .. && func p/jobs/infra.py provision_db
+RAN infra.provision-db
+```
+
+**Outcome:** the group a file declares (`@job(group=)`, `JOB_GROUP`) is part of the identity through every door, inside a project or not.
+
+### UC-4 — A different file defines the same job (the collision)
+
+```console
+$ cd p
 $ export DEPLOY_TOKEN=production-token
 $ func scripts/deploy.py deploy
-╭─ ✗ Validation failed for deploy.deploy (1 error) ──────────╮
-│ … You can also set DEPLOY_DEPLOY_<FIELD> in the environment. │
-╰────────────────────────────────────────────────────────────╯
+✗ Validation failed for deploy.deploy … You can also set DEPLOY_DEPLOY_<FIELD> in the environment.
 exit 2
+$ func scripts/deploy.py ship_by_ref    # the script's own deploy, cold and warm
+RAN-SCRIPT deploy.ship-by-ref
+RAN-SCRIPT deploy.deploy
+$ func scripts/copy_of_deploy.py ship_by_string
+RAN copy-of-deploy.ship-by-string
+RAN deploy                              # by string, "deploy" is the project's job — as written
 ```
 
-**Outcome:** the script's `deploy` is *not* the project's `deploy`, so it does not receive the project job's `DEPLOY_TOKEN`, its `[deploy]` config, or its vault entry. It runs its own code (not the project's) under `deploy.deploy`.
+**Outcome:** the colliding file never receives the project job's `DEPLOY_TOKEN`, `[deploy]` section or vault entry. It runs only its own code. Its qualified name is the same in `rc.name`, the panel, the env hint and every other observable.
 
-### UC-4 — CI runs the plugin journey (non-human actor)
+### UC-5 — A job reached through a symlink or a `..` path
 
 ```console
+$ cd p/sub && func ../jobs/deploy.py ship_by_string
+RAN ship-by-string
+$ cd ../../elsewhere && func linked.py ship_by_string     # symlink to p/jobs/deploy.py, no project here
+RAN ship-by-string
+```
+
+### UC-6 — CI holds the matrix (non-human actor)
+
+```console
+$ uv run pytest tests/surfaces/test_job_identity_parity.py -q
+… passed, … xfailed (each xfail names its issue)
 $ uv run pytest plugins/credentials/functualize-secrets-bitwarden/tests/test_journey_pairs.py -k single_file_mode -q
 1 passed
 ```
 
-Before this change the same command reports `1 xfailed`; with `--runxfail` it fails with `Missing required value 'token' … DEPLOY_DEPLOY_TOKEN`.
+### UC-7 — Refusals keep their wording
+
+```console
+$ cd p
+$ func jobs/deploy.py no_such_job
+Error: Function 'no_such_job' not found in module '…/p/jobs/deploy.py'
+$ func infra.provision-db
+Error: 'infra.provision-db' crosses a group; navigate groups with spaces: func infra provision-db
+```
 
 ## 5. The shape, surface by surface (shape)
 
 | Surface | Example |
 | --- | --- |
-| Authoring / library API | Not touched. `FunctualizeApp`, `register_dynamic_job`, job decorators and `JobDescriptor` keep their signatures. |
-| Command line | Not touched in spelling: `func <file.py> <job> [args]` and `func <file.py>` are typed exactly as today. Only the identity behind the command changes, per §1 and UC-1. |
-| Configuration | The script-door run of a project job reads the project job's section and prefix: `[deploy]` in `config.<slot>.toml`, `DEPLOY_<FIELD>` in the environment. A colliding file (UC-3) reads `DEPLOY_DEPLOY_<FIELD>` and its file-qualified section, as today. |
-| Wire / file formats | Vault entries are keyed by job name exactly as today; no format change, no new key. |
-| UI | Not touched. |
-| Errors and refusals | The validation panel title and env hint follow the identity: `Validation failed for deploy` / `DEPLOY_<FIELD>` for the same job through either door; `Validation failed for deploy.deploy` / `DEPLOY_DEPLOY_<FIELD>` only for a different file. No new message. |
-| Generated / observable artifacts | Run records, `--emit-format json` output and fingerprints name the job `deploy` for UC-1/UC-2. |
+| Authoring / library API | Not touched. `FunctualizeApp`, `register_dynamic_job`, `@job`, `JOB_GROUP`, `JobDescriptor` and `rc.invoke` keep their signatures. `rc.invoke(fn)` now resolves a function to the job defined at that function's site (UC-4). |
+| Command line | `func <file.py> <job>` accepts every spelling `resolve_name` accepts for the file's own jobs (`ship_by_string`, `ship-by-string`, `shipByString`). `func <file.py>` listing output is unchanged (G7). Project-door spellings are unchanged. |
+| Configuration | A job reads its canonical name's section and `<CANONICAL>_<FIELD>` variables through every door (UC-1). A colliding file reads its qualified name's (`DEPLOY_DEPLOY_<FIELD>`). |
+| Wire / file formats | No format change. Vault entries, run records, fingerprints and history are keyed by the canonical name. |
+| UI / TUI | Not touched. The TUI reaches jobs through the project registry, which already holds canonical names; G8 asserts it. |
+| Errors and refusals | The panel title and env hint follow the identity (`Validation failed for push-release` / `PUSH_RELEASE_<FIELD>`). Unknown functions keep `Function '<x>' not found in module '<path>'`. The CLI refusals in UC-7 are unchanged. No new message. |
+| Generated / observable artifacts | `rc.name`, the run record, `--emit-format json` job name, hook and event `job_name`, and `builtin info` all name `ship-by-string` for UC-1. |
 
-**The identity rule (binding).** The single-file target is *the same job* as an already-registered job of the same name when both are defined at the same site:
+### The identity rule (binding)
 
 ```text
-same job  ⇔  resolve(registered.source_file) == resolve(target's defining file)
-             and registered.python_name == target.__name__
-             and registered.owner_class == the target's owning class (None for a plain function)
+site(fn)       = (resolve(defining file of fn), fn's qualified name, owning class or None)
+                 — read from the code object after unwrapping decorators; for a registered
+                   descriptor, from source_file / python_name / owner_class, never from .function
+
+canonical(fn)  = the name discovery derives for fn from its own file:
+                 normalize_name(<declared group>.<function or method name>)
+                 where the declared group is @job(group=) / JOB_GROUP / the class job's group;
+                 a project's directory-derived groups apply only when the project discovers the file
+
+identity(fn):
+  1. a registered job has site(fn)                    → that job's registered name
+  2. else canonical(fn) is free                       → canonical(fn)
+  3. else canonical(fn) belongs to a different site   → normalize_name(<file stem>.<canonical(fn)>)
 ```
 
-- It is read from the descriptor's own fields, so it holds whether the descriptor is lazy (`function is None`, warm cache) or materialized (cold cache). The rule never dereferences `existing.function`.
-- "Defining file" is the file the target's code object was compiled from (`target_fn.__code__.co_filename`, after unwrapping decorators), resolved with `Path.resolve()` so a relative path, `..`, or a symlink to the same file compare equal.
-- **A file imported under two module names is one job.** Module name is deliberately not part of the rule: discovery and `import_job` may name the module differently (`_functualize_sync_.deploy_<id>`, `deploy`), and that must not split identity.
-- Two different files are two jobs even when their contents are byte-identical (a copy, a hardlink compares by resolved path, which differs). They collide, and UC-3 applies.
-
-**What the file-qualified name is still for (binding).** Only for a genuine collision as defined by the rule: a registered job of the same name whose definition site differs from the target's. Nothing wider: no other path produces `<stem>.<job>`.
+- **Step 1 matches by site, not by name.** It finds the registered `ops.rotate-keys` for `rotate_keys`. It finds the project job reached through a symlink or a `..` path, and the same file imported under two module names (module name is not part of `site`). It holds whether the descriptor is lazy or materialized.
+- **Step 2 is the bare canonical name** for a file no project discovers: `ship-by-string`, `make-thing`, `infra.provision-db`, `name` for `name_`.
+- **Step 3 is the only path to a file-qualified name.** It is used for a different file, including a byte-identical copy. It replaces today's raw `<stem>.<function_name>`, so `copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. The env prefix is unchanged (`COPY_OF_DEPLOY_SHIP_BY_STRING_`), and so is `deploy.deploy` / `DEPLOY_DEPLOY_`.
+- **One rule, three call sites.** The same `identity(fn)` decides (a) the script-door target (`main.py:1883-1886`); (b) each peer the script door registers (`main.py:1654-1694`), so a colliding file's own peers exist under their qualified names; and (c) the lazy-entry fallback of `invoke(fn)` (`invoke.py:733-748`), which matches on `site` instead of `__module__`. Without (b) and (c), UC-4's `invoke(deploy)` keeps running another file's code on a warm cache. That is decision D1 in §12; this shape recommends it.
+- **The script door resolves the typed name through `resolve_name`**, over the file's own jobs (their canonical names), before importing the function. `ship-by-string` and `shipByString` find `ship_by_string`. An unknown name keeps today's `Function '<x>' not found` message.
 
 ## 6. Diagrams (shape)
 
-Structure — who decides identity, and what reads it:
+Structure, BEFORE and AFTER:
 
 ```text
-  _cli/main.py  _handle_single_file
-      │  import_job(file)  ──► target_fn  (module "deploy")
-      │  auto_discover(cwd) ─► FunctualizeApp ─► registry: deploy → JobDescriptor
-      │                                              (source_file, python_name, owner_class,
-      │                                               function = fn | None)
-      ▼
-  identity decision  ── same site? ──► run_name = "deploy"
-                     └─ different ──► run_name = "<stem>.deploy"
-      │
-      ▼ run_name is the one key every lookup reads
-  engine registry · config section · env prefix (DEPLOY_ / DEPLOY_DEPLOY_) · vault entry · run record
+BEFORE                                              AFTER
+_cli/main.py _handle_single_file                    _cli/main.py _handle_single_file
+  import_job(file, raw name) ── getattr               resolve_name(typed, file's canonical names)
+  get_job(raw) ── name lookup                         identity(fn) ── one rule (site → name)
+  existing.function is not fn → "<stem>.<raw>"          ├─ target registration
+  run_name = raw                                       ├─ peer registration
+  peers: skip if name taken                            └─ (shared with) _engine invoke(fn) fallback
+_engine/capabilities/invoke.py                      _engine/capabilities/invoke.py
+  lazy fallback: __module__ + __qualname__            lazy fallback: site(fn) == entry site
+
+  every per-job key reads the run's name:  registry · rc.name · run record · config section
+                                           env prefix · vault entry · fingerprint/history · events
 ```
 
-Behaviour — UC-2, after:
+Where `identity` lives is the spec's choice (provisional, §7). The direction constraint is binding: `_cli` may not import an internal layer (`.spec/CONSTITUTION.md` → *Forbidden Patterns*). So the rule sits in a layer both `_cli` (through a public re-export, as `_detect_config_class` does) and `_engine` may import.
+
+Behaviour, UC-1 after:
 
 ```text
- user        func (single-file)         discovery/registry        vault
-  │ jobs/deploy.py deploy │                     │                    │
-  │──────────────────────►│ auto_discover(p) ──►│ deploy (lazy)      │
-  │                       │ import_job ─► target_fn                  │
-  │                       │ same site? (source_file, python_name) yes│
-  │                       │ run_name = deploy                        │
-  │                       │ resolve token ────────────────────────►  │ entry "deploy"
-  │◄──── exit 0 ──────────│◄────────────────────────────── value ────│
+ user          func (script door)                 registry (discovered)
+  │ jobs/needs.py push_release │                        │
+  │───────────────────────────►│ auto_discover(p) ─────►│ push-release (lazy: source_file, python_name)
+  │                            │ resolve_name("push_release", [push-release]) → push_release
+  │                            │ import fn; site(fn) == site(push-release)?  yes
+  │                            │ run as "push-release" ─► config [push-release], PUSH_RELEASE_*, vault "push-release"
+  │◄──────── RAN push-release k1 ───────────────────────│
 ```
 
-State: not applicable — identity is decided once per invocation and holds no state.
+State: not applicable. Identity is decided once per resolution and holds no state.
 
 ## 7. Binding, provisional and illustrative (shape)
 
 | Item | Mark |
 | --- | --- |
-| Same-site rule: resolved defining file + `python_name` + `owner_class`; module name excluded | Binding |
-| Rule reads descriptor fields only; correct for lazy (`function is None`) and materialized descriptors | Binding |
-| Same job through either door → bare job name as registry key, env prefix, config section, vault key | Binding |
-| Different file, same job name → `<file stem>.<job>` registry key | Binding (unchanged) |
-| Collision case keeps the file-qualified env prefix `DEPLOY_DEPLOY_` and section | Binding (unchanged; §9 Q3) |
-| Command spelling `func <file.py> <job>`; listing `func <file.py>` output | Binding (unchanged) |
-| Outside a project, the bare name | Binding (unchanged) |
-| No alias or migration for vault entries under `<stem>.<job>` | Binding (§12 Q4) |
-| Where the comparison lives (a helper in `_cli/main.py` vs on the descriptor) | Provisional — the spec decides |
-| `p`, `q`, `jobs/deploy.py`, `scripts/deploy.py`, `deploy`, `token`, `s3cret`, `production-token` | Illustrative |
+| `identity(fn)` steps 1–3 and `site(fn)` as written in §5 | Binding |
+| `site` reads descriptor fields only; correct for lazy and materialized descriptors | Binding |
+| Module name is not part of `site`; resolved path is | Binding |
+| Same rule for the target, the script door's peers, and the `invoke(fn)` lazy fallback | Binding if D1 is accepted |
+| Canonical name = discovery's name for the function in its own file (declared group + `normalize_name`) | Binding |
+| Collision name = `normalize_name(<file stem>.<canonical>)`; collision env prefix stays file-qualified (`DEPLOY_DEPLOY_`) | Binding (prefix unchanged from rev 1 Q3) |
+| The script door accepts every spelling `resolve_name` accepts for the file's own jobs | Binding |
+| Listing output of `func <file.py>`; unknown-function message; the two CLI refusals in UC-7 | Binding (unchanged) |
+| No alias or migration for values stored under an old name (`deploy.deploy`, `ship_by_string`) | Binding (rev 1 Q4) |
+| Where `identity` and `site` live; their function names | Provisional — the spec decides |
+| Test file name `tests/surfaces/test_job_identity_parity.py` | Provisional |
+| `p`, `q`, every job, file and value name in §1–§4 | Illustrative |
 
 ## 8. Boundaries and non-goals
 
-- **MCH-333 is out of this shape.** A missing secret in a non-TTY run calling `getpass` before refusing is a different code path (the missing-value prompt), it reproduces with no second door involved, and it does not gate UC-2: once identity is aligned the synced value is found and no prompt is reached. It ships in the same pass as its own issue and spec; including it here would put a second acceptance surface on the re-review of PR #154.
+- **MCH-333 stays out.** It is a different code path (the missing-value prompt), it does not gate UC-2, and it ships as its own issue.
 - No plugin code changes. PR #154 changes only by deleting its `strict xfail` marker.
-- `FunctualizeApp`, discovery, the cache format, `register_dynamic_job` and the vault are not changed.
-- Running a project job from **outside** the project (`func p/jobs/deploy.py deploy` from the parent) keeps the bare name; whether it should also find the project's vault and config is not this shape's question (no project is discovered from that directory today).
-- The peer-registration loop (`main.py:1654-1694`) is not changed: it already skips an occupied name, and its comment records why.
-- `<stem>.<job>` is not unique across directories (`jobs/deploy.py` and `scripts/deploy.py` both yield `deploy.deploy` for a *third* file's collision). Only one single-file target runs per invocation, so no registry clash follows; a scheme that encodes the directory is out of scope (§10 R3).
+- Discovery, the cache format, `FunctualizeApp`'s public API and the vault format are not changed. The CLI's project-door dispatch, aliases and group navigation are not changed.
+- **Not fixed here, filed instead:** reaching a class job's method through the script door (`func jobs/db.py start_up`). Today it is refused with `Function 'start_up' not found`. That is a missing door, not a split identity, and making it work is new script-door behaviour. Filed as its own issue; G8 carries that cell as a strict xfail naming it (§11).
+- **Refusals by design, asserted as refusals:** `func infra.provision-db` (MCH-194 chose spaces to navigate groups at the CLI; the refusal names the spelling to use) and a bare last segment at the CLI, `func provision-db`. `resolve_name`'s own docstring (`naming.py:131`) defers CLI dispatch to the group trie (phase A3). Neither produces a second identity: they produce no run.
+- `<stem>` qualification is not unique across directories (`scripts/deploy.py` and `tools/deploy.py` both give `deploy.deploy`). Only one script-door target runs per invocation; a directory-encoding scheme is out of scope (§10 R3).
 
 | Surface | Owner | Rule |
 | --- | --- | --- |
-| Identity decision for the single-file target | core CLI (`_cli`) | decided from descriptor fields; never from object identity |
-| Vault keying | core vault | keyed by whatever name the run carries; unchanged |
+| Identity decision (`identity`, `site`) | core, a layer `_cli` and `_engine` may both import | decided from sites and canonical names, never from object identity |
+| Script-door name resolution | core CLI (`_cli`) | the one `resolve_name` policy |
+| `invoke(fn)` lazy fallback | core engine (`_engine/capabilities`) | matches on `site` |
+| Vault keying | core vault | keyed by the run's name; unchanged |
 | Bitwarden journey test | plugin (PR #154) | only the xfail marker moves |
 
 ## 9. Candidate models
 
-**A — object identity (today, rejected).** `existing.function is not target_fn`. Main use case:
+**A — object identity (today, rejected).**
 
 ```console
-$ func jobs/deploy.py deploy   →  Validation failed for deploy.deploy … DEPLOY_DEPLOY_<FIELD>
+$ func jobs/deploy.py ship_by_string   →  RAN deploy.ship_by_string
 ```
 
-Rejected: never true for a project file (cold: different object; warm: `None`).
+**B — compare the two functions' `__code__.co_filename` + `__qualname__` (rejected).** Correct on a cold cache. On a warm cache the registered function is `None`, so every run after the first falls back to the rename.
 
-**B — compare `__code__.co_filename` + `__qualname__` of the two functions.** The trigger comment's reading.
+**C — rev 1: compare the descriptor's site with the target's site, keep `run_name = function_name` (rejected as incomplete).**
 
 ```console
-# cold cache:  func jobs/deploy.py deploy → deploy ✓
-# warm cache:  existing.function is None → AttributeError, or (if guarded) falls back to deploy.deploy ✗
+$ func jobs/deploy.py ship_by_string   →  RAN ship_by_string        (the project says ship-by-string)
+$ func jobs/decorated.py rotate_keys   →  RAN rotate_keys           (the project says ops.rotate-keys)
+$ func scripts/deploy.py ship_by_ref   →  warm: runs the project's deploy
 ```
 
-Rejected as stated: correct in intent, but the registered side has no function on a warm cache, so a function-to-function comparison fails on every run after the first. Kept as the *target* side of model C.
-
-**C — descriptor definition site vs target definition site (selected).** Registered side from `source_file` / `python_name` / `owner_class`; target side from its code object's file and name.
+**C2 — `identity(fn)`: site lookup, canonical name, one rule at three call sites (selected).**
 
 ```console
-$ func jobs/deploy.py deploy        → deploy  / DEPLOY_<FIELD>   (cold and warm)
-$ func scripts/deploy.py deploy     → deploy.deploy / DEPLOY_DEPLOY_<FIELD>
+$ func jobs/deploy.py ship_by_string   →  RAN ship-by-string
+$ func jobs/decorated.py rotate_keys   →  RAN ops.rotate-keys
+$ func scripts/deploy.py ship_by_ref   →  RAN-SCRIPT deploy.ship-by-ref / RAN-SCRIPT deploy.deploy
 ```
 
-**D — no rename; the file the user named always takes the bare name and replaces the registered job.** 
+**D — the named file always takes the bare name and replaces the registered job (rejected).**
 
 ```console
-$ func scripts/deploy.py deploy     → deploy / DEPLOY_<FIELD>  — reads the project job's production token
+$ DEPLOY_TOKEN=prod func scripts/deploy.py deploy   →  exit 0, the scratch script ran with the production token
 ```
 
-Rejected: hands one job's secrets and config to a different file's code (UC-3).
-
-**Q3 — the collision case's prefix and section: keep file-qualified (selected) vs bare prefix with only the registry key moved.**
-
-```console
-# keep (selected)                      # bare prefix, key moved
-$ DEPLOY_TOKEN=prod func scripts/deploy.py deploy
-Validation failed for deploy.deploy    exit 0   ← scratch script ran with the production token
-```
-
-Selected: keep. The prefix, section and vault entry are how a job's secrets reach it; if the colliding file shared the bare prefix it would read the project job's credentials, which is the confusion the rename exists to prevent. The message stays as today, so nothing user-visible changes for this case.
+**Collision prefix — keep file-qualified (selected) vs bare prefix (rejected).** A bare prefix would hand the project job's credentials to a different file's code (UC-4). Unchanged from rev 1.
 
 ## 10. Hypotheses and risks
 
-- **H1** Every discovery path that can register a job before the target fills `source_file` (absolute) and `python_name`. Verified for the directory scan on cold and warm cache (§3). Unverified: class jobs (`owner_class` set) and jobs registered by a plugin job provider; the spec must check both and, for a descriptor with no `source_file`, treat it as a different site (today's behaviour).
-- **H2** `__code__.co_filename` of the imported target is the path `import_job` was given; for a decorated job, unwrapping reaches the user's function. A decorator that returns a function compiled elsewhere would read as a collision — the safe direction.
-- **R1** Vault entries already synced under `deploy.deploy` become unread. Pre-release, no compatibility obligation (§12 Q4).
-- **R2** `main.py:1879-1882` comment is false today; the implementer corrects it with the code.
-- **R3** `<stem>.<job>` can coincide for different files with the same stem; out of scope (§8).
+- **H1** Every discovery path that registers a job fills `source_file` (absolute) and `python_name`, and `owner_class` for a class job. Verified for the directory scan, cold and warm (rev 1 §3). The matrix's plugin-`JobProvider` and child-mount cells are what verify the rest. A descriptor with no `source_file` never matches a site, so it behaves as today (it collides).
+- **H2** "The name discovery derives for `fn` from its own file" is computable without scanning a project. Declared groups (`JOB_GROUP`, `@job(group=)`, a class job's group) live in the file. If discovery also derives a group from the directory under a jobs root, only a project can supply it, and step 1 already covers files the project discovers.
+- **H3** Moving the `invoke(fn)` fallback from `__module__` to `site` does not break a currently-green lookup. The fallback only applies to lazy entries, and every lazy entry has a `source_file`.
+- **R1** Values stored under an old name (`deploy.deploy`, `ship_by_string`) become unread. Pre-release; re-sync (binding, no alias).
+- **R2** Outside a project, a multi-word or grouped job's env prefix changes (`provision_db` → `infra.provision-db`, so `PROVISION_DB_` → `INFRA_PROVISION_DB_`). That is the fix, but it is user-visible; the changelog entry says so.
+- **R3** `<stem>` qualification can coincide across directories (§8).
+- **R4** The subprocess half of G8 is heavy (cold+warm × doors × shapes). The test-tier rule forbids any single pytest command expected to exceed 600 s. The spec splits the matrix into tier-sized files or marks the heavy half for the full leg. It never drops a cell.
 
-## 11. Next falsifiable experiment
+## 11. Next falsifiable experiment and gates
 
-On a branch with the change, in the repository root:
+**Experiment.** Rebuild §3's project and run §3's table on the branch with the change. Expected: every ✗ row reads as in §1 and UC-1 to UC-5. The rows marked ✓ and "refusal by design" are unchanged. The class-job row is still refused. The direction is **falsified** if any of these happens:
+- a warm run differs from its cold run;
+- `func jobs/decorated.py rotate_keys` runs as anything but `ops.rotate-keys`;
+- `func scripts/deploy.py ship_by_ref` runs the project's `deploy`.
 
-```bash
-tmp=$(mktemp -d) && mkdir -p "$tmp/p/jobs" "$tmp/p/scripts"
-printf '[project]\nname="p"\nversion="0"\n[tool.functualize]\njobs_directories=["jobs"]\n' > "$tmp/p/pyproject.toml"
-cat > "$tmp/p/jobs/deploy.py" <<'EOF'
-from pydantic import BaseModel, Field
-from functualize.types import Secret
-class DeployConfig(BaseModel):
-    token: Secret[str] = Field(description="x")
-def deploy(config: DeployConfig) -> str:
-    return "project"
-EOF
-sed 's/"project"/"script"/' "$tmp/p/jobs/deploy.py" > "$tmp/p/scripts/deploy.py"
-cd "$tmp/p"
-for i in cold warm; do uv run --project "$OLDPWD" func jobs/deploy.py deploy </dev/null 2>&1 | grep -o 'Validation failed for [a-z.]*\|[A-Z_]*_<FIELD>'; done
-uv run --project "$OLDPWD" func scripts/deploy.py deploy </dev/null 2>&1 | grep -o 'Validation failed for [a-z.]*\|[A-Z_]*_<FIELD>'
-```
+**Gates the implementer is held to.** G1–G7 carry over from rev 1, with each one now running a multi-word job (`ship_by_string` / `push_release`) beside `deploy`.
 
-Expected: `deploy` / `DEPLOY_<FIELD>` twice (cold, then warm), then `deploy.deploy` / `DEPLOY_DEPLOY_<FIELD>`. Falsified if the warm run prints `deploy.deploy`, or the `scripts/` run prints `deploy`.
+| Gate | Pass |
+| --- | --- |
+| G1 | `func <job>` and `func jobs/<file>.py <job>` inside `p`, cold and warm: one name, one hint, for `deploy` and `ship-by-string` |
+| G2 | from the parent and from `p/sub`: the same name as G1 |
+| G3 | collision: `func scripts/deploy.py deploy` → `deploy.deploy` / `DEPLOY_DEPLOY_<FIELD>`, and the script's own code ran |
+| G4 | PR #154's journey test with `--runxfail` on the fix passes |
+| G5 | sabotage: restore `existing.function is not target_fn` → G1 and the in-project script-door rows of G8 go red |
+| G6 | sabotage: compare function to function (model B) → G1's warm run and G8's warm in-project rows go red |
+| G7 | `func jobs/deploy.py` listing output unchanged |
+| **G8** | **the job-identity parity matrix, below** |
 
-Executable gates the implementer is held to:
+### G8 — the job-identity parity matrix (binding)
 
-| Gate | Command | Pass |
+**Claim.** For any job, every door, under every condition, yields one identity: `identity(fn)` from §5. That is the canonical name of the job's definition site, or for a genuine collision the qualified name. Every observable agrees on it.
+
+**Form (binding; follow the existing patterns, no new one):**
+- Generate one project from a declaration table and drive the **real `func` in a subprocess**, cold then warm, through a probe plugin that dumps each observable. The model is `tests/surfaces/_parity_project.py` + `_parity_probe.py` behind `test_parameter_surface_parity.py`. Set `HOME` and all of `XDG_*` (AGENTS.md).
+- Use axes with marked unreachable cells, after `tests/group_options/test_combination_matrix.py`. An unreachable cell carries its reason; no cell is faked or silently skipped.
+- **One comparison over the whole matrix, not a test per door**, for the reason `tests/plugins/test_three_doors_agree.py` gives: per-door tests drift while each keeps passing.
+- Run the in-process doors through `cli_run` (`tests/conftest.py:822`), as `tests/integration/test_surface_feature_matrix.py` does.
+- The env observable reuses the rule in `tests/config/test_env_name_rule_parity.py`, and asserts the variable that **actually resolves**, not only the hint.
+
+**Axis 1 — doors.**
+- `func <job>`, with its Python spellings (snake, camel) and a global `[aliases]` alias;
+- group navigation `func <group> <job>`;
+- `func <file.py> <job>`, in snake and canonical spelling;
+- `func <file.py>` with a PEP 723 `[tool.functualize] job` (`main.py:1737`), including the `maybe_delegate_to_uv` re-exec;
+- the project's own `main.py` door (`cli_run`);
+- `app.execute(RunRequest(job=…))`;
+- `rc.invoke("name")`, including a bare last segment and a dotted name;
+- `rc.invoke(fn)`, covering identity, `__wrapped__` and the lazy fallback;
+- `invoke.parallel` and `func builtin parallel`;
+- `Deps("name")` and `Deps(fn)`;
+- a `@workflow` step;
+- MCP: the per-job tool, `run_job` and `run_job_async`;
+- HTTP `POST /jobs/<name>/execute`;
+- Lambda `{"job": …}`;
+- the TUI door (SmartBar / inline).
+
+**Axis 2 — conditions.**
+- Cache: cold, then warm.
+- cwd: project root, a project subdirectory, the parent, an unrelated directory.
+- File location: inside `jobs_directories`; inside the project but outside it (`scripts/`); no project; through a symlink; through `..`.
+- Job shape: one word; multi-word snake; trailing underscore (`name_`, MCH-189); `JOB_GROUP` module; nested group; `@job(group=)`; class / subject-method job (`owner_class`); plugin `JobProvider` job (no `source_file`); child-project job (`children` mount).
+- Collision: none; the same file under two module names; a different file with the same name; a byte-identical copy.
+
+**Axis 3 — observables that must all agree.**
+- registry key and `rc.name`;
+- run record and `--emit-format json` job name;
+- validation panel title;
+- env hint and the variable that resolves;
+- config section read;
+- vault entry read, and the key `vault sync` writes;
+- fingerprint, freshness and history keys;
+- hook and event `job_name`;
+- `builtin info` schema name, and completion.
+
+Not every pairing exists (for example, MCP never takes a file path). Such a cell is marked unreachable with its reason, per the form above.
+
+**Sabotage for G8 (each must turn the named rows red):**
+
+| Sabotage | Red rows |
+| --- | --- |
+| S1 = G5, object identity | every in-project script-door row |
+| S2 = G6, function-to-function | every warm in-project script-door row |
+| S3 `run_name = function_name` (no canonicalization) | every multi-word, trailing-underscore and grouped script-door row, inside and outside a project |
+| S4 remove `resolve_name` from the script door | the canonical-spelling and camel-spelling script-door rows |
+| S5 restore the `__module__` match in the `invoke(fn)` lazy fallback (if D1 is accepted) | the warm `scripts/deploy.py ship_by_ref` row |
+| S6 restore skip-if-taken peer registration (if D1 is accepted) | the cold `scripts/deploy.py ship_by_ref` and `scripts/copy_of_deploy.py ship_by_ref` rows |
+
+### Per-cell scope — what MCH-332 fixes, and what is recorded instead
+
+"Fixed here" means the row is green on the MCH-332 branch. "xfail" means a strict xfail whose reason names a filed issue. "Refusal" means the cell asserts the refusal text.
+
+| Cell (measured at `6699d442` unless marked) | Today | Scope |
 | --- | --- | --- |
-| G1 identity, both doors, inside the project, cold and warm cache | a core test under `tests/` running `func deploy` and `func jobs/deploy.py deploy` twice | panel title `deploy`, hint `DEPLOY_<FIELD>`, every run |
-| G2 identity from the parent directory | `func p/jobs/deploy.py deploy` from the parent | `deploy` / `DEPLOY_<FIELD>` |
-| G3 genuine collision keeps the file-qualified name | `func scripts/deploy.py deploy` beside `jobs/deploy.py` | `deploy.deploy` / `DEPLOY_DEPLOY_<FIELD>`, and the script's own code ran |
-| G4 vault journey | `uv run pytest plugins/credentials/functualize-secrets-bitwarden/tests/test_journey_pairs.py -k single_file_mode --runxfail -q` on PR #154 rebased onto the fix | passes |
-| G5 sabotage | restore `existing.function is not target_fn` (keeping the rest) | G1 and G4 go red; G3 stays green |
-| G6 sabotage, warm path | replace the descriptor-field read with a function-to-function comparison (model B) | G1's warm run goes red |
-| G7 listing unchanged | `func jobs/deploy.py` | `Available functions in deploy.py:` then `  deploy  — <docstring>`, exit 0 |
+| script door, one-word job, inside the project (`deploy`) | `deploy.deploy` | **fixed here** (gap 0, rev 1) |
+| script door, multi-word, inside the project or `p/sub` | `deploy.ship_by_string` | **fixed here** (gap 1) |
+| script door, multi-word, parent / unrelated dir / no project | `ship_by_string` | **fixed here** (gap 1) |
+| script door, trailing underscore (`name_`) | `deploy.name_` | **fixed here** (gap 1) |
+| script door, `@job(group=)` / `JOB_GROUP`, inside or outside the project | `decorated.rotate_keys`, `provision_db` | **fixed here** (gap 1: canonical includes the declared group; new evidence, see the reply) |
+| script door, canonical / camel spelling | `Function … not found` | **fixed here** (gap 2) |
+| script door through a symlink or `..` | `deploy.ship_by_string` | **fixed here** (gap 1, by `site` on the resolved path) |
+| direct-door identity = invoked identity in one process (`deploy` vs `invoke("deploy")` / `invoke(deploy)`) | `deploy.deploy` vs `deploy` | **fixed here** (gap 3) |
+| collision: different file / byte-identical copy | `deploy.deploy` ✓, `copy_of_deploy.ship_by_string` (raw) | **fixed here**: kept qualified, now canonical (`copy-of-deploy.ship-by-string`) |
+| collision file's own `invoke(fn)` — wrong code on warm, `JobNotFoundError` on cold | ✗ | **fixed here if D1 is accepted**; otherwise xfail on a new issue |
+| PEP 723 entry point, no re-exec | `ship_it` | **fixed here** (gap 1) |
+| PEP 723 entry point, `maybe_delegate_to_uv` re-exec | not measured | **fixed here** if it is the same script-door code path in the child process; otherwise xfail on a new issue. Wave 0 decides (below) |
+| project door: `func <job>`, spellings, alias, group navigation | ✓ | regression row (already green) |
+| `rc.invoke("name")`, bare segment, dotted | ✓ | regression row |
+| script door, class / subject-method job | `Function 'start_up' not found` | **xfail** → MCH-343 (filed with this revision) |
+| CLI dotted `func infra.provision-db`; CLI bare segment `func provision-db` | refused | **refusal** (by design, §8) |
+| `app.execute`, `cli_run` main.py door, `invoke.parallel`, `builtin parallel`, `Deps`, `@workflow` step, MCP ×3, HTTP, Lambda, TUI | not measured | project-registry doors: predicted green, since they read the registered name. Wave 0 measures them |
+| plugin `JobProvider` job; child-mount job | not measured | Wave 0 measures them; Q5 (no `source_file` → no site match) holds |
+| observables beyond `rc.name`, panel and env (vault-sync key, fingerprint/history, events, `builtin info`, completion) | not measured | Wave 0 measures them |
+
+**Wave 0 rule (binding for the plan).** The first wave builds G8 and runs it against the unfixed base before any fix lands. It records every red cell. A red cell this table assigns to "fixed here" is expected. A red cell outside gaps 0–3 (and outside D1, if accepted) gets a filed issue and a strict xfail naming it, inside Wave 0. Its issue key is added to this table in the spec. No cell may be left without a status, and the fix is not widened silently. The 0.5.0 bar: the matrix exists, and every cell is green, a refusal, an unreachable-with-reason, or a strict xfail on a filed issue.
 
 ## 12. Open questions
 
-**Q4 — alias or migration for values synced under `<stem>.<job>`?**
+**D1 — do `invoke(fn)` and the script door's peers adopt the same rule in MCH-332?** (needs a member decision)
 
-```text
-none (recommended)                      alias
-func jobs/deploy.py deploy              func jobs/deploy.py deploy
- → reads "deploy" only                   → reads "deploy", falls back to "deploy.deploy"
+```console
+# without D1 (only the target is fixed)        # with D1 (recommended)
+$ func scripts/deploy.py ship_by_ref            $ func scripts/deploy.py ship_by_ref
+RAN-SCRIPT deploy.ship-by-ref                   RAN-SCRIPT deploy.ship-by-ref
+RAN deploy        ← project's code (warm)       RAN-SCRIPT deploy.deploy
 ```
 
-Recommendation: none. 0.5.0 is unreleased, the old key was the defect, and a fallback would keep a second identity alive in the read path. A user with a value under `deploy.deploy` re-runs `func builtin vault sync`. Bound as binding in §7 so it is not re-opened.
+Recommendation: include it. It is the same rule (one `identity` function), at two more call sites: `main.py:1654-1694` and `invoke.py:733-748`. Leaving it out ships 0.5.0 with a known path where a script runs another file's job. Cost: one more module touched (`_engine/capabilities/invoke.py`), and two more sabotage rows (S5, S6).
 
-**Q5 — should a descriptor without `source_file` (a provider-registered job) ever match?** Recommendation: no; it reads as a different site and keeps today's rename. Proceeds regardless: the directory-scan case, which is the whole of the reported defect.
+**Q4 (closed, binding)** — no alias or migration for old names.
+
+**Q5 (closed, binding)** — a descriptor with no `source_file` never matches a site, so it keeps today's collision behaviour.
 
 ## 13. Outcome
 
-Awaiting review.
+Rev 1 `6cba57a5` sent back 2026-12-02. Rev 2 awaiting review.
