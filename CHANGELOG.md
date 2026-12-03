@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — AI configuration examples name the files their readers use
+
+The AI and domain SDK guides and the Pydantic AI plugin README now place
+provider selection in the framework settings file — `[tool.functualize]` in
+`pyproject.toml` first, `.functualize.toml` second, and the `pyproject.toml`
+table winning where both declare settings in one directory — and model
+settings in `config.base.toml`. They name the four `AI_*` spellings read by
+the application configuration chain (`AI_MODEL`, `AI_MAX_TOKENS`,
+`AI_BUDGET_USD`, `AI_TIMEOUT_SECONDS`) and state the two readers of provider
+selection: boot-time selection has no environment spelling, while the AI
+plugin's `AIConfig` accepts `AI_PROVIDER` through the same application
+configuration chain the other four spellings come from. A booted-project test
+checks the documented examples.
+
 ### Fixed — runtime store documentation names the file read at boot
 
 The workflow, hosting and SQLite plugin guides now place `[runtime_store]` in
