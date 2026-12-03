@@ -108,7 +108,12 @@ from types import SimpleNamespace
 from functualize._cli.main import main
 from functualize._engine.capabilities import stdin_collector
 
+probe_calls = 0
 def broken_isatty():
+    global probe_calls
+    probe_calls += 1
+    if os.environ.get("PROBE_SECOND_ONLY") == "1" and probe_calls == 1:
+        return True
     raise RuntimeError("embedded stream probe failed")
 
 good = SimpleNamespace(isatty=lambda: True)
@@ -125,6 +130,7 @@ try:
 except SystemExit as exc:
     code = exc.code
 finally:
+    print(f"PROBE_CALLS:{probe_calls}", file=sys.stderr)
     print(f"REMAINING:{sys.stdin.buffer.read()!r}", file=sys.stderr)
 raise SystemExit(code)
 """
@@ -306,6 +312,37 @@ def test_unexpected_isatty_error_preserves_validation_and_pipe(
     assert "Password input may be echoed" not in output, f"{coordinate}: {output}"
     assert "RAN_DEPLOY" not in output, f"{coordinate}: {output}"
     assert not (project / "ran-deploy").exists(), coordinate
+
+
+@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
+def test_second_isatty_error_preserves_validation_and_pipe(
+    project: Path, failed_stream: str
+) -> None:
+    """The stdin fallback's later probe must refuse without reading the pipe."""
+    _configure(project, inline=False)
+    env = _env(project)
+    env["PROBE_FAILED_STREAM"] = failed_stream
+    env["PROBE_SECOND_ONLY"] = "1"
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _FAILED_PROBE_WRAPPER],
+        cwd=project,
+        env=env,
+        input=_PIPE,
+        capture_output=True,
+        start_new_session=True,
+        timeout=20,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode(errors="replace")
+    assert "PROBE_CALLS:2" in output, output
+    assert result.returncode == 2, output
+    assert "token  Field required" in output, output
+    assert "DEPLOY_<FIELD>" in output, output
+    assert f"REMAINING:{_PIPE!r}" in output, output
+    assert "GetPassWarning" not in output, output
+    assert "Password input may be echoed" not in output, output
+    assert "RAN_DEPLOY" not in output, output
+    assert not (project / "ran-deploy").exists(), output
 
 
 @pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])

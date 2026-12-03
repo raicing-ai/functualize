@@ -148,6 +148,34 @@ def test_unexpected_probe_error_still_routes_headless_only(
     assert app.collector() is headless
 
 
+@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
+def test_second_probe_error_refuses_stdin_fallback(
+    monkeypatch: pytest.MonkeyPatch, failed_stream: str
+) -> None:
+    probe_calls = 0
+
+    def fails_after_first_probe() -> bool:
+        nonlocal probe_calls
+        probe_calls += 1
+        if probe_calls == 1:
+            return True
+        raise RuntimeError("second stream probe failed")
+
+    good = SimpleNamespace(isatty=lambda: True)
+    failing = SimpleNamespace(isatty=fails_after_first_probe)
+    monkeypatch.setattr(
+        stdin_collector,
+        "sys",
+        SimpleNamespace(
+            stdin=failing if failed_stream == "stdin" else good,
+            stdout=failing if failed_stream == "stdout" else good,
+        ),
+    )
+    app = FunctualizeApp(name="routing")
+    assert app.collector() is None
+    assert probe_calls == 2
+
+
 def test_headless_priority_skips_terminal_collectors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
