@@ -2,6 +2,146 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Host-owned terminal prompts
+
+Terminal prompt routing is part of core. The direct CLI, its STDOUT live zone,
+the inline TUI, and a mounted job-owned `TextualApp` each attach a collector
+only for the window in which they own the terminal. The innermost attached
+window answers. `surface_gate.terminal_host(app, descriptor, *, uses_live,
+output_format=None)` is the one direct-run door decision for cold dispatch,
+warm dispatch, and a TUI handoff. Its STDOUT predicate covers `live: Live`, an
+eligible ambient construct, and an explicit STDOUT preference. An EXCLUSIVE
+job does not get a competing STDOUT zone. Gate prompts use these same routes.
+
+**Job-author contract.** `RunContext`, `TTY`, and `Live` remain the job-facing
+types. `rc.prompts.confirm(question, *, destructive=False, default=None,
+context_message=None, context_data=None) -> bool`,
+`rc.prompts.choice(question, choices, *, default=None,
+context_message=None) -> str`,
+`rc.prompts.text(question, *, default=None, secret=False, placeholder=None,
+validator=None, context_message=None) -> str`, and
+`rc.prompts.ask(request: PromptRequest) -> PromptResponse` retain their
+signatures, defaults, and exceptions; `tty.run(app) -> Any` does too. What
+changes is the answering host. A `tty: TTY | None` job started from bare
+`func` is handed the real terminal and a live handle; it never runs in PANEL.
+Calling `tty.run` makes that window EXCLUSIVE. Without a terminal it receives
+`None` and takes its non-TTY path. A job that stays in the panel declares
+`live: Live` and uses `live.panel`. A required `tty: TTY` job refuses before
+the body off-terminal with `ExitCode.REFUSED` (3).
+
+**Shared types and answer meanings.** `PromptIntent` retains all eight
+members: `CONFIRM_DESTRUCTIVE`, `CONFIRM_NEUTRAL`, `CONFIRM_PROCEED`, `SELECT`,
+`MULTI_SELECT`, `TEXT_INPUT`, `SECRET_INPUT`, `ACKNOWLEDGE`.
+`PromptRequest` retains every field, including `source_job` filled by
+`Prompt.ask`. `PromptResponse` retains `value`,
+`source ∈ {"user", "default", "timeout", "cancelled"}`, and
+`was_cancelled`, `was_timeout`, and `is_user_input`. `PromptCollector.collect`
+blocks its caller until answered, timed out, or cancelled. `Surface`,
+`LiveConstruct`, and `needs_terminal` are unchanged. No new exception type is
+introduced: a required prompt with no default and no eligible collector raises
+`InputNotAvailable`.
+
+The inline widget, panel collector, job-owned modal, and plain stdin fallback
+share these value and source semantics:
+
+| Intent or event | Answer contract |
+|---|---|
+| Destructive confirm | Only an explicit `yes`, ignoring case and surrounding space, gives `True`; anything else, including empty input, gives `False`. One keypress cannot confirm it. |
+| Neutral or proceed confirm | `y` or `yes` gives `True`, anything else `False`; empty input uses an explicit default with `source="default"`, or `True` without one. |
+| Select | Returns the value of exactly one enabled choice; empty input uses an explicit default with `source="default"`. A disabled choice is never returned. |
+| Multi-select | Returns enabled choice values in choice order; empty input gives `[]`. |
+| Text or secret input | Returns the entered text; empty input uses an explicit default with `source="default"`. A secret is never echoed or put in a snapshot, transcript, log, or event. |
+| Acknowledge | Returns `True`, including on empty input. |
+| Cancel key, Ctrl-C, or EOF during a prompt | `PromptResponse(value=None, source="cancelled")`; the job continues and a confirm reads `False`. It never invents a default. In PANEL, only the prompt closes. |
+| Timeout | `value=request.default`, `source="timeout"`, then the prompt closes. The plain stdin fallback honours this on POSIX; where its read cannot be bounded, the prompt and docs say so. |
+
+**Plugin and embedder contract.** `FunctualizeApp.push_surface(s)` and
+`pop_surface(s)` keep their signatures. A pushed collector answers only in
+its window, and the innermost wins. `app.extensions.register_surface(s)` also
+keeps its signature. Registered Surfaces still receive events; a registered
+collector answers only when no host attached a collector for that run, so it
+cannot pre-empt the CLI, TUI, or job-owned app. An unclaimed interactive
+embedder at a TTY uses a fresh `StdinCollector`; no module-level collector
+singleton persists. Without a terminal owner, a prompt returns its default
+with `source="default"` or raises `InputNotAvailable`. If a host is already
+showing a prompt, a second concurrent prompt is busy and takes that same
+no-owner result; it is not stacked, queued, or nested, and the first prompt
+is unaffected. The diagnostic names job, question, reason (`no terminal
+owner` or `terminal busy with another prompt`), and remedy (pass `default=`
+or run at an interactive terminal), with no secret value.
+
+**Observable host matrix.**
+
+| Context | Collector and boundary |
+|---|---|
+| Direct `func <job>`, stdin and stdout TTYs, no STDOUT zone | Core inline Textual prompt from `functualize.ui`; one inline widget per prompt, no full-screen takeover and no `input()` fallback. |
+| Direct CLI with a STDOUT zone | `StdoutSurface` prompt, with live refresh paused for the answer and resumed in the same run; no competing Textual app. An explicit STDOUT hint without `live` uses this row. |
+| Direct CLI with either stdin or stdout redirected, or in CI without a PTY | No terminal collector: default or `InputNotAvailable`; no stdin read and no Textual app. |
+| Bare `func` to a PANEL job | In-panel collector of the running inline TUI; the TUI stays mounted and responsive, with no second app or stdin read. Live updates remain in the panel and resume after the prompt. |
+| Bare `func` to a STDOUT handoff | After the TUI exits, the same collector as the matching direct-CLI row; TUI draws nothing during the run, then may return. |
+| Bare `func` to a required `tty: TTY` job | Its job-owned `TextualApp` modal while mounted; TUI neither draws nor collects during the run. |
+| `tty.run(TextualApp(...))` | That app's modal only while its window is mounted; an unmounted app never answers. |
+| MCP, HTTP, Lambda, CI, or another headless adapter | Nobody unless the adapter supplies a headless policy; no Textual or `input()`. |
+| A second concurrent prompt to a busy host | Default or `InputNotAvailable`, without stacking or nesting a prompt. |
+
+`NO_COLOR` changes colour only. A 40-column terminal still shows the question
+and choices. `TERM=dumb` on a TTY uses the plain presentation with the same
+answers. `CI` with a real PTY does not itself change ownership. With
+`--emit-format json` or `ndjson`, stdin and **stderr** determine ownership:
+prompts and any STDOUT live zone render on stderr, while stdout remains a
+parseable document without prompt text, ANSI, or box drawing. A redirected
+stdin or stderr makes that format headless. A piped direct CLI required prompt
+fails promptly with `InputNotAvailable` on stderr and a nonzero exit; a
+required `tty: TTY` job uses its existing refusal text and exit 3.
+
+**Public UI and kernel boundary.** `functualize.ui` exports `MODAL_CSS`,
+`Display`, `FuncEvent`, `PromptDock`, `PromptModal`, `StdoutSurface`,
+`TextualApp`, `inline_prompt_session(app)`, and
+`stdout_live_session(app, descriptor=None, *, stderr=False)`. `PromptDock`
+is a `PromptCollector` Textual widget for prompts within any layout; the TUI
+panel uses it. `PromptDock` and `inline_prompt_session` each have an
+`examples/` caller. The inline collector class and per-intent presentation
+remain internal. Kernel layers (`functualize.app`, `functualize.job`, and the
+underscore-prefixed layers) import no Textual. A host collector is detached
+at the end of its run window, including errors; no collector instance outlives
+that window. Prompt routing depends on the attached host for that run, not
+module state or installed plugins. One PANEL job at a time remains the rule.
+This feature adds no session store, pending-prompt persistence, or event run ID.
+
+**Packaging and retirement.** `functualize[cli]` still supplies
+`textual>=8.0`, `textual[syntax]>=8.0`, and
+`textual-autocomplete>=4.0.0`; its floor and latest Textual release are test
+targets. `[all]`, `[tool.uv.sources]`, the plugin catalog, and the
+`full-interactivity` scaffold no longer install or declare the old inline
+plugin. The scaffold's prompt comes from `[cli]`. The old
+`functualize.plugins` entry point named `inline` is absent from the workspace.
+The loader skips an installed retired `functualize-inline` distribution (up to
+`0.4.0`) before importing any of its discovered or domain-provider entry
+points, logging once: "functualize-inline is retired; its prompts are built
+into functualize[cli]. Run `pip uninstall functualize-inline`." This keeps
+its old fallback from reading piped stdin. No new CLI flag, setting, or
+environment variable accompanies the routing change.
+
+The old package remains only as a code-free
+`TRANSITIONAL(retire-after-tag)` tombstone (metadata, README, LICENSE,
+NOTICE): version above `0.4.0`, `Development Status :: 7 - Inactive`, a
+dependency on `functualize[cli]` at the core release, and no entry point.
+The next core release publishes it once through the existing workspace build.
+After that tag, the first commit removes the tombstone and reduces the
+publishing counts; the project owner archives its PyPI project and removes
+its trusted publisher. Old pinned releases are neither yanked nor deleted.
+
+**Evidence and remaining presentation gap.** The branch carries PTY
+keystroke tests for direct `func <job>` and bare `func`, Textual snapshots of
+the shared intent presentations at 80 and 40 columns (without secrets),
+headless and busy refusal tests, and cold/warm dispatch parity. No new
+user-facing runtime file is written. `StdoutSurface` still reads a choice as
+free text and echoes a secret; typed STDOUT intent semantics remain a strict
+xfail pending the separate STDOUT presentation repair. The routing evidence
+uses text intents and does not claim that gap fixed. This section preserves
+the contracts from the branch artifacts after their required pre-merge
+removal; the PR's earlier commits retain the original review record.
+
 ## Selected domain providers are activated at boot
 
 **The job-author contract.** A job declares `ai: AI` (from `functualize_ai`) or
