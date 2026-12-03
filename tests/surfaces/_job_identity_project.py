@@ -325,8 +325,6 @@ ALIAS_CONFIG = """[aliases]
 sbs = "ship-by-string"
 """
 
-FIELD = "api_key"
-
 
 def write_project(root: Path) -> Path:
     """Lay the measured project out under ``root`` and return it."""
