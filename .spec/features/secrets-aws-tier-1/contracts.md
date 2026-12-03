@@ -1,7 +1,9 @@
-## Contracts — secrets-aws-tier-1 (revision 1)
+## Contracts — secrets-aws-tier-1 (revision 2)
 
 External interfaces only: what a user, core, CI or an operator can observe. The
 behaviour behind each is in `spec.md` §5.
+The binding surface is the approved `shape.md` at
+`9f74b81df432ea3dd552dc73e6803c3247a8838e`.
 
 ### C1 — Public Python surface (`functualize_secrets_aws`)
 
@@ -33,21 +35,23 @@ class SecretsManagerProvider / ParameterStoreProvider:
     def identifier(self) -> str: ...
     def is_ready(self) -> bool: ...          # meaning tightened by spec B4
     def fetch(self, reference: str) -> str: ...
-    def clear_credential_cache(self) -> None: ...   # NEW (D4b): drops this provider's
+    def clear_credential_cache(self) -> None: ...   # drops this provider's
                                                     # cached role assumptions only
 ```
 
 Reaching a provider from an app, for a long-lived process:
 `app.config_registry.list_remote_providers()["aws-sm"].clear_credential_cache()`.
+The same method exists on the `aws-ssm` provider. It does not erase the local
+vault, change a profile, revoke AWS credentials, or clear another provider's or
+app's cache. The cache key is `(profile, role, region)`.
 
 - Importing the package and instantiating either provider does **not** import
   `boto3` or `botocore` (spec B10). `boto3` is imported on the first `fetch`.
-Added (member decision D7; names provisional until Plan, one class per failure
-is fixed):
+Added by this feature; these names are binding under the approved shape:
 
 ```python
 class UnknownOverrideError(InvalidReferenceError): ...   # unknown override key
-class BinarySecretError(...): ...                         # SM secret holds SecretBinary
+class BinarySecretError(ValueError): ...                  # SM secret holds SecretBinary
 class CredentialsNotFoundError(...): ...                  # no credentials in any chain
 class SsoSessionExpiredError(...): ...                    # SSO token expired / not refreshable
 class RegionNotSetError(...): ...                         # no region from reference, profile or env
@@ -57,10 +61,9 @@ class AccessDeniedError(...): ...                         # AWS refused the call
 
 Each is in `__all__`, in the README's failure table with cause and remedy, and
 has an example caller. Existing classes keep their names and bases.
-`BinarySecretError` replaces the `InvalidReferenceError` raised today for a
-binary secret; whether it also subclasses `InvalidReferenceError` (so existing
-`except` clauses keep catching it) is a Plan decision. Messages name the entry
-and the remedy and never contain a value or a credential.
+`BinarySecretError` identifies a valid reference whose stored value is binary;
+it is not an `InvalidReferenceError`. Messages name the entry and the remedy
+and never contain a value or a credential.
 
 ### C2 — Reference grammar (the user's config surface)
 
@@ -80,8 +83,10 @@ source = "aws-sm://<secret-id>[?<key>=<value>[&...]]"
 | `region` | region-shaped (`us-east-1`, `us-gov-west-1`, …) | client region |
 | `account` | 12 digits | assertion against the resolved identity; never a selector |
 
-Refused before any AWS call: empty name, unknown key, repeated key, missing `=`,
-empty value, empty entry, malformed `account`/`region`/`role`. `+` is literal;
+The optional `?` is present only when at least one complete `key=value` entry
+follows it. Refused before any AWS call: empty name, trailing `?`, empty entry
+(`&&` or trailing `&`), empty key or value, repeated key, missing `=`, unknown
+key, malformed `account`/`region`/`role`. `+` is literal;
 `%XX` decodes. The README's tables and examples use only this form; the inline
 `field = "aws-sm://…"` form is not published anywhere in the package.
 
@@ -115,8 +120,12 @@ The plugin does not render these surfaces; it must make them true:
   <ExceptionClass> during fetch`). This feature leaves that rendering alone and
   makes `<ExceptionClass>` one of C1's names for every failure `spec.md` B8
   lists.
-- Nothing in any `vault` subcommand's text or `--json` output contains a synced
-  value or a credential.
+- `vault status`, `vault list` and `vault inspect` omit synced values and
+  credentials in both plain and `--json` output. The same applies to stdout,
+  stderr, log records and exception text at default and INFO logging.
+- At DEBUG, `vault sync` passes botocore request headers and response bodies
+  through unchanged; they may contain values and an access-key ID. This is the
+  approved exception, not a clean-DEBUG guarantee.
 
 ### C4b — Core's `RemoteProvider` protocol text (D8)
 
@@ -155,7 +164,9 @@ One file in the plugin package, in the format of
 `examples/docs/scenarios/*.toml` (`[scenario]`, `[source]`, `[[steps]]` with
 `engine`, `command`, `expected`), listing every command published by the README,
 `examples/` and the docs sections that name this plugin. Each step is either run
-in CI or names its owning manual tier (`credential-live` for real AWS).
+in CI or names its owning developer-run tier (`credential-live` for separately
+authorized real AWS). An unrun live step is recorded as not run and does not
+fail the PR or tag gate.
 
 ### C8 — CI job row (shared shape, D1)
 

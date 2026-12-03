@@ -1,12 +1,20 @@
 ## Spec — `functualize-secrets-aws` becomes a Tier 1 (Published) credential plugin
 
-**Phase:** Specify, revision 1, awaiting the member's confirmation. This spec
+**Phase:** Specify, revision 2, awaiting the member's confirmation. This spec
 states behaviour and acceptance only; `plan.md` decides the mechanism and may
 send work back here (`.claude/rules/spec-workflow.md` → *The architecture gate*).
 Requirement IDs (P*, L*, B*, S*, D*, N*, K-C*) are those of the plugin test
 standard the release gate cites.
 
 ### Alignment
+
+The approved Shape Intent is `.spec/features/secrets-aws-tier-1/shape.md` at
+`9f74b81df432ea3dd552dc73e6803c3247a8838e`. The issue's Shape intent
+permalink, approved state and reporter's comment all name that SHA. This
+revision specifies the shape's binding surfaces: both source schemes, strict
+`[?key=value&…]` overrides including a refused trailing `?`, named public
+failures, each provider's `clear_credential_cache()` method, plain and JSON
+vault views, and the local-vault and DEBUG-sync boundaries.
 
 **In scope:**
 
@@ -31,59 +39,32 @@ standard the release gate cites.
 - package renames;
 - any real AWS account in PR CI.
 
-**Shared files, coordinated with the bitwarden feature:** `plugins/PUBLISHING.md`
-and `CHANGELOG.md` are edited only at this plugin's own row and entry, with no
-reflow of shared text. `.github/workflows/ci.yml` gains one shared job whose
-shape both features agreed (B14). Whichever branch merges first creates it with
-its own row; the second adds a row.
-
-**Merge order and one dependency (member-confirmed 2026-12-01).** The bitwarden
-feature merges first. It makes core's fake Secret Service public test API
-(`functualize.testing.FakeKeyring`, with its own ADR) and creates the
-`plugin-credentials` job and the shared wheel-check script
-`.github/scripts/check_plugin_wheel.py`. This feature's keyring cells (B5, B7)
-use `FakeKeyring` and therefore run only after that merge and a rebase; every
-other part of this feature is independent of it. This feature never imports the
-fake keyring's old private location under `tests/`.
+Shared publishing, changelog and CI edits stay scoped to this plugin's row or
+entry. Merge order and reuse of another plugin's test helpers belong to Plan,
+not to this behavioural contract.
 
 ### 1. Problem
 
-The plugin works and is carefully reasoned, but nothing proves it works for a
-user, and nothing runs its tests:
-
-- **No CI of any kind.** `rg -c "secrets-aws|secrets_aws" .github/workflows/` →
-  no match. The plugin is outside `[all]` and the dev group, so root CI never
-  installs it.
-- **Every test is against fakes.** 72 pass, and the 1 emulator module skips
-  without `AWS_ENDPOINT_URL` (R6). No test boots an app, runs `func builtin
-  vault sync`, or has a job read a synced value.
-- **The README teaches a form core refuses** (R4) and is not on the Tier 1
-  template (43 lines; no install, quick start, feature list or API reference).
-- **No `examples/`** (`ls plugins/credentials/functualize-secrets-aws/examples`
-  → no such directory).
-- **Suspected defects** visible from the code, to be measured before any fix:
-  boto3 imported on every boot against the 50 ms plugin import rule (R2);
-  `is_ready()` judging a per-value identity by the ambient chain (R3); and the
-  plugin's refusal messages not reaching the user through `vault sync` (R1).
+The plugin has a Tier 1 candidate implementation, examples and a CI leg on this
+branch. Its public contract still needs a confirmed specification aligned with
+the approved shape. In particular, a source ending in `?` is currently accepted
+as though the override block were absent. Acceptance evidence must cover
+`vault inspect` in both output forms alongside status and list. A user must be
+able to predict the identity used for each value, the class of a refusal, and
+the offline behaviour of a later job run without reading implementation code.
 
 ### 2. Premises, verified
 
-| # | Claim | Command | Result |
-|---|---|---|---|
-| P1 | Baseline suite | `uv run pytest plugins/credentials/functualize-secrets-aws/tests -q -rs` | `72 passed, 1 skipped` (the emulator module, "No AWS emulator reachable") |
-| P2 | No CI references the plugin | `rg -c "secrets-aws\|secrets_aws" .github/workflows/` | no match |
-| P3 | No shared plugin CI job exists | `rg -n "plugin-credentials\|plugin-suites" .github/workflows/` | no match. Only `plugin-mcp` and `plugin-substrate-sqlite` (`ci.yml:277`, `:312`) |
-| P4 | `py.typed` is in the source tree | `ls plugins/credentials/functualize-secrets-aws/src/functualize_secrets_aws/py.typed` | present. The built wheel is checked by AC-3 |
-| P5 | Public surface | `__init__.py` `__all__` | 9 names: `HONOURED_KEYS`, `AccountMismatchError`, `AwsReference`, `InvalidReferenceError`, `ParameterStoreProvider`, `SecretNotFoundError`, `SecretsManagerProvider`, `clear_credential_cache`, `parse_reference` |
-| P6 | Two entry points | `pyproject.toml` `[project.entry-points."functualize.remote_providers"]` | `aws-sm`, `aws-ssm` |
-| P7 | Declared ranges | `pyproject.toml` | `functualize>=0.1.0,<1.0.0`, `boto3>=1.34.0`. Core on master is `0.4.0` (`grep -m1 ^version pyproject.toml`) |
-| P8 | Classifiers and licence | `pyproject.toml` | Python 3/3.11/3.12/3.13, `Typing :: Typed`, `Development Status :: 3 - Alpha` (as all 13 plugins), SPDX `Apache-2.0`, no `License ::` |
-| P9 | No property tests | `rg -c hypothesis plugins/credentials/functualize-secrets-aws` | no match |
-| P10 | The README's TOML uses the inline form | `rg -n '^(password\|replica\|api_url\|token) *=' plugins/credentials/functualize-secrets-aws/README.md` | lines 8-11 |
-| P11 | Sync renders only the class name of a provider exception | `rg -n "during fetch" src/functualize` | `src/functualize/app/utils.py:2121`, pinned by `tests/cli/test_vault_commands.py:1027-1028` |
-| P12 | Boot loads every remote provider entry point | `rg -n "discover_entry_points\(\)" src/functualize` | `_app/boot.py:1057` (step 5), unconditional |
-| P13 | The plugin imports boto3 at module level | `rg -n "^import boto3" plugins/credentials/functualize-secrets-aws/src` | `_session.py:34` |
-| P14 | Emulator references are unpinned | `rg -n "floci/floci" -g '!graphify-out/**' .` | every hit is `floci/floci:latest`; floci `2.1.0` is the measured version (`contributor/reference/substrate-capability-matrix.md:433`) |
+These are branch-head observations, not the pre-implementation baseline:
+
+| Claim | Falsifying command or source | Result at the shape commit |
+|---|---|---|
+| The public parser accepts an empty query today | `uv run --package functualize-secrets-aws python -c 'from functualize_secrets_aws import parse_reference; print(parse_reference("prod/db?"))'` | returned `AwsReference(name='prod/db', profile=None, region=None, role=None, account=None)` |
+| Both sources are declared | `rg -n 'aws-sm|aws-ssm' plugins/credentials/functualize-secrets-aws/pyproject.toml` | both entry points present |
+| The cache method is public on providers | `rg -n 'def clear_credential_cache' plugins/credentials/functualize-secrets-aws/src` | provider method in `__init__.py:100` |
+| The CI leg exists | `rg -n 'plugin-credentials|functualize-secrets-aws|floci/floci@' .github/workflows/ci.yml` | plugin row and digest-pinned emulator present |
+| The journey's read-only leak scan omits inspect | `rg -n 'vault status|vault list|vault inspect' plugins/credentials/functualize-secrets-aws/tests/_journey.py` | status and list are reached; inspect is absent |
+| The release plan's live-credential tier is developer-run | Delivery Plan chapter 02, version 7 | optional on a developer's computer; an unrun live leg is not a PR or tag failure |
 
 ### 3. Prior art
 
@@ -91,9 +72,8 @@ user, and nothing runs its tests:
   encrypted local vault and never the network; `vault sync` is the only remote
   operation. The network-blocked second run (B6) is this ADR's claim, tested.
 - **Plugin import budget** (`contributor/reference/performance.md` § *Plugin
-  Import Budget*; `contributor/guides/plugin-development.md:289-293`): under
-  50 ms, no heavy SDK import at module level. The current plugin contradicts it
-  (R2). This spec follows the rule rather than arguing with it.
+  Import Budget*; `contributor/guides/plugin-development.md`): under
+  50 ms, no heavy SDK import at module level. This spec retains that rule.
 - **Sync hides provider error text** (`app/utils.py:2113-2122`): a deliberate
   security decision, pinned by a test. This spec does **not** contradict it;
   the plugin communicates within it through exception class names (D7, B8).
@@ -131,11 +111,14 @@ user, and nothing runs its tests:
 
 ### 5. Behaviour
 
-**B1: reference grammar (K-C1, B3).** `parse_reference` accepts
-`<name>[?<key>=<value>[&…]]` with keys `profile`, `role`, `region`, `account`,
-and refuses, before any AWS call: an empty name; an unknown key (with a
-did-you-mean suggestion when one is close); a repeated key; a key without `=`, an
-empty value or an empty entry; an `account` that is not 12 digits; a `region`
+**B1: reference grammar (K-C1, B3).** `aws-sm://` and `aws-ssm://` take a
+nonempty `<name>[?<key>=<value>[&<key>=<value>...]]`. The optional `?` is present
+only when at least one complete entry follows it. Allowed keys are `profile`,
+`role`, `region`, `account`, once each in any order. The parser refuses, before
+any AWS call: an empty name; a trailing `?`; an empty entry (`&&` or trailing
+`&`); an empty key or value; a repeated key; a key without `=`; an unknown key
+(with a did-you-mean suggestion when one is close); an `account` that is not 12
+digits; a `region`
 that does not have a region's shape; a `role` that is not a full IAM role ARN.
 Rendering a parsed reference back and parsing it again yields an equal
 reference; `+` is never read as a space; percent-encoding decodes; names keep
@@ -157,6 +140,11 @@ before it expires; two apps in one process never share a cache; and clearing
 one provider's cache leaves every other provider's alone. No module-level
 mutable state remains in the package (`.spec/CONSTITUTION.md` → *Forbidden
 Patterns*).
+Each provider exposes `clear_credential_cache() -> None`, which drops only its
+own cached role assumptions keyed by `(profile, role, region)`. It does not
+erase the local vault, change a profile, revoke AWS credentials, or clear
+another provider's or app's cache. There is no package-level cache-clearing
+function.
 
 **B4: readiness is truthful (R3).** A reference whose own `profile` supplies
 credentials syncs even when the ambient chain has none. A provider is reported
@@ -199,7 +187,7 @@ logs pass through unchanged, D9), and still syncs the other entries:
 | other malformed reference (empty name, repeated key, missing `=`, empty value, bad `account`/`region`/`role` shape) | `InvalidReferenceError` | exists |
 | account mismatch | `AccountMismatchError` | exists |
 | secret or parameter not found | `SecretNotFoundError` | exists |
-| binary secret | `BinarySecretError` | new (today mis-named `InvalidReferenceError`) |
+| binary secret | `BinarySecretError` | added by this feature |
 | no credentials anywhere | `CredentialsNotFoundError` | new |
 | expired SSO login | `SsoSessionExpiredError` | new |
 | no region set | `RegionNotSetError` | new |
@@ -210,15 +198,15 @@ logs pass through unchanged, D9), and still syncs the other entries:
 Any other AWS failure keeps botocore's own class. Each plugin exception's
 message still names the entry and the remedy for callers that read it (the
 `check_references` example, direct API use), and contains no value and no
-credential. Class names are provisional until Plan; the one-name-per-failure
-rule is not.
+credential. The class names in this table are binding under the approved shape.
 
 **B9: secrets never leak (K-C5, B4).** In every journey and every refusal, the
 secret value and every credential (access key, secret key, session token,
 assumed-role credentials) are absent from stdout, stderr, log records,
-`vault status`, `vault list`, `vault inspect`, `--json` output, exception text
-and `repr`, at the default log level and at `INFO`. Assertions check for the
-known sentinel values, not for the absence of one guessed wrong string
+`vault status`, `vault list`, and `vault inspect` in both plain and `--json`
+output, exception text and `repr`, at the default log level and at `INFO`.
+Assertions check for the known sentinel values, not for the absence of one
+guessed wrong string
 (pitfall #15). **At `--log-level DEBUG`, botocore's own wire logging (request
 headers, response bodies) passes through unchanged and does carry the value and
 the access key id** (member decision D9); the README says so where it documents
@@ -254,8 +242,8 @@ of another distribution is declared, and nothing imports `functualize._*`.
   plugin for real, syncs from the emulator, and has a job read the value.
 - `examples/check_references/`: an offline checker that reports every malformed
   `aws-sm`/`aws-ssm` source in a config file without contacting AWS.
-- Together the examples call all 15 public names (the 8 kept from today, the 7
-  exception classes B8 adds) and both providers' `clear_credential_cache()`
+- Together the examples call all 15 public names (8 retained, 7 exception
+  classes added by this feature) and both providers' `clear_credential_cache()`
   method.
 - Every example test fails when the plugin's entry points are removed.
 - A scenario manifest lists every command the README, examples and docs publish
@@ -284,13 +272,14 @@ resolvable; this PR's body hands the release operator the exact one-line
 change. On this branch the range stays `functualize>=0.1.0,<1.0.0`, disclosed
 as transitional in `tasks.md`.
 
-**B16: real AWS, operator-only (member decision D5).** Once, before the PR is
-marked ready, on the operator's machine and never in CI: with the operator's SSO
-profile, create one Secrets Manager secret and one SSM `SecureString` under a
-throwaway prefix, run the journey and the `account` match and mismatch, then
-delete both. Every command is shown to the member before it runs. No file and no
-PR text names the profile, the account or the resources; the PR states only that
-a manual live check passed on an operator machine.
+**B16: live AWS, developer-run and optional (delivery-plan decision).** A live
+check requires a developer's real credentials and separate authorization. It
+may be run on that developer's computer, never in PR CI. If run, the developer
+can exercise the journey and `account` match/mismatch against throwaway
+resources, then remove them. Its result is reported truthfully as passed,
+failed or not run, without publishing an account, profile, resource or value.
+An unrun live leg is not a PR or release gate. The emulator and fixture leg is
+the required CI evidence.
 
 ### 6. Required coverage
 
@@ -305,8 +294,9 @@ in pairs.
 2. job run, **cold** cache: expected value;
 3. job run, **warm** cache, network blocked: expected value, zero connection
    attempts;
-4. at every step: B9's leak assertions over stdout, stderr, logs,
-   `vault status`, `vault list` and `--json` output.
+4. at every step: B9's leak assertions over stdout, stderr, log records,
+   exception text and `repr`, plus `vault status`, `vault list` and
+   `vault inspect` in both plain and `--json` output.
 
 **Pairs:**
 
@@ -321,7 +311,7 @@ in pairs.
 | Install (B12) | workspace vs built wheel in a fresh venv; boto3 lowest-direct |
 | Python | 3.11, 3.12, 3.13 (CI matrix) |
 | Platform | Linux glibc in CI. musl: a statement (pure-Python plugin, opt-in, outside `[all]`). macOS, Windows: later manual pass |
-| Real AWS (B16) | operator-only, once |
+| Real AWS (B16) | developer-run only if separately authorized; report not run otherwise |
 
 ### 7. Decisions and open items
 
@@ -358,14 +348,10 @@ in pairs.
   would go red.
 - **D4.** The public names stay, except as D4b changes one; two examples
   (`vault_sync_journey`, `check_references`) cover them.
-- **D4b (Plan's architecture gate sent this back).** The module-level
-  assumed-role cache (`_ASSUMED`, `_LOCK` in `_session.py`) is a forbidden
-  pattern, so each provider owns its cache and lock, and
-  `clear_credential_cache()` moves from a module function to a method on each
-  provider. Nothing outside this package referenced the function or the cache
-  (`rg` over the repository: 4 files, all in this plugin). The member asked that
-  the bitwarden feature be told, because its `_client.py` holds the same
-  pattern; that change is the bitwarden feature's, not this one's.
+- **D4b (Plan's architecture gate sent this back).** The package-level
+  assumed-role cache was a forbidden global mutable state. Each provider now
+  owns its cache, and `clear_credential_cache()` is a method on that provider,
+  not a package-level function. This is the public boundary specified in B3.
 - **D4c.** `clear_credential_cache()` stays, as a method. The bitwarden feature
   removes its `clear_client_cache` outright, because its cache key includes the
   access token itself, so nothing ever needs clearing. This plugin's key is
@@ -373,8 +359,9 @@ in pairs.
   person leaves the old assumed-role credentials cached until they expire (up
   to about an hour), and the method lets a long-running app drop them without
   a restart. The two plugins differ here on purpose.
-- **D5.** One operator-only real-AWS check (B16); the agent creates and deletes
-  the throwaway resources after showing the commands.
+- **D5 (superseded).** The earlier one-time operator-only real-AWS check is no
+  longer a release gate. The current delivery-plan decision makes live-token
+  tests developer-run at discretion; B16 records the present boundary.
 - **D6.** The emulator is floci, pinned by image digest. Locally the container
   is `functualize-secrets-aws-floci` on host port 4576, distinct from the
   bitwarden feature's emulator.
@@ -394,9 +381,9 @@ Each criterion is a command at the implementation head, from a clean clone after
 `AWS_ENDPOINT_URL` where stated.
 
 - **AC-1 (B1–B4, B8, B9).** `FUNCTUALIZE_REQUIRE_EMULATOR=1 AWS_ENDPOINT_URL=<floci> uv run pytest plugins/credentials/functualize-secrets-aws/tests -q -rs` exits 0 with **zero skips**. With `AWS_ENDPOINT_URL` unset and `FUNCTUALIZE_REQUIRE_EMULATOR=1`, it exits non-zero naming the missing emulator.
-- **AC-2 (B1).** The plugin suite's property tests run as part of AC-1's command (the root `--run-slow` option is defined in `tests/conftest.py:91` and does not reach a plugin suite, so they are not hidden behind it), cover round-trip and every refusal in B1, and `uv run pytest plugins/credentials/functualize-secrets-aws/tests -q -k property` selects at least one test per B1 refusal.
+- **AC-2 (B1).** The plugin suite's property tests run as part of AC-1's command, cover round-trip and every refusal in B1, and `uv run pytest plugins/credentials/functualize-secrets-aws/tests -q -k property` selects the refusal cases. In particular, `parse_reference("prod/db?")` raises `InvalidReferenceError` before an AWS client is created (red at the shape commit).
 - **AC-3 (B12).** `uv build --package functualize-secrets-aws` exits 0; `twine check --strict` on both artefacts exits 0; the wheel's file list contains `functualize_secrets_aws/py.typed`, `LICENSE` and `NOTICE`; the isolated-install check (fresh venv, only the two wheels) imports the package, loads `aws-sm` and `aws-ssm`, and `pip check` is clean.
-- **AC-4 (B5, B6).** All 18 core journeys pass, each step 3 recording zero connection attempts. Breaking the vault read path so a run calls the provider makes step 3 fail (sabotage, recorded).
+- **AC-4 (B5, B6, B9).** All 18 core journeys pass, each step 3 recording zero connection attempts. Every journey scans `vault status`, `vault list` and `vault inspect` in plain and JSON output for the seeded value and credential sentinels, alongside stdout, stderr, logs and exception text. Breaking the vault read path so a run calls the provider makes step 3 fail (sabotage, recorded).
 - **AC-5 (B7, B11, B10).** The pair tests for vault key, vault state, loading and coexistence pass. Importing and instantiating both entry points measures under 50 ms, and `boto3` is absent from `sys.modules` after a `func` command with no `[[vault_secret]]` naming the plugin.
 - **AC-6 (B13).** `uv run pytest plugins/credentials/functualize-secrets-aws/examples -v` exits 0 against the emulator. With the plugin's entry points removed from installed metadata, every example test fails (sabotage per example, evidence in the PR).
 - **AC-7 (B13).** The scenario manifest's `ci` scenarios pass from a clean clone; every README and example Python block parses; `rg -n '^(password|replica|api_url|token) *= *"aws-' plugins/credentials/functualize-secrets-aws` returns nothing; each of the 15 public names (8 kept, 7 from B8) and the providers' `clear_credential_cache()` method has a caller under `examples/`.
@@ -406,5 +393,5 @@ Each criterion is a command at the implementation head, from a clean clone after
 - **AC-9 (B14).** On the PR, the `plugin-credentials` job's `functualize-secrets-aws` rows (3.11, 3.12, 3.13) run AC-1, AC-3 and AC-6 green, with the emulator test executed, not skipped. The job carries a `TRANSITIONAL` marker.
 - **AC-10 (B15).** At the head, the plugin's `pyproject.toml` still declares `functualize>=0.1.0,<1.0.0` and `uv lock --check` passes. The PR body carries a section for the release operator with the exact one-line change (`"functualize>=0.5.0,<0.6.0"` in `plugins/credentials/functualize-secrets-aws/pyproject.toml`) to make in the release PR beside the version bump. The completion summary repeats it.
 - **AC-11 (quality gates).** `ruff check`, `ruff format --check`, `mypy src/`, `mypy plugins/credentials/functualize-secrets-aws/src` and `lint-imports` pass, as does the step tier for the diff. No `[all]` or binary change: `git diff origin/master -- pyproject.toml .github/scripts/bake.sh` shows no change to the `[all]` list.
-- **AC-12 (B16, operator-only; not a PR gate).** The real-AWS check passes; the throwaway resources are confirmed deleted; the completion summary records that it ran, with no account details.
+- **AC-12 (B16, developer-run; not a PR or release gate).** If a separately authorized developer runs a live-AWS check, the result and resource cleanup are recorded without account details. Otherwise the completion summary says `not run`; it does not claim a pass.
 - **AC-13 (hygiene).** No tracked file this feature merges (the package, `plugins/PUBLISHING.md`, `CHANGELOG.md`, `.github/workflows/ci.yml`) and no PR title, PR body or commit message carries a tracker key, a wiki link or page id, a home-directory path, a profile name or an account id. Checked by a scan of `git diff origin/master` and of the PR text before the PR is marked ready. (`.spec/features/` is removed before merge and is not scanned; it would match its own pattern.)
