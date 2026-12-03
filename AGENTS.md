@@ -47,7 +47,7 @@ All checks must pass before any change is complete: `ruff check`, `ruff format -
 
 ### Command discipline
 
-- Commands already run from the project root — never prefix with `cd <project-root> &&`. Only `cd` into subdirectories when needed (e.g. `cd plugins/adapters/functualize-inline && uv sync`).
+- Commands already run from the project root — never prefix with `cd <project-root> &&`. Only `cd` into subdirectories when needed (e.g. `cd plugins/adapters/functualize-flow-viz && uv sync`).
 - After a change, run the **smallest relevant test scope**. The suite tiers are **Step**, **Wave** and **Tip**; `.agents/skills/test-tiers/SKILL.md` holds each one's measured cost and the rules below are the short form:
   - **Step** — the test files that import what you changed: `uv run pytest -n auto -q --no-header $(.agents/skills/test-tiers/scripts/tests-for-diff)`. The mapper exits `0` with a (possibly empty) selection, `3` when shared infrastructure changed — `tests/conftest.py`, `tests/_support/**`, `pyproject.toml`, `uv.lock` — which prints nothing and means *run the tip tier*, and `2` on a usage or git error. The step tier is sound only on exit `0`; an empty selection means the bare command falls through to the whole fast tier, so run the mapper first and stop when it prints no paths.
   - **Wave** — the test directories this task touches, named explicitly, at `-n auto`.
@@ -252,7 +252,9 @@ Presets are factory functions: `classic()`, `twelve_factor()`, `env_only()`, `re
 
 ### Plugin system
 
-- Entry-point auto-discovery: `pip install functualize-inline` → active immediately
+- Active plugins use entry-point auto-discovery. The inactive
+  `functualize-inline` compatibility package has no entry point; core
+  `functualize.ui` hosts terminal prompts.
 - Monorepo workspace: `plugins/` directory with independent pyproject.toml per plugin
 - `AdapterPlugin` protocol for delivery surfaces (CLI, HTTP, Lambda, MCP)
 - Capability plugins register via DIRegistry
@@ -328,6 +330,8 @@ Gitignored: `STATE.md` (per-session; if absent, treat as no work in flight),
 
 ## Plugin tests
 
-Plugin-specific tests live in each plugin's own `tests/` directory (e.g. `plugins/adapters/functualize-inline/tests/`).
+Plugin-specific tests live in each active plugin's own `tests/` directory
+(e.g. `plugins/adapters/functualize-flow-viz/tests/`). Core prompt tests live
+under `tests/ui/` and `tests/e2e/`.
 Run them directly with `pytest plugins/<name>/tests/`; they are not collected
 by the root `pytest` invocation.

@@ -69,21 +69,24 @@ satisfy.
 
 | Caller context | Active `PromptCollector` | Headless / timeout behavior |
 |---|---|---|
-| CLI direct (`func deploy`, no TUI) | kernel stdin collector, **only at a TTY** | non-TTY → `default` / `InputNotAvailable`; **never blocks** |
-| Inline TUI (`FunctualizeInlineTUI`) | the TUI's in-app collector (SmartBar / `DynamicInputBar`) | interactive |
-| Fullscreen TUI (`FunctualizeTUI` host + `TextualApp`) | the app's modal collector | interactive |
+| CLI direct at a TTY, no STDOUT zone | core inline Textual collector (H1); plain fallback when it cannot draw | non-TTY → `default` / `InputNotAvailable`; **never blocks** |
+| CLI direct with live, ambient, or explicit STDOUT preference | `StdoutSurface` prompt (H2) | non-TTY prompts use the headless rung |
+| Inline TUI, PANEL job | `PromptDock` in the running TUI (H4) | TUI remains mounted |
+| Inline TUI → STDOUT handoff | direct CLI's H1 or H2, through the same terminal gate (H5) | TUI returns after the job |
+| Inline TUI → required `tty: TTY` handoff | job-owned `TextualApp` modal while mounted (H6) | TUI draws nothing until return |
+| Direct job-owned `TextualApp` | its modal while mounted (H7) | interactive |
 | MCP tool call | gate strategy — **no** interactive collector | never blocks; gate checkpoint or `default` |
 | Inbound AI | AI gate strategy | policy-driven default |
 | Outbound AI job | none interactive | `default` or job-supplied value |
 | Non-interactive / background | none | `default` / `InputNotAvailable`; never blocks |
 | Test | `TestRunContext` / mock collector | deterministic from the fixture |
 
-**Invariant: the kernel stdin collector activates only at a TTY**
-(`_engine/capabilities/stdin_collector.py`). MCP, CI, and background runs stay
-inert, so there is no context in which a prompt waits on a terminal nobody is
-watching. The historical `default` / `InputNotAvailable` behaviour is unchanged
-by anything above — the table describes *who is asked*, not what happens when
-no one can be.
+**Invariant: the kernel stdin collector activates only at a TTY and when no
+host or registered collector answers** (`_engine/capabilities/stdin_collector.py`).
+MCP, CI, and background runs stay inert unless an adapter supplies a policy.
+The host's stack outranks registered collectors, which outrank stdin fallback.
+Plain fallback reads are bounded on POSIX; `--emit-format json`/`ndjson` routes
+prompts to stderr so stdout remains a document.
 
 > Vocabulary note: this is the `Surface` / `PromptCollector` model
 > (`_types/interactivity.py`). The dynamic-input-bar proposal states the same
@@ -110,9 +113,9 @@ top-of-stack; `Live` binds to the active live-capable surface.
 | Surface stack (`push_surface`/`pop_surface`) | `app/core.py` | `FunctualizeApp` |
 | `rc.emit` / `rc.prompt_*` | `_engine/capabilities/runcontext.py` | `rc.emit(...)` / `rc.prompt_*(...)` |
 | Kernel stdin fallback | `_engine/capabilities/stdin_collector.py` | internal |
-| `TextualApp` / `StdoutSurface` / fullscreen | `functualize/ui/` (the `[cli]` extra) | `from functualize.ui import TextualApp, StdoutSurface` |
-| Surface-resolution ladder + EXCLUSIVE handoff | `_cli/orchestrator.py`, `_cli/inline_tui.py` | internal |
-| Inline TUI plugin | `plugins/adapters/functualize-inline/` | separate package |
+| `TextualApp` / `StdoutSurface` / `PromptDock` / inline prompts | `functualize/ui/` (the `[cli]` extra) | `from functualize.ui import TextualApp, StdoutSurface, PromptDock, inline_prompt_session` |
+| Surface-resolution ladder + terminal host + handoff | `app/adapters/surface_gate.py`, `_cli/orchestrator.py`, `_cli/inline_tui.py` | `terminal_host` is public at the adapter path |
+| Inactive inline compatibility package | `plugins/adapters/functualize-inline/` | no module or entry point |
 | Flow visualization plugin | `plugins/adapters/functualize-flow-viz/` | separate package |
 
 ## The parameter door keeps the same rule
