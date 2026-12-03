@@ -61,7 +61,8 @@ def _wait_for_answer(
     output = ""
     answered = False
     while time.monotonic() < deadline:
-        if path.exists() and not answered:
+        if path.exists() and not answered and path.read_text():
+            # write_text creates the file before its content is visible.
             answered = True
             output = ""  # only a redraw after the answer proves the return
         if answered and (not returns_to_tui or "func — functualize" in output):

@@ -66,9 +66,10 @@ singleton persists. Without a terminal owner, a prompt returns its default
 with `source="default"` or raises `InputNotAvailable`. If a host is already
 showing a prompt, a second concurrent prompt is busy and takes that same
 no-owner result; it is not stacked, queued, or nested, and the first prompt
-is unaffected. The diagnostic names job, question, reason (`no terminal
-owner` or `terminal busy with another prompt`), and remedy (pass `default=`
-or run at an interactive terminal), with no secret value.
+is unaffected. The `InputNotAvailable` diagnostic names, in this order, the
+job, the question, the reason (`no terminal owner` or `terminal busy with
+another prompt`), and the remedy (pass `default=` or run at an interactive
+terminal), with no secret value.
 
 **Observable host matrix.**
 
@@ -125,7 +126,9 @@ environment variable accompanies the routing change.
 The old package remains only as a code-free
 `TRANSITIONAL(retire-after-tag)` tombstone (metadata, README, LICENSE,
 NOTICE): version above `0.4.0`, `Development Status :: 7 - Inactive`, a
-dependency on `functualize[cli]` at the core release, and no entry point.
+dependency on `functualize[cli]>=<that core release>`, and no entry point.
+Its README points readers at `functualize[cli]` for prompts and tells them to
+uninstall `functualize-inline`.
 The next core release publishes it once through the existing workspace build.
 After that tag, the first commit removes the tombstone and reduces the
 publishing counts; the project owner archives its PyPI project and removes
