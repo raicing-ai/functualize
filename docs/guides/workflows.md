@@ -674,10 +674,14 @@ Installing it registers the URL scheme `sqlite`; configuration is what picks
 the store:
 
 ```toml
-# .functualize.toml
+# config.base.toml
 [runtime_store]
 url = "sqlite:"
 ```
+
+For a store that varies by environment, set the same `[runtime_store]` table in
+`config.<env>.toml`. You can also set `RUNTIME_STORE_URL=sqlite:` in the
+environment.
 
 `sqlite:` is the project's own `state.db` — `.functualize/state.db`, or the XDG
 cache keyed by project id — while `sqlite:///abs/path.db` and
