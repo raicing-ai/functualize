@@ -61,7 +61,8 @@ def _wait_for_answer(
     output = ""
     answered = False
     while time.monotonic() < deadline:
-        if path.exists() and not answered:
+        if path.exists() and not answered and path.read_text():
+            # write_text creates the file before its content is visible.
             answered = True
             output = ""  # only a redraw after the answer proves the return
         if answered and (not returns_to_tui or "func — functualize" in output):
@@ -116,14 +117,16 @@ def test_panel_prompt_is_answered_by_keys_in_bare_func(project_tree) -> None:
         child.close()
 
 
-def test_stdout_handoff_uses_h2_zone_for_text_prompt(project_tree) -> None:
+def test_stdout_handoff_answers_a_text_prompt(project_tree) -> None:
     project = _project(project_tree)
     child = _spawn(project)
     try:
         _start_job(child, "stdout_handoff_text")
-        # H2 prints the bare question. The stdin fallback includes [Sage].
-        prompt = child.expect([r"Handoff label\?: ", r"Handoff label\? \[Sage\]: "])
-        assert prompt == 0, "handoff missed the H2 stdout zone"
+        # The H2 zone and the stdin fallback share the plain presentation since
+        # ADR-048, so the prompt line no longer tells them apart; that the
+        # handoff attaches the zone is asserted in-process by
+        # tests/_cli/test_orchestrator_handoff.py. This proves the answer.
+        child.expect(r"Handoff label\? \[Sage\]: ")
         time.sleep(0.2)
         child.send("Ada\r")
         assert (
@@ -141,7 +144,7 @@ def test_stdout_handoff_uses_h2_zone_for_text_prompt(project_tree) -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="MCH-309: StdoutSurface reads SELECT as free text rather than choice keys",
+    reason="the STDOUT zone picks a choice by its number, not with arrow keys",
 )
 def test_stdout_handoff_select_uses_typed_choice_keys(project_tree) -> None:
     project = _project(project_tree)
@@ -276,7 +279,7 @@ def test_live_updates_resume_after_text_prompt(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="MCH-309: StdoutSurface reads SELECT as free text rather than choice keys",
+    reason="the STDOUT zone picks a choice by its number, not with arrow keys",
 )
 def test_live_stdout_select_has_typed_choice_semantics(project_tree) -> None:
     project = _project(project_tree)
