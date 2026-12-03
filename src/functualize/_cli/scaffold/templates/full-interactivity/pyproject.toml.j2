@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "functualize[cli]>=0.1.0",
-    "functualize-inline>=0.1.0",
     "functualize-flow-viz>=0.1.0",
     "functualize-substrate-sqlite>=0.1.0",
 ]
@@ -15,7 +14,6 @@ dependencies = [
 {{ project_name }} = "{{ package_name }}.main:run"
 
 [project.entry-points."functualize.plugins"]
-inline = "functualize_inline.plugin:InlinePlugin"
 flow-viz = "functualize_flow_viz.plugin:FlowVizPlugin"
 execution-state = "functualize_substrate_sqlite:SQLiteSubstratePlugin"
 

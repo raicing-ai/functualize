@@ -37,7 +37,9 @@ __all__ = ["StdoutLiveHandle", "StdoutSurface", "stdout_live_session"]
 
 
 @contextlib.contextmanager
-def stdout_live_session(app: Any, descriptor: Any = None) -> Iterator[StdoutSurface]:
+def stdout_live_session(
+    app: Any, descriptor: Any = None, *, stderr: bool = False
+) -> Iterator[StdoutSurface]:
     """Push a ``StdoutSurface`` as the active surface for a job's duration.
 
     Pushed onto the surface stack (not merely registered) so it becomes the
@@ -50,8 +52,10 @@ def stdout_live_session(app: Any, descriptor: Any = None) -> Iterator[StdoutSurf
         app: The application whose surface stack to push onto.
         descriptor: The job about to run, used to decide which ambient
             constructs to pre-mount. None mounts none.
+        stderr: Draw the zone and its prompts on stderr — used under
+            ``--emit-format json`` / ``ndjson``, whose stdout is the document.
     """
-    surface = StdoutSurface()
+    surface = StdoutSurface(Console(stderr=True)) if stderr else StdoutSurface()
     surface.adopt_ambient(app, descriptor)
     app.push_surface(surface)
     try:
@@ -224,8 +228,11 @@ class StdoutSurface:
         from functualize._types.interactivity import PromptResponse
 
         if not self._console.is_terminal:
-            # Non-interactive (piped/CI): honour the default, never block.
-            return PromptResponse(value=request.default, source="default")
+            # Non-interactive (piped/CI): nobody owns a terminal — the default,
+            # or InputNotAvailable when required with none. Never block.
+            from functualize._primitives import prompt_answers
+
+            return prompt_answers.no_owner(request, prompt_answers.NO_TERMINAL_OWNER)
 
         prompt = request.question
         if request.choices:

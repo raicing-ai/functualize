@@ -11,16 +11,17 @@ the two hard parts are solved for you:
   marshaling of your own. Events that arrive before mount are buffered and
   flushed on mount (skip this and the first log lines silently vanish).
 - **Prompts are answered by a modal.** ``collect`` (PromptCollector) pushes a
-  :class:`~functualize.ui._prompt_modal.PromptModal` and blocks the worker
-  thread on a ``threading.Event`` until the user answers — so ``rc.prompt_*()``
-  Just Works, and the job never knows a modal was involved.
+  :class:`~functualize.ui._prompt_modal.PromptModal` through the shared
+  worker-thread bridge (``ui/_threaded_prompt.py``) and blocks the worker until
+  the user answers, the request's timeout elapses, or the app stops — so
+  ``rc.prompt_*()`` Just Works, and the job never knows a modal was involved. A
+  second prompt while one is open is refused as busy, never stacked.
 
 Lives in ``functualize.ui`` (the ``[cli]`` extra); imports Textual at load.
 """
 
 from __future__ import annotations
 
-import threading
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from textual import events, on
@@ -28,8 +29,11 @@ from textual.app import App
 from textual.message import Message
 
 from functualize.ui._prompt_modal import MODAL_CSS, PromptModal
+from functualize.ui._threaded_prompt import ThreadedPrompt
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from functualize._events.bus import StructuredEvent
     from functualize._types.interactivity import PromptRequest, PromptResponse
 
@@ -64,8 +68,7 @@ class TextualApp(App[ReturnT], Generic[ReturnT]):
         super().__init__(*args, **kwargs)
         self._funcapp_mounted = False
         self._funcapp_pre_mount: list[StructuredEvent] = []
-        self._funcapp_prompt_event = threading.Event()
-        self._funcapp_prompt_result: dict[str, Any] | None = None
+        self._funcapp_bridge = ThreadedPrompt(self, _ModalPresenter(self))
 
     # ─── Mount hook (via @on so it never clashes with a subclass on_mount) ──
 
@@ -95,41 +98,33 @@ class TextualApp(App[ReturnT], Generic[ReturnT]):
     # ─── PromptCollector ────────────────────────────────────────────────
 
     def collect(self, request: PromptRequest) -> PromptResponse:
-        """Answer a prompt with a modal, blocking the worker thread until done."""
+        """Answer a prompt with a modal, blocking the worker thread until done.
+
+        Unmounted, the app cannot draw: the request's default, labelled
+        ``default``.
+        """
         from functualize._types.interactivity import PromptResponse
 
         if not self._funcapp_mounted:
             return PromptResponse(value=request.default, source="default")
+        return self._funcapp_bridge.collect(request)
 
-        self._funcapp_prompt_event.clear()
-        self._funcapp_prompt_result = None
 
-        severity = getattr(request.severity, "value", "info")
-        intent = getattr(request.intent, "value", "text_input")
+class _ModalPresenter:
+    """Draws the bridge's prompt as a :class:`PromptModal` on ``app``."""
 
-        self.call_from_thread(self._funcapp_show_modal, request, severity, intent)
+    def __init__(self, app: App[Any]) -> None:
+        self._app = app
 
-        responded = self._funcapp_prompt_event.wait(timeout=request.timeout)
-        if not responded:
-            self.call_from_thread(self._funcapp_dismiss_modal)
-            return PromptResponse(value=request.default, source="timeout")
-
-        result = self._funcapp_prompt_result
-        if result is None:
-            return PromptResponse(value=None, source="cancelled")
-        return PromptResponse(
-            value=result.get("value"), source=result.get("source", "user")
-        )
-
-    # ─── Modal helpers (run on the loop thread via call_from_thread) ─────
-
-    def _funcapp_show_modal(
-        self, request: PromptRequest, severity: str, intent: str
+    def show_prompt(
+        self, request: PromptRequest, answer: Callable[[PromptResponse], None]
     ) -> None:
+        from functualize._types.interactivity import PromptResponse
+
         modal = PromptModal(
             question=request.question,
-            intent=intent,
-            severity=severity,
+            intent=request.intent.value,
+            severity=request.severity.value,
             choices=request.choices,
             default=request.default,
             context_message=request.context_message,
@@ -139,11 +134,19 @@ class TextualApp(App[ReturnT], Generic[ReturnT]):
         )
 
         def _on_dismiss(result: dict[str, Any] | None) -> None:
-            self._funcapp_prompt_result = result
-            self._funcapp_prompt_event.set()
+            if result is None:
+                answer(PromptResponse(value=None, source="cancelled"))
+            else:
+                answer(
+                    PromptResponse(
+                        value=result.get("value"), source=result.get("source", "user")
+                    )
+                )
 
-        self.push_screen(modal, callback=_on_dismiss)
+        self._app.push_screen(modal, callback=_on_dismiss)
 
-    def _funcapp_dismiss_modal(self) -> None:
-        if len(self.screen_stack) > 1 and isinstance(self.screen, PromptModal):
-            self.pop_screen()
+    def dismiss_prompt(self) -> None:
+        if len(self._app.screen_stack) > 1 and isinstance(
+            self._app.screen, PromptModal
+        ):
+            self._app.pop_screen()

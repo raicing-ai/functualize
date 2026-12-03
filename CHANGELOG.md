@@ -139,6 +139,17 @@ This is the response the engine already gives an unknown *argument*.
 An exception raised by the run itself is still `500`. The HTTP adapter is
 unchanged. The Lambda docs and examples now show only the `arguments` envelope.
 
+### Changed — terminal prompts follow the owning host
+
+Direct CLI jobs use core inline Textual prompts, or the STDOUT zone's prompt
+when they declare live output or prefer STDOUT. The bare `func` TUI answers
+PANEL prompts in its own dock and hands off STDOUT and TTY jobs to their owning
+host; a handoff uses the same prompt route as a direct run. The separate inline
+plugin is now an inactive compatibility tombstone. Plain fallback prompts have
+a bounded read on POSIX, and `--emit-format` prompts use stderr so stdout stays
+machine-readable. The STDOUT zone's typed choice and secret presentation gap
+remains open for a later release.
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs

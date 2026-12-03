@@ -235,3 +235,117 @@ class TestCreateJobCommandPath:
     def test_no_preference_pushes_nothing(self) -> None:
         session = self._run(_descriptor())
         session.assert_not_called()
+
+
+# =============================================================================
+# terminal_host — the one door decision (spec B2 H1–H3, B5)
+# =============================================================================
+
+
+class _Host(SimpleNamespace):
+    def __init__(self, setting: str | None = None) -> None:
+        super().__init__(settings=_app_with_surface(setting).settings)
+        self._surface_stack: list[Any] = []
+
+    def push_surface(self, s: Any) -> None:
+        self._surface_stack.append(s)
+
+    def pop_surface(self, s: Any = None) -> None:
+        self._surface_stack.remove(s)
+
+
+def _terminal(
+    monkeypatch: pytest.MonkeyPatch, *, stdin: bool, stdout: bool, stderr: bool
+) -> None:
+    import sys
+
+    class _Stream:
+        def __init__(self, tty: bool) -> None:
+            self._tty = tty
+
+        def isatty(self) -> bool:
+            return self._tty
+
+        def write(self, s: str) -> int:
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+    monkeypatch.setattr(sys, "stdin", _Stream(stdin))
+    monkeypatch.setattr(sys, "stdout", _Stream(stdout))
+    monkeypatch.setattr(sys, "stderr", _Stream(stderr))
+
+
+class TestTerminalHost:
+    def test_terminal_and_no_live_attaches_the_inline_collector(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host()
+        with terminal_host(host, _descriptor(), uses_live=False) as attached:
+            assert isinstance(attached, InlinePromptCollector)
+            assert host._surface_stack == [attached]
+        assert host._surface_stack == []
+
+    def test_live_attaches_the_stdout_zone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui import StdoutSurface
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host()
+        with terminal_host(host, _descriptor(), uses_live=True) as attached:
+            assert isinstance(attached, StdoutSurface)
+            assert attached._console.stderr is False
+
+    def test_requires_tty_gets_the_inline_collector_never_the_zone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host(setting="stdout")
+        with terminal_host(host, _descriptor(requires_tty=True), uses_live=False) as a:
+            assert isinstance(a, InlinePromptCollector)
+
+    def test_piped_pushes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+
+        _terminal(monkeypatch, stdin=False, stdout=True, stderr=True)
+        host = _Host()
+        with terminal_host(host, _descriptor(), uses_live=False) as attached:
+            assert attached is None
+            assert host._surface_stack == []
+
+    def test_machine_format_judges_ownership_on_stderr(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=False, stderr=True)
+        host = _Host()
+        with terminal_host(
+            host, _descriptor(), uses_live=False, output_format="json"
+        ) as a:
+            assert isinstance(a, InlinePromptCollector)
+        with terminal_host(host, _descriptor(), uses_live=False) as a:
+            assert a is None  # default format: stdout redirected → nobody
+
+    def test_machine_format_puts_the_zone_on_stderr(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+
+        _terminal(monkeypatch, stdin=True, stdout=False, stderr=True)
+        host = _Host()
+        with terminal_host(
+            host, _descriptor(), uses_live=True, output_format="ndjson"
+        ) as z:
+            assert z._console.stderr is True

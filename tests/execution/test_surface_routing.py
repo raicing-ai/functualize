@@ -73,6 +73,53 @@ def test_active_collector_top_of_stack_wins() -> None:
     assert active_collector(_app([registered], [stacked])) is stacked
 
 
+# --- the stdin rung (spec B1 rung 2) ----------------------------------------
+
+
+def test_stdin_rung_answers_at_a_terminal(monkeypatch) -> None:
+    """No host, no registered collector, stdin and stdout a real PTY: the plain
+    prompt asks and answers."""
+    import os
+    import pty
+    import sys
+
+    from functualize._engine.capabilities.stdin_collector import StdinCollector
+    from functualize._types.interactivity import (
+        PromptIntent,
+        PromptRequest,
+        PromptResponse,
+    )
+
+    master, slave = pty.openpty()
+    tty_in = os.fdopen(slave, "r")
+    tty_out = os.fdopen(os.dup(slave), "w")
+    try:
+        monkeypatch.setattr(sys, "stdin", tty_in)
+        monkeypatch.setattr(sys, "stdout", tty_out)
+        collector = active_collector(_app([_Render("panel")], []))
+        assert isinstance(collector, StdinCollector)
+        os.write(master, b"eu\n")
+        response = collector.collect(
+            PromptRequest(question="Region?", intent=PromptIntent.TEXT_INPUT, timeout=5)
+        )
+        assert response == PromptResponse("eu", "user")
+    finally:
+        tty_in.close()
+        tty_out.close()
+        os.close(master)
+
+
+def test_stdin_rung_is_none_off_a_terminal() -> None:
+    # pytest captures stdin/stdout, so neither is a TTY here.
+    assert active_collector(_app([_Render("panel")], [])) is None
+
+
+def test_stdin_collector_is_not_cached() -> None:
+    from functualize._engine.capabilities import stdin_collector
+
+    assert not hasattr(stdin_collector, "_STDIN_COLLECTOR")
+
+
 # --- TTY.run pushes the app as the active surface ---------------------------
 
 

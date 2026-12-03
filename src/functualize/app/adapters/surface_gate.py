@@ -18,10 +18,24 @@ gate — an EXCLUSIVE job owns the terminal and gets no StdoutSurface.
 
 Lives in the adapter layer so ``create_job_command`` (materialized path) and
 ``make_lazy_command`` (warm/lazy path) cannot drift apart.
+
+:func:`terminal_host` is the **one door decision** every direct run makes —
+cold dispatch, warm dispatch, and the inline TUI's STDOUT handoff — about who
+owns the terminal for the run and therefore who answers its prompts (spec B2):
+
+- the gate above is open → a ``StdoutSurface`` zone (H2);
+- otherwise, at an interactive terminal → the inline Textual prompt (H1);
+- otherwise → nothing, and a prompt takes the headless rung (H3).
+
+Before it existed the TUI handoff carried a third copy with a narrower
+predicate, so one job got two different collectors depending on the door.
 """
 
 from __future__ import annotations
 
+import contextlib
+import sys
+from collections.abc import Iterator
 from typing import Any
 
 from functualize._types.functualize_settings import DEFAULT_SURFACE
@@ -30,9 +44,13 @@ from functualize.types import RenderSurface
 __all__ = [
     "explicit_surface",
     "resolve_surface",
+    "terminal_host",
     "wants_ambient",
     "wants_stdout_surface",
 ]
+
+MACHINE_FORMATS = frozenset({"json", "ndjson"})
+"""``--emit-format`` values whose stdout is a document: prompts draw on stderr."""
 
 
 def resolve_surface(
@@ -156,3 +174,71 @@ def refuse_without_terminal(job_name: str) -> None:
         file=sys.stderr,
     )
     raise SystemExit(ExitCode.REFUSED)
+
+
+def _is_tty(stream: Any) -> bool:
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _owns_terminal(output_format: str | None = None) -> bool:
+    """Whether a direct run owns an interactive terminal to prompt on.
+
+    stdin and stdout must be TTYs — or, under ``--emit-format json`` /
+    ``ndjson``, stdin and **stderr**: stdout is then the document and may be
+    redirected to a file while the operator still answers at the terminal
+    (spec B5).
+    """
+    screen = sys.stderr if output_format in MACHINE_FORMATS else sys.stdout
+    return _is_tty(sys.stdin) and _is_tty(screen)
+
+
+@contextlib.contextmanager
+def terminal_host(
+    app: Any, descriptor: Any, *, uses_live: bool, output_format: str | None = None
+) -> Iterator[Any]:
+    """Attach who owns the terminal for one direct run; yield it, or ``None``.
+
+    Args:
+        app: The application whose surface stack the host is pushed onto.
+        descriptor: The job about to run (None when unavailable).
+        uses_live: The job's ``live: Live`` marker.
+        output_format: The run's ``--emit-format`` value; ``json``/``ndjson``
+            move every prompt and live zone to stderr.
+
+    Decision, in order (spec B2 H1–H3):
+
+    1. :func:`wants_stdout_surface` → a ``StdoutSurface`` zone, on stderr for a
+       machine format. It is pushed off a terminal too, so a live job still
+       prints its final state; its prompts then take the headless rung.
+    2. :func:`_owns_terminal` → the inline Textual prompt
+       (``functualize.ui.inline_prompt_session``). A ``tty: TTY`` job lands here:
+       its prompts before ``tty.run`` are inline, and ``tty.run`` pushes the job
+       app on top for its window.
+    3. Otherwise nothing is pushed.
+
+    Without the ``[cli]`` extra nothing is pushed either; prompts then fall to
+    the kernel's stdin fallback or the headless rung.
+    """
+    machine = output_format in MACHINE_FORMATS
+    if wants_stdout_surface(app, descriptor, uses_live=uses_live):
+        try:
+            from functualize.ui import stdout_live_session
+        except ImportError:
+            yield None
+            return
+        with stdout_live_session(app, descriptor, stderr=machine) as surface:
+            yield surface
+        return
+    if _owns_terminal(output_format):
+        try:
+            from functualize.ui import inline_prompt_session
+        except ImportError:
+            yield None
+            return
+        with inline_prompt_session(app) as collector:
+            yield collector
+        return
+    yield None

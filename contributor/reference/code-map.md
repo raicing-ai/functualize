@@ -218,6 +218,7 @@ Public home of the UI building blocks (importable only with `functualize[cli]`):
 |--------|----------|
 | `textual_app.py` | `TextualApp` — Surface + PromptCollector base for job-owned UIs (`FuncEvent`, pre-mount buffer, modal `collect`) |
 | `stdout_surface.py` | `StdoutSurface` (one-writer rich stdout runtime) + `stdout_live_session` |
+| `_prompt_widgets.py` / `_inline_prompt.py` / `prompt_dock.py` | Shared intent widget, direct CLI inline collector, and TUI panel dock |
 | `_prompt_modal.py` | Shared `PromptModal` used by `TextualApp.collect` |
 | `fullscreen/` | `FullscreenTuiApp` — a shipped `TextualApp` subclass (was the fullscreen plugin) |
 
@@ -258,7 +259,7 @@ Located in `plugins/`, these are maintained as part of the core monorepo:
 | `functualize-ai-pydantic` | AI + Pydantic | Pydantic schema integration for AI parameter extraction |
 | `functualize-flow-viz` | Flow visualization | Directed acyclic graph rendering for job workflows |
 | `functualize-http` | HTTP delivery | HTTP request adapter for REST API exposure |
-| `functualize-inline` | Inline TUI | Inline text-based user interface (minimal terminal overhead) |
+| `functualize-inline` | Inactive tombstone | Compatibility distribution; prompts are hosted by core `functualize.ui` |
 | `functualize-lambda` | AWS Lambda | AWS Lambda deployment and invocation adapter |
 | `functualize-mcp` | Model Context Protocol | Claude MCP server integration for model-assisted execution |
 | `functualize-state` | State management | In-memory key-value state backend |

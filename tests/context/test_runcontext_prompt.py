@@ -173,6 +173,42 @@ class TestPrompt:
 # --- Tests for the default stdin fallback (no interactivity plugin) ---
 
 
+class TestHeadlessRung:
+    """Rung 3 — nobody owns a terminal (spec B1, B6; contracts C6)."""
+
+    @pytest.fixture(autouse=True)
+    def _no_terminal(self, monkeypatch):
+        import builtins
+
+        from functualize._engine.capabilities import stdin_collector
+
+        monkeypatch.setattr(stdin_collector, "get_stdin_collector", lambda: None)
+
+        def _forbidden(*_a, **_k):
+            pytest.fail("the headless rung must never call input()")
+
+        monkeypatch.setattr(builtins, "input", _forbidden)
+
+    def test_required_raises_naming_job_question_reason_and_remedy(self):
+        rc = _make_rc(name="deploy", input_provider=None)
+
+        with pytest.raises(InputNotAvailable) as exc:
+            rc.prompts.ask(PromptRequest(question="Which region?", required=True))
+
+        text = str(exc.value)
+        for part in ("deploy", "Which region?", "no terminal owner", "default="):
+            assert part in text
+        assert text.index("deploy") < text.index("Which region?")
+        assert text.index("Which region?") < text.index("no terminal owner")
+
+    def test_with_default_returns_it_labelled_default(self):
+        rc = _make_rc(input_provider=None)
+
+        result = rc.prompts.ask(PromptRequest(question="Region?", default="eu"))
+
+        assert result == PromptResponse(value="eu", source="default")
+
+
 class TestStdinFallback:
     """RunContext.prompt() falls back to the kernel stdin collector at a TTY.
 

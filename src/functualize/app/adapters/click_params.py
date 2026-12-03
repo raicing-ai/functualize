@@ -561,19 +561,19 @@ def build_job_engine_callback(
             # for click. `stdin_markers` still shapes the click *parameters*
             # above — that half genuinely is this module's business.
 
-            from functualize.app.adapters.surface_gate import wants_stdout_surface
+            # Who owns the terminal for this run — StdoutSurface zone, inline
+            # prompt, or nobody. One decision shared with the warm path and the
+            # TUI handoff (`surface_gate.terminal_host`, pitfalls.md §23).
+            from functualize.app.adapters.surface_gate import terminal_host
 
             _descriptor = (
                 app_ref.get_job(name)
                 if app_ref is not None and getattr(app_ref, "get_job", None)
                 else None
             )
-            live_ctx: Any = contextlib.nullcontext()
-            if wants_stdout_surface(app_ref, _descriptor, uses_live=uses_live):
-                with contextlib.suppress(ImportError):
-                    from functualize.ui import stdout_live_session
-
-                    live_ctx = stdout_live_session(app_ref, _descriptor)
+            live_ctx = terminal_host(
+                app_ref, _descriptor, uses_live=uses_live, output_format=output_format
+            )
 
             with live_ctx:
                 from functualize.app.adapters._request_builder import build_request

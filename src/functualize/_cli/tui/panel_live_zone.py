@@ -98,6 +98,10 @@ class PanelLiveZone:
         # ``_constructs`` so the zone Static never double-renders them.
         self._panel_constructs: list[LiveConstruct] = []
         self._panel_widgets: dict[int, Any] = {}
+        # While a prompt holds focus (``pause``), repaints are held and the
+        # zone shows a frozen copy; ``resume`` redraws — spec B3: an update made
+        # during a prompt is shown after it closes, in the same panel and run.
+        self._paused = False
 
     # ─── Ambient constructs ─────────────────────────────────────────────
 
@@ -225,8 +229,29 @@ class PanelLiveZone:
             self.refresh_live()
 
     def refresh_live(self) -> None:
-        """Repaint the zone from the current constructs (thread-safe)."""
+        """Repaint the zone from the current constructs (thread-safe).
+
+        Held while paused; :meth:`resume` redraws.
+        """
+        if self._paused:
+            return
         marshal(self._app, self._render)
+
+    def pause(self) -> None:
+        """Hold repaints while a prompt is open.
+
+        Textual repaints the zone's ``Static`` on its own (a layout change, the
+        prompt mounting), and each repaint re-reads the constructs. So pausing
+        also freezes what is drawn: the zone shows a pre-rendered copy of its
+        current content until :meth:`resume`.
+        """
+        self._paused = True
+        marshal(self._app, self._freeze)
+
+    def resume(self) -> None:
+        """Release repaints and redraw the live constructs."""
+        self._paused = False
+        self.refresh_live()
 
     def _render(self) -> None:
         """Update the widget(s). Loop thread only — always reached via marshal."""
@@ -238,6 +263,27 @@ class PanelLiveZone:
             refresher = getattr(widget, "refresh_from_construct", None)
             if callable(refresher):
                 refresher()
+
+    def _freeze(self) -> None:
+        """Replace the zone's content with a static rendering. Loop thread only."""
+        try:
+            from rich.segment import Segment, Segments
+
+            console = self._app.console
+            width = self._widget.size.width or console.width
+            lines = console.render_lines(
+                Group(*self._constructs),
+                console.options.update_width(width),
+                pad=False,
+            )
+            segments: list[Segment] = []
+            for i, line in enumerate(lines):
+                if i:
+                    segments.append(Segment.line())
+                segments.extend(line)
+            self._widget.update(Segments(segments))
+        except Exception:
+            logger.warning("PanelLiveZone: failed to freeze constructs", exc_info=True)
 
     def _show(self) -> None:
         marshal(self._app, self._set_visible, True)

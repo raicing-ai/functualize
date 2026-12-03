@@ -9,8 +9,9 @@ symptom was silence:
 - `functualize.state_providers` — `functualize-substrate-sqlite`, and the substrate
   tutorial in `docs/examples/plugins/custom-state-backend.md`. Installing the
   plugin chose no storage and reported nothing.
-- `functualize.interactivity_providers` — `functualize-inline`. Installing it
-  registered no prompt surface.
+- `functualize.interactivity_providers` — the terminal-prompt plugin (its
+  prompts are now built into `functualize[cli]`). Installing it registered no
+  prompt surface.
 - `functualize.vault_key_providers` — declared by core's own `pyproject.toml`,
   and advertised to plugin authors by `_config/vault_keys.py`.
 

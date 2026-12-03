@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import time
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Final, Protocol, runtime_checkable
 
 from functualize._plugins.config import PluginConfigRegistry
 from functualize._plugins.file_source import FilePluginSource
@@ -36,11 +38,41 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "RETIRED_DISTRIBUTIONS",
     "CircularDependencyError",
     "MissingDependencyError",
     "PluginLoader",
     "topological_sort",
 ]
+
+RETIRED_DISTRIBUTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "functualize-inline": (
+            "functualize-inline is retired; its prompts are built into "
+            "functualize[cli]. Run `pip uninstall functualize-inline`."
+        ),
+    }
+)
+"""Distributions whose ``functualize.plugins`` entry points are never loaded.
+
+Keyed by normalised distribution name; the value is the one line logged when an
+installed copy is skipped. ``functualize-inline`` (<= 0.4.0) registers a prompt
+collector whose fallback calls ``input()``: left loaded beside a core that draws
+its own prompts, it would answer whenever no host owns the terminal and could
+block a piped run. Immutable, and permanent only until ``1.0.0`` — the 1.0
+cleanup deletes this mapping with the last supported upgrade path from the
+plugin.
+"""
+
+
+def _retired_message(ep: Any) -> str | None:
+    """Return the retirement line for ``ep``'s distribution, or ``None``."""
+    dist = getattr(ep, "dist", None)
+    name = getattr(dist, "name", None) if dist is not None else None
+    if not name:
+        return None
+    return RETIRED_DISTRIBUTIONS.get(re.sub(r"[-_.]+", "-", str(name)).lower())
+
 
 # --- Dependency Resolution Errors ---
 
@@ -199,6 +231,7 @@ class PluginLoader:
         # Composition, not inheritance: the on-disk plugin format is its own
         # responsibility, and this class was 595 lines against the ~500 bar.
         self._file_source = FilePluginSource()
+        self._retired_logged: set[str] = set()
 
     @property
     def loaded_plugins(self) -> dict[str, str]:
@@ -288,6 +321,14 @@ class PluginLoader:
         plugin_entry_point_names: dict[str, str] = {}  # plugin name -> ep name
 
         for ep in (*discovered, *domain_providers):
+            # A retired distribution is never imported (RETIRED_DISTRIBUTIONS).
+            retired = _retired_message(ep)
+            if retired is not None:
+                if retired not in self._retired_logged:
+                    self._retired_logged.add(retired)
+                    logger.warning(retired)
+                continue
+
             # Skip disabled plugins before importing them
             if disabled and ep.name.lower() in disabled:
                 if perf_timeline:

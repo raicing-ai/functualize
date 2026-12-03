@@ -24,7 +24,7 @@ is declared.
 
 | Group | Populated by | Purpose |
 |---|---|---|
-| `functualize.plugins` | Plugin packages (empty in core `pyproject.toml`) | Dynamic plugin discovery at boot (`_plugins/loader.py`). Also where substrates and the inline prompt surface register — they are not domain providers |
+| `functualize.plugins` | Active plugin packages (empty in core `pyproject.toml`) | Dynamic plugin discovery at boot (`_plugins/loader.py`). The inactive inline compatibility distribution has no entry point; core hosts prompts through `functualize.ui` |
 | `functualize.domains` | Domain SDKs: `functualize-ai`, `functualize-tasks` | `_plugins/domain_registry.py`; each names its own provider group |
 | `functualize.<x>_providers` | Implementations of a domain: `ai_providers`, `tasks_providers` | Scanned by `domain_registry.scan_domain_providers` from a live `DomainMetadata` |
 | `functualize.jobs` | Distributions shipping jobs | `_app/boot.py` — a job *source*, not an extension |

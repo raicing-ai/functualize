@@ -114,7 +114,7 @@ class TestTheMarkerKeyCoversTheVersion:
                 m.InstallRecord(
                     **{
                         **current.installations[0].__dict__,
-                        "plugins": ("functualize-inline",),
+                        "plugins": ("functualize-flow-viz",),
                         "packages": ("requests",),
                     }
                 )
@@ -125,7 +125,7 @@ class TestTheMarkerKeyCoversTheVersion:
         _register(tmp_path, version="2.0")
         record = _load(tmp_path).installations[0]
         assert record.functualize_version == "2.0"
-        assert record.plugins == ("functualize-inline",)
+        assert record.plugins == ("functualize-flow-viz",)
         assert record.packages == ("requests",)
 
 

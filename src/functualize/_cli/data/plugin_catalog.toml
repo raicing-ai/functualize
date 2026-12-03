@@ -55,13 +55,6 @@ description = "Keeps this project's documents in SQLite"
 recommended = true
 
 [[plugin]]
-name = "inline"
-distribution = "functualize-inline"
-group = "functualize.plugins"
-description = "Textual inline prompts in the terminal"
-recommended = true
-
-[[plugin]]
 name = "mcp"
 distribution = "functualize-mcp"
 group = "functualize.plugins"

@@ -148,7 +148,6 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     job). A soft terminal reset afterward keeps a job that exits dirty from
     poisoning the next shell.
     """
-    import contextlib
     import logging
     from typing import Any
 
@@ -215,22 +214,23 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     requires_tty = bool(getattr(descriptor, "requires_tty", False))
     uses_live = bool(getattr(descriptor, "uses_live", False))
 
-    # A STDOUT-resolved `live: Live` job needs a StdoutSurface pushed so its
-    # live constructs bind to a live zone (mirrors the direct `func <job>`
-    # path). A `tty: TTY` (EXCLUSIVE) job owns the terminal via tty.run and
-    # must not get a competing surface, so gate on "live and not tty".
-    live_ctx: Any = contextlib.nullcontext()
-    if uses_live and not requires_tty:
-        with contextlib.suppress(ImportError):
-            from functualize.ui import stdout_live_session
+    # The shell has stepped aside, so this run is a direct run: the same door
+    # decision as `func <job>` (`surface_gate.terminal_host`) — a StdoutSurface
+    # zone for a live/ambient/STDOUT job, the inline prompt otherwise, so a
+    # STDOUT handoff without `live` is answered too. A `tty: TTY` job gets the
+    # inline prompt for anything it asks before `tty.run`, which pushes the
+    # job's own app on top for its window.
+    from functualize.app.adapters.surface_gate import terminal_host
 
-            live_ctx = stdout_live_session(app)
+    live_ctx: Any = terminal_host(app, descriptor, uses_live=uses_live)
 
     # The bare-`func` TTY path strips stdout/stderr log handlers so log lines
     # don't corrupt the inline TUI's line tracking (main._run). During a STDOUT
     # handoff the shell has stepped aside and we *want* the job's logs on the
     # terminal, so restore a stdout handler for the run. Not for EXCLUSIVE
-    # (`tty: TTY`) jobs — they own the screen via tty.run.
+    # (`tty: TTY`) jobs — they own the screen via tty.run. An optional
+    # `tty: TTY | None` job is handed off like STDOUT and logs like it: until it
+    # calls `tty.run`, its output belongs in the scrollback.
     log_handler: logging.Handler | None = None
     if not requires_tty:
         log_handler = logging.StreamHandler(sys.stdout)

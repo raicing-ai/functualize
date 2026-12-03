@@ -215,7 +215,7 @@ After all six gates pass, present the following summary to the user and request 
 - **Tag**: vX.Y.Z
 - **Packages**:
   - functualize X.Y.Z
-  - functualize-inline X.Y.Z
+  - functualize-inline (inactive tombstone; version from package metadata; TRANSITIONAL(retire-after-tag))
   - functualize-state X.Y.Z
   - ... (all discovered plugins)
 - **Changelog entry**:
