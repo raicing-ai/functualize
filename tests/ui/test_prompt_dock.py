@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 pytest.importorskip("textual")
 
 from textual.app import App, ComposeResult  # noqa: E402
-from textual.widgets import Input  # noqa: E402
+from textual.widgets import Input, OptionList  # noqa: E402
 
 from functualize._types.interactivity import (  # noqa: E402
     InputNotAvailable,
@@ -45,6 +46,15 @@ def _ask(dock: PromptDock, request: PromptRequest, out: list[Any]) -> threading.
     return t
 
 
+async def _await_focused_options(
+    pilot: Any, app: DockHost, options: OptionList
+) -> None:
+    """The view can exist before its on_mount callback focuses its options."""
+    async with asyncio.timeout(5):  # same bound as the prompt request below
+        while app.focused is not options:
+            await pilot.pause()
+
+
 async def test_worker_prompt_answered_by_keys_and_focus_returns() -> None:
     app = DockHost()
     out: list[Any] = []
@@ -64,7 +74,12 @@ async def test_worker_prompt_answered_by_keys_and_focus_returns() -> None:
         await pilot.pause(0.3)
         assert app.dock.has_class("-open")
         assert app.query(PromptView)
-        await pilot.press("down", "enter")
+        options = app.query_one("#prompt-options", OptionList)
+        await _await_focused_options(pilot, app, options)
+        assert app.focused is options
+        await pilot.press("down")
+        assert options.highlighted == 1
+        await pilot.press("enter")
         await pilot.pause()
         t.join(timeout=5)
         assert out == [PromptResponse("ap", "user")]
