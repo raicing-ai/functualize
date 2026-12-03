@@ -12,7 +12,7 @@ distinction this reader draws is between the ``strategy:decision`` rung
 and the ``strategy:resolve`` rung that accepted, which is what separates a
 decision from a fallback.
 
-TRANSITIONAL(FUN-21): storage is read through ``gate_requests``, as
+TRANSITIONAL(durable-interaction): storage is read through ``gate_requests``, as
 ``_resolution_view`` reads it — the document gate record, not the durable
 table this projection eventually deserves.
 """

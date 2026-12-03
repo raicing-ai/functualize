@@ -7,7 +7,7 @@ the framework's own document stores over a `SQLiteSubstrate` on a **snapshot**
 of the file — so the importer interprets every record exactly as the engine
 that wrote it did, and nothing it reads can touch the source.
 
-Legality is FUN-18's (`_types/lifecycle.py`): a status outside its machine, or
+Legality is runtime-schema-migrations's (`_types/lifecycle.py`): a status outside its machine, or
 a terminal scope still holding a live lease (the B4 symptom), is a refused
 record. One refused record refuses the whole import; every one is listed.
 

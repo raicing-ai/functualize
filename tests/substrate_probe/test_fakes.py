@@ -1,4 +1,4 @@
-"""The instruments, checked before anything is measured with them (FUN-25 2.1).
+"""The instruments, checked before anything is measured with them (substrate-capability-probe 2.1).
 
 `tests/substrate_probe/fakes.py` is the only file tasks 2.1 and 2.2 declare; this
 module is a declared deviation, for the reason wave 0's two test modules are: the

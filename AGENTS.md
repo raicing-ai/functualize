@@ -316,10 +316,10 @@ The required `spec-artifacts-cleared` CI check blocks merging while any remain.
 Never tracked at all: `contributor/architecture/research/**` — the research and
 handoff half of the 2026-09-22 member rule ("do not include the research and
 handoff documents along the documents to merge with master"), which binds every
-FUN-* branch. `master` tracks no such directory, and the
+runtime-persistence branch. `master` tracks no such directory, and the
 `research-artifacts-cleared` CI check fails while that tree carries tracked
 files; a durable half belongs in `contributor/reference/` (a citable reference)
-or `contributor/adr/` (a decision). Because every FUN-* branch is cut from
+or `contributor/adr/` (a decision). Because every runtime-persistence branch is cut from
 `docs/runtime-persistence-research`, the tree arrives on the branch rather than
 in the diff, which is why it needs a gate.
 

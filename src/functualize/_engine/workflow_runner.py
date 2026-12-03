@@ -107,7 +107,7 @@ class WorkflowRunner:
             steps; a graph with one refuses at its first agent step rather than
             fabricating a request.
         runtime_store: The port the walk's claim goes through
-            (FUN-17/T14, R-14.1), handed down unchanged. Required and
+            (runtime-persistence-ports/T14, R-14.1), handed down unchanged. Required and
             keyword-only, like every storage argument since T12's tripwire.
     """
 

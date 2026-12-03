@@ -316,7 +316,7 @@ class PluginHost(Protocol):
 
         Renamed from the install slot by T3, which is what lets this member be
         declared without ``| None``. The slot is ``substrate_override`` and
-        FUN-17/T12 settled who reads it: **boot**, at step 6.5, which hands the
+        runtime-persistence-ports/T12 settled who reads it: **boot**, at step 6.5, which hands the
         answer to the engine — so the slot is absent here.
         """
         ...
@@ -326,7 +326,7 @@ class PluginHost(Protocol):
 
         For a plugin whose choice needs **no configuration**: it can build its
         substrate at registration and hand it over there. No shipped plugin is
-        such a plugin since FUN-17/T12 moved ``functualize-substrate-sqlite`` to
+        such a plugin since runtime-persistence-ports/T12 moved ``functualize-substrate-sqlite`` to
         :meth:`offer_substrate`, so this member has no plugin client — kept for
         the config-free case and because the app's own door is this one, and
         recorded as a deviation from "sized to measured use" in ``plan.md`` →

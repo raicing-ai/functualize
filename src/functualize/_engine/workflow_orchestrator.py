@@ -185,7 +185,7 @@ class WorkflowOrchestrator:
         runner = WorkflowRunner(
             run_step=run_step,
             # The store boot selected, handed down to the walk's claim
-            # (FUN-17/T14, R-14.1): the engine holds it, the orchestrator is
+            # (runtime-persistence-ports/T14, R-14.1): the engine holds it, the orchestrator is
             # the layer that can reach it, and the walk is where it is used.
             runtime_store=self._engine._runtime_store,
             scope_id=scope_id,

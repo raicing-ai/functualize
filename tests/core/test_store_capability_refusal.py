@@ -1,6 +1,6 @@
 """The capability refusal — boot asks the store, and takes no for an answer.
 
-FUN-17/T13, acceptance criterion 3's second half. A store's profile says
+runtime-persistence-ports/T13, acceptance criterion 3's second half. A store's profile says
 what it can do; the configuration says what this project needs; and when
 the two disagree, selection refuses — naming the store, the field and the
 config key — rather than proceeding with the store anyway. A silent

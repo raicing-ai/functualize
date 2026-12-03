@@ -41,7 +41,7 @@ __all__ = ["DEFAULT_NAMESPACE", "SQLITE_PROFILE", "SqliteRuntimeStore"]
 #: processes in two directories that point at the same file are the same
 #: project — the cross-process case the file exists for — and must not be
 #: split by where they were started. The table is there for a network store
-#: (FUN-22) that serves many projects from one database.
+#: (network-stores) that serves many projects from one database.
 DEFAULT_NAMESPACE = "default"
 
 #: `spec.md` §1, *The SQLite profile*. Each value is a promise this store keeps,

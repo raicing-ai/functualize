@@ -1,6 +1,6 @@
 """The walk claims through the port, and the fence survives the move.
 
-FUN-17/T14 (acceptance criterion 6, walk half; design ruling R-14.1/R-14.2).
+runtime-persistence-ports/T14 (acceptance criterion 6, walk half; design ruling R-14.1/R-14.2).
 `FrontierWalk.claim()` no longer calls `ScopeStore.claim_scope` on the walk's
 own store: it issues `ClaimWorkflow` through the `RuntimeStore` the engine was
 handed, and branches on `Claimed | Conflict`.

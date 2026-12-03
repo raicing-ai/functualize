@@ -105,7 +105,7 @@ class JsonFileSubstrate:
         upward; standalone mode puts them in the XDG cache keyed by project id.
         `resolve_fresh_location` still owns that decision.
 
-        **The walk is deferred to the first document access** (FUN-17/T12,
+        **The walk is deferred to the first document access** (runtime-persistence-ports/T12,
         decided in TD-1). Boot step 6.5 builds this substrate on both boot
         paths, and ``boot_static`` promises no filesystem IO at all — the walk
         is irreducible (the mode *is* whether ``.functualize/`` exists above

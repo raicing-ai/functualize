@@ -57,7 +57,7 @@ only `POST …/redeem` issues.
    than hidden: whether the link's own key is right (a wrong one spends a
    redemption and fails `open_failed`), and which items the bundle holds
    (`no_match` and `malformed` rows appear only after it). Closing that gap is
-   a funccloud wire v2 question, proposed there (Confluence SD/23822368).
+   a funccloud wire v2 question, proposed there (in the maintainers' wiki).
 
 5. **Redeem stores real identities after a confirmation.** Each item becomes a
    row validated with `vault put`'s own checks: `storable` (ticked by

@@ -19,12 +19,12 @@ tables are no longer a target: the shipped revisions create them name for name �
 `0002` the step record metadata, `0003` the step attempt record, `0004` the interaction
 provenance, the decision pair and the delivery claim — and §5's fence is the predicate the
 relational writer actually runs
-(`_transaction.py`'s `fence_sql`). What FUN-17 landed is the vocabulary and the ports that
+(`_transaction.py`'s `fence_sql`). What runtime-persistence-ports landed is the vocabulary and the ports that
 carry them (`_types/persistence.py`), the honest `StoreProfile` of the document backend
 (`_primitives/document_store.py`), and the first transition that went
-through the port — the walk's claim, which since FUN-19 is one of the walk's own commands rather than
-the only one (`contributor/adr/033-the-walks-scope-io-goes-through-the-selected-store.md`). FUN-18 landed the machines, the check and the retention policy;
-FUN-19 landed the tables, the migration runner and the relational retention statement (§7, §6).
+through the port — the walk's claim, which since sqlite-runtime-provider is one of the walk's own commands rather than
+the only one (`contributor/adr/033-the-walks-scope-io-goes-through-the-selected-store.md`). runtime-schema-migrations landed the machines, the check and the retention policy;
+sqlite-runtime-provider landed the tables, the migration runner and the relational retention statement (§7, §6).
 Anything below that reads as present tense has been re-read against the tree at `71b423a7`; a
 still-forward-looking item says so.
 
@@ -209,7 +209,7 @@ Two things that table settles which the code used to leave open, and where each 
   What the pair rule does not check is the *generation*: that arm is structural in the relational
   store, where every `scope_state` statement carries the fence (`_transaction.py`'s `fence_sql`
   sub-selects the parent `workflow_scopes.lease_generation`).
-- **Cancel requires the generation or an explicit force.** **Landed in behaviour (FUN-17/T16):** the
+- **Cancel requires the generation or an explicit force.** **Landed in behaviour (runtime-persistence-ports/T16):** the
   cancel takes its claim with `force=True` and the claim is deliberately uncaught
   (`app/_workflow_control.py:421-437`), so a claim that fails propagates and the cancel is
   **refused** instead of writing a status the running walk's own `COMPLETED` then overwrites.
@@ -384,7 +384,7 @@ emits its held generation with each event; the subscriber passes that fence to t
 store and omits both routing fields from the stored payload. No state write is needed to route
 the append. A stale event lands nothing, including when a takeover occurs before commit.
 It reads back through `WorkflowReader` (`workflow`,
-`step`, `steps`, `branch`, `state`) and `InputReader` (`for_gate`, and the `TRANSITIONAL(FUN-21)`
+`step`, `steps`, `branch`, `state`) and `InputReader` (`for_gate`, and the `TRANSITIONAL(durable-interaction)`
 `deposited_answer`). No module under `_engine/` reaches the legacy `ScopeStore` outside the four
 allowlisted non-walk sites, which `tests/spec/test_the_walk_writes_only_through_the_port.py`
 holds. Effect dispatch and acknowledgement are delivered — the delivery

@@ -264,7 +264,7 @@ class JobExecutionEngine:
             answers that question, and a second answer is how the kernel came
             to ask the operating system three different ways.
         runtime_store: The runtime store ``_app`` selected at boot step 6.5
-            (FUN-17/T11) — the engine receives its storage, it does not
+            (runtime-persistence-ports/T11) — the engine receives its storage, it does not
             discover it.
         substrate: The substrate that store was selected over. The freshness
             ledger and the scope records still speak ``StoreSubstrate``
@@ -272,7 +272,7 @@ class JobExecutionEngine:
 
         ``runtime_store`` and ``substrate`` are keyword-only and neither has a
         default: construction without storage is not merely unused, it is
-        impossible (FUN-17 spec AC-4). An engine built outside a boot — an
+        impossible (runtime-persistence-ports spec AC-4). An engine built outside a boot — an
         embedding, a unit test — names the two objects it wants, and there is
         no third answer for it to fall back on. Before T12 this class resolved
         a missing substrate itself, lazily, out of the host it was given and an
@@ -341,19 +341,19 @@ class JobExecutionEngine:
         self._dependency_runner = DependencyRunner(self)
         self._workflow_state_store: Any = None
         #: The store boot step 6.5 selected and prepared. Received, never
-        #: discovered: FUN-17/T12 removed the engine's last path to storage
+        #: discovered: runtime-persistence-ports/T12 removed the engine's last path to storage
         #: nobody handed it, and this attribute is the whole of what the engine
         #: knows about where documents live. The walk's claim reads it since
-        #: FUN-17/T14 (R-14.1, via the orchestrator); the remaining recorder
+        #: runtime-persistence-ports/T14 (R-14.1, via the orchestrator); the remaining recorder
         #: moments — `step_completed`, `suspended`, `resumed` — still have no
-        #: caller, which is FUN-20's recorded gap, not this ticket's.
+        #: caller, which is runtime-outbox's recorded gap, not this ticket's.
         self._runtime_store = runtime_store
         #: The substrate that store was selected over, handed in beside it —
         #: where this project's documents live, **the one this engine got**.
         #: The freshness ledger and the scope records still speak
         #: ``StoreSubstrate`` (D-9) and read this, rather than walking back
         #: through a store to ask where it came from; ``app.substrate`` reads
-        #: it too. A plain field: FUN-17/T12 deleted the property that used to
+        #: it too. A plain field: runtime-persistence-ports/T12 deleted the property that used to
         #: resolve it lazily (installed override, else an upward walk, cached on
         #: first read — so a *read* picked the answer and hook order decided
         #: storage). Whether a storage plugin was honoured is decided at boot
@@ -1690,7 +1690,7 @@ class JobExecutionEngine:
 
         Built lazily and cached: most jobs never touch it. What is deferred is
         the store object, not the answer inside it — the substrate was decided
-        at boot and handed in at construction (FUN-17/T12), so nothing here
+        at boot and handed in at construction (runtime-persistence-ports/T12), so nothing here
         walks the filesystem.
 
         Fingerprints and the session precondition cache only. Scope records are

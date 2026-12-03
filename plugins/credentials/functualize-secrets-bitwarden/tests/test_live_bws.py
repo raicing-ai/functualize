@@ -43,7 +43,8 @@ The token is never placed in an assertion, a failure message or a log line.
 
 Run, from the repository root, with the token loaded into the shell::
 
-    set -a; . ~/.config/toks/bitwarden-sm-functualize; set +a
+    export BWS_ACCESS_TOKEN=...      # a machine-account token; never commit it
+    export BWS_ORGANIZATION_ID=...
     FUNCTUALIZE_BWS_INTEGRATION=1 uv run pytest \\
         plugins/credentials/functualize-secrets-bitwarden/tests/test_live_bws.py -v -rA
 
