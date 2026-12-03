@@ -198,3 +198,17 @@ library's documented behaviour and each plugin decides what it sanitizes; this
 one passes botocore's records through and documents the DEBUG exposure in the
 README. The DEBUG case left `tests/test_debug_logging.py`; INFO and the run
 case stay as plain tests.
+
+## Confirmed-spec Plan retrieval (2026-12-03, head 4a856a35)
+
+### R12 — Present empty query is currently accepted
+
+`uv run python -c 'from functualize_secrets_aws import parse_reference; print(parse_reference("prod/db?"))'` prints an `AwsReference`. `_reference.py:145-164` partitions on `?` and validates only when `query` is truthy. This contradicts B1/C2's approved empty-query refusal. Serena finds the production caller at `__init__.py:_AwsProvider.fetch`. The Execute wave must prove refusal through that public door before client creation.
+
+### R13 — Shared vault leak helper omits inspect
+
+An AST inspection of `tests/_journey.py:vault_surfaces` for `inspect` returned false; the helper loops over only `status` and `list`. Serena finds the journey caller, and `rg -n 'vault_surfaces\\('` also finds the example caller. B9/C4 require all three commands in plain and JSON forms, plus stdout, stderr, logs and exception text at default/INFO. Execute must add `inspect` to the shared helper and test a planted sentinel in each of six command outputs.
+
+### R14 — PR claim conflicts with the approved DEBUG exception
+
+`gh pr view 155 --json body` at this head contains: “DEBUG and INFO output of sync and run never contains a seeded value.” The README and `tests/test_debug_logging.py` instead document botocore request headers and response bodies in DEBUG `vault sync`. B9/C4 approve that exception. Execute must correct the PR body; the Plan does not alter logging or promise clean DEBUG sync.
