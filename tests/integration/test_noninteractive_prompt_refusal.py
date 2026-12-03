@@ -33,6 +33,7 @@ _INTENTS = (
 _JOBS = """
 import os
 import sys
+from pathlib import Path
 from pydantic import BaseModel
 from functualize.job import Live, RunContext, Shell, job
 from functualize.types import Secret
@@ -45,6 +46,7 @@ class DeployConfig(BaseModel):
 
 @job
 def deploy(config: DeployConfig) -> None:
+    Path("ran-deploy").write_text("yes")
     print("RAN_DEPLOY")
 
 @job
@@ -96,6 +98,35 @@ def matrix(rc: RunContext) -> None:
                 print(f"CASE:{intent.value}:{int(with_default)}:{response.source}:{response.value!r}")
     if os.environ.get("PROBE_READ_PIPE") == "1":
         print(f"PIPE:{sys.stdin.buffer.read()!r}")
+"""
+
+_FAILED_PROBE_WRAPPER = """
+import os
+import sys
+from types import SimpleNamespace
+
+from functualize._cli.main import main
+from functualize._engine.capabilities import stdin_collector
+
+def broken_isatty():
+    raise RuntimeError("embedded stream probe failed")
+
+good = SimpleNamespace(isatty=lambda: True)
+broken = SimpleNamespace(isatty=broken_isatty)
+failed = os.environ["PROBE_FAILED_STREAM"]
+stdin_collector.sys = SimpleNamespace(
+    stdin=broken if failed == "stdin" else good,
+    stdout=broken if failed == "stdout" else good,
+)
+sys.argv = [os.path.join(os.path.dirname(sys.executable), "func"), "deploy"]
+code = 0
+try:
+    main()
+except SystemExit as exc:
+    code = exc.code
+finally:
+    print(f"REMAINING:{sys.stdin.buffer.read()!r}", file=sys.stderr)
+raise SystemExit(code)
 """
 
 
@@ -244,6 +275,37 @@ def test_missing_secret_keeps_validation_panel(
     assert "RAN_DEPLOY" not in output and "PIPE-SENTINEL" not in output, output
     assert "GetPassWarning" not in output
     assert "Password input may be echoed" not in output
+
+
+@pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])
+@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
+def test_unexpected_isatty_error_preserves_validation_and_pipe(
+    project: Path, inline: bool, failed_stream: str
+) -> None:
+    """A custom stream's arbitrary probe error keeps D1=A and all pipe bytes."""
+    _configure(project, inline=inline)
+    env = _env(project)
+    env["PROBE_FAILED_STREAM"] = failed_stream
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _FAILED_PROBE_WRAPPER],
+        cwd=project,
+        env=env,
+        input=_PIPE,
+        capture_output=True,
+        start_new_session=True,
+        timeout=20,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode(errors="replace")
+    coordinate = f"inline={inline}, failed_stream={failed_stream}"
+    assert result.returncode == 2, f"{coordinate}: {output}"
+    assert "token  Field required" in output, f"{coordinate}: {output}"
+    assert "DEPLOY_<FIELD>" in output, f"{coordinate}: {output}"
+    assert f"REMAINING:{_PIPE!r}" in output, f"{coordinate}: {output}"
+    assert "GetPassWarning" not in output, f"{coordinate}: {output}"
+    assert "Password input may be echoed" not in output, f"{coordinate}: {output}"
+    assert "RAN_DEPLOY" not in output, f"{coordinate}: {output}"
+    assert not (project / "ran-deploy").exists(), coordinate
 
 
 @pytest.mark.parametrize("inline", [False, True], ids=["core", "inline"])

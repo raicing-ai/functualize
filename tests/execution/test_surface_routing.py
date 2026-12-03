@@ -122,6 +122,32 @@ def test_terminal_probe_error_refuses_collector(
     assert app.collector() is None
 
 
+@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
+def test_unexpected_probe_error_still_routes_headless_only(
+    monkeypatch: pytest.MonkeyPatch, failed_stream: str
+) -> None:
+    def broken_probe() -> bool:
+        raise RuntimeError("embedded stream probe failed")
+
+    good = SimpleNamespace(isatty=lambda: True)
+    broken = SimpleNamespace(isatty=broken_probe)
+    monkeypatch.setattr(
+        stdin_collector,
+        "sys",
+        SimpleNamespace(
+            stdin=broken if failed_stream == "stdin" else good,
+            stdout=broken if failed_stream == "stdout" else good,
+        ),
+    )
+    app = FunctualizeApp(name="routing")
+    app.extensions.register_surface(_Collector("terminal"))
+    assert app.collector() is None
+
+    headless = _Collector("headless", terminal=False)
+    app.extensions.register_surface(headless)
+    assert app.collector() is headless
+
+
 def test_headless_priority_skips_terminal_collectors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

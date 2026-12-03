@@ -89,7 +89,10 @@ def active_collector(app: Any) -> PromptCollector | None:
         get_stdin_collector,
     )
 
-    terminal_available = StdinCollector.is_available()
+    try:
+        terminal_available = StdinCollector.is_available()
+    except Exception:  # noqa: BLE001 — custom stream probes may raise anything
+        terminal_available = False
     for surface in reversed(getattr(app, "_surface_stack", [])):
         if isinstance(surface, PromptCollector) and (
             terminal_available or not needs_terminal(surface)
