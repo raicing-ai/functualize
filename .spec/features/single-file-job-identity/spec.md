@@ -1,6 +1,6 @@
 ## Spec — one job, one identity, through every door
 
-**Phase:** Specify, revision 1, awaiting the member's confirmation (native `/agentic-specify` step 6). Plan does not start until this file is confirmed.
+**Phase:** Specify confirmed. The member confirmed revision 1 at `8a392379661dcaffc1639627aa39282275e2a5e0` in issue comment `01a23a6f-1ad3-7202-81c3-a390d99dbcb5` (2026-12-03T05:44:49Z) and included AC-12 in comment `01a23a6f-ede9-78f2-9a0b-971849d3ca13` (2026-12-03T05:45:43Z). This header records the gate; the confirmed behavior is unchanged.
 
 **Shape:** `shape.md` at `f2155c0010861ac7cfb9c80721e8bb9584f60b26` (revision 3). The member approved it at that SHA on 2026-12-03. The issue's `Shape state` is `approved`, and the reporter's approval comment is the deciding record. This spec states behaviour and acceptance only. `plan.md` decides the mechanism.
 
