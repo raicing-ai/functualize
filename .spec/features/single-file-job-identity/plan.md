@@ -27,24 +27,43 @@ This changes the minimum three decision points rather than adding an alias layer
 ## BEFORE — paths, axes and dependency direction
 
 ```text
-PUBLIC audience                          INTERNAL audience / internal layer
-src/functualize/app/utils.py             src/functualize/_cli/main.py       [delivery]
-  import_job → getattr(raw spelling)       → app/utils.py::import_job        [public crossing]
-  auto_discover → _config/project_dirs     → app/utils.py::auto_discover
-                   [peer _config]          → app/core.py::FunctualizeApp     [public crossing]
-src/functualize/app/core.py                → app/adapters/click_params.py   [public crossing]
-  get_jobs/get_job → _app/impl.py            → _cli/pep723.py, _cli/config.py [delivery]
-                 [composition root]       → _register_single_file_peers (name-only skip)
-  _app/impl.py → _discovery/registry.py       → existing.function is target_fn (split)
-             [peer discovery]             → dynamic register with raw <stem>.<name>
-  _discovery/registry.py → _discovery/collisions.py::claim_order
-  _discovery/sync.py → _discovery/naming.py::qualified_name
-  _discovery/lazy_wrapper.py → _types/descriptors.py
-  _discovery/collisions.py → _types/descriptors.py
-src/functualize/_engine/capabilities/invoke.py [peer engine]
-  → _types/descriptors.py; lazy fallback compares module/qualname
-src/functualize/_types/naming.py, _types/descriptors.py [foundation]
-  ← _discovery, _engine, app/utils; naming has resolve_name/normalize_name
+PUBLIC audience / facade:
+  src/functualize/app/utils.py [public] → src/functualize/_config/project_dirs.py [peer config]
+      import_job uses getattr(raw spelling); auto_discover finds the project
+  src/functualize/app/core.py [public] → src/functualize/_app/impl.py [composition]
+  src/functualize/app/adapters/click_params.py [public] → RunRequest
+INTERNAL audience / delivery:
+  src/functualize/_cli/main.py [delivery]
+      → src/functualize/_cli/pep723.py [delivery]
+      → src/functualize/_cli/config.py [delivery]
+      → src/functualize/app/utils.py [public boundary]
+      → src/functualize/app/core.py [public boundary]
+      → src/functualize/app/adapters/click_params.py [public boundary]
+      target compares existing.function is target_fn; peers skip occupied names
+INTERNAL audience / composition and peer layers:
+  src/functualize/_app/impl.py [composition] ↔ src/functualize/_app/boot.py [composition]
+      impl.py → src/functualize/_engine/capabilities/invoke.py [peer engine]
+      boot.py → src/functualize/_discovery/registry.py [peer discovery]
+      boot.py → src/functualize/_engine/executor.py [peer engine]
+  src/functualize/_discovery/registry.py [peer discovery]
+      → src/functualize/_discovery/providers.py [same peer]
+  src/functualize/_discovery/providers.py [peer discovery]
+      → src/functualize/_discovery/sync.py [same peer]
+      → src/functualize/_discovery/lazy_wrapper.py [same peer]
+      → src/functualize/_discovery/collisions.py [same peer]
+  src/functualize/_discovery/sync.py [peer discovery]
+      → src/functualize/_discovery/naming.py [same peer]
+      → src/functualize/_types/descriptors.py [foundation]
+  src/functualize/_discovery/collisions.py [peer discovery]
+      → src/functualize/_types/descriptors.py [foundation]
+  src/functualize/_discovery/lazy_wrapper.py [peer discovery]
+      → src/functualize/_types/descriptors.py [foundation]
+  src/functualize/_engine/capabilities/invoke.py [peer engine]
+      → src/functualize/_types/descriptors.py [foundation]
+      lazy fallback compares module/qualname
+INTERNAL audience / foundation:
+  src/functualize/_types/naming.py [foundation] ← discovery, engine, app/utils
+  src/functualize/_types/descriptors.py [foundation] ← discovery, engine, app/core
 ```
 
 Arrows are imports/calls from left operand to right operand. `app/` is the *public-audience* facade and may reach internals; `_cli/` is internal by audience but a delivery layer, so its only crossing is **to public `app/`**. `_app/` composes peers; `_discovery` and `_engine` do not import each other. The defect is a duplicated decision inside delivery and engine, not a violating import.
@@ -52,24 +71,47 @@ Arrows are imports/calls from left operand to right operand. `app/` is the *publ
 ## AFTER — paths, axes and dependency direction
 
 ```text
-PUBLIC audience                          INTERNAL audience / internal layer
-src/functualize/app/utils.py             src/functualize/_cli/main.py       [delivery]
-  CLI-facing identity/name facade ←──────────┘  → _cli/pep723.py, _cli/config.py
-    → _primitives/job_identity.py [foundation]  → app/core.py::get_jobs       [public]
-    → _discovery/naming.py [peer discovery]     → app/adapters/click_params.py [public]
-    → _types/naming.py [foundation]             → target+peer shared identity via app/utils
-src/functualize/app/core.py [public] → _app/impl.py [composition root]
-  _app/impl.py → _discovery/registry.py [peer discovery]
-  _discovery/registry.py → _discovery/collisions.py [same peer]
-  _discovery/collisions.py::claim_order ───────→ _primitives/job_identity.py
-  _discovery/sync.py → _discovery/naming.py; _types/descriptors.py
-  _discovery/lazy_wrapper.py → _types/descriptors.py
-src/functualize/_engine/capabilities/invoke.py [peer engine]
-  → _primitives/job_identity.py (real-file site, marker predicate)
-  → _types/descriptors.py (host descriptor)
-src/functualize/_primitives/job_identity.py [foundation]
-  → _types/naming.py, _types/descriptors.py [lower foundation]
-src/functualize/_types/naming.py, _types/descriptors.py [foundation] → stdlib only
+PUBLIC audience / facade:
+  src/functualize/app/utils.py [public]
+      → src/functualize/_primitives/job_identity.py [foundation]
+      → src/functualize/_discovery/naming.py [peer discovery]
+      → src/functualize/_types/naming.py [foundation]
+  src/functualize/app/core.py [public] → src/functualize/_app/impl.py [composition]
+  src/functualize/app/adapters/click_params.py [public] → RunRequest
+INTERNAL audience / delivery:
+  src/functualize/_cli/main.py [delivery]
+      → src/functualize/_cli/pep723.py [delivery]
+      → src/functualize/_cli/config.py [delivery]
+      → src/functualize/app/utils.py [public boundary: shared name/site decision]
+      → src/functualize/app/core.py [public boundary: descriptor snapshot]
+      → src/functualize/app/adapters/click_params.py [public boundary]
+INTERNAL audience / composition and peer layers:
+  src/functualize/_app/impl.py [composition] ↔ src/functualize/_app/boot.py [composition]
+      impl.py → src/functualize/_engine/capabilities/invoke.py [peer engine]
+      boot.py → src/functualize/_discovery/registry.py [peer discovery]
+      boot.py → src/functualize/_engine/executor.py [peer engine]
+  src/functualize/_discovery/registry.py [peer discovery]
+      → src/functualize/_discovery/providers.py [same peer]
+  src/functualize/_discovery/providers.py [peer discovery]
+      → src/functualize/_discovery/sync.py [same peer]
+      → src/functualize/_discovery/lazy_wrapper.py [same peer]
+      → src/functualize/_discovery/collisions.py [same peer]
+  src/functualize/_discovery/sync.py [peer discovery]
+      → src/functualize/_discovery/naming.py [same peer]
+      → src/functualize/_types/descriptors.py [foundation]
+  src/functualize/_discovery/collisions.py [peer discovery]
+      → src/functualize/_primitives/job_identity.py [foundation: site, markers]
+  src/functualize/_discovery/lazy_wrapper.py [peer discovery]
+      → src/functualize/_types/descriptors.py [foundation]
+  src/functualize/_engine/capabilities/invoke.py [peer engine]
+      → src/functualize/_primitives/job_identity.py [foundation: lazy site]
+      → src/functualize/_types/descriptors.py [foundation: host descriptor]
+INTERNAL audience / foundation:
+  src/functualize/_primitives/job_identity.py [foundation]
+      → src/functualize/_types/naming.py [lower foundation]
+      → src/functualize/_types/descriptors.py [lower foundation]
+  src/functualize/_types/naming.py [foundation] → stdlib only
+  src/functualize/_types/descriptors.py [foundation] → stdlib only
 ```
 
 Boundary audit against **all seven** `pyproject.toml` import-linter contracts: (1) `_discovery` and `_engine` remain independent peers, each pointing down to `_primitives`; (2) `_events` receives no new edge; (3) `_primitives` imports only `_types`/stdlib; (4) `_types` remains stdlib-only; (5) internal packages never import public `app/`; (6) `_cli` reaches shared logic through public `app/utils.py`, never `_primitives` directly; (7) `app/adapters/click_params.py` still receives a run name and never imports `_engine`. Neither axis is collapsed. Re-run `uv run lint-imports` after implementation; the baseline is 7/7 kept.
