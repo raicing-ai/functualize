@@ -93,7 +93,7 @@ For every coding task, record the production call path it exercises. Once code i
 
 ## Wave 3 — checkpoint
 
-### [ ] 3.1 Verification and architecture checkpoint
+### [x] 3.1 Verification and architecture checkpoint
 
 - **Inputs:** all previous tasks and their evidence.
 - **Allowed files:** none; read-only verification.
@@ -101,6 +101,7 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** No task closes on a unit-only call path; `spec.md` and `contracts.md` still match observed behavior.
 - **Verification:** `uv run ruff check src/ tests/ plugins/ examples/`; `uv run ruff format --check src/ tests/ plugins/ examples/`; `uv run mypy src/`; `uv run lint-imports`; relevant pytest tier; `uv run python .github/scripts/dead_code_delta.py origin/master HEAD --json` (advisory). The baseline `lint-imports` gate was run at authoring and reported 7 kept, 0 broken; the other gates are completion checks for changed code and must be run during Execute.
 - **Dependencies:** 2.1. **Wave:** 3. **Completion evidence:** exact gate output, reachability proof, and any advisory dead-code classification.
+- **Execute evidence:** `uv run ruff check src/ tests/ plugins/ examples/` → `All checks passed!`; `uv run ruff format --check src/ tests/ plugins/ examples/` → `1819 files already formatted`; `uv run mypy src/` → `Success: no issues found in 422 source files`; `uv run lint-imports` → `Contracts: 7 kept, 0 broken`; `.agents/skills/test-tiers/scripts/tests-for-diff --run` → `121 passed, 20 skipped, 4 warnings in 40.11s` (the four warnings are Python 3.13 `forkpty` deprecations under xdist); `uv run python .github/scripts/dead_code_delta.py origin/master HEAD --json` → `NEW_DEAD: 0`, `TESTS_ONLY: 0`, no findings. The router is the only production edit, D1=A remains unchanged, and wave 0–2 production paths have post-commit red sabotage records above. The matrix's off-terminal tty/tty exclusion is covered separately by four interactive cases.
 
 ## Task Dependency Graph
 
