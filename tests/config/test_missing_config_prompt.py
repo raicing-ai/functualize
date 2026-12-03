@@ -96,7 +96,9 @@ class NeedsOptionalCity(BaseModel):
 
 
 class _Collector:
-    """An interactive surface that answers, recording what it was asked."""
+    """A scripted headless surface that records what it was asked."""
+
+    needs_terminal = False
 
     def __init__(self, *answers: str) -> None:
         self._answers = list(answers)
@@ -134,6 +136,19 @@ class TestNoSurfaceToAsk:
 
         assert result.status is RunStatus.FAILURE
         assert isinstance(result.exception, ValidationError)
+
+    def test_unflagged_collector_cannot_answer_off_terminal(self, monkeypatch) -> None:
+        from functualize._engine.capabilities.stdin_collector import StdinCollector
+
+        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
+        monkeypatch.delattr(_Collector, "needs_terminal")
+        collector = _Collector("Kyoto")
+
+        result = _app(collector=collector).execute(request_for("report"))
+
+        assert result.status is RunStatus.FAILURE
+        assert isinstance(result.exception, ValidationError)
+        assert collector.requests == []
 
     def test_it_fails_rather_than_waiting_for_an_answer(self) -> None:
         """Stated directly: with nothing able to collect, the run *ends*.

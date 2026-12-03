@@ -18,6 +18,13 @@ the System One service itself. Upgrading from `0.1.0` with an opencode key
 requires setting `JEV_API_KEY` to that key and setting `JEV_ENDPOINT` to the
 opencode endpoint. The package remains in the `all` extra and standalone binary.
 
+### Fixed — redirected streams cannot answer terminal prompts
+
+Terminal-dependent prompt collectors now refuse a required answer when either
+standard input or standard output is redirected, including a terminal command
+whose output is piped. Declared defaults still apply without reading input, and
+collectors explicitly marked headless may still answer.
+
 ### Fixed — AI configuration examples name the files their readers use
 
 The AI and domain SDK guides and the Pydantic AI plugin README now place

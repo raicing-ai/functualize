@@ -42,6 +42,8 @@ class Prefs(BaseModel):
 class RecordingSurface:
     """A surface that answers every prompt and remembers being asked."""
 
+    needs_terminal = False
+
     def __init__(self, answer: str = "modest") -> None:
         self.requests: list[PromptRequest] = []
         self._answer = answer
@@ -113,6 +115,21 @@ def test_with_the_flag_the_walk_reaches_the_other_side(gated_app) -> None:
         "the gate was prompted for, so the walk should have finished; got "
         f"{result.status} ({result.exception})"
     )
+
+
+def test_unflagged_surface_off_terminal_cannot_answer_gate(
+    gated_app, monkeypatch
+) -> None:
+    from functualize._engine.capabilities.stdin_collector import StdinCollector
+
+    monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
+    monkeypatch.delattr(RecordingSurface, "needs_terminal")
+    app, surface = gated_app
+
+    result = _run(app, prompt_gates=True)
+
+    assert result.status is not RunStatus.SUCCESS
+    assert surface.requests == []
 
 
 def test_without_the_flag_nothing_is_asked_and_the_walk_blocks(gated_app) -> None:

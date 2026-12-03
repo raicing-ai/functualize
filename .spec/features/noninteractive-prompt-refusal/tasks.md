@@ -39,7 +39,7 @@ For every coding task, record the production call path it exercises. Once code i
 
 ## Wave 1 — headless test doubles and user notice
 
-### [ ] 1.2 Config and group-option collector doubles
+### [x] 1.2 Config and group-option collector doubles
 
 - **Inputs:** task 1.1's routing rule and D1=A.
 - **Allowed and expected files:** `tests/config/test_missing_config_prompt.py`; `tests/group_options/test_group_options_missing_prompt.py` (the register-surface query's complete hit set).
@@ -47,8 +47,9 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** The production Pydantic no-collector path remains `ValidationError`, exit 2, and never starts the job body; no edit to `executor.py`. Production path: config validation → host collector → `active_collector` → scripted collector or no collector.
 - **Verification:** Run both named test files; the previously run batch baseline was green. Record the exact routed test and its result.
 - **Dependencies:** 1.1. **Wave:** 1. **Completion evidence:** green tests for routed headless and no-collector outcomes.
+- **Execute evidence:** Headless scripted collectors and unflagged-refusal tests exercise config validation → `FunctualizeApp.collector()` → `active_collector()`. The six-file wave run reported 61 passed, 20 skipped; the five-file focused run reported 63 passed. With the committed router's terminal condition bypassed, both config and group-option unflagged tests failed (jobs ran instead of preserving `ValidationError`). Source restored.
 
-### [ ] 1.3 RunContext prompt doubles
+### [x] 1.3 RunContext prompt doubles
 
 - **Inputs:** task 1.1 and the unchanged `Prompt.ask` default/refusal contract.
 - **Allowed and expected files:** `tests/context/test_runcontext_prompt.py`; `tests/context/test_prompt_properties.py` (the `active_collector(app)` query's complete hit set).
@@ -56,8 +57,9 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** `rc.prompts` and injected `Prompt` use the same host routing; no fabricated answer on EOF. Production path: RunContext → Prompt → host collector → `active_collector`.
 - **Verification:** Run both named test files and document the failing assertion after routing is bypassed. The author-time batch baseline was green.
 - **Dependencies:** 1.1. **Wave:** 1. **Completion evidence:** green routed-provider and no-provider assertions with red sabotage.
+- **Execute evidence:** RunContext → Prompt → host collector → `active_collector()` returns the default or raises `InputNotAvailable` for an unflagged provider off-terminal. The focused run passed; bypassing the committed router's terminal condition made the unflagged required-prompt assertion fail to raise. Source restored.
 
-### [ ] 1.4 Workflow and prompt-gate doubles
+### [x] 1.4 Workflow and prompt-gate doubles
 
 - **Inputs:** task 1.1; prompt-gate and agent-step call sites from Serena.
 - **Allowed and expected files:** `tests/workflow/test_agent_step_walk.py`; `tests/cli/test_prompt_gates_actually_prompts.py` (the push-surface query's complete hit set).
@@ -65,8 +67,9 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** `_app/boot.py` keeps injecting the shared router; no direct `_gate` → `_engine` import added. Production paths: gate strategy's injected collector factory → `active_collector`; agent step → `active_collector`.
 - **Verification:** Run both named test files; record routed red sabotage and green behavior. The author-time batch baseline was green.
 - **Dependencies:** 1.1. **Wave:** 1. **Completion evidence:** both doors exercise eligibility and retain headless operation.
+- **Execute evidence:** Agent step → `active_collector()` and gate strategy → injected host collector → `active_collector()` both pass with flagged headless surfaces and refuse unflagged surfaces. The focused run passed; bypassing the committed router's terminal condition made both unflagged tests fail because the workflows completed. Source restored.
 
-### [ ] 1.5 Changelog for the stream boundary
+### [x] 1.5 Changelog for the stream boundary
 
 - **Inputs:** approved shape §10 and `spec.md` S7.
 - **Allowed and expected file:** `CHANGELOG.md` (the Unreleased-heading query's complete hit set).
@@ -74,6 +77,7 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** No claim that `/dev/tty` is consulted or that existing messages other than D1 changed.
 - **Verification:** Review the entry against `spec.md` and the current behavior, then run `git diff --check`.
 - **Dependencies:** 1.1. **Wave:** 1. **Completion evidence:** accurate entry and clean diff.
+- **Execute evidence:** Unreleased prose covers either redirected stream, stdout-piped terminal, defaults, and explicit headless collectors. `git diff --check` was clean before commit; documentation has no runtime call path to sabotage.
 
 ## Wave 2 — public-route matrix
 
