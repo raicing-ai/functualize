@@ -204,7 +204,7 @@ during Phase 3 implementation):
 ## 10. A walk refused at the door: `HELD`
 
 A scope is claimed for the duration of a walk (`durable-run-layer`/T7), so a second walk on the
-same scope is refused before it starts. Since FUN-17/T14 that refusal is a **value the caller
+same scope is refused before it starts. Since runtime-persistence-ports/T14 that refusal is a **value the caller
 branches on**, not an exception, and it has its own outcome (`R-14.2`):
 
 - **`WalkOutcome.HELD`** (`_engine/workflow_walker.py:144`, documented at `:138-143`) means

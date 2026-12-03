@@ -7,6 +7,138 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — AI configuration examples name the files their readers use
+
+The AI and domain SDK guides and the Pydantic AI plugin README now place
+provider selection in the framework settings file — `[tool.functualize]` in
+`pyproject.toml` first, `.functualize.toml` second, and the `pyproject.toml`
+table winning where both declare settings in one directory — and model
+settings in `config.base.toml`. They name the four `AI_*` spellings read by
+the application configuration chain (`AI_MODEL`, `AI_MAX_TOKENS`,
+`AI_BUDGET_USD`, `AI_TIMEOUT_SECONDS`) and state the two readers of provider
+selection: boot-time selection has no environment spelling, while the AI
+plugin's `AIConfig` accepts `AI_PROVIDER` through the same application
+configuration chain the other four spellings come from. A booted-project test
+checks the documented examples.
+
+### Fixed — runtime store documentation names the file read at boot
+
+The workflow, hosting and SQLite plugin guides now place `[runtime_store]` in
+`config.base.toml`. Putting that table in `.functualize.toml` left the document
+store selected even when the guide appeared to choose SQLite. The workflow
+guide also names the environment overlay and `RUNTIME_STORE_URL` spelling.
+
+### Fixed — `ai: AI` and `tasks: Tasks` are injected
+
+With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
+that declares `ai: AI` or `tasks: Tasks` now receives one. Before this release
+both parameters were always refused: boot chose a provider for each domain, and
+`func domains list` reported the choice, but nothing loaded the provider. The
+published `travel_plan` example was refused before any model call. Injection
+now works the same through `func file.py job`, through `func job` from a
+project, and through a `FunctualizeApp`, on cold and warm boots.
+
+- **Selection.** A single installed provider is selected automatically. With
+  several installed, `[ai] provider` / `[tasks] provider` chooses one. With
+  several and none chosen, or with a configured name that is not installed,
+  nothing is selected and a warning names the key. Nothing falls back to a
+  provider the project did not choose.
+- **Refusals say what to do.** A refused parameter names the package to install
+  (`functualize-ai-pydantic`, `functualize-tasks-local`), the
+  `[<section>] provider` key to set, or the configured name that is not
+  installed. Every call exits nonzero with that reason.
+- **`Tasks` is bound.** `functualize-tasks-local` now provides `Tasks` itself,
+  not only the `TaskProvider` behind it.
+- **Every boot loads an installed provider, and pays nothing for AI until a job
+  asks.** That includes installs made through the `all` extra.
+  `functualize-ai-pydantic` binds `AI` as a singleton factory. The provider, its
+  `[ai]` config, `pydantic_ai`, and the in-memory-budget advisory on stderr all
+  arrive with the first job that declares `ai: AI`. Importing the plugin no
+  longer builds a pydantic model, which used to make pydantic load `logfire`. A
+  provider that fails to build now fails that call, rather than leaving `AI`
+  unbound.
+- **`PydanticAI` is no longer a DI binding of its own.** Declare `ai: AI`.
+  Binding the concrete type would need its class at boot, which is the import
+  cost above; nothing in the repository declared it.
+- **Examples.** `functualize-tasks/examples/todo` takes an injected `Tasks`
+  instead of constructing `MockTasks()` inside the job, and
+  `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
+  documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
+
+### Fixed — `functualize-secrets-aws` ships its type information
+
+The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`
+marker that its `Typing :: Typed` classifier already promised. Type checkers
+used to skip the installed package (mypy: `import-untyped`) and treat
+`SecretsManagerProvider`, `ParameterStoreProvider` and the rest of its API as
+`Any`; they now check code against its annotations, so a project that imports
+it may see type errors that were hidden before.
+
+### Fixed — Bitwarden package typing marker
+
+The `functualize-secrets-bitwarden` wheel now includes `py.typed`, so type
+checkers can use its annotations after installation as its `Typing :: Typed`
+classifier promises.
+
+### Fixed — `functualize-tasks-local`'s example and Quick Start run again
+
+The plugin's `examples/todo_local` example and its README Quick Start imported
+`functualize_state`, the package ADR-022 retired, so the example failed at
+collection and the Quick Start raised `ModuleNotFoundError`. Both now use the
+app's own substrate: a small to-do script builds `LocalTaskProvider` over
+`FunctualizeApp(...).substrate`, runs one process per command, and the list
+persists between them in the `tasks` document (`.functualize/tasks.json` on
+the default filesystem substrate). The README prints that script unchanged, and
+the example's test fails if the two drift. The README no longer claims a
+dependency on `functualize-state` or a `tasks:` key prefix; the provider stores
+every task in one document.
+
+### Fixed — the Usage Modes guide documents the HTTP route the server serves
+
+`docs/guides/modes.md` told readers to `POST /jobs/deploy/run` with the job's
+parameters as the whole body; the HTTP adapter answers that with `404`. The
+guide now shows the route it serves, `POST /jobs/<name>/execute`, where
+`<name>` is the job's name as `GET /jobs` lists it (`deploy.run` for a grouped
+job), and the request envelope: the job's parameters under `arguments`, beside
+`group_option_values`, `scope_id` and `force`. It also says that the HTTP
+adapter is started from Python: installing `functualize-http` adds no
+`func serve` command. No code changed.
+
+### Fixed — a Lambda event with a key the adapter does not read is refused
+
+`functualize-lambda` used to pass the legacy event
+`{"job": "greet", "kwargs": {"name": "Old"}}` **silently**. It answered
+`200 Success` and ran `greet` with its *default* arguments, so the caller's
+values were dropped and nothing in the response said so. A typo such as
+`argumnets`, or a field the adapter never reads, such as `run_tags`, was dropped
+the same way.
+
+Both handler shapes, `LambdaAdapter.run` and `make_handler(job)`, now accept
+only `job`, `arguments`, `group_option_values`, `scope_id` and `force`. An event
+carrying any other top-level key is refused, and the job does not run:
+
+```json
+{"statusCode": 400, "status": "Invalid", "body": null,
+ "error": "Unknown event key 'kwargs'. Job arguments go under 'arguments', for example {\"job\": \"greet\", \"arguments\": {...}}. Accepted keys: arguments, force, group_option_values, job, scope_id."}
+```
+
+This is the response the engine already gives an unknown *argument*.
+
+**Behaviour changes:**
+
+- A wrong-typed envelope field is the caller's fault, so it moves from `500` to
+  the same `400 Invalid`. Examples are `arguments` that is not an object and
+  `scope_id` that is not a string. A falsey wrong type such as `"arguments": []`
+  or `"group_option_values": 0` used to be read as "not given" and ran the job
+  with its defaults. It is now refused the same way. `null` still means "not
+  given".
+- A thin handler wired directly to an AWS trigger, such as an EventBridge
+  schedule, now refuses that trigger's own event. Before, it ran the job with its
+  defaults. Give the target a constant input of `{}` or `{"arguments": {...}}`.
+
+An exception raised by the run itself is still `500`. The HTTP adapter is
+unchanged. The Lambda docs and examples now show only the `arguments` envelope.
+
 ### Changed — terminal prompts follow the owning host
 
 Direct CLI jobs use core inline Textual prompts, or the STDOUT zone's prompt
@@ -1454,7 +1586,7 @@ control return.
 
 **Contributor-facing; no runtime behaviour changes.** `contributor/reference/substrate-capability-matrix.md`
 records what seven candidate storage backends actually do, asked by running
-operations against them rather than by reading their documentation (FUN-25).
+operations against them rather than by reading their documentation (substrate-capability-probe).
 Ten fields, eight columns, 80 cells — 76 measured and 4 explicitly not, every
 one of the latter with its reason.
 
@@ -1492,7 +1624,7 @@ which is why S3's answer was never accepted for it.
 ### Changed — a storage plugin offers its backend, and boot asks for it
 
 The engine is now built **with** its storage, at one point in boot, after
-configuration has resolved (FUN-17). That settled which backend a project uses
+configuration has resolved (runtime-persistence-ports). That settled which backend a project uses
 once rather than on first use — and it left a storage plugin that reads its own
 configuration nowhere to stand: registration runs before configuration resolves,
 and `APP_READY` runs after the choice has been made.
@@ -1523,7 +1655,7 @@ on whatever boot had picked. It now honours `db_path` again.
 ### Fixed — a superseded runner could overwrite live job state, and three more persistence defects beside it
 
 **Breaking, pre-release.** Four defects in the document stores, repaired before
-anything migrates them (`FUN-24`). A runner whose claim had been superseded was
+anything migrates them (`runtime-persistence-defects`). A runner whose claim had been superseded was
 correctly refused on its *record* write and then wrote the job's state anyway;
 two runners claiming the same scope at the same instant could both be told they
 won; a storage plugin that failed to install left the engine running on the
@@ -1577,7 +1709,7 @@ plugin was installed.
 
 **Deliberately not here:** cross-document atomicity — one commit point across
 `scopes.json` and `scope-state/<id>`, and the fence at a single place rather
-than one per document. That is `FUN-17`'s `RuntimeTransaction`. This change
+than one per document. That is `runtime-persistence-ports`'s `RuntimeTransaction`. This change
 makes each document safe on its own and leaves the two-document transaction to
 that wave.
 

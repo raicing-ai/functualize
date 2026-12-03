@@ -1,4 +1,4 @@
-"""Does floci implement the two wire-protocol capabilities at all? (FUN-25 task 1.1)
+"""Does floci implement the two wire-protocol capabilities at all? (substrate-capability-probe task 1.1)
 
 `StoreProfile`'s two hardest questions — `cross_aggregate_atomicity` and
 `fencing` — are answered on AWS by two specific calls: `PutObject` carrying

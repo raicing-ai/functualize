@@ -603,7 +603,7 @@ jobs:
   # now. The member decision of 2026-09-22 is that research and handoff documents
   # do not ride a merge: master accumulates neither `.spec/features/**` (the job
   # above) nor `contributor/architecture/research/**` (this one). The second is
-  # the one that escaped, and structurally: every FUN-* branch is cut from
+  # the one that escaped, and structurally: every runtime-persistence branch is cut from
   # `docs/runtime-persistence-research`, whose `34455e5` carries the
   # `durability-outsourcing/` and `runtime-persistence-engine-owned/` studies — so
   # 20 files / 5107 lines of research ride a branch that merges code, and nothing

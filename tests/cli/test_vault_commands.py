@@ -2529,7 +2529,7 @@ class TestUnlockSaysHowItEnded:
 
 
 class TestBaseIsTheSharedSlot:
-    """SD/12779576: the environment name ``base`` addresses shared entries.
+    """Vault identity design: the environment name ``base`` addresses shared entries.
 
     Measured before the fix: ``FUNCTUALIZE_ENV=base … vault put`` stored a
     four-part ``…,"base"]`` key that a ``prod`` run never consulted.

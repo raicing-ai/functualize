@@ -18,7 +18,7 @@ complete without either. The contract and the reasoning are in
      `zg` CLI **may or may not be on the default PATH, and where it lives
      differs per machine** — observed at `/usr/local/bin/zg` (on PATH) on one
      host and under mise's node install
-     (`~/.local/share/mise/installs/node/24.14.1/bin/zg`, v0.2.2, *not* on
+     (`$(mise where node)/bin/zg`, v0.2.2, *not* on
      PATH) on another. The MCP server is also frequently refused with a
      connection error. **None of that means absent.** Resolve it with
      `command -v zg`, then `mise which zg`, then a `find`, and call it by

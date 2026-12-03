@@ -61,7 +61,7 @@ app = FunctualizeApp(
     job_sources=JobSources(
         directories=["ops_cli.jobs"],
         children={
-            "difftastic": "/home/user/code/tickets/dnadvo-3759/difftastic_filter",
+            "difftastic": "/home/user/code/tickets/ticket-123/difftastic_filter",
             "infra-tools": "../infra-tools",
         },
     ),
@@ -138,7 +138,7 @@ app = FunctualizeApp(
         directories=["ops_cli.jobs"],
         # Hierarchical: these appear under their namespace
         children={
-            "difftastic": "~/code/tickets/dnadvo-3759/difftastic_filter",
+            "difftastic": "~/code/tickets/ticket-123/difftastic_filter",
         },
     ),
 )
@@ -164,7 +164,7 @@ app = FunctualizeApp(
         directories=["ops_cli.jobs"],
         # Add new ticket projects here as you create them
         children={
-            "difftastic": "~/code/ticket-workspace/dnadvo-3759/difftastic_filter",
+            "difftastic": "~/code/ticket-workspace/ticket-123/difftastic_filter",
         },
         # Or use a glob to auto-discover all ticket projects:
         # children_glob="~/code/ticket-workspace/*/",

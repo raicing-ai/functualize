@@ -353,7 +353,7 @@ Trigger: all tasks `[x]`.
 8. Migrate what survives — the decision to `.spec/STATUS.md` or
    `contributor/adr/`, any working rule to `contributor/guides/`.
 9. `git rm -r .spec/features/<name>` — and `git rm -r
-   contributor/architecture/research/**` if the branch carries it (every FUN-*
+   contributor/architecture/research/**` if the branch carries it (every runtime-persistence
    branch does, inherited from `docs/runtime-persistence-research`). The
    required `spec-artifacts-cleared` check blocks the merge until the first
    lands; `research-artifacts-cleared` reports the second. Both deletions may

@@ -1,6 +1,6 @@
 """The cross-aggregate refusal — a spanning unit never applies in parts.
 
-FUN-17/T8, acceptance criterion 2. `DOCUMENT_PROFILE` declares
+runtime-persistence-ports/T8, acceptance criterion 2. `DOCUMENT_PROFILE` declares
 `cross_aggregate_atomicity=False` because the document stores take one lock
 per document and two cannot roll back together, so a unit spanning two
 workflow scopes must be refused whole — naming the aggregates, with the

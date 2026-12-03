@@ -1,6 +1,6 @@
-"""The ten probe questions, in one place (FUN-25 task 1.3).
+"""The ten probe questions, in one place (substrate-capability-probe task 1.3).
 
-`StoreProfile` was a FUN-17 proposal when this probe was written; FUN-17 has since
+`StoreProfile` was a runtime-persistence-ports proposal when this probe was written; runtime-persistence-ports has since
 frozen it in `src/functualize/_types/persistence.py` (`StoreProfile`, ADR-028). This
 ticket's job is to find out what real backends would make its fields say, so the
 questions below are transcribed from that proposal's twelve attributes minus its two

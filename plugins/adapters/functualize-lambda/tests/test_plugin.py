@@ -16,7 +16,7 @@ class TestFatLambda:
     def test_routes_to_correct_job(self, fake_app):
         adapter = LambdaAdapter()
         adapter(fake_app)
-        result = adapter.run({"job": "deploy", "kwargs": {"env": "prod"}}, None)
+        result = adapter.run({"job": "deploy", "arguments": {"env": "prod"}}, None)
         assert result["statusCode"] == 200
         assert result["body"] == "executed deploy"
 
@@ -59,7 +59,7 @@ class TestThinLambda:
         adapter = LambdaAdapter()
         adapter(fake_app)
         handler = adapter.make_handler("deploy")
-        result = handler({"kwargs": {"env": "staging"}}, None)
+        result = handler({"arguments": {"env": "staging"}}, None)
         assert result["statusCode"] == 200
         assert result["body"] == "executed deploy"
 

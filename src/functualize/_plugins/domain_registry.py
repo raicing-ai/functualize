@@ -9,11 +9,15 @@ Boot-time integration:
     1. ``discover_domains()`` scans the ``functualize.domains`` entry point group.
     2. Each entry point loads to a ``DomainMetadata`` instance.
     3. ``DomainRegistry`` stores all discovered domains and their available providers.
-    4. ``boot_domain_registry()`` records the active provider (config or auto-select)
-       as reporting-only state consumed by ``func domains list``.
+    4. ``boot_domain_registry()`` records the active provider (config or auto-select).
+    5. ``DomainRegistry.active_entry_points()`` hands the selected providers' entry
+       points to the composition root, which passes them to the plugin loader.
 
-The registry is deliberately reporting-only: it observes what is installed and which
-provider boot selected, but does not itself activate or load providers.
+The registry selects; it does not load. Activation is the plugin loader's job, so a
+selected provider goes through the same validation, ``disabled`` filter,
+dependency sort and registration call as any ``functualize.plugins`` entry point.
+Before this hand-off existed the selection was reporting-only: ``func domains
+list`` named the provider while nothing ever called it, so ``ai: AI`` was refused.
 """
 
 from __future__ import annotations
@@ -41,6 +45,9 @@ class DomainInfo:
         metadata: The DomainMetadata instance for this domain.
         available_providers: Mapping of provider name → entry point.
         active_provider_name: The name of the selected/active provider, or None.
+        configured_provider_name: ``[<config_section>] provider`` as the project
+            wrote it, or None. Kept even when it names nothing installed, so a
+            refusal can quote it.
     """
 
     metadata: DomainMetadata
@@ -48,6 +55,7 @@ class DomainInfo:
         default_factory=dict
     )
     active_provider_name: str | None = None
+    configured_provider_name: str | None = None
 
 
 class DomainRegistry:
@@ -128,6 +136,23 @@ class DomainRegistry:
         if info is None:
             return
         info.active_provider_name = provider_name
+
+    def active_entry_points(self) -> list[importlib.metadata.EntryPoint]:
+        """Return the entry point of each domain's selected provider.
+
+        One per domain at most, in domain registration order. A domain with no
+        selection (nothing installed, an ambiguous install, or a configured name
+        that is not installed) contributes nothing: there is no fallback.
+        """
+        selected: list[importlib.metadata.EntryPoint] = []
+        for info in self._domains.values():
+            name = info.active_provider_name
+            if name is None:
+                continue
+            ep = info.available_providers.get(name)
+            if ep is not None:
+                selected.append(ep)
+        return selected
 
     def list_domains(self) -> list[DomainMetadata]:
         """Return all registered domain metadata instances.
@@ -287,14 +312,26 @@ def boot_domain_registry(
 
         # Step 4: Determine configured provider from app config
         configured_provider = _read_configured_provider(merged_config, metadata)
+        info = registry.get(metadata.name)
+        if info is not None:
+            info.configured_provider_name = configured_provider
 
         # Step 5: Determine active provider (auto-select or configured)
         if providers:
             try:
                 if configured_provider:
-                    # Explicit config
+                    # Explicit config. A name that is not installed selects
+                    # nothing — falling back to whatever *is* installed would run
+                    # the job on a provider the project did not choose.
                     if configured_provider in providers:
                         registry.set_active_provider(metadata.name, configured_provider)
+                    else:
+                        logger.warning(
+                            f"[{metadata.config_section}] provider = "
+                            f"{configured_provider!r} is not installed for domain "
+                            f"'{metadata.name}'; installed: {sorted(providers)}. "
+                            f"No {metadata.display_name} provider is active."
+                        )
                 elif len(providers) == 1:
                     # Auto-select single implementation
                     provider_name = next(iter(providers.keys()))
@@ -304,10 +341,13 @@ def boot_domain_registry(
                         f"domain '{metadata.name}'"
                     )
                 else:
-                    logger.debug(
-                        f"Multiple providers available for domain "
-                        f"'{metadata.name}' with no explicit config: "
-                        f"{list(providers.keys())}"
+                    # Ambiguous: refuse to choose rather than pick by spelling.
+                    logger.warning(
+                        f"Domain '{metadata.name}' has {len(providers)} providers "
+                        f"installed ({sorted(providers)}) and none is configured. "
+                        f'Set `[{metadata.config_section}] provider = "<name>"` '
+                        f"to choose one; no {metadata.display_name} provider is "
+                        f"active."
                     )
             except Exception as exc:
                 logger.warning(

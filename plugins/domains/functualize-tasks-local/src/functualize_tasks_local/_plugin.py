@@ -1,7 +1,7 @@
 """Local Tasks Plugin — DI registration.
 
-Registers LocalTaskProvider as TaskProvider with the DI registry via
-app.di.provide(). Uses the app's substrate for task storage with
+Registers LocalTaskProvider as TaskProvider, and a `Tasks` capability over it,
+with the DI registry via app.di.provide(). Uses the app's substrate for task storage with
 keys prefixed ``tasks:``.
 
 Registered via entry point ``functualize.tasks_providers`` with name "local".
@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from functualize_tasks import TaskProvider
+from functualize_tasks import TaskProvider, Tasks
 
 from functualize_tasks_local._provider import LocalTaskProvider
 
@@ -83,6 +83,19 @@ class LocalTasksPlugin:
         try:
             self._provider = LocalTaskProvider(lambda: app.substrate)
             app.di.provide(TaskProvider, self._provider)
-            logger.debug("LocalTasksPlugin: registered a substrate-backed TaskProvider")
+            # The job-facing type. A job declares `tasks: Tasks`, never the
+            # provider protocol, and binding only `TaskProvider` left every such
+            # parameter refused even with this plugin active.
+            app.di.provide(
+                Tasks,
+                Tasks(
+                    _provider=self._provider,
+                    _event_bus=getattr(app, "event_bus", None),
+                ),
+            )
+            logger.debug(
+                "LocalTasksPlugin: registered Tasks over a substrate-backed "
+                "TaskProvider"
+            )
         except Exception as e:
             logger.error("LocalTasksPlugin: Failed to initialize: %s", e)

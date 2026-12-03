@@ -74,7 +74,7 @@ class TestTheCredentialGate:
                 "AWS DynamoDB",
                 "FUN25_GATE_SET",
                 "FUN25_GATE_ABSENT",
-                hint="See FUN-25.",
+                hint="See substrate-capability-probe.",
             )
 
         reason = str(caught.value)
@@ -83,7 +83,7 @@ class TestTheCredentialGate:
         assert "FUN25_GATE_ABSENT" in reason
         assert "FUN25_GATE_SET" not in reason, "a present variable is not a reason"
         assert ".env.example" in reason
-        assert "See FUN-25." in reason
+        assert "See substrate-capability-probe." in reason
 
     def test_a_fully_credentialed_environment_does_not_skip(
         self, monkeypatch: pytest.MonkeyPatch

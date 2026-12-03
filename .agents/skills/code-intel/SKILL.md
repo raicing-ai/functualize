@@ -220,7 +220,7 @@ turns out to be wrong rather than leaving it to mislead.
 
 - **2026-09-08** — When a long index build runs inside an agent session, kill
   the **agent**, not the job. Killing `graphify extract` returned control to the
-  supervising omp agent, which diagnosed the timeout and relaunched it — twice,
+  supervising agent, which diagnosed the timeout and relaunched it — twice,
   at successively smaller `--token-budget` values. Killing the agent process
   took its child job down with it. Three attempts and ~100 minutes were spent
   before this was understood. Corollary: an instruction like "let it run, do not
@@ -244,9 +244,8 @@ turns out to be wrong rather than leaving it to mislead.
   move and the repo looks unchanged. Read `size:` as well before claiming a
   commit was cheap.
 
-- **2026-09-08** — Verified end-to-end on a real multica worker (contabo,
-  issue MCH-11). A task worktree landed at
-  `/home/ubuntu/multica_workspaces/<ws>/<issue>/workdir/functualize` — a
+- **2026-09-08** — Verified end-to-end on a real remote agent worker. A task
+  worktree landed in the worker's own checkout — a
   different user and an unrelated path — and `graphify-out/graph.json` arrived
   intact with **8,608 nodes, 292 named communities, 0 absolute paths**, no
   build step, ~20 s from checkout. `.serena/memories/` and `project.yml` came
@@ -263,15 +262,15 @@ turns out to be wrong rather than leaving it to mislead.
   remembering: `command -v` over a **non-interactive** SSH session searches only
   the default PATH, which excludes `~/.local/bin`. graphify *was* installed on
   the host, under `/root/.local/bin`. The real fault was a **user split** — the
-  tools lived in root's home while the multica daemon had moved to the `ubuntu`
-  user (uid 1000), whose `~/.local/bin` and `~/.omp/agent/mcp.json` were empty.
+  tools lived in root's home while the agent daemon had moved to the `ubuntu`
+  user (uid 1000), whose `~/.local/bin` and agent MCP config were empty.
   Check `ls ~<user>/.local/bin` per user before concluding a tool is absent.
 
 - **2026-09-08** — Fixed by installing **system-wide** rather than per-user, so
   the next daemon-user change cannot break it again: `uv` and `uvx` copied to
   `/usr/local/bin`, then
   `UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin uv tool install graphifyy`.
-  Verified as the `ubuntu` user, then end-to-end on a real task (MCH-12):
+  Verified as the `ubuntu` user, then end-to-end on a real task:
   checkout → first successful `graphify query` in **~8.5 s**, query itself
   ~4.0 s, returning the same nodes as the local run.
 
@@ -305,7 +304,7 @@ turns out to be wrong rather than leaving it to mislead.
   time. This is why the workflow now names a retrieval step in Specify, Plan and
   Verify separately instead of one conditional "if exploration is needed".
 
-- **2026-09-08** — **Head-to-head on a real cold worker (MCH-13)**, and the gap
+- **2026-09-08** — **Head-to-head on a real cold worker**, and the gap
   is decisive on an ephemeral worktree:
 
   | | setup | query | disk |

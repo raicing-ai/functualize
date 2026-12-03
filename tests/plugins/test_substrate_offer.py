@@ -1,4 +1,4 @@
-"""A substrate plugin offers at registration; boot asks at step 6.5. FUN-17/T12.
+"""A substrate plugin offers at registration; boot asks at step 6.5. runtime-persistence-ports/T12.
 
 Decided in TD-1. Three rules, each pinned here on the boot path(s) it concerns:
 
@@ -80,7 +80,7 @@ class _Plugin:
     """The metadata `PluginLoader` requires before it will call a plugin."""
 
     version = "0.0.0"
-    description = "a storage claimant, for FUN-17/T12's window"
+    description = "a storage claimant, for runtime-persistence-ports/T12's window"
 
 
 class _Offers(_Plugin):

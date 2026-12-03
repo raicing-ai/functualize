@@ -1,4 +1,4 @@
-"""The FUN-25 substrate capability probe — an instrument, not a feature.
+"""The substrate capability probe — an instrument, not a feature.
 
 Each module here measures **one backend directly**, through that backend's own
 client, and reports what a future `StoreProfile` would have to say about it.

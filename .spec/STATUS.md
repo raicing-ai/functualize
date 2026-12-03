@@ -2,6 +2,111 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Selected domain providers are activated at boot
+
+**The job-author contract.** A job declares `ai: AI` (from `functualize_ai`) or
+`tasks: Tasks` (from `functualize_tasks`). Both are the existing importable
+classes, and both are injected parameters. Neither adds a command-line option,
+a positional value, or a schema property, on any surface. Supplying either name
+at the call door is refused like any framework-supplied argument: `Argument 'ai'
+is supplied by the framework, not the caller. Remove it from the call`.
+
+**Selection is project configuration, and nothing else.**
+
+- `[ai] provider = "<name>"` / `[tasks] provider = "<name>"` chooses one
+  installed implementation. `<name>` is the entry-point name in the group that
+  the domain's metadata names: `functualize.ai_providers`,
+  `functualize.tasks_providers`.
+- Omitting the key chooses the only installed implementation.
+- Omitting it with several installed is ambiguous.
+- There is no job-level selector: no `@job` keyword, and no second `Annotated`
+  marker beside `Provide`.
+- Two installed providers with none configured, or a configured name that is
+  not installed, activate nothing and log a warning that names the key. An
+  unknown or ambiguous selection never becomes a silent default.
+
+**Boot order.** Domain metadata is read from `functualize.domains`. Each record
+names its provider entry-point group and its job-facing capability class.
+Domain selection runs as boot step 4a, *before* the plugin loader (step 4).
+`DomainRegistry.active_entry_points()` hands the selected entry points to
+`PluginLoader.load_all(domain_providers=...)`. They then register through the
+normal plugin host, like any `functualize.plugins` entry point:
+
+- `disabled` matches either the entry point's name or the plugin's name;
+- their ready hooks run before `APP_READY` completes and before the DI registry
+  freezes, with resolved configuration available.
+
+Before this change the selection ran after the loader and was reporting-only,
+so `ai: AI` and `tasks: Tasks` were always refused.
+
+**Admission and execution use one binding.**
+
+- A job that needs a domain capability is admitted only if its job-facing type
+  has a DI binding after the ready hooks. The engine resolves that same binding
+  when it invokes the job.
+- `functualize-tasks-local` binds `Tasks` (over its `LocalTaskProvider`) as
+  well as `TaskProvider`.
+- `functualize-ai-pydantic` binds `AI` as a singleton factory. The ready hook
+  binds once per app, so a replayed hook is a no-op. The provider, `pydantic_ai`,
+  `AIConfig` and the in-memory-budget advisory all arrive with the first
+  resolution. A project with no AI job therefore gets an empty stderr and a
+  plugin import of ~13 ms, and a provider that fails to build fails the call
+  that resolved it. The concrete `PydanticAI` type is not bound.
+- Cold and warm boots make the same decision, from the installed entry points
+  and project configuration as they are now. The descriptor cache layout is
+  unchanged: availability is admitted at every boot, never cached.
+
+**A refusal says what to do, and the CLI exits nonzero.**
+
+- No AI provider: the reason includes `Install functualize-ai-pydantic`.
+- No Tasks provider: the reason includes `Install functualize-tasks-local`.
+- Several AI providers and no selector: the reason includes `[ai] provider = "<name>"`.
+- Several Tasks providers and no selector: the reason includes `[tasks] provider = "<name>"`.
+- A configured name that is not installed: the reason includes that name and
+  its key, e.g. `` `[ai] provider = 'nope'` ``.
+
+The package names are literals in `_app/boot.py`, because a package that is
+not installed cannot describe itself. Every other class keeps the generic
+refusal. The remedy is added to the admitted contract, so the boot report, the
+engine's bind refusal and a refused CLI command all carry the same reason.
+
+**Where it is proven.**
+
+- Activation: `tests/integration/test_domain_provider_activation.py`.
+- Refusals: `tests/integration/test_domain_provider_refusals.py`.
+- Parity: `tests/integration/test_domain_capability_parity.py`. Its doors are
+  `func file.py job`, `func job` from the CWD (on the `func` and app-script
+  surfaces) and `FunctualizeApp.execute`, each on cold and warm boots. The AI
+  job reaches PydanticAI's `TestModel`.
+- Single-file mode writes no discovery cache, because the named file is
+  imported explicitly on every run. Its warm row is therefore a second,
+  cache-independent run.
+- Laziness: `plugins/domains/functualize-ai-pydantic/tests/test_plugin.py`.
+
+**The two examples.**
+
+- `plugins/domains/functualize-tasks/examples/todo`: `plan_release(tasks: Tasks, rc)`
+  receives `Tasks` by injection and no longer builds `MockTasks()` inside the
+  job. Its test runs it as a unit with `MockTasks` and through a `FunctualizeApp`
+  with the local provider.
+- `plugins/domains/functualize-ai-pydantic/examples/travel_plan`:
+  `test_travel_plan.py` runs the documented `func travel_plan.py run --city Tokyo`
+  offline (`AI_MODEL=test` selects `TestModel`). It reaches the model and gets a
+  structured `TravelPlan`, and `--help` offers no `--ai`.
+
+**Open, not this feature's.**
+
+- `PydanticAIPlugin` resolves `[ai]` (for example `model`) only from the
+  environment rung (`AI_MODEL`). `[ai] model` in `.functualize.toml`,
+  `functualize.toml`, `pyproject.toml [tool.functualize.ai]` or
+  `.functualize/config.toml` does not reach it (measured). Domain selection,
+  meanwhile, reads `[ai] provider` from `.functualize.toml`.
+- CI collects neither `plugins/domains/*/examples` directory.
+
+The branch artifacts remain recoverable after merge from the parent of the
+cleanup head: `git fetch origin refs/pull/151/head && git show
+FETCH_HEAD^:.spec/features/domain-capability-injection/contracts.md`.
+
 ## One parameter contract behind every surface
 
 Discovery classifies every job parameter and every config-model field once,
@@ -33,7 +138,7 @@ the ladder's precedence holds on every boot.
 An app-script command for a refused lazy job returns the shared refusing
 command before Click parses arguments. Every non-help call exits 2 with one
 `Error:` line naming the job, parameter and remedy, without a traceback. The
-shape gate is SD/30310404 v4 (`Authority: Approved`). The branch artifacts
+shape gate is the approved wiki shape page, v4 (`Authority: Approved`). The branch artifacts
 remain recoverable after merge from the parent of the cleanup head:
 `git fetch origin refs/pull/144/head && git show FETCH_HEAD^:.spec/features/refused-lazy-app-command/spec.md`.
 
@@ -111,6 +216,47 @@ standalone binary bakes `[all]`, so it does not include the `aws-sm://` and
 `aws-ssm://` providers by default. Users can add AWS with
 `func builtin plugin install functualize-secrets-aws`. An optional `[aws]`
 extra remains undecided.
+
+The `functualize-secrets-aws` package declared `Typing :: Typed` while its
+nine-file wheel omitted `functualize_secrets_aws/py.typed`. Its wheel and source
+distribution now carry the 0-byte marker. Removing that marker restores the
+nine-file build and makes a consumer's mypy report `[import-untyped]` and treat
+the API as `Any`; with it present, projects importing the package may see type
+errors previously hidden by `Any`. `functualize-secrets-bitwarden` still lacks
+the marker, and `plugins/PUBLISHING.md` still describes both credential plugins
+as unmarked; that shared statement is corrected once both fixes are published.
+The feature artifacts remain recoverable from the cleanup head's parent with
+`git fetch origin refs/pull/148/head && git show FETCH_HEAD^:.spec/features/secrets-aws-py-typed/spec.md`.
+
+The `functualize-secrets-bitwarden` package declared `Typing :: Typed` while its
+eleven-file wheel omitted `functualize_secrets_bitwarden/py.typed`, so a
+consumer's mypy reported `[import-untyped]` and typed the API as `Any`. The
+0-byte marker now lives inside the package at
+`plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/py.typed`,
+where every other plugin and core keep theirs, and there is none at the plugin
+root. The package's `pyproject.toml` wheel target is
+`packages = ["src/functualize_secrets_bitwarden"]` with no
+`[tool.hatch.build.targets.wheel.force-include]` table: an earlier placement
+mapped a root-level marker through one, the only `force-include` in any
+`plugins/*/*/pyproject.toml`, and ADR-009 sanctions that escape hatch only where
+a second consumer needs the canonical file at the repository root. No public
+API changes; no module, symbol, signature, entry point or dependency moved. The
+distribution layout is the whole surface, and all three forms carry the marker
+at the same package path: the 12-file wheel lists
+`functualize_secrets_bitwarden/py.typed` at 0 bytes in `RECORD`
+(byte-identical to the `force-include` build), the sdist lists
+`functualize_secrets_bitwarden-0.4.0/src/functualize_secrets_bitwarden/py.typed`
+and nothing at its root, and the editable install from `uv sync --all-packages`
+resolves to a package directory that contains the marker. `plugins/PUBLISHING.md`'s
+`test -f plugins/<name>/src/<package_name>/py.typed` check passes for it. With
+the wheel installed, mypy reveals
+`def () -> functualize_secrets_bitwarden.PasswordManagerProvider`; projects
+importing the package may see type errors previously hidden by `Any`, as the
+`[Unreleased]` changelog entry states. `plugins/PUBLISHING.md` keeps the plugin
+at Tier 2 because it has no `examples/` directory, no longer because of a
+missing marker. No test yet pins the marker in the built wheel. The feature
+artifacts remain recoverable from the cleanup head's parent with
+`git fetch origin refs/pull/149/head && git show FETCH_HEAD^:.spec/features/secrets-bitwarden-py-typed/spec.md`.
 
 ## Next Cut — 0.1.1
 
@@ -689,7 +835,7 @@ separate pointer.
 | Builtins as Jobs | Whether first-party CLI commands (`skills`, `scaffold`, …) should be implemented as functualize jobs rather than click callbacks, so terminal ownership is declared on the function instead of duplicated on a registry entry. **Undecided — B1 open**: convert anything at all? |
 | A GitHub Action for functualize | Whether to ship a `setup-functualize`-style GitHub Action now that standalone binaries exist (ADR-015), versus documenting the two-line `uv tool install` recipe. **Undecided — B1 open**: is the non-Python-repo CI audience real? |
 | Output-Flag Normalization | Six builtin commands answer "text or JSON?" with two spellings (`--json` / `--format`) and three different behaviors. **D1 open**: which spelling and vocabulary wins across all six. |
-| Run Tags From Every Settings File, on Every Surface (SD/23953415 v2, Approved 2026-11-10) | Project settings files become run-tag sources on the ordinary ladder (`global < farthest project file < … < nearest project file < FUNCTUALIZE_RUN_TAGS < --run-tag`), and the file and environment layers reach every door that opens a run, `FunctualizeApp.execute` included. A malformed project tag refuses at boot. **Parser placement, recorded 2026-11-11:** the binding rule is one strict grammar as the only parser of every tag source, never the generic list reader (SD/23953415 §7). Its location is the spec's to choose (§6.1, §7 "Provisional"). Because `_cli/` may import public folders only and the kernel never imports `_cli/` (`.spec/CONSTITUTION.md` → *Layer Dependency Rules*, rows `_app/` and `_cli/`), the grammar and the layer resolver leave `_cli/run_tags.py` for an internal module the kernel already reaches (`_config/`, as `app/core.py:43,263` reads `_config.settings_resolution`), re-exported to `_cli/` through a public folder. No amendment to the shape was needed. Waves 0–10 complete on the feature branch: CLI and app-door defaults, standard-boot refusal, surface evidence, ADR-040 amendment and the feature checkpoint. Independent review and verification pending. |
+| Run Tags From Every Settings File, on Every Surface (wiki shape page v2, Approved 2026-11-10) | Project settings files become run-tag sources on the ordinary ladder (`global < farthest project file < … < nearest project file < FUNCTUALIZE_RUN_TAGS < --run-tag`), and the file and environment layers reach every door that opens a run, `FunctualizeApp.execute` included. A malformed project tag refuses at boot. **Parser placement, recorded 2026-11-11:** the binding rule is one strict grammar as the only parser of every tag source, never the generic list reader (the shape page's §7). Its location is the spec's to choose (§6.1, §7 "Provisional"). Because `_cli/` may import public folders only and the kernel never imports `_cli/` (`.spec/CONSTITUTION.md` → *Layer Dependency Rules*, rows `_app/` and `_cli/`), the grammar and the layer resolver leave `_cli/run_tags.py` for an internal module the kernel already reaches (`_config/`, as `app/core.py:43,263` reads `_config.settings_resolution`), re-exported to `_cli/` through a public folder. No amendment to the shape was needed. Waves 0–10 complete on the feature branch: CLI and app-door defaults, standard-boot refusal, surface evidence, ADR-040 amendment and the feature checkpoint. Independent review and verification pending. |
 | Workflow Run Parameters | **The silent-drop half shipped 2026-09-03** (`feat/workflow-run-params`): a `@workflow` job now refuses a launch argument its signature cannot accept before the graph walks, so the approval is no longer spent on a run that was never going to succeed. **What remains is the run-scoped parameter layer**, and it is a correctness defect on its own: no per-run channel exists, so a value set for a walk does **not survive a gate** — re-measured 2026-09-08, `LAB__STRICT=true` walks to the gate with `strict=True` and the resume in a shell without it runs `check.signoff`, the step whose whole purpose is to apply strict mode, with `strict=False`. One `scope_id`, two answers, selected by the resuming shell. The three trigger plugins can parameterize a single job and not a walk. Implement a run-scoped layer or declare walks unparameterizable and enforce it. |
 
 ## Open Features
@@ -700,6 +846,36 @@ Full specifications and atomized task lists for these features exist in the main
 |---------|-------|-------------|
 | TUI Shell Completion Types | 5 phases | Shell mode in the inline TUI gets four upgrades: (A) type-aware tokenizer distinguishing executables (green), directories (blue), flags (dim), and pipes (boundary); (B) a coloured token highlight bar below the input; (C) a preflight mirror row showing the resolved command with description; (D) background `--help` caching for command descriptions. ~8 new files in `_cli/completions/` and `_cli/tui/`. |
 | Interactive Gate Prompt | Draft | Three coordinated CLI flags for workflow gates: `--prompt-gates` (prompt inline on TTY, complete walk in one invocation), `--scope-id` (resume existing blocked scope from the CLI), and `Gate(strategy=...)` (declare preferred resolution strategy per gate, overridable by flags). Touches: `_cli/` dispatch, `_engine/`, `_workflow/`. |
+
+### Lambda events refuse unknown keys — implemented, review pending
+
+**What a caller sees.** A Lambda event may carry only `job`, `arguments`,
+`group_option_values`, `scope_id` and `force`, on the fat handler
+(`LambdaAdapter.run`) and on a thin one (`make_handler(job)`, which accepts and
+ignores `job`). Any other top-level key is refused before the job starts:
+`400`, `status "Invalid"`, `body null`, and an `error` that names every
+rejected key, points at `arguments` and lists the accepted set. A wrong-typed
+envelope field gets the same `400 Invalid`; it was `500`, or `200` with the
+job's defaults when the value was falsey (`[]`, `0`, `False`, `""`), because the
+shared parser reads `field or {}` before checking the type. The adapter checks
+those two object fields first; `null` still means "not given". Before this, the
+legacy `{"job": "greet", "kwargs": {"name": "Old"}}` answered `200 Success` and
+ran with the job's defaults.
+
+**Where it lives.** The allow-list is `functualize_lambda._EVENT_KEYS`, beside
+`_envelope`; the shared core parser `request_from_envelope` is unchanged, so
+HTTP still ignores unknown body keys. That gap belongs to the HTTP plugin's
+envelope-grammar work, which would also be the place to move the key set into
+core. Both handlers answer through one `_deliver`, and the refusal is rendered
+by `_response` from an `Invalid` result, so it cannot drift from an engine
+refusal. This departs from ADR-042's warn-and-continue rule on purpose: that
+rule covers settings files read on every run, and an event is one call, like
+the unknown argument the engine already refuses.
+
+**Not covered yet.** Real AWS event shapes (API Gateway proxy, EventBridge), an
+RIE container test and the cold-start budget remain post-release work for the
+Lambda plugin. A thin handler behind an AWS trigger now needs a constant input
+(`{}` or `{"arguments": {...}}`).
 
 ### A job reads a group's secret through `Vault` — implemented, review pending
 
@@ -756,15 +932,15 @@ API that Rise depends on. No build, test, CI job, dependency or documentation
 link here reaches either private repository. See
 [ADR-043 → *Addendum — where Rise's source lives*](../contributor/adr/043-rise-is-a-convention-on-the-public-api.md).
 
-**Authority.** Shape intent SD/18153475 v28 has `Authority: Approved` and marks
+**Authority.** The Rise shape intent v28 has `Authority: Approved` and marks
 the three earlier post-approval deltas binding. The owner confirmed them in
-MCH-151 comment `01a1539f-4b62-72e1-84fa-4e3f3d2702b3` on 2026-10-19 and decided
-the six restatement deviations on 2026-10-30 (MCH-151 comment `01a18d2e-c1b1`,
-applied in `01a18d39-d7ac`). SD/5407068 v22 remains the canonical layer (owner,
-MCH-151 comment `01a153c1`, 2026-10-19T10:42:32Z).
+the tracker on 2026-10-19 and decided
+the six restatement deviations on 2026-10-30 (recorded in the
+tracker). The canonical Rise model v22 remains the canonical layer (owner,
+2026-10-19).
 
 **Entry gate.** A **released** Functualize 0.5.0 must include class-based
-discovery (MCH-184) and scoped vault v3 (MCH-185). The public resolved-secret
+discovery and scoped vault v3. The public resolved-secret
 read is F6, a generic core amendment whose spelling belongs to the vault owner.
 Run tags are a separate core feature. Before Execute: verify the released 0.5.0
 against those prerequisites and capture actual call shapes (an unmet item
@@ -952,7 +1128,7 @@ nothing reads `scopes.json`, and the document backend serves the same one
 answer path through its own record seam. `Notify` keeps its record-first,
 at-most-once rule and is documented as deliberately not the outbox.
 
-AC-3 of FUN-4 is satisfied by this slice: interaction evidence is durable and
+AC-3 of interaction-evidence is satisfied by this slice: interaction evidence is durable and
 readable independently of the scope document. The legacy
 `_record_port_input` path is removed.
 
@@ -960,8 +1136,8 @@ The maintainer approved D-1 through D-5 as Option A:
 
 | Decision | Recorded answer |
 |----------|-----------------|
-| D-1 | Merge the parallel request/candidate behavior once green while AC-3 and the FUN-4 issue remain open. |
-| D-2 | This branch owns the input recorder, walker request/candidate wiring, and deposit behavior. FUN-21 retains the outbox, evidence by reference and digest, redelivery, durable implementation, and migration of answer surfaces to the selected `RuntimeStore`; refine its task list at that work's premise rebase. |
+| D-1 | Merge the parallel request/candidate behavior once green while AC-3 and the interaction-evidence issue remain open. |
+| D-2 | This branch owns the input recorder, walker request/candidate wiring, and deposit behavior. durable-interaction retains the outbox, evidence by reference and digest, redelivery, durable implementation, and migration of answer surfaces to the selected `RuntimeStore`; refine its task list at that work's premise rebase. |
 | D-3 | Keep `ScopeStore.deposit_gate_payload` for existing test callers, with no production caller; it is a declared surviving smell, not the new answer path. |
 | D-4 | The durable `InputRequest` transition table must allow `accepted → cancelled` when reopen supersedes a request. |
 | D-5 | Record invalid submissions as candidates rather than discarding them. |
@@ -1019,8 +1195,8 @@ Still open after the hermetic router:
 
 - **Monetary cost** is not recorded — token usage only; pricing is Phase 3's.
 - **Evidence's SQL home.** Evidence is stored with the candidate inside the
-  gate record (`TRANSITIONAL(FUN-21)`); its `input_candidates.evidence` column
-  waits for FUN-18's tables and FUN-21's interaction/evidence slice.
+  gate record (`TRANSITIONAL(durable-interaction)`); its `input_candidates.evidence` column
+  waits for runtime-schema-migrations's tables and durable-interaction's interaction/evidence slice.
 - **Margin comparison is still exact**, as above — unchanged by this work.
 
 ### Hermetic evaluation — delivered
@@ -1137,7 +1313,7 @@ one completion gate and 2.1 stays unchecked until then (*Transitional Changes*).
 **The ordering: this typing → T11 recorder wiring.** ADR-031 does not record it.
 The typing lands **before** the port's recorder wiring (T11, the gap that `step_completed`,
 `suspended` and `finished` have no caller): wiring the recorders first would create production call
-sites passing literals, which this work would then have to convert. FUN-19's relational writer is not
+sites passing literals, which this work would then have to convert. sqlite-runtime-provider's relational writer is not
 a later step: it has shipped (`sqlite-runtime-provider`, under *Recently Completed*), ahead of this
 typing, so it did not inherit typed reads. Its readers hand back the stored status strings
 (`plugins/substrates/functualize-substrate-sqlite/src/functualize_substrate_sqlite/_readers.py:57`, `:134`, `:196`), and its writer
@@ -1297,6 +1473,30 @@ validated and read by nothing — the worst of the three states, because a user
 who wrote it got neither an error nor an expansion.
 
 ## Completed
+
+### The Usage Modes guide documents the HTTP route the server serves (2026-11-28, docs only)
+
+**The decision worth keeping.** *A request the docs print is a request someone
+sent.* `docs/guides/modes.md` printed `POST /jobs/deploy/run` with a flat body,
+a route `HttpServerCore.handle_request` never served (`404`). The guide now
+prints `POST /jobs/<name>/execute`, the name rule (`GET /jobs` lists it;
+`<group>.<job>` for a grouped job) and the `request_from_envelope` envelope
+(`arguments`, `group_option_values`, `scope_id`, `force`). Each request it
+prints was sent to a live `HttpAdapter` and answered as printed. Docs only.
+
+**Open, for the plugin's docs and wiring work:**
+
+- `HttpServerPlugin` registers `serve`, but the `functualize.plugins` entry
+  point loads `HttpAdapter`, so `func serve` is `Unknown command` with the
+  plugin installed. The guide says HTTP is started from Python. Wiring or
+  deleting the class is a maintainer decision.
+- The plugin README still documents `HttpServerPlugin` as a CLI plugin, and
+  `examples/http_service/README.md` sends a flat body to `/execute` (its keys
+  are not arguments).
+- No doc-verify scenario covers HTTP, so nothing stops this page drifting again.
+- The `/execute` response carries `status`, `duration_ms`, `return_value` and
+  `error`, but not the run's metadata, so a caller cannot read back the scope
+  id of a gated workflow it started without naming one.
 
 ### `root = true` ends the project for every walk (2026-10-28, `sdd/project-root-bounds-sources`)
 
@@ -1698,7 +1898,7 @@ lines).
 applies to identifiers, so a job defined with an NFKC-unstable name (`def
 job_ǆ`) is registered as `job_dž` and cannot be reached by its written name.
 The input-order property test now draws only NFKC-stable names. The production
-gap is tracked as MCH-183.
+gap is tracked as its own issue.
 
 ### An optional Stdin parameter never blocks on a silent pipe (2026-10-10, `fix/optional-stdin-silent-pipe`)
 
@@ -1735,8 +1935,7 @@ Pinned by `tests/cli/test_stdin_integration_unit.py` and
 real `os.pipe()` with the write end held open, so a blocking-read regression
 fails the `join(timeout)` instead of hanging the suite — sharing the
 `tests/_support/stdin_fakes.py` seam. Full feature record (spec, contracts,
-plan, tasks) archived in Confluence before this clearing:
-https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/15138850 (PR #105).
+plan, tasks) archived in the maintainers' wiki before this clearing (PR #105).
 
 ### The vault key from an unlocked keyring, never a prompt from a run (2026-10-03, `sdd/vault-keyring-unlock`)
 
@@ -3550,13 +3749,13 @@ Items identified during development that are worth doing but not yet designed:
 
 | Feature | Description |
 |---------|-------------|
-| workflow-persistence-atomic | `feat/sqlite-runtime-provider`: FUN-19 waves 5–6 — **the walk's own scope IO moves onto the selected store**. Only a walk's *claim* used to travel the persistence port (`_engine/frontier.py:224`); its entry, renewal, release, step records, branches, position, status, `State` and event log still wrote the legacy `ScopeStore` — **46 `self._store.*` call sites**, in `_engine/frontier.py`, `_engine/workflow_walker.py` and `_engine/workflow_runner.py`. On a store that is not the document backend the two paths never met: the claim landed in `workflow_scopes`, the release looked in legacy `documents`, found generation 0 / owner `nobody`, raised `StaleGenerationError`, and the walk stopped `SUPERSEDED` — so a workflow parked at a gate could not be finished, or picked up by another process, on the store it had selected. Six commands join the port (`StartWalk`, `RenewLease`, `ReleaseLease`, `RecordStep`, `RecordBranch`, `MoveScope`) and `CompleteStep` is widened to carry the step's outcome and markers, the first-time branch, position, status and the events; four the port already carried become the walk's only path rather than one of two (`ClaimWorkflow`, `StateBatch` for `State` inside a step, `SuspendAtGate`/`ConsumeInput`, `EventWriter.append`); and `WorkflowReader.step`/`.steps`/`.branch`/`.state` and `WorkflowView.graph_digest` are what it reads back, every one of them added to the conformance BASELINE so a store that implements the port and omits them is non-conformant rather than quietly partial. `tests/spec/test_the_walk_writes_only_through_the_port.py` is the enforcement: an `ast` sweep of every module under `_engine/` that allows **three functions** in `executor.py` and **one module** (`capabilities/state.py` — the non-walk `State`), each with its reason in the assertion message, and a second test that refuses an allowlist entry for a function that no longer exists. The relational store needs revision **`0002`** (`result_kind`, `result_type`, `effecting` on `workflow_steps`, forward-only and additive) so a step record keeps what the document records always kept. The operator surfaces (`list`, `show`, `cancel`, `reclaim`, and their MCP counterparts) read and write the same scopes the walk wrote, which is the maintainer's answer to the feature's open decision: move them onto the port, rather than refuse them on a store a user selected. Rationale in **ADR-033**; the command-by-command contract is the reference's §4. |
-| sqlite-runtime-provider | `feat/sqlite-runtime-provider`: FUN-19 — the relational runtime store, and the first store that is not the document backend. One config key selects it, `runtime_store.url` (read at boot step 6.5, `_app/store_selection.py`), so installing the plugin no longer changes where anything lives; `functualize-substrate-sqlite` **0.4.0** registers the `sqlite` scheme and `[plugin.substrate-sqlite] db_path` is gone. Revision `0001` (`_schema/0001_runtime_schema.sql`, frozen and checksummed) creates the fourteen §2 tables plus `runtime_cutover`, name for name, and `migrate()` refuses on a checksum mismatch, a gap, a ledger ahead of the code, runtime tables with no ledger and partial state; the same boot pass applies the relational retention statement. Three deliberate behaviour changes: boot **refuses** instead of falling back to documents (S-2); the `runtime_cutover` marker with provenances `documents` and `born-relational` (precedence G-1…G-4) decides whether a legacy database may open; the `functualize-sqlite-import` CLI is the only path in. The engine still writes legacy `documents['runs']`, so `tests/integration/test_substrate_durability.py`'s strict xfail stands, and H-3's observation limit is its own issue (MCH-156). Details below. |
-| runtime-schema-migrations | `feat/runtime-schema-migrations`: FUN-18 — the four runtime state machines as data. Scope status was assigned at **thirteen production call sites across five modules** and validated in none; `_types/lifecycle.py` now holds `SCOPE`/`RUN`/`ATTEMPT`/`INPUT_REQUEST` (closed state sets, legal pairs, absorbing/evictable sets) as data with no logic, `_primitives/transitions.py` is the one refusal (`IllegalTransition`), and every stored writer calls it — `ScopeStore.set_scope_status` and `RunStore.close_run`, each reading the current value inside the batch it is already writing, plus `RunStore.open_run` on the creation edge, which checks the pair before it writes and so refuses without touching the file. Four transition pairs the table briefly needed are gone with the defect that produced them: a resumed walk left its parked status in place, so a walk that resumed and then finished wrote `COMPLETED` over a record that said `blocked`; every entry now stamps `running` (D2 = 1) and a gate resolved inline no longer parks a live walk. `_types/retention.py`'s `RetentionPolicy` replaces the three separate `500` caps. One behaviour loss is recorded rather than hidden: `completed` is evictable and `resume` accepts it, so an evicted scope's retry answers `workflow_not_found`. No public API change; the durable half landed in `contributor/reference/` because this tree is deleted at clearing. Details below. |
-| vault-remote-redemption | `spec/vault-remote-redemption`: `func builtin vault share` / `redeem` / `show` — hand a working environment to a teammate, accountlessly, through the FuncCloud Vault (chain item 2 of the cross-repo vault-redeem-journey; the wire + crypto contracts are frozen in the funccloud repo and consumed here, never redefined). The EnvelopeV1 client is vendored into `functualize.app.vault_remote` (crypto + wire only), behaviour-faithful from the funccloud reference; the cross-language vector file is copied verbatim and sha256-pinned, and reproducing it byte-identically is the merge blocker. Local policy lives in the new `functualize.app.vault_handoff` and reaches the store only through `functualize.app.vault`. **Share** takes `--entry` selectors (`group`/`job`/`field`; a field-less `group=` takes its subtree), `--all`, or a checklist that starts empty, from the sender's active environment only; items are named by their `VaultIdentity` and the share is labelled `env:<environment>`. **Redeem** makes every check that can precede the burn first (project, a way to confirm, the share still live, the same environment, a vault key), then stores into the vault after a checklist with every new entry ticked, or with `-y` / `--only`; existing and `vault sync`-written entries start unticked and are replaced only when chosen (a synced one becomes direct, which `vault sync` then reports — ADR-023 §3). `--print-only` and `--dotenv` (0600, plain text) write the run-time variable names (`JOB_FIELD`, `SCOPE__FIELD`) and store nothing. A value the dotenv reader would substitute — it contains `${` — is refused: that entry is left out of the file, the rest are written, and the run exits 3 with `dotenv_interpolated`, after the one-time link is spent, so the remedy is a fresh share. Not checkable before the burn under wire v1: the link's own key and the bundle's contents — a v2 manifest is proposed to funccloud (Confluence SD/23822368). Also on the branch: `FUNCTUALIZE_ENV=base` now addresses the shared slot (it stored a fourth environment), and `SecretsVault.supersede` / `vault_supersede_synced` / `vault_require_key`. Dropped along the way: `--set`, `--from-vault`, `--into-vault`/`--scope`, and the top-level `func vault` alias (vault commands stay under `func builtin vault`). CI runs against an in-process mock origin; a live tier behind `FUNC_VAULT_LIVE=1`. No new dependencies. Docs at `docs/cli/vault-share.md`; the decisions and rejected alternatives in ADR-045 (`contributor/adr/045-a-vault-share-carries-real-identities-checked-before-the-burn.md`); the feature spec was `.spec/features/vault-remote-redemption/` on the branch (cleared before merge). Full feature record (spec, contracts, plan, tasks) archived in Confluence before this clearing: https://raicing-ai.atlassian.net/wiki/spaces/SD/pages/26935301 (PR #133). |
-| substrate-capability-probe | `spike/substrate-capability-probe`: FUN-25's Wave 0 — `StoreProfile` was a set of assertions taken from vendor documentation, and this turned it into measurements before FUN-17 freezes the port. Ten fields across **eight columns** — the seven candidate backends plus Supabase Postgres — published at [`contributor/reference/substrate-capability-matrix.md`](../contributor/reference/substrate-capability-matrix.md): 80 cells, **76 measured** and **4 explicitly `NOT MEASURED` with their reasons**, all four in D1's column, whose evidence row states the split rather than stamping the column as measured. No `src/` or `plugins/` change at all — the diff to `master` is a probe suite under `tests/substrate_probe/`, one reference document, the durable-half rows it migrated (`CHANGELOG.md` and this file), and `.env.example`. The branch also carries one separately authored commit that is **not** this spike's work: `8300682`, the member's `ci:` governance change adding the `research-artifacts-cleared` gate, riding here with its landing decision still open. **All three open questions are answered**, each in its own section rather than inferred from a neighbouring column: Q1 — R2's conditional `PutObject` is atomic (one of eight writers won); Q2 — D1's REST latency is a measured distribution (plan against the p95, 516 ms); Q3 — retired at planning time, with a regression guard for the property. *(Corrected 2026-09-23 after the credentialed waves: this row previously said seven backends, 40 measured of 80, and two questions unanswered — the detail section below had already outgrown all three.)* Details below. |
-| runtime-persistence-ports | `feat/runtime-persistence-ports`: FUN-17 — the engine is constructed *with* a `RuntimeStore` and has no path to storage it was not given. Sixteen tasks over eleven waves: the port vocabulary as values (`_types/persistence.py` — `StoreProfile`, 8 commands, 6 outcomes, 6 views, 10 protocols), the document backend that declares its real capability and refuses cross-aggregate atomicity, engine construction moved after configuration resolution, the walk claiming through the port with a lost claim as a *value* (`WalkOutcome.HELD`), and a cancel that now refuses rather than proceeding unclaimed. Four ADRs (025–028); the public API is unchanged. Merge gate at `93ecd18`: **11 103 passed / 1 601 skipped / 0 failed**. TD-1 and the durable reading are recorded below. |
-| runtime-persistence-repair | `fix/runtime-persistence-defects`: four defects in the document stores, repaired before anything migrates them. A superseded runner was correctly refused on its *record* write and then overwrote the live holder's job state; two runners claiming one scope at the same instant could both be told they won; a storage plugin that could not open left the engine running on the filesystem substrate the operator had explicitly not chosen; and the TUI's `!` history wrote a backend the CLI never read. Claims are now compare-and-swap on both documents, every `rc.state` write is fenced through one seam, a failed substrate install fails boot, and `Stored.revision` is an opaque token. Cross-document atomicity is deliberately absent — it is FUN-17's `RuntimeTransaction`. Details below. |
+| workflow-persistence-atomic | `feat/sqlite-runtime-provider`: sqlite-runtime-provider waves 5–6 — **the walk's own scope IO moves onto the selected store**. Only a walk's *claim* used to travel the persistence port (`_engine/frontier.py:224`); its entry, renewal, release, step records, branches, position, status, `State` and event log still wrote the legacy `ScopeStore` — **46 `self._store.*` call sites**, in `_engine/frontier.py`, `_engine/workflow_walker.py` and `_engine/workflow_runner.py`. On a store that is not the document backend the two paths never met: the claim landed in `workflow_scopes`, the release looked in legacy `documents`, found generation 0 / owner `nobody`, raised `StaleGenerationError`, and the walk stopped `SUPERSEDED` — so a workflow parked at a gate could not be finished, or picked up by another process, on the store it had selected. Six commands join the port (`StartWalk`, `RenewLease`, `ReleaseLease`, `RecordStep`, `RecordBranch`, `MoveScope`) and `CompleteStep` is widened to carry the step's outcome and markers, the first-time branch, position, status and the events; four the port already carried become the walk's only path rather than one of two (`ClaimWorkflow`, `StateBatch` for `State` inside a step, `SuspendAtGate`/`ConsumeInput`, `EventWriter.append`); and `WorkflowReader.step`/`.steps`/`.branch`/`.state` and `WorkflowView.graph_digest` are what it reads back, every one of them added to the conformance BASELINE so a store that implements the port and omits them is non-conformant rather than quietly partial. `tests/spec/test_the_walk_writes_only_through_the_port.py` is the enforcement: an `ast` sweep of every module under `_engine/` that allows **three functions** in `executor.py` and **one module** (`capabilities/state.py` — the non-walk `State`), each with its reason in the assertion message, and a second test that refuses an allowlist entry for a function that no longer exists. The relational store needs revision **`0002`** (`result_kind`, `result_type`, `effecting` on `workflow_steps`, forward-only and additive) so a step record keeps what the document records always kept. The operator surfaces (`list`, `show`, `cancel`, `reclaim`, and their MCP counterparts) read and write the same scopes the walk wrote, which is the maintainer's answer to the feature's open decision: move them onto the port, rather than refuse them on a store a user selected. Rationale in **ADR-033**; the command-by-command contract is the reference's §4. |
+| sqlite-runtime-provider | `feat/sqlite-runtime-provider`: sqlite-runtime-provider — the relational runtime store, and the first store that is not the document backend. One config key selects it, `runtime_store.url` (read at boot step 6.5, `_app/store_selection.py`), so installing the plugin no longer changes where anything lives; `functualize-substrate-sqlite` **0.4.0** registers the `sqlite` scheme and `[plugin.substrate-sqlite] db_path` is gone. Revision `0001` (`_schema/0001_runtime_schema.sql`, frozen and checksummed) creates the fourteen §2 tables plus `runtime_cutover`, name for name, and `migrate()` refuses on a checksum mismatch, a gap, a ledger ahead of the code, runtime tables with no ledger and partial state; the same boot pass applies the relational retention statement. Three deliberate behaviour changes: boot **refuses** instead of falling back to documents (S-2); the `runtime_cutover` marker with provenances `documents` and `born-relational` (precedence G-1…G-4) decides whether a legacy database may open; the `functualize-sqlite-import` CLI is the only path in. The engine still writes legacy `documents['runs']`, so `tests/integration/test_substrate_durability.py`'s strict xfail stands, and H-3's observation limit is its own issue. Details below. |
+| runtime-schema-migrations | `feat/runtime-schema-migrations`: runtime-schema-migrations — the four runtime state machines as data. Scope status was assigned at **thirteen production call sites across five modules** and validated in none; `_types/lifecycle.py` now holds `SCOPE`/`RUN`/`ATTEMPT`/`INPUT_REQUEST` (closed state sets, legal pairs, absorbing/evictable sets) as data with no logic, `_primitives/transitions.py` is the one refusal (`IllegalTransition`), and every stored writer calls it — `ScopeStore.set_scope_status` and `RunStore.close_run`, each reading the current value inside the batch it is already writing, plus `RunStore.open_run` on the creation edge, which checks the pair before it writes and so refuses without touching the file. Four transition pairs the table briefly needed are gone with the defect that produced them: a resumed walk left its parked status in place, so a walk that resumed and then finished wrote `COMPLETED` over a record that said `blocked`; every entry now stamps `running` (D2 = 1) and a gate resolved inline no longer parks a live walk. `_types/retention.py`'s `RetentionPolicy` replaces the three separate `500` caps. One behaviour loss is recorded rather than hidden: `completed` is evictable and `resume` accepts it, so an evicted scope's retry answers `workflow_not_found`. No public API change; the durable half landed in `contributor/reference/` because this tree is deleted at clearing. Details below. |
+| vault-remote-redemption | `spec/vault-remote-redemption`: `func builtin vault share` / `redeem` / `show` — hand a working environment to a teammate, accountlessly, through the FuncCloud Vault (chain item 2 of the cross-repo vault-redeem-journey; the wire + crypto contracts are frozen in the funccloud repo and consumed here, never redefined). The EnvelopeV1 client is vendored into `functualize.app.vault_remote` (crypto + wire only), behaviour-faithful from the funccloud reference; the cross-language vector file is copied verbatim and sha256-pinned, and reproducing it byte-identically is the merge blocker. Local policy lives in the new `functualize.app.vault_handoff` and reaches the store only through `functualize.app.vault`. **Share** takes `--entry` selectors (`group`/`job`/`field`; a field-less `group=` takes its subtree), `--all`, or a checklist that starts empty, from the sender's active environment only; items are named by their `VaultIdentity` and the share is labelled `env:<environment>`. **Redeem** makes every check that can precede the burn first (project, a way to confirm, the share still live, the same environment, a vault key), then stores into the vault after a checklist with every new entry ticked, or with `-y` / `--only`; existing and `vault sync`-written entries start unticked and are replaced only when chosen (a synced one becomes direct, which `vault sync` then reports — ADR-023 §3). `--print-only` and `--dotenv` (0600, plain text) write the run-time variable names (`JOB_FIELD`, `SCOPE__FIELD`) and store nothing. A value the dotenv reader would substitute — it contains `${` — is refused: that entry is left out of the file, the rest are written, and the run exits 3 with `dotenv_interpolated`, after the one-time link is spent, so the remedy is a fresh share. Not checkable before the burn under wire v1: the link's own key and the bundle's contents — a v2 manifest is proposed to funccloud (in the maintainers' wiki). Also on the branch: `FUNCTUALIZE_ENV=base` now addresses the shared slot (it stored a fourth environment), and `SecretsVault.supersede` / `vault_supersede_synced` / `vault_require_key`. Dropped along the way: `--set`, `--from-vault`, `--into-vault`/`--scope`, and the top-level `func vault` alias (vault commands stay under `func builtin vault`). CI runs against an in-process mock origin; a live tier behind `FUNC_VAULT_LIVE=1`. No new dependencies. Docs at `docs/cli/vault-share.md`; the decisions and rejected alternatives in ADR-045 (`contributor/adr/045-a-vault-share-carries-real-identities-checked-before-the-burn.md`); the feature spec was `.spec/features/vault-remote-redemption/` on the branch (cleared before merge). Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki before this clearing (PR #133). |
+| substrate-capability-probe | `spike/substrate-capability-probe`: substrate-capability-probe's Wave 0 — `StoreProfile` was a set of assertions taken from vendor documentation, and this turned it into measurements before runtime-persistence-ports freezes the port. Ten fields across **eight columns** — the seven candidate backends plus Supabase Postgres — published at [`contributor/reference/substrate-capability-matrix.md`](../contributor/reference/substrate-capability-matrix.md): 80 cells, **76 measured** and **4 explicitly `NOT MEASURED` with their reasons**, all four in D1's column, whose evidence row states the split rather than stamping the column as measured. No `src/` or `plugins/` change at all — the diff to `master` is a probe suite under `tests/substrate_probe/`, one reference document, the durable-half rows it migrated (`CHANGELOG.md` and this file), and `.env.example`. The branch also carries one separately authored commit that is **not** this spike's work: `8300682`, the member's `ci:` governance change adding the `research-artifacts-cleared` gate, riding here with its landing decision still open. **All three open questions are answered**, each in its own section rather than inferred from a neighbouring column: Q1 — R2's conditional `PutObject` is atomic (one of eight writers won); Q2 — D1's REST latency is a measured distribution (plan against the p95, 516 ms); Q3 — retired at planning time, with a regression guard for the property. *(Corrected 2026-09-23 after the credentialed waves: this row previously said seven backends, 40 measured of 80, and two questions unanswered — the detail section below had already outgrown all three.)* Details below. |
+| runtime-persistence-ports | `feat/runtime-persistence-ports`: runtime-persistence-ports — the engine is constructed *with* a `RuntimeStore` and has no path to storage it was not given. Sixteen tasks over eleven waves: the port vocabulary as values (`_types/persistence.py` — `StoreProfile`, 8 commands, 6 outcomes, 6 views, 10 protocols), the document backend that declares its real capability and refuses cross-aggregate atomicity, engine construction moved after configuration resolution, the walk claiming through the port with a lost claim as a *value* (`WalkOutcome.HELD`), and a cancel that now refuses rather than proceeding unclaimed. Four ADRs (025–028); the public API is unchanged. Merge gate at `93ecd18`: **11 103 passed / 1 601 skipped / 0 failed**. TD-1 and the durable reading are recorded below. |
+| runtime-persistence-repair | `fix/runtime-persistence-defects`: four defects in the document stores, repaired before anything migrates them. A superseded runner was correctly refused on its *record* write and then overwrote the live holder's job state; two runners claiming one scope at the same instant could both be told they won; a storage plugin that could not open left the engine running on the filesystem substrate the operator had explicitly not chosen; and the TUI's `!` history wrote a backend the CLI never read. Claims are now compare-and-swap on both documents, every `rc.state` write is fenced through one seam, a failed substrate install fails boot, and `Stored.revision` is an opaque token. Cross-document atomicity is deliberately absent — it is runtime-persistence-ports's `RuntimeTransaction`. Details below. |
 | local-vault-access | `feat/local-vault-access`: the encrypted vault was a cache for values fetched from a remote provider; it is now also somewhere to put one secret you already have. `func builtin vault init / put / inspect / remove`, the same lifecycle as public API in `functualize.app.vault`, and an ordinary `classic()` app reads a vault its project has. Store format gains provenance columns and upgrades in place; `keyring` becomes the `functualize[keychain]` extra. Three behavioural changes, all in [ADR-023](../contributor/adr/023-local-vault-access.md): a stored entry that cannot be opened refuses the run instead of falling through, one vault key per user rather than per project, and nullable provenance fields in `vault list --json`. See `.spec/features/local-vault-access/` on the branch (cleared before merge). |
 | mcp-server-fixes | `fix/mcp-server-fixes`: `func mcp serve` crashed on grouped jobs with parameters — the plugin compiled `async def {dotted_job_name}(...)` via `exec`, a SyntaxError that killed registration (found live by the NOOA integration probe; verified against 0.2.3 and still present on master). Fix: codegen under a sanitized identifier, dotted name restored on the function object; descriptions attach as `__doc__` instead of being interpolated into source (a `'''` in a docstring broke compilation the same way). Server boots no longer run FastMCP's PyPI update check or print its banner unless `FASTMCP_*` env vars opt back in. `fastmcp` dependency bounded to `<5`. Regression net: unit + registration tests, a live subprocess stdio capability test, and a `grouped_tools` example with its own serve harness. Full plugin + examples suites green; ruff clean. See `.spec/features/mcp-server-fixes/` on the branch (cleared before merge). |
 
@@ -3629,7 +3828,7 @@ of blocking until that lands.
 
 ### sqlite-runtime-provider
 
-`feat/sqlite-runtime-provider`: FUN-19. Recorded here for the same reason as the two entries below —
+`feat/sqlite-runtime-provider`: sqlite-runtime-provider. Recorded here for the same reason as the two entries below —
 `.spec/features/sqlite-runtime-provider/` is deleted as this branch's last commit, so the feature's
 durable half is the reference's §2 and §7 (now landed) and this record.
 
@@ -3681,11 +3880,11 @@ gates are empty (`git ls-files .spec/features/`, `git ls-files contributor/archi
 `tests/integration/test_substrate_durability.py`'s strict xfail stands and the relational store is not
 yet the only writer. H-3's atomicity observation limit — the tier reads the outcome through the ports,
 so a commit split into batches whose leading batch writes no port-visible row is not observed — is its
-own issue (MCH-156); H-7 (the fencing tier observes the outcome, not which guard held it) is reported
+own issue; H-7 (the fencing tier observes the outcome, not which guard held it) is reported
 rather than gated. Two items the section below recorded as open move here: the generation arm is now
 structural (above), and `INPUT_REQUEST` is still enforced by no stored writer — the relational writer
-guards a request's `status` directly rather than calling `require_transition`. FUN-20/21/22/23 (the
-outbox, the durable interaction slice, network stores, MCP) are out of scope.
+guards a request's `status` directly rather than calling `require_transition`. The outbox, the durable interaction slice, network stores and MCP
+are out of scope.
 
 **Corrective deviation from shape I-8.** The invariant was *"the SQLite work lives in the plugin and
 `substrate.py`'s behaviour is unchanged"*, and contracts §6a leaned on the second half — *"the
@@ -3711,7 +3910,7 @@ concurrent transaction can defer the fold, which is warned on the write path and
 
 ### workflow-persistence-atomic
 
-`feat/sqlite-runtime-provider`: FUN-19 waves 5–6. Recorded here for the same reason as the entry above —
+`feat/sqlite-runtime-provider`: sqlite-runtime-provider waves 5–6. Recorded here for the same reason as the entry above —
 `.spec/features/workflow-persistence-atomic/` is deleted as this branch's last commit, so the feature's
 durable half is ADR-033, the reference's §4, and this record.
 
@@ -3766,7 +3965,7 @@ above describes them.
 
 ### runtime-schema-migrations
 
-`feat/runtime-schema-migrations`: FUN-18. Recorded here for the same reason as the ports entry below —
+`feat/runtime-schema-migrations`: runtime-schema-migrations. Recorded here for the same reason as the ports entry below —
 `.spec/features/runtime-schema-migrations/` is deleted at this package's clearing step, and the
 feature trees of the packages this one adopted its tables from are already gone.
 
@@ -3826,7 +4025,7 @@ skipped / 0 failed**; `ruff check` and `ruff format --check` clean, `mypy src/` 
 `lint-imports` **7 kept, 0 broken**.
 
 **Still open, none blocking.** The lease predicate that makes the generation arm structural is the
-relational tables' (FUN-19). Collapsing `frontier.py`'s two entry stamps into one is refused on
+relational tables' (sqlite-runtime-provider). Collapsing `frontier.py`'s two entry stamps into one is refused on
 purpose — one is an entry a `run_step` can witness and the other is not. Typing the port's
 `status: str` fields with the lifecycle types is its own parked ticket. The document backend still
 derives an input request's status instead of storing one, so `INPUT_REQUEST` is enforced where the
@@ -3836,12 +4035,12 @@ there are vocabulary ahead of their caller.
 
 ### substrate-capability-probe
 
-`spike/substrate-capability-probe`: FUN-25. A spike — the deliverable is measurements, not a
+`spike/substrate-capability-probe`: substrate-capability-probe. A spike — the deliverable is measurements, not a
 substrate. Recorded here because `.spec/features/substrate-capability-probe/` is deleted before
 merge and would otherwise take all of this with it.
 
 **The premise, measured rather than assumed: `StoreProfile` does not exist in this codebase.**
-`rg -n "StoreProfile" src/ plugins/ tests/` returned **0** at planning time. FUN-17 has since frozen
+`rg -n "StoreProfile" src/ plugins/ tests/` returned **0** at planning time. runtime-persistence-ports has since frozen
 it as `StoreProfile` in `src/functualize/_types/persistence.py` (ADR-028). That settles the boundary
 question the whole ticket turns on: there is no remote substrate to measure *through*, so the probe measures
 each backend **directly, through that backend's own client**, and reports what a future
@@ -3864,7 +4063,7 @@ obtainable on a host with no cloud account at all.
 
 - **An emulator row may never back a shipped field.** It is evidence about the stand-in. AWS S3
   and AWS DynamoDB were measured that way first and **re-measured against the real services on
-  2026-09-23** (account `131160053496`, `us-east-1`), so all four measured columns now carry
+  2026-09-23** (a dedicated probe account, `us-east-1`), so all four measured columns now carry
   `measured (real service)` and no column carries emulator evidence. The level is kept and kept
   defined: the emulator path is still reproducible through `AWS_ENDPOINT_URL`, and the next
   backend measured through one inherits the rule. Turso/libSQL, Cloudflare R2, Supabase
@@ -3910,7 +4109,7 @@ refused, 389 120 accepted immediately before it.
   at the tip, and `p95=516ms` with a single 23 992 ms cold outlier on an earlier run of the same
   host. **Plan against the larger p95, 516 ms.** The vendor range was "50–500 ms", and at its
   top a 200-transition workflow that reads and writes per step spends over a minute in
-  transport — the consequence FUN-17 designs around. D1's other measured answers: `BEGIN` was
+  transport — the consequence runtime-persistence-ports designs around. D1's other measured answers: `BEGIN` was
   refused with `HTTP 400 code 7500`, so a transaction cannot be held open; and the 2 MB row cap
   was confirmed by a 4 194 304-byte write refused with 2 101 248 bytes accepted just before it.
 
@@ -3923,7 +4122,7 @@ between one second and twenty-one across a 200-transition workflow. An emulator 
 latency, and agreement on the other nine rows would never have revealed it.
 
 **Q3 is answered and guarded.** Nothing in Python orders a revision or does arithmetic on one;
-FUN-24 landed `Revision = NewType("Revision", str)` and the only two census hits are SQL text
+runtime-persistence-defects landed `Revision = NewType("Revision", str)` and the only two census hits are SQL text
 against the sqlite plugin's own `revision INTEGER` column, stringified at the Python boundary. The
 probe added a regression guard rather than a measurement
 (`tests/primitives/test_substrate.py::test_a_revision_is_an_opaque_token` plus a census companion),
@@ -3953,7 +4152,7 @@ rather than a measurement of the service. Measured directly, Turso's `interactiv
 **yes**: `BEGIN` opens a unit, a read inside it feeds a Python decision, the write is visible in
 the same unit, and a rollback restores the prior value. Cross-key atomicity holds through explicit
 transactions, with one sharp edge recorded beside it — a failed statement does not roll the unit
-back by itself, so the guarantee is the caller's to invoke. A `SELECT 1` round trip from contabo
+back by itself, so the guarantee is the caller's to invoke. A `SELECT 1` round trip from a remote host
 to `aws-us-west-2` took **615 ms**, six times S3's 105 ms from the same host.
 
 **Where the matrix lives, and why not where the scaffold said.** The pre-loaded plan named
@@ -3962,7 +4161,7 @@ to `aws-us-west-2` took **615 ms**, six times S3's 105 ms from the same host.
 unlike `.spec/features/**` that tree has **no** CI gate to catch the mistake — publishing there
 would have left the initiative's only measured artifact unmergeable. It lands in
 `contributor/reference/` instead, which is the convention for a durable, citable reference, and
-FUN-17…FUN-22 must be able to cite it from `master`.
+the later runtime-persistence features must be able to cite it from `master`.
 
 **Reproducing it.** `uv run pytest -q tests/substrate_probe/` needs nothing — no network, no
 Docker, no credentials — and must stay green. The six credentialed columns (AWS S3, AWS
@@ -3978,7 +4177,7 @@ AWS_ENDPOINT_URL=http://localhost:4566 uv run pytest -q tests/substrate_probe/dy
 
 ### runtime-persistence-ports
 
-`feat/runtime-persistence-ports`: FUN-17. Recorded here because `.spec/features/runtime-persistence-ports/`
+`feat/runtime-persistence-ports`: runtime-persistence-ports. Recorded here because `.spec/features/runtime-persistence-ports/`
 is deleted before merge and would otherwise take the port vocabulary, TD-1 and this wave's own
 reasoning with it — the ADRs keep the decisions, not the record of what was measured.
 
@@ -4035,13 +4234,13 @@ on first document access, which keeps `boot_static` at zero filesystem IO.
 no store: `run_recorder.py` (`started`/`finished`) and `workflow_recorder.py` (`claimed`,
 `step_completed`, `suspended`, `resumed`). Only `claimed` has a production caller
 (`_engine/frontier.py:206`); nothing in `src/` constructs `RunRecorder` yet, because the executor
-still writes its own run records. The remaining callers arrive with the outbox work (FUN-20), which
+still writes its own run records. The remaining callers arrive with the outbox work (runtime-outbox), which
 is why `durable_outbox=False` is declared rather than apologised for.
 
 **Six surviving smells, all accepted.** Each is argued in
 `.spec/features/runtime-persistence-ports/plan.md` → *Surviving smells* (deleted with the branch),
 each is absent from the constitution's *Forbidden Patterns*, and all but the last need no
-maintainer review: **Middle Man** (`DocumentRuntimeStore` — closed by FUN-19's
+maintainer review: **Middle Man** (`DocumentRuntimeStore` — closed by sqlite-runtime-provider's
 `SqliteRuntimeStore`); **Large Class, module-scale** (`_types/persistence.py` — the trigger migrated
 to ADR-026); **Speculative member** (`PluginHost.install_substrate`, recorded in its docstring);
 **Duplicated query** (two upward walks for the project directory, pinned by
@@ -4064,14 +4263,14 @@ before a second implementer arrives.
 
 ### runtime-persistence-repair
 
-`fix/runtime-persistence-defects`: FUN-24's Wave 0 — the four defects above, repaired before
-FUN-17…FUN-23 migrate these documents, because a corrupt source stays corrupt.
+`fix/runtime-persistence-defects`: runtime-persistence-defects's Wave 0 — the four defects above, repaired before
+the later runtime-persistence features migrate these documents, because a corrupt source stays corrupt.
 
 **Two decisions worth keeping.** Both were made by the member on 2026-09-22 and lived only in the
 feature's `plan.md`, which the pre-merge cleanup deletes:
 
 - **The failed-install repair is an error exemption, not a new boot step.** The research proposed
-  moving substrate installation into a boot step that may raise; that carries FUN-17's
+  moving substrate installation into a boot step that may raise; that carries runtime-persistence-ports's
   `RuntimeStoreFactory`/`StoreProfile` with it, so it was rejected for this ticket. The branch
   instead exempts `SubstrateInstallError` from the `APP_READY` swallow in **both** hook loops in
   `_app/boot.py`, and the SQLite plugin raises it from its own install path. What an `APP_READY`
@@ -4094,10 +4293,10 @@ CAS retry bound (`_WRITE_ATTEMPTS = 8`) has only ever been exercised with two pr
 walk surfaces as `SUPERSEDED` instead of at the `rc.state.set()` line — pre-existing T7 cancel
 semantics, deliberately not translated.
 
-**A standing merge rule, recorded here because it binds every later FUN-\* branch**: nothing under
+**A standing merge rule, recorded here because it binds every later runtime-persistence branch**: nothing under
 `.spec/features/**` or `contributor/architecture/research/**` may reach `master`. The first half is
 enforced by `spec-artifacts-cleared`; the second is reported by `research-artifacts-cleared`, added
-on this branch for `MCH-38` — `master` carried no gate for it at all, which is why the tree rode in
+on this branch — `master` carried no gate for it at all, which is why the tree rode in
 on `34455e5`.
 
 ### plugin-host-protocol
@@ -4386,8 +4585,8 @@ half-built here.
 **Still outstanding from the roadmap:** Tier 2 — item 7 (agent-step port as a
 Protocol with capability flags, gated on this feature), item 8 (durable run
 layer: events, lifecycle verbs, leases, per-step timeouts, effects outbox), and
-item 9 (loops, failure routing, watch, notify). The study lives at
-`~/code/raicing-ai/pi-workflow-parity/`; its `CHANGELOG.md` §3 is the
+item 9 (loops, failure routing, watch, notify). The study lives in the
+maintainer's pi-workflow-parity notes (not in this repository); their `CHANGELOG.md` §3 is the
 do-not-re-litigate table.
 
 ### workflow-state-durability
@@ -4434,7 +4633,7 @@ Reference: `contributor/reference/state-store.md` — marked "shipped", cited by
 nothing, and already drifted before this feature touched it.
 
 **Still open, deliberately out of scope:** the `--scope-id` removal and the
-`--wf-*` verb surface (see `~/code/raicing-ai/pi-workflow-parity/`, docs 05 and
+`--wf-*` verb surface (see the pi-workflow-parity notes, docs 05 and
 12); `WorkflowWalker._key(name)` hashing args to the empty string; and the walk
 rewriting a replayed step's `completed_at` without re-executing it.
 
@@ -4793,3 +4992,80 @@ mypy, and all seven import contracts; the dead-code delta reported no new
 findings.
 
 Checked invocation and captured child output are recorded in [ADR-036](../contributor/adr/036-checked-invocation-and-capture.md).
+
+## tasks-local-substrate-example — completed on the PR branch 2026-11-28
+
+The `functualize-tasks-local` to-do example and README Quick Start now build
+`LocalTaskProvider(lambda: app.substrate)`. The example runs one command per
+process and keeps the list in one `tasks` document; on the default filesystem
+substrate, that is `.functualize/tasks.json`. Its tests exercise persistence
+across processes, read the document back through a fresh `FunctualizeApp`, and
+pin the README's Python block to the runnable example.
+
+This demonstrates [ADR-022](../contributor/adr/022-storage-is-a-substrate-not-a-key-value-domain.md):
+storage is selected once for the app, and the task provider uses that selected
+substrate rather than installing a separate state backend. The retired
+`functualize_state` package no longer exists. No import of it remains in this
+plugin; repository-wide mentions include historical prose, the distinct
+`functualize_state_memory` example, and scaffold fixtures.
+
+The feature's contract clauses, kept here in full because the feature tree is
+cleared:
+
+**No public API added, removed or changed.** The example consumes existing
+public surface only:
+
+| Symbol | From | Used as |
+|---|---|---|
+| `FunctualizeApp(name)` | `functualize.app` | boots the app in the current directory |
+| `FunctualizeApp.substrate` | `functualize.app` | the storage boot selected |
+| `LocalTaskProvider(substrate_source, key="tasks")` | `functualize_tasks_local` | the provider `LocalTasksPlugin` registers |
+| `TaskStatus` | `functualize_tasks` | status filter and update |
+
+**Example command line.** `python todo_local.py add TITLE` adds a pending
+task and prints the list; `python todo_local.py done TITLE-PART` marks pending
+tasks whose title contains it done, and prints the list; `python todo_local.py
+list` prints the list (also the default). Each printed line is
+`[<status>] <title>`, in insertion order. Any other command prints a usage
+line to stderr and exits 2.
+
+**Storage shape.** One substrate key, `tasks`, holding
+`{"tasks": {<id>: {<fields>}}}`. In a project with `.functualize/`, the
+default substrate writes `.functualize/tasks.json` (and its
+`.functualize/tasks.json.lock`).
+
+Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki
+before this clearing (PR #147).
+
+## flow-viz-enabled-switch — implementation branch 2026-12-02
+
+The installed flow visualization entry point registers its ambient construct at
+`APP_READY`, after the app's resolution chain is built. Its plugin-local
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from the project
+`config.base.toml`, a `config.<env>.toml` environment overlay, or the
+unprefixed `FLOW_VIZ_ENABLED` variable in the process environment. The default
+is `true`; the unprefixed environment spelling is `FLOW_VIZ_ENABLED`. A
+resolution error logs a warning and keeps the default-on behavior. Registration
+uses the public hook, configuration, and extensions facades; no new public API
+and no framework setting is added.
+
+The real-boot plugin tests isolate the project and user roots, discover the
+installed entry point, disable the other installed plugins, and inspect
+`app.extensions.resolve_ambient_constructs(descriptor)` for a workflow with
+child steps. They cover default, explicit file false and true, environment
+false, environment overriding file true, and invalid-value fallback. The
+plugin suite passed with 22 tests before commit.
+
+An adjacent plugin predicate defect became visible through the real descriptor:
+`JobDescriptor` has neither `uses_invoke` nor `workflow_steps`. The predicate
+now uses its recorded `workflow.nodes` for branched workflows, which works on
+cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
+descriptor, so the existing ambient eligibility limitation for ordinary jobs
+remains; addressing that needs a separate metadata decision.
+
+Four post-commit sabotages went red: forcing `_enabled` true broke file false
+(`True is False`); changing the resolved section so its env name would be
+`FUNCTUALIZE_FLOW_VIZ_ENABLED` broke the `FLOW_VIZ_ENABLED=false` case (one
+unexpected construct); reading `app.settings` broke file false (`True is
+False`); and removing the ready-hook registration broke default-on (`False is
+True`). The plugin file was restored to the committed version after each.

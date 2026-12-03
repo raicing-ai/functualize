@@ -1,6 +1,6 @@
 """The workflow recorder — walk moments as scope commands.
 
-FUN-17/T10. A ``FrontierWalk`` owns four moments that persistence must
+runtime-persistence-ports/T10. A ``FrontierWalk`` owns four moments that persistence must
 survive — taking the scope, finishing a step, stopping at a gate, resuming —
 and this module is where each becomes its command value. Thin by contract,
 exactly as ``run_recorder`` is: the facts a moment observed go in, the
