@@ -109,7 +109,7 @@ Level 0 — No plugin dependencies
 ├── functualize-tasks           → pydantic          (no core dep)
 ├── functualize-http            → core
 ├── functualize-lambda          → core
-├── functualize-inline          → core, textual
+├── functualize-inline          → core (inactive tombstone; TRANSITIONAL(retire-after-tag))
 ├── functualize-flow-viz        → core, textual
 ├── functualize-mcp             → core, fastmcp
 ├── functualize-substrate-sqlite → core
@@ -205,7 +205,7 @@ is a separate question, answered by `release.yml` and set out in
 | functualize-tasks | 1 — Ready | 0 | Task queue domain protocol |
 | functualize-http | 1 — Ready | 0 | HTTP adapter (FastAPI/Starlette) |
 | functualize-lambda | 1 — Ready | 0 | AWS Lambda adapter |
-| functualize-inline | 1 — Ready | 0 | Inline interactivity (Textual) |
+| functualize-inline | 1 — Inactive | 0 | Compatibility tombstone; TRANSITIONAL(retire-after-tag) |
 | functualize-flow-viz | 1 — Ready | 0 | Workflow execution visualization |
 | functualize-mcp | 1 — Ready | 0 | MCP (Model Context Protocol) integration |
 | functualize-ai | 1 — Ready | 0 | AI/LLM capability |
@@ -250,7 +250,7 @@ the PyPI publish step: `functualize` plus the thirteen plugins marked
 | functualize-substrate-sqlite | functualize-substrate-sqlite | `functualize_substrate_sqlite` | Uploaded |
 | functualize-http | functualize-http | `functualize_http` | Uploaded |
 | functualize-lambda | functualize-lambda | `functualize_lambda` | Uploaded |
-| functualize-inline | functualize-inline | `functualize_inline` | Uploaded |
+| functualize-inline | functualize-inline | No Python import (tombstone); TRANSITIONAL(retire-after-tag) | Uploaded |
 | functualize-flow-viz | functualize-flow-viz | `functualize_flow_viz` | Uploaded |
 | functualize-ai | functualize-ai | `functualize_ai` | Uploaded |
 | functualize-ai-pydantic | functualize-ai-pydantic | `functualize_ai_pydantic` | Uploaded |

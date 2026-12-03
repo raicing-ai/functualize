@@ -289,13 +289,21 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 9 — documentation
 
-- [ ] **7.1 User docs and record** (AC-14) — `docs/guides/interactivity.md` (routing table = B2;
+- [x] **7.1 User docs and record** (AC-14) — `docs/guides/interactivity.md` (routing table = B2;
   timeout on the plain fallback and its platform note; `--emit-format` prompts on stderr;
   `tty: TTY | None` vs `live` one-liner), `docs/guides/plugins.md` (:501, :523; registered
   collectors answer only with no host), `docs/contributing.md` (:88), `CHANGELOG.md` `[Unreleased]`,
   `plugins/PUBLISHING.md` (rows :112/:208/:253 → tombstone row marked `TRANSITIONAL(retire-after-tag)`; counts stay until the tag).
   [F] those five files. Acceptance: `uv run pytest tests/skills/ -q`; every python block in
   `docs/guides/interactivity.md` passes `ast.parse`.
+  **Evidence:** The user guide now follows the H1–H8 host table, plain timeout,
+  stderr machine-output rule and optional TTY distinction. Plugin and publishing
+  records name the inactive tombstone. Docs only: no production call path, so
+  sabotage does not apply. `tests/skills/`: 80 passed, 4 skipped (also with
+  `-n auto`); all five Python blocks parse. The diff mapper selected no tests
+  for documentation, so the declared `tests/skills/` tier ran explicitly.
+  `ruff check`, `ruff format --check` (1849 files), mypy (429 files) green;
+  no import edge added.
 
 - [ ] **7.2 Contributor docs** — `contributor/architecture/interactivity-model.md` (routing table
   :65-75 and :115), codemaps `modules.md` (:38 new ui names, :153), `entry-points.md` (:27),

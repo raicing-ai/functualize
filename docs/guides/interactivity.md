@@ -44,8 +44,8 @@ def deploy(config: DeployConfig, rc: RunContext) -> str:
     return f"deploying to {region}"
 ```
 
-At an interactive terminal with no UI plugin registered, a built-in TTY-gated
-stdin collector answers. In a non-terminal context (piped, CI, MCP, background),
+At an interactive terminal with no active host, a built-in TTY-gated stdin
+collector answers. In a non-terminal context (piped, CI, MCP, background),
 prompts resolve to their `default`, or raise `InputNotAvailable` when required
 with no default — a job never blocks a headless run.
 
@@ -56,18 +56,29 @@ job was started. The job does not choose, and does not need to know:
 
 | Caller context | Active `PromptCollector` | Headless / timeout behavior |
 |---|---|---|
-| CLI direct (`func deploy`, no TUI) | kernel stdin collector, **only at a TTY** | non-TTY → `default` / `InputNotAvailable`; **never blocks** |
-| Inline TUI (bare `func` on a TTY) | the TUI's in-app collector (the input bar) | interactive |
-| Fullscreen TUI (`FunctualizeTUI` host) | the app's modal collector | interactive |
+| CLI direct (`func deploy`, no TUI), no live zone | core inline Textual prompt (H1); plain fallback when Textual cannot draw | non-TTY → `default` / `InputNotAvailable`; **never blocks** |
+| CLI direct with `live: Live`, an eligible ambient construct, or explicit STDOUT preference | core STDOUT zone's prompt (H2) | non-TTY prompts use the headless rung |
+| Inline TUI (bare `func`), PANEL job | the running TUI's `PromptDock` (H4) | TUI remains mounted |
+| Inline TUI → STDOUT handoff | same collector as direct CLI for that job (H5): H2 when the STDOUT predicate holds, H1 otherwise | TUI returns after the job |
+| Inline TUI → required `tty: TTY` handoff | the job-owned `TextualApp` modal while mounted (H6) | TUI draws nothing until return |
+| Direct job-owned `TextualApp` | its modal while mounted (H7) | interactive |
 | MCP tool call | gate strategy — **no** interactive collector | never blocks; gate checkpoint or `default` |
 | Inbound AI | AI gate strategy | policy-driven default |
 | Outbound AI job | none interactive | `default` or job-supplied value |
 | Non-interactive / background | none | `default` / `InputNotAvailable`; never blocks |
 | Test | `TestRunContext` / mock collector | deterministic from the fixture |
 
-The invariant that makes the table safe to rely on: **the kernel stdin collector
-activates only at a TTY.** MCP, CI, and background runs stay inert — there is no
-context in which a prompt silently waits on a terminal nobody is watching.
+The kernel stdin collector activates only at a TTY and only when no host or
+registered collector can answer. A registered collector is a fallback, not an
+override of the active host. MCP, CI, and background runs stay inert unless
+their adapter supplies an explicit policy.
+
+When Textual cannot draw (for example `TERM=dumb` or a worker thread), H1 uses
+the plain prompt. On POSIX, its read has a bounded timeout; on other platforms
+the prompt says `(no timeout on this platform)`. A timeout returns the default
+with source `timeout`, or raises when the prompt requires an answer.
+With `--emit-format json` or `ndjson`, prompts and live output use stderr so
+stdout remains a clean document; terminal ownership checks stdin and stderr.
 
 ## Live output — the `Live` capability
 
@@ -126,7 +137,8 @@ aside, the app owns the screen, and the shell relaunches when the app exits.
 ### Adaptive jobs
 
 `tty: TTY | None` is a preference — injected when the job can own the terminal,
-`None` otherwise. One job renders two ways from its signature:
+`None` otherwise; `live: Live` is always injected and degrades when no live zone
+is available. One job renders two ways from its signature:
 
 ```python
 def report(config: ReportConfig, rc: RunContext, live: Live,
@@ -164,10 +176,11 @@ surface never breaks a job or its peers.
 ## Built-in and plugin surfaces
 
 - **stdin fallback** (kernel) — a zero-config `PromptCollector` for `rc.prompt_*`
-  at a terminal.
+  at a terminal when no host or registered collector answers.
 - **`StdoutSurface`** (`functualize.ui`, `[cli]`) — the one-writer rich stdout
   runtime: scrollback + a live zone + prompts. Hosts `live: Live` constructs.
-- **`functualize-inline`** — inline Textual prompt/selection widgets.
+- **`PromptDock` and `inline_prompt_session`** (`functualize.ui`, `[cli]`) —
+  host-owned Textual prompts in the TUI panel and direct CLI, respectively.
 - **`functualize-flow-viz`** — an inline execution-tree visualization.
 
 See `examples/standalone/showcase/` (the `jobs/surfaces.py` module) for a
