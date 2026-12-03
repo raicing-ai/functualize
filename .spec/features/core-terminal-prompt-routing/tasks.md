@@ -305,13 +305,21 @@ re-run at execution time. Drift is reported, not absorbed.
   `ruff check`, `ruff format --check` (1849 files), mypy (429 files) green;
   no import edge added.
 
-- [ ] **7.2 Contributor docs** — `contributor/architecture/interactivity-model.md` (routing table
+- [x] **7.2 Contributor docs** — `contributor/architecture/interactivity-model.md` (routing table
   :65-75 and :115), codemaps `modules.md` (:38 new ui names, :153), `entry-points.md` (:27),
   `contributor/reference/code-map.md` (:261), `contributor/reference/testing-strategy.md` (:142),
   `.spec/ARCHITECTURE.md` (:369, :378), `AGENTS.md` (:50, :255, :331), `CONTRIBUTING.md` (:55),
   `.agents/skills/release/SKILL.md` (:414), `.agents/skills/release/references/release-checklist.md` (:218).
   [F] those eleven files (hit set of spec B9 contributor row + the three codemap contradictions in plan §1).
   Acceptance: `uv run pytest tests/test_contributor_docs.py tests/skills/ -q` green.
+  **Evidence:** Updated the host routing table, public `ui` names, codemaps,
+  inactive plugin references, architecture and release instructions. The
+  enumerated scope contains ten distinct files (the task's "eleven" count was
+  a typo); no extra file was changed. Docs only: no production call path, so
+  sabotage does not apply. Explicit step tier `tests/test_contributor_docs.py`
+  plus `tests/skills/`: 91 passed, 4 skipped with `-n auto`; the diff mapper
+  selects no tests for docs. `ruff check`, `ruff format --check` (1849 files),
+  mypy (429 files) green; no import edge added.
 
 ### Wave 10 — checkpoint
 

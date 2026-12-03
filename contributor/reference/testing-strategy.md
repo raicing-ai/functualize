@@ -139,10 +139,10 @@ Each property test validates specific requirements (traced via `**Validates: Req
 Plugin-specific tests live in each plugin's own `tests/` directory:
 
 ```
-plugins/adapters/functualize-inline/tests/
+tests/ui/  # shared prompt widgets, direct inline collector, and TUI dock
 plugins/substrates/functualize-substrate-sqlite/tests/
 plugins/adapters/functualize-flow-viz/tests/
-tests/ui/  # functualize.ui (TextualApp, fullscreen)
+tests/e2e/  # real-terminal PTY prompt routing through CLI and TUI doors
 ```
 
 Run them directly with `pytest plugins/<name>/tests/`; they are not collected by the root `pytest` invocation.

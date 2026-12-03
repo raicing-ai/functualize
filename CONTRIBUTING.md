@@ -52,7 +52,7 @@ functualize/
 │   │   ├── functualize-lambda/
 │   │   ├── functualize-mcp/
 │   │   ├── functualize-flow-viz/
-│   │   └── functualize-inline/
+│   │   └── functualize-inline/     ← inactive compatibility tombstone
 │   ├── substrates/           ← where a project's documents live
 │   │   └── functualize-substrate-sqlite/
 │   ├── credentials/          ← where secrets are fetched from
