@@ -81,7 +81,7 @@ For every coding task, record the production call path it exercises. Once code i
 
 ## Wave 2 — public-route matrix
 
-### [ ] 2.1 End-to-end matrix and sharp cells
+### [x] 2.1 End-to-end matrix and sharp cells
 
 - **Inputs:** tasks 1.1–1.5; approved shape §7 and `spec.md` S1–S7.
 - **Allowed and expected file:** `tests/integration/test_noninteractive_prompt_refusal.py` (new domain-mirrored integration file; no pre-existing hit set; the author-time missing-file probe is recorded above).
@@ -89,6 +89,7 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** A collector cannot consume a pipe unless it explicitly declared headless; an interactive collector still masks a secret on a PTY. Production path: public `func` or `FunctualizeApp` invocation → host collector → `active_collector` → either eligible collector or no-collector behavior.
 - **Verification:** Run the new test file (author-time result was missing-file exit 4); after committing, sabotage the guard and observe S1/S2/S6/S7 or their matrix cells fail, then restore. Keep each subprocess bounded so the gate cannot hang on an attempted read.
 - **Dependencies:** 1.1–1.5. **Wave:** 2. **Completion evidence:** passing matrix with named coordinates and recorded red sabotage.
+- **Execute evidence:** After `uv sync --frozen --all-extras --all-packages` installed the inline entry point, `uv run pytest -q --no-header tests/integration/test_noninteractive_prompt_refusal.py` reported **32 passed in 63.30s**. Ten off-terminal stream/configuration coordinates each exercise seven intents with and without defaults; sharp cells cover config, required prompts, stdin preservation, live jobs, sudo, and four tty/tty interactive cases. The only stream coordinate excluded from the off-terminal matrix, tty/tty, is explicitly covered by the interactive test. Public path: `func` → app host collector → `active_collector()` → eligible collector/none. After commit `ebca5885`, bypassing terminal eligibility made `test_missing_secret_keeps_validation_panel[pipe-pipe-inline]` fail: exit 0 and `RAN_DEPLOY` with `GetPassWarning` instead of validation exit 2. The source was restored. A first sabotage with the inline package absent from the virtualenv was vacuous; the final test asserts the entry point exists so that cannot recur.
 
 ## Wave 3 — checkpoint
 
