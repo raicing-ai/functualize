@@ -240,6 +240,17 @@ entry point `functualize.plugins: jev` → `JevPlugin.__call__` → `app.hooks.o
     finding KNOWN or UNMARKED.
   - Collect the evidence for the PR body.
 
+  *Release-bound acceptance still open:* AC-5's PyPI row is pending the
+  `0.5.0` release. Core and `functualize-decision-jev` ship in the same release
+  with no guaranteed upload order; the plugin moves from `0.1.0` to `0.5.0`.
+  The release branch sets its core dependency to `functualize>=0.5.0,<0.6.0`;
+  no dependency-range change is needed on this feature branch. Keep the row
+  open until a clean, PyPI-only install of
+  `functualize-decision-jev==0.5.0` resolves core `functualize==0.5.0` and
+  loads the Jev entry point. If only part of the release reaches PyPI, retry
+  missing uploads from the same verified tag run. A partial upload is not a
+  pass. Leave 5.1 unchecked until independent verification reports its rows.
+
 ## Task Dependency Graph
 
 ```json
