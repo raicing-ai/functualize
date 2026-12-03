@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -33,6 +34,9 @@ def _env(project: Path) -> dict[str, str]:
         XDG_CONFIG_HOME=str(home / "config"),
         XDG_DATA_HOME=str(home / "data"),
         XDG_CACHE_HOME=str(home / "cache"),
+        XDG_STATE_HOME=str(home / "state"),
+        PYTHON_KEYRING_BACKEND="keyring.backends.fail.Keyring",
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent/functualize-test-bus",
         TERM="xterm-256color",
     )
     return env
@@ -78,6 +82,12 @@ def _start_job(child: pexpect.spawn, name: str) -> None:
     child.send(name + "\r")
     child.expect("Ctrl\\+Enter run")
     child.send("\r")
+
+
+def _expect_phase(child: pexpect.spawn, phase: str) -> None:
+    """Match a live value whether Rich styles its parts or NO_COLOR is set."""
+    sgr = r"(?:\x1b\[[0-9;]*m)*"
+    child.expect(rf"phase{sgr}={sgr}{phase}")
 
 
 def _quit(child: pexpect.spawn) -> None:
@@ -249,10 +259,10 @@ def test_live_updates_resume_after_text_prompt(
     child = _spawn(project)
     try:
         _start_job(child, job)
-        child.expect("phase=before")
-        child.expect(question)
+        _expect_phase(child, "before")
+        child.expect(re.escape(f"{question}: " if returns_to_tui else question))
         child.send("Ada\r")
-        child.expect("phase=after")
+        _expect_phase(child, "after")
         assert (
             _wait_for_answer(child, project / marker, returns_to_tui=returns_to_tui)
             == "Ada"
@@ -273,10 +283,10 @@ def test_live_stdout_select_has_typed_choice_semantics(project_tree) -> None:
     child = _spawn(project)
     try:
         _start_job(child, "live_stdout_select")
-        child.expect("phase=before")
+        _expect_phase(child, "before")
         child.expect("Stdout live region?")
         child.send("\x1b[B\r")
-        child.expect("phase=after")
+        _expect_phase(child, "after")
         answer = _wait_for_answer(
             child, project / "live-stdout-select.txt", returns_to_tui=True
         )
