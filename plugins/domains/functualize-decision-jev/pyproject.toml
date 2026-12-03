@@ -17,7 +17,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "functualize>=0.1.0,<1.0.0",
+    "functualize>=0.5.0,<0.6.0",
 ]
 
 [project.entry-points."functualize.plugins"]
