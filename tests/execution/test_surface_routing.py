@@ -5,8 +5,12 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 
+import pytest
+
+from functualize._engine.capabilities import stdin_collector
 from functualize._engine.capabilities.tty import TTY
 from functualize._engine.surface_routing import active_collector, iter_fanout_surfaces
+from functualize.app.core import FunctualizeApp
 
 
 class _Render:
@@ -62,15 +66,95 @@ def test_fanout_no_exclusive_window_delivers_to_all() -> None:
 # --- collect resolution -----------------------------------------------------
 
 
-def test_active_collector_prefers_registered_collector() -> None:
+def test_active_collector_prefers_registered_collector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: True)
     coll = _Collector("bar")
     assert active_collector(_app([_Render("panel"), coll], [])) is coll
 
 
-def test_active_collector_top_of_stack_wins() -> None:
+def test_active_collector_top_of_stack_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: True)
     registered = _Collector("registered")
     stacked = _Collector("stacked")
     assert active_collector(_app([registered], [stacked])) is stacked
+
+
+@pytest.mark.parametrize(
+    ("stdin_tty", "stdout_tty", "eligible"),
+    [
+        (True, True, True),
+        (False, True, False),
+        (True, False, False),
+        (False, False, False),
+    ],
+)
+def test_terminal_eligibility_checks_both_streams(
+    monkeypatch: pytest.MonkeyPatch, stdin_tty: bool, stdout_tty: bool, eligible: bool
+) -> None:
+    monkeypatch.setattr(
+        stdin_collector.sys, "stdin", SimpleNamespace(isatty=lambda: stdin_tty)
+    )
+    monkeypatch.setattr(
+        stdin_collector.sys, "stdout", SimpleNamespace(isatty=lambda: stdout_tty)
+    )
+    terminal = _Collector("terminal")
+    app = FunctualizeApp(name="routing")
+    app.extensions.register_surface(terminal)
+    if eligible:
+        assert app.collector() is terminal
+    else:
+        assert app.collector() is None
+
+
+def test_terminal_probe_error_refuses_collector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken_probe() -> bool:
+        raise OSError("stream closed")
+
+    monkeypatch.setattr(
+        stdin_collector.sys, "stdin", SimpleNamespace(isatty=broken_probe)
+    )
+    app = FunctualizeApp(name="routing")
+    app.extensions.register_surface(_Collector("terminal"))
+    assert app.collector() is None
+
+
+def test_headless_priority_skips_terminal_collectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: False)
+    registered_terminal = _Collector("registered-terminal")
+    registered_headless = _Collector("registered-headless", terminal=False)
+    stacked_terminal = _Collector("stacked-terminal")
+    stacked_headless = _Collector("stacked-headless", terminal=False)
+    assert (
+        active_collector(
+            _app(
+                [registered_terminal, registered_headless],
+                [stacked_headless, stacked_terminal],
+            )
+        )
+        is stacked_headless
+    )
+    assert (
+        active_collector(
+            _app([registered_terminal, registered_headless], [stacked_terminal])
+        )
+        is registered_headless
+    )
+
+
+def test_unflagged_collector_requires_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: False)
+
+    class Unflagged:
+        def collect(self, request: object) -> object:
+            return None
+
+    assert active_collector(_app([Unflagged()], [])) is None
 
 
 # --- TTY.run pushes the app as the active surface ---------------------------

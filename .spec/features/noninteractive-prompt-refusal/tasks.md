@@ -27,7 +27,7 @@ For every coding task, record the production call path it exercises. Once code i
 
 ## Wave 0 — routing producer
 
-### [ ] 1.1 Central terminal eligibility and routing tests
+### [x] 1.1 Central terminal eligibility and routing tests
 
 - **Inputs:** `plan.md` BEFORE/AFTER, the existing `needs_terminal` declaration and `StdinCollector.is_available()` predicate, S1–S7.
 - **Allowed and expected files:** `src/functualize/_engine/surface_routing.py`; `tests/execution/test_surface_routing.py` (the two `rg` hit sets above).
@@ -35,6 +35,7 @@ For every coding task, record the production call path it exercises. Once code i
 - **Invariant:** No new import edge outside `_engine` → `_types` and `_engine` → `_engine`; no protocol member, parallel routing path, per-collector guard, or changed event fan-out. Production path: `FunctualizeApp.collector()` → `active_collector()` → selected collector or `None`.
 - **Verification:** Run `tests/execution/test_surface_routing.py`; `uv run lint-imports`; sabotage the eligibility condition after commit and observe a refusal/priority test turn red. Record exact commands, outputs and call path.
 - **Dependencies:** none. **Wave:** 0. **Completion evidence:** tested routing code, the red sabotage, and no broken import contract.
+- **Execute evidence:** `uv run pytest -q --no-header tests/execution/test_surface_routing.py` on the unfixed base: 6 failed, 8 passed. After the router edit: 14 passed. `uv run lint-imports`: 7 kept, 0 broken. Production path: `FunctualizeApp.collector()` → `active_collector()` → eligible collector/`None`. After commit `9588b157`, changing `terminal_available` to `True` made the targeted router test report 5 failed, 1 passed; the committed router was restored.
 
 ## Wave 1 — headless test doubles and user notice
 
