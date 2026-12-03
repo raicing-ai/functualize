@@ -577,6 +577,7 @@ parseable document without prompt text, ANSI, or box drawing. A redirected
 stdin or stderr makes that format headless. A piped direct CLI required prompt
 fails promptly with `InputNotAvailable` on stderr and a nonzero exit; a
 required `tty: TTY` job uses its existing refusal text and exit 3.
+An ordinary TTY `func <job>` keeps the job's exit code as before this change.
 
 **Public UI and kernel boundary.** `functualize.ui` exports `MODAL_CSS`,
 `Display`, `FuncEvent`, `PromptDock`, `PromptModal`, `StdoutSurface`,
@@ -617,13 +618,17 @@ After that tag, the first commit removes the tombstone and reduces the
 publishing counts; the project owner archives its PyPI project and removes
 its trusted publisher. Old pinned releases are neither yanked nor deleted.
 
-**Evidence.** The branch carries PTY
-keystroke tests for direct `func <job>` and bare `func`, Textual snapshots of
-the shared intent presentations at 80 and 40 columns (without secrets),
-headless and busy refusal tests, and cold/warm dispatch parity. No new
-user-facing runtime file is written. The STDOUT zone's typed choice and secret
-presentation, open when this work was first written, was closed by ADR-048's
-shared answer table, which this work builds on. This section preserves
+**Evidence.** Acceptance requires pexpect PTY
+transcripts for direct `func <job>` and bare `func` answering by keystrokes.
+The scripted pexpect conversations in `tests/e2e/test_prompt_routing_pty.py`
+and `tests/e2e/test_tui_prompt_routing_pty.py` are the intended transcript
+checks. The branch also carries Textual snapshots of the shared intent
+presentations at 80 and 40 columns (without secrets), headless and busy
+refusal tests, and cold/warm dispatch parity. No new
+user-facing runtime file is written. ADR-048's shared answer table, which this
+work builds on, gave the STDOUT zone typed answers: a choice is picked by its
+number and a secret is not echoed. Picking a STDOUT choice with the arrow keys
+is not supported and stays a strict xfail. This section preserves
 the contracts from the branch artifacts after their required pre-merge
 removal; the PR's earlier commits retain the original review record.
 
