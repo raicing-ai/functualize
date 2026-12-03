@@ -5036,3 +5036,36 @@ default substrate writes `.functualize/tasks.json` (and its
 
 Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki
 before this clearing (PR #147).
+
+## flow-viz-enabled-switch — implementation branch 2026-12-02
+
+The installed flow visualization entry point registers its ambient construct at
+`APP_READY`, after the app's resolution chain is built. Its plugin-local
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from the project
+`config.base.toml`, a `config.<env>.toml` environment overlay, or the
+unprefixed `FLOW_VIZ_ENABLED` variable in the process environment. The default
+is `true`; the unprefixed environment spelling is `FLOW_VIZ_ENABLED`. A
+resolution error logs a warning and keeps the default-on behavior. Registration
+uses the public hook, configuration, and extensions facades; no new public API
+and no framework setting is added.
+
+The real-boot plugin tests isolate the project and user roots, discover the
+installed entry point, disable the other installed plugins, and inspect
+`app.extensions.resolve_ambient_constructs(descriptor)` for a workflow with
+child steps. They cover default, explicit file false and true, environment
+false, environment overriding file true, and invalid-value fallback. The
+plugin suite passed with 22 tests before commit.
+
+An adjacent plugin predicate defect became visible through the real descriptor:
+`JobDescriptor` has neither `uses_invoke` nor `workflow_steps`. The predicate
+now uses its recorded `workflow.nodes` for branched workflows, which works on
+cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
+descriptor, so the existing ambient eligibility limitation for ordinary jobs
+remains; addressing that needs a separate metadata decision.
+
+Four post-commit sabotages went red: forcing `_enabled` true broke file false
+(`True is False`); changing the resolved section so its env name would be
+`FUNCTUALIZE_FLOW_VIZ_ENABLED` broke the `FLOW_VIZ_ENABLED=false` case (one
+unexpected construct); reading `app.settings` broke file false (`True is
+False`); and removing the ready-hook registration broke default-on (`False is
+True`). The plugin file was restored to the committed version after each.
