@@ -323,7 +323,7 @@ re-run at execution time. Drift is reported, not absorbed.
 
 ### Wave 10 — checkpoint
 
-- [ ] **8.1 Feature verification** — (a) AC-12/K-T6: run 2.2, 3.2, 4.1, 4.3, 6.1, 6.2 with
+- [x] **8.1 Feature verification** — (a) AC-12/K-T6: run 2.2, 3.2, 4.1, 4.3, 6.1, 6.2 with
   `uv run --with textual==8.0` and with the latest Textual; record both versions. (b) AC-9: list
   each rung's sabotage commit/test from 1.3, 2.3, 3.1, 3.2, 3.3, 4.2, 4.3. (c) AC-13:
   `git grep -n "functualize-inline\|functualize_inline" -- . ':!CHANGELOG.md' ':!graphify-out' ':!.spec/features'`
@@ -332,6 +332,30 @@ re-run at execution time. Drift is reported, not absorbed.
   history line if kept). (d) AC-15 gates and `tests/test_typer_isolation.py`. (e) AC-16
   dead-code delta classified. (f) regenerate `graphify-out/graph.json` (`graphify extract . --code-only`).
   [F] `graphify-out/graph.json`; no source edits — a failure reopens the task that owns it.
+  **Evidence:** AC-12: the six declared suites under Textual 8.0.0 and the
+  freshly resolved latest 8.2.8 each gave 107 passed, 2 strict xfails
+  (STDOUT select semantics pending MCH-309), 16 snapshots passed. AC-9 sabotage
+  records (commit → red test): 1.3 `2e9fc274` → six retired-plugin guard
+  tests; 2.3 `c5004b62` → four required-no-owner prompt tests; 3.1 `35370712`
+  → `test_stdin_rung_answers_at_a_terminal`; 3.2 `25238302` →
+  `test_a_second_concurrent_prompt_is_busy`; 3.3 `055db2f9` →
+  `test_h6_tty_run_routes_the_jobs_prompt_to_the_app_modal`; 4.2 `bbb100b0`
+  → `test_terminal_run_is_answered_inline_on_both_paths[func/app]` and three
+  gate tests; 4.3 `e59696f1` → all five `tests/tui/test_panel_prompt.py`
+  cases. Each sabotage was restored in its task. AC-13: retained-name grep
+  contains only tombstone/lock metadata, the loader guard, tests (including
+  scaffold absence and synthetic paths), and historical or transitional
+  documentation; no active inline plugin entry point. AC-15: `ruff check`,
+  `ruff format --check` (1849 files), mypy with cli/keychain extras (429 files),
+  lint-imports (7 kept, 0 broken), `tests/test_typer_isolation.py` (10 passed)
+  green. AC-16: dead-code delta from `2901c3ab` found 10 `NEW_DEAD`, all
+  KNOWN dynamically discovered fixture job functions (2 CLI, 8 TUI), 0
+  UNMARKED; advisory only. Graph regenerated with `graphify extract .
+  --code-only`: 11870 nodes, 27646 edges, 350 communities; six SQL files
+  contributed no AST nodes because the optional SQL parser is absent. This
+  task changes no source. Verification only: no new production call path or
+  sabotage applies. The diff mapper selects no tests for the graph artifact;
+  the six declared suites ran explicitly instead.
 
 ## Task Dependency Graph
 
