@@ -660,3 +660,114 @@ class TestInvokeByCallableFallback:
 
         with pytest.raises(JobNotFoundError):
             invoke._resolve_job_name(job_a_imposter)
+
+
+# ---------------------------------------------------------------------------
+# lazy entry-point regression (single-file job identity)
+# ---------------------------------------------------------------------------
+
+
+def _import_as(tmp_path: Path, module_path: str, func_name: str):
+    """Import a job function bound to ``module_path`` so its metadata mirrors
+    the entry-point registration (``__module__`` is the entry-point module
+    path, ``__qualname__`` the plain function name)."""
+    import importlib.util
+
+    module_name = f"epmod_{uuid.uuid4().hex[:12]}"
+    source = tmp_path / f"{module_name}.py"
+    source.write_text(
+        f"def {func_name}(x: int = 1):\n"
+        f'    """A job exposed through an entry point."""\n'
+        f"    return x\n"
+    )
+    spec = importlib.util.spec_from_file_location(module_path, source)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_path] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[module_path]
+        raise
+    return module, getattr(module, func_name)
+
+
+def _entry_point_descriptor(
+    name: str, module_path: str, python_name: str
+) -> JobDescriptor:
+    """A still-lazy registration as discovery emits for an entry point.
+
+    ``python_name`` is the raw module attribute; ``name`` is the registered
+    address, which may differ (spelling, group, collision prefix).
+    """
+    return JobDescriptor(
+        name=name,
+        group=None,
+        source="<entry_point>",
+        module_path=module_path,
+        source_file="<entry_point>",
+        python_name=python_name,
+    )
+
+
+class TestInvokeByCallableEntryPoint:
+    def test_entry_point_lazy_registration_resolves_without_materializing(
+        self, tmp_path: Path
+    ) -> None:
+        """A single `<entry_point>` registration resolves by metadata alone.
+
+        The caller holds a separately imported real function, so identity never
+        matches. The metadata fallback must still name the job — and leave the
+        lazy entry unmaterialized (``_real_fn is None``), because resolve-by-name
+        is not a trigger to import the entry-point module.
+        """
+        module_path = "ep_entry_ship_it"
+        _, real_fn = _import_as(tmp_path, module_path, "ship_it")
+        engine = _make_engine()
+        entry = _lazy_entry(_entry_point_descriptor("ship_it", module_path, "ship_it"))
+        engine.register_job(entry)
+
+        invoke = WiredInvoke(
+            execution_engine=engine,
+            run_context=MagicMock(),
+            invoke_depth=0,
+            max_invoke_depth=10,
+        )
+        assert invoke._resolve_job_name(real_fn) == "ship_it"
+        # Resolution must not import the entry-point module.
+        assert entry.function._real_fn is None  # noqa: SLF001
+
+    def test_two_entry_point_registrations_raise_ambiguous(
+        self, tmp_path: Path
+    ) -> None:
+        """Two `<entry_point>` registrations sharing module/qualname are
+        ambiguous: resolve-by-name cannot pick one, so it must raise rather
+        than guess.
+        """
+        module_path = "ep_entry_ambiguous"
+        _, real_fn = _import_as(tmp_path, module_path, "make_thing")
+        engine = _make_engine()
+        # Both registrations are the same module attribute (the raw Python
+        # name), reached under two different addresses — exactly the shape a
+        # colliding entry point produces. Their metadata is therefore equal.
+        first = _lazy_entry(
+            _entry_point_descriptor("make-thing", module_path, "make_thing")
+        )
+        second = _lazy_entry(
+            _entry_point_descriptor("tool-kit.make-thing", module_path, "make_thing")
+        )
+        engine.register_job(first)
+        engine.register_job(second)
+
+        invoke = WiredInvoke(
+            execution_engine=engine,
+            run_context=MagicMock(),
+            invoke_depth=0,
+            max_invoke_depth=10,
+        )
+        from functualize._types.errors import AmbiguousJobError
+
+        with pytest.raises(AmbiguousJobError) as excinfo:
+            invoke._resolve_job_name(real_fn)
+        assert excinfo.value.name == "make_thing"
+        assert sorted(excinfo.value.candidates) == ["make-thing", "tool-kit.make-thing"]
