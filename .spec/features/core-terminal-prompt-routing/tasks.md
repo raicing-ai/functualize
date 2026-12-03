@@ -267,12 +267,25 @@ re-run at execution time. Drift is reported, not absorbed.
   `ruff format --check` 1847 files formatted; `mypy src/` with cli/keychain
   extras 429 files clean; `lint-imports` 7 kept, 0 broken.
 
-- [ ] **6.2 Inline TUI PTY suite** (AC-2 PTY half, AC-5, AC-6, AC-7) — bare `func`: PANEL prompt
-  by keys; STDOUT-hinted job → H1 widget after handoff; `tty: TTY` → modal while the TUI draws
+- [x] **6.2 Inline TUI PTY suite** (AC-2 PTY half, AC-5, AC-6, AC-7) — bare `func`: PANEL prompt
+  by keys; STDOUT-hinted job → H2 stdout-zone prompt after handoff (typed intents red until MCH-309);
+  `tty: TTY` → modal while the TUI draws
   nothing; optional TTY: with and without `tty.run`, TUI returns both times; live in PANEL and
   STDOUT (STDOUT typed answers red until MCH-309).
   [F] `tests/e2e/test_tui_prompt_routing_pty.py` (new), fixtures under `tests/e2e/fixtures/prompt_routing_tui/` (new).
   Acceptance: as 6.1.
+  **Evidence:** Bare `func` → `run_job` PANEL with `PromptDock`, or `request_handoff` →
+  `_run_handoff` → `terminal_host` → H2 `StdoutSurface` for an explicit STDOUT hint;
+  `tty.run` pushes the job's modal for its own window. Real PTY suite: 8 passed,
+  2 strict xfails (MCH-309 select semantics) with `--run-slow`. The H2 text test
+  distinguishes the zone's bare prompt from the stdin fallback's default hint;
+  direct CLI optional TTY returns a handle, piped CLI returns `None` without
+  blocking. Sabotage after commit: disconnecting `_run_handoff` from
+  `terminal_host` made `test_stdout_handoff_uses_h2_zone_for_text_prompt` red
+  (`handoff missed the H2 stdout zone`); restored. Gates: default mapper exits
+  3 (earlier `pyproject.toml` edit); `--base HEAD` step tier exits 0 (10 slow
+  skips); `ruff check`, `ruff format --check` (1849 files), mypy (429 files),
+  lint-imports (7 kept, 0 broken) green.
 
 ### Wave 9 — documentation
 

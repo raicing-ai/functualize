@@ -141,7 +141,7 @@ answer (shape:L128-L129).
 | H2 | Direct CLI on a TTY with `live: Live`, an eligible ambient construct, or an explicit STDOUT preference (the P6 predicate) | Direct CLI and its STDOUT zone | The STDOUT zone's prompt (`StdoutSurface`) | Live pause. Typed answers by intent once MCH-309 lands; cancel never returns a guessed default (shape:L111, L119) |
 | H3 | Direct CLI, stdin or stdout not a TTY (pipe, CI, redirected); under `--emit-format json`/`ndjson`, stdin or stderr not a TTY (B5) | Nobody | None | Rung 3. No `input()`, no Textual app, returns before any read (shape:L112) |
 | H4 | Inline TUI, PANEL job | The running inline TUI | **New** in-panel collector of the same Textual app | The prompt appears inside the TUI; the TUI stays mounted with its surrounding output; the job worker waits while the event loop stays responsive; no nested app, no stdin read (shape:L76-L78, L113) |
-| H5 | Inline TUI → STDOUT handoff | Direct CLI after the TUI exits | As H1, or as H2 when the run pushes a STDOUT zone | Behaves exactly as the direct CLI row it matches, then the TUI may return (shape:L114, L84-L86). Today a STDOUT handoff without `live` gets no host collector (P7); after this feature it gets H1's |
+| H5 | Inline TUI → STDOUT handoff | Direct CLI after the TUI exits | As H1, or as H2 when the run pushes a STDOUT zone | Behaves exactly as the direct CLI row it matches, then the TUI may return (shape:L114, L84-L86). Today a STDOUT handoff without `live` gets no host collector (P7); after this feature it gets the same collector the same job gets run directly: the STDOUT zone's prompt when the P6 predicate holds (explicit STDOUT preference included), H1's widget otherwise. |
 | H6 | Inline TUI → EXCLUSIVE handoff (required `tty: TTY`) | Job-owned `TextualApp` | Its modal | The TUI draws and collects nothing until the job returns; the modal answers (shape:L115) |
 | H7 | Job-owned `TextualApp` launched directly by a `tty: TTY` job | That app | Its modal, only while mounted | Same intent meanings as H1/H4 (shape:L116; P9) |
 | H8 | MCP, HTTP, Lambda, other headless adapter | Nobody | None, unless the adapter supplies a headless policy | Rung 3; required `tty: TTY` refuses before the body; no Textual app or `input()` (shape:L117, L92) |
@@ -317,8 +317,10 @@ bounded wall-clock budget with stdin left open and unwritten.
 - **AC-4 (B2 H1/H2/H3; pitfall 23).** AC-1, AC-3 and AC-7 pass on both the cold and the warm
   dispatch path (`click_params.py` and `lazy_command.py`).
 - **AC-5 (B2 H5/H6, B3).** PTY tests: a STDOUT-hinted job without `live` started from bare
-  `func` is answered by H1's widget after handoff; a required `tty: TTY` job is answered by its
-  `TextualApp` modal while the TUI draws nothing; both return to the TUI afterwards.
+  `func` is answered by the STDOUT zone's prompt (H2) after handoff; a required `tty: TTY`
+  job is answered by its `TextualApp` modal while the TUI draws nothing; both return to the TUI
+  afterwards. Routing is proven green with a text-intent answer; the select/typed-intent cell is
+  a strict xfail tied to MCH-309 (AC-7).
 - **AC-6 (B3 `tty: TTY | None`; Q4 → b, refined).** A job declaring `tty: TTY | None`, started
   from bare `func`, is handed off. Its `tty.run(TextualApp(...))` window is answered by the modal
   while the TUI draws nothing. A run that does not call `tty.run` prints to the scrollback, and

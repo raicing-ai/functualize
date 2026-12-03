@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from threading import Thread
+from time import sleep
 from typing import Any
 
 from functualize.job import TTY, Live, RunContext
@@ -19,6 +20,12 @@ def stdout_handoff(rc: RunContext) -> None:
     Path("handoff-answer.txt").write_text(region)
 
 
+@surface_hint("stdout")
+def stdout_handoff_text(rc: RunContext) -> None:
+    label = rc.prompts.text("Handoff label?", default="Sage")
+    Path("handoff-text-answer.txt").write_text(label)
+
+
 def _modal_prompt(rc: RunContext, question: str, marker: str) -> Any:
     from textual.widgets import Static
 
@@ -30,11 +37,15 @@ def _modal_prompt(rc: RunContext, question: str, marker: str) -> Any:
 
         def on_mount(self) -> None:
             def ask() -> None:
-                answer = rc.prompts.text(question)
+                try:
+                    answer = rc.prompts.text(question)
+                except BaseException as exc:
+                    Path("modal-error.txt").write_text(repr(exc))
+                    raise
                 Path(marker).write_text(answer)
                 self.call_from_thread(self.exit)
 
-            Thread(target=ask, daemon=True).start()
+            self.set_timer(0.2, lambda: Thread(target=ask, daemon=True).start())
 
     return PromptingApp()
 
@@ -65,7 +76,35 @@ def live_panel(rc: RunContext, live: Live) -> None:
     phase = _Phase()
     handle = live.panel(phase)
     handle.update()
+    sleep(0.3)
     answer = rc.prompts.text("Panel live name?")
     phase.value = "after"
     handle.update()
+    sleep(0.3)
     Path("live-panel.txt").write_text(answer)
+
+
+@surface_hint("stdout")
+def live_stdout(rc: RunContext, live: Live) -> None:
+    phase = _Phase()
+    handle = live.add(phase)
+    handle.update()
+    sleep(0.3)
+    answer = rc.prompts.text("Stdout live name?")
+    phase.value = "after"
+    handle.update()
+    sleep(0.3)
+    Path("live-stdout.txt").write_text(answer)
+
+
+@surface_hint("stdout")
+def live_stdout_select(rc: RunContext, live: Live) -> None:
+    phase = _Phase()
+    handle = live.add(phase)
+    handle.update()
+    sleep(0.3)
+    answer = rc.prompts.choice("Stdout live region?", ["eu", "ap"])
+    phase.value = "after"
+    handle.update()
+    sleep(0.3)
+    Path("live-stdout-select.txt").write_text(answer)

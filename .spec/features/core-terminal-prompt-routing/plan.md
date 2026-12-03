@@ -232,6 +232,7 @@ records them and the first runtime `ui → _primitives` import; each gets an `ex
 | `spec.md` B2 H1/H3, B5 `--emit-format` row, C4 | H1/H3 judged on stdin **and stdout** | Unchanged for the default output; under `--emit-format json`/`ndjson` the prompt draws on stderr and ownership is judged on stdin **and stderr** | AC-10 captures stdout separately, so stdout is not a TTY in that very test; as written AC-10 contradicted H3. Q6 → (b) asked for exactly this |
 | `spec.md` AC-13 | kept rows: `plugin_cmd.py` history line, absence assertions, synthetic path | adds the loader guard constant and its AC-17 test | the guard has to name the distribution it refuses |
 | `contracts.md` C1, C3 | "contingent on Q4 … `None` inside a PANEL run"; "follows the answer to Q1" | the decided behaviour (A; Q1 → a); C3 names the three new public symbols | stale after the member's decisions |
+| `spec.md` B2 H5, AC-5; `tasks.md` 6.2 | A STDOUT-hinted handoff without `live` uses H1's widget | H2 through the shared `terminal_host` predicate | The approved shape §5 makes a handoff behave as direct CLI STDOUT; MCH-309 owns the STDOUT zone's typed-intent presentation gap. No routing fork is added. |
 
 ### 7. Files to change (hit sets in `tasks.md`)
 

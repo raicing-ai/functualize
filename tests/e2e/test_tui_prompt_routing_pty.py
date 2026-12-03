@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,9 +24,9 @@ def _project(project_tree) -> Path:
     return project_tree(jobs={"jobs.py": JOBS.read_text()}, convention_dirs=True)
 
 
-def _spawn(project: Path) -> pexpect.spawn:
+def _env(project: Path) -> dict[str, str]:
     home = project / "home"
-    home.mkdir()
+    home.mkdir(exist_ok=True)
     env = dict(os.environ)
     env.update(
         HOME=str(home),
@@ -34,10 +35,14 @@ def _spawn(project: Path) -> pexpect.spawn:
         XDG_CACHE_HOME=str(home / "cache"),
         TERM="xterm-256color",
     )
+    return env
+
+
+def _spawn(project: Path) -> pexpect.spawn:
     return pexpect.spawn(
         str(FUNC),
         cwd=str(project),
-        env=env,
+        env=_env(project),
         timeout=20,
         encoding="utf-8",
         dimensions=(30, 100),
@@ -50,8 +55,12 @@ def _wait_for_answer(
     """Drain the PTY while the TUI repaints; an unread PTY can block it."""
     deadline = time.monotonic() + 10
     output = ""
+    answered = False
     while time.monotonic() < deadline:
-        if path.exists() and (not returns_to_tui or "Type a command" in output):
+        if path.exists() and not answered:
+            answered = True
+            output = ""  # only a redraw after the answer proves the return
+        if answered and (not returns_to_tui or "func — functualize" in output):
             break
         try:
             output += child.read_nonblocking(size=8192, timeout=0.1)
@@ -60,7 +69,7 @@ def _wait_for_answer(
         except pexpect.EOF:
             break
     if returns_to_tui:
-        assert "Type a command" in output, "handoff did not return to the TUI"
+        assert "func — functualize" in output, "handoff did not return to the TUI"
     return path.read_text()
 
 
@@ -97,7 +106,34 @@ def test_panel_prompt_is_answered_by_keys_in_bare_func(project_tree) -> None:
         child.close()
 
 
-def test_stdout_handoff_uses_direct_inline_widget(project_tree) -> None:
+def test_stdout_handoff_uses_h2_zone_for_text_prompt(project_tree) -> None:
+    project = _project(project_tree)
+    child = _spawn(project)
+    try:
+        _start_job(child, "stdout_handoff_text")
+        # H2 prints the bare question. The stdin fallback includes [Sage].
+        prompt = child.expect([r"Handoff label\?: ", r"Handoff label\? \[Sage\]: "])
+        assert prompt == 0, "handoff missed the H2 stdout zone"
+        time.sleep(0.2)
+        child.send("Ada\r")
+        assert (
+            _wait_for_answer(
+                child, project / "handoff-text-answer.txt", returns_to_tui=True
+            )
+            == "Ada"
+        )
+        _quit(child)
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+        child.close()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="MCH-309: StdoutSurface reads SELECT as free text rather than choice keys",
+)
+def test_stdout_handoff_select_uses_typed_choice_keys(project_tree) -> None:
     project = _project(project_tree)
     child = _spawn(project)
     try:
@@ -107,11 +143,9 @@ def test_stdout_handoff_uses_direct_inline_widget(project_tree) -> None:
         child.send("\x1b[B")
         time.sleep(0.1)
         child.send("\r")
-        assert (
-            _wait_for_answer(child, project / "handoff-answer.txt", returns_to_tui=True)
-            == "ap"
-        )
+        answer = _wait_for_answer(child, project / "handoff-answer.txt")
         _quit(child)
+        assert answer == "ap"
     finally:
         if child.isalive():
             child.terminate(force=True)
@@ -154,6 +188,100 @@ def test_optional_tty_without_run_returns_to_tui(project_tree) -> None:
             == "handle"
         )
         _quit(child)
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+        child.close()
+
+
+def test_optional_tty_has_a_handle_directly_and_none_off_terminal(project_tree) -> None:
+    project = _project(project_tree)
+    marker = project / "optional-plain.txt"
+    child = pexpect.spawn(
+        str(FUNC),
+        ["optional_plain"],
+        cwd=str(project),
+        env=_env(project),
+        timeout=20,
+        encoding="utf-8",
+    )
+    try:
+        child.expect(pexpect.EOF)
+        child.close()
+        assert child.exitstatus == 0
+        assert marker.read_text() == "handle"
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+        child.close()
+
+    marker.unlink()
+    proc = subprocess.Popen(
+        [str(FUNC), "optional_plain"],
+        cwd=project,
+        env=_env(project),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        proc.wait(timeout=10)  # stdin stays open and unwritten
+        _stdout, stderr = proc.communicate(timeout=2)
+        assert proc.returncode == 0, stderr.decode()
+        assert marker.read_text() == "none"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@pytest.mark.parametrize(
+    ("job", "question", "marker", "returns_to_tui"),
+    [
+        ("live_panel", "Panel live name?", "live-panel.txt", False),
+        ("live_stdout", "Stdout live name?", "live-stdout.txt", True),
+    ],
+)
+def test_live_updates_resume_after_text_prompt(
+    project_tree, job: str, question: str, marker: str, returns_to_tui: bool
+) -> None:
+    project = _project(project_tree)
+    child = _spawn(project)
+    try:
+        _start_job(child, job)
+        child.expect("phase=before")
+        child.expect(question)
+        child.send("Ada\r")
+        child.expect("phase=after")
+        assert (
+            _wait_for_answer(child, project / marker, returns_to_tui=returns_to_tui)
+            == "Ada"
+        )
+        _quit(child)
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+        child.close()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="MCH-309: StdoutSurface reads SELECT as free text rather than choice keys",
+)
+def test_live_stdout_select_has_typed_choice_semantics(project_tree) -> None:
+    project = _project(project_tree)
+    child = _spawn(project)
+    try:
+        _start_job(child, "live_stdout_select")
+        child.expect("phase=before")
+        child.expect("Stdout live region?")
+        child.send("\x1b[B\r")
+        child.expect("phase=after")
+        answer = _wait_for_answer(
+            child, project / "live-stdout-select.txt", returns_to_tui=True
+        )
+        _quit(child)
+        assert answer == "ap"
     finally:
         if child.isalive():
             child.terminate(force=True)
