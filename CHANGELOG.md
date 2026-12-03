@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — terminal prompts follow the owning host
+
+A direct `func <job>` run that owns a terminal now asks in a core inline Textual
+prompt instead of whichever plugin was installed; a job that declares live
+output or prefers STDOUT keeps the STDOUT zone's prompt. The bare `func` TUI
+answers a PANEL job's prompts in a dock inside its panel, and hands STDOUT jobs
+and optional-TTY jobs the real terminal, where the handoff makes the same host
+decision as a direct run. Every presentation answers from the shared intent
+table, and each host answers only the run that attached it. The separate
+`functualize-inline` plugin is retired: the next release publishes one final
+inactive version that depends on `functualize[cli]`, and the plugin loader
+skips an old copy that is still installed.
+
 ### Fixed — release binaries
 
 - **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`
