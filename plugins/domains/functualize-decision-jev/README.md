@@ -1,6 +1,8 @@
 # functualize-decision-jev
 
-> **Status: Published** — Independently installable from PyPI.
+> **Status: Published** — Ships only with core `functualize 0.5.0` in the same
+> release train, so it is not separately installable from PyPI until that
+> release lands.
 
 Jev proposes a declared option for a functualize `ChoiceDecision` gate. The
 workflow gate applies its own probability threshold, margin and fallback; Jev
