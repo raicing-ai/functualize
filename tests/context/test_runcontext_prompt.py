@@ -31,6 +31,7 @@ class FakeInputProvider:
     """A fake InputProvider that records calls and returns configured responses."""
 
     name: str = "fake-provider"
+    needs_terminal = False
 
     def __init__(self, response: PromptResponse | None = None):
         self._response = response or PromptResponse(value="user_input", source="user")
@@ -123,6 +124,22 @@ class TestPrompt:
         assert result.value == "fallback"
         assert result.source == "default"
 
+    def test_unflagged_provider_off_terminal_refuses_or_defaults(self, monkeypatch):
+        from functualize._engine.capabilities.stdin_collector import StdinCollector
+
+        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
+        monkeypatch.delattr(FakeInputProvider, "needs_terminal")
+        provider = FakeInputProvider()
+        rc = _make_rc(input_provider=provider)
+
+        with pytest.raises(InputNotAvailable):
+            rc.prompts.ask(PromptRequest(question="Required?", required=True))
+        response = rc.prompts.ask(
+            PromptRequest(question="Defaulted?", required=True, default="fallback")
+        )
+        assert response == PromptResponse(value="fallback", source="default")
+        assert provider.last_request is None
+
     def test_no_provider_not_required_returns_default(self):
         """No InputProvider + required=False → PromptResponse(value=default, source='default')."""
         rc = _make_rc(input_provider=None)
@@ -190,6 +207,9 @@ class TestStdinFallback:
             stdin_collector,
             "get_stdin_collector",
             lambda: FakeInputProvider(PromptResponse(value="typed", source="user")),
+        )
+        monkeypatch.setattr(
+            stdin_collector.StdinCollector, "is_available", lambda: True
         )
         rc = _make_rc(input_provider=None)
 

@@ -79,17 +79,28 @@ def iter_fanout_surfaces(app: Any) -> list[Surface]:
 def active_collector(app: Any) -> PromptCollector | None:
     """Return the one collector that should answer a prompt (top-of-stack wins).
 
-    Resolution: the topmost pushed surface that can ``collect``, else the first
-    registered collector, else the kernel's TTY-gated stdin fallback (which is
-    None off a terminal, preserving default/InputNotAvailable behavior there).
+    Resolution: the topmost eligible pushed surface that can ``collect``, else
+    the first eligible registered collector, else the kernel's TTY-gated stdin
+    fallback. Terminal-dependent collectors require both streams to be TTYs;
+    explicitly headless collectors can answer without either stream.
     """
+    from functualize._engine.capabilities.stdin_collector import (
+        StdinCollector,
+        get_stdin_collector,
+    )
+
+    try:
+        terminal_available = StdinCollector.is_available()
+    except Exception:  # noqa: BLE001 — custom stream probes may raise anything
+        terminal_available = False
     for surface in reversed(getattr(app, "_surface_stack", [])):
-        if isinstance(surface, PromptCollector):
+        if isinstance(surface, PromptCollector) and (
+            terminal_available or not needs_terminal(surface)
+        ):
             return surface
     for surface in getattr(app, "_surfaces", []):
-        if isinstance(surface, PromptCollector):
+        if isinstance(surface, PromptCollector) and (
+            terminal_available or not needs_terminal(surface)
+        ):
             return surface
-
-    from functualize._engine.capabilities.stdin_collector import get_stdin_collector
-
-    return get_stdin_collector()
+    return get_stdin_collector() if terminal_available else None
