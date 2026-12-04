@@ -1144,14 +1144,15 @@ The maintainer approved D-1 through D-5 as Option A:
 
 The enduring transition-ownership decision is [ADR-029](../contributor/adr/029-gate-resolution-is-recorded-not-recomputed.md), under ADR-025's engine/storage boundary.
 
-### Decision gates — delivered, provider experimental
+### Decision gates — delivered, provider originally experimental
 
 `Gate(decide=ChoiceDecision(...))` is delivered on `sdd/decision-provider-seam`:
 a provider-neutral `DecisionProvider` seam in core, the `decision` gate strategy
 (`DecisionGateResolver`) applying the workflow's `accept_at`/`min_margin` to the
 proposal's distribution, the rule in the graph digest, and a first provider,
-the **experimental** `functualize-decision-jev` plugin (needs
-`OPENCODE_API_KEY`). The public names are **provisional**. The decision and its
+the originally **experimental** `functualize-decision-jev` plugin (then needing
+`OPENCODE_API_KEY`). Its current Tier 1 contract is recorded below. The public
+names were **provisional** at this seam's delivery. The decision and its
 rejected alternatives are [ADR-030](../contributor/adr/030-decisions-are-candidates-not-authority.md);
 the behaviour is documented in `docs/guides/workflows.md` → *Decision gates*.
 
@@ -1164,13 +1165,136 @@ Still open, and deliberately not part of this delivery:
 - **Margin comparison is exact.** Probabilities arrive with two decimals, so a
   lead printed as `0.10` can fail `min_margin=0.10`. Rounding before comparing
   would change the rule and needs a maintainer decision.
-- **The live provider test has not run against the service** in CI; it skips
-  without `OPENCODE_API_KEY`.
-- **Release hygiene for the new plugin** — it is `0.1.0` while every other
-  package shares one release version, ships no `LICENSE`/`NOTICE`, and is baked
-  into every standalone binary through `[all]`. Of the eight new public names,
+- **The live provider test was not run against the service** in CI at this
+  delivery; the current release-time interface is recorded below.
+- **Release hygiene at the original delivery** — the plugin was `0.1.0` while
+  every other package shared one release version, had no `LICENSE`/`NOTICE`, and
+  was baked into every standalone binary through `[all]`. The Tier 1 branch
+  fixes the package contents; its version joins the release train. Of the eight new public names,
   the hermetic router example now calls seven; `ChoiceRequest` still has no
   `examples/` caller.
+
+### Jev decision provider — Tier 1 contract on the implementation branch
+
+`functualize-decision-jev` is promoted to Tier 1, **Published**, while remaining
+in core's `[all]` extra and the standalone binary. The package now carries a
+Tier 1 README, sibling-identical `LICENSE` and `NOTICE`, a runnable parcel-route
+example and package-local config, provider, wire, boot and live tests. The old
+root `tests/plugins/test_jev_*.py` copies are removed rather than mirrored.
+The README has the Installation, Quick Start, Features, API Reference and
+Development headings, a parseable public-API Python example, a configuration
+section, the opencode System One and 0.1.0 upgrade instructions, and the
+documented example command. `plugins/PUBLISHING.md` lists Jev as `1 — Ready`;
+the package description, plugin catalog, workflow guide, architecture overview
+and `[Unreleased]` changelog reflect its new status and credential. The
+package's version and classifiers are unchanged by this feature branch: the
+release train moves it from `0.1.0` to `0.5.0`.
+
+**Public Python and configuration contract (C1–C2).** The package root exports
+exactly `JevConfig` and `JevPlugin`. `JevConfig` is a frozen Pydantic model that
+ignores unknown keys. Its `[jev]` fields, defaults and chain environment names
+are `endpoint: str = "https://api.typesafe.ai/v1/systemone"`
+(`JEV_ENDPOINT`), `model: str = "jev-1.13-free"` (`JEV_MODEL`),
+`timeout_seconds: float = 30.0` (`JEV_TIMEOUT_SECONDS`) and
+`api_key: Secret[str] | None = Field(default=None,
+json_schema_extra={"secret": True})` (`JEV_API_KEY`). The secret type is
+`functualize.types.Secret`; the explicit field marker makes
+`functualize.app.utils.is_secret_field(JevConfig.model_fields["api_key"])`
+true even though the annotation is optional. Its representation and JSON dump
+mask the value (`api_key=Secret('•••')`). Keyword construction and existing
+attribute access remain available. `JevPlugin.name` is `jev`; its version is
+unchanged here, its description no longer says “Experimental,” and its
+`__call__(app: PluginHost)` registers the `decision` strategy at `APP_READY`.
+`JevDecisionProvider`, `JevTransport`, `UrllibTransport` and `WireResponse`
+remain private. The provider keeps a keyword-only `credential` supplier as a
+test seam; by default it reads `config.api_key`.
+
+The plugin resolves only those four declared fields once at `APP_READY`, after
+plugins load. `[jev]` lives in project `config.base.toml`, can be overridden
+in `config.<env>.toml`, and follows the configuration chain through environment,
+vault and CLI. `credential_env` and `JEV_CREDENTIAL_ENV` do not exist. Every
+other key supplied by a file or `JEV_*` variable, including a typo, is ignored
+silently, does not
+discard declared values and does not trigger a fallback. An invalid
+`timeout_seconds` logs one boot `WARNING` on
+`functualize_decision_jev._plugin` and resets the **whole** section to its
+defaults, including a resolved key; the warning names `[jev]` and the invalid
+field locations, never an input value. The app still boots and registers the
+strategy. A literal `api_key` in a config file is accepted by the chain, but
+the README directs users to an environment variable, uncommitted `.env` or
+configured vault and never to commit a key. This feature does not promise a
+`vault put` command that provisions plugin-section credentials.
+
+**Refusal and wire contract (C3–C4).** With no or an empty key,
+`choose` sends nothing and raises
+`DecisionUnavailableError(kind=DecisionFailure.NOT_CONFIGURED,
+provider="jev", detail="JEV_API_KEY is not set", status=None)`; its text is
+`jev not_configured: JEV_API_KEY is not set`. The gate records that failed
+rung and takes its declared fallback, or blocks for a person when no fallback
+was declared. With a key, there is one `POST` to the configured endpoint per
+`choose`, carrying `Authorization: Bearer <api_key>`, JSON content type,
+`User-Agent: functualize-decision-jev/<installed version>`, and a body shaped
+as `{"model": <request.model or [jev] model>, "state": <text>,
+"questions": {"decision": {"type": "choice", "instructions": <str>,
+"criteria": {<option>: <meaning>}}}}`. A `200` choice union yields a
+candidate; `429` yields `rate_limited` with `Retry-After`; other HTTP statuses
+yield `refused`; non-JSON or off-shape `200` yields `malformed`; no response
+yields `unreachable`. Response-derived details are redacted. The existing
+choice/noul/score wire union, `User-Agent`, gate thresholds, margin and
+fallback semantics are unchanged. Jev proposes a declared option; the gate,
+not the provider, decides whether it passes.
+
+**Package, example and live interfaces (C5–C7).** The package layout keeps
+`src/functualize_decision_jev/` with `py.typed` and adds `_config.py`,
+`LICENSE`, `NOTICE`, `examples/README.md`,
+`examples/parcel_route/{parcel_route.py,test_parcel_route.py}` and `tests/`
+with `conftest.py`. The `functualize.plugins` entry point remains
+`jev = "functualize_decision_jev:JevPlugin"`. The example uses public imports,
+a real workflow gate, the installed entry point, provider, wire and HTTP
+transport against a loopback server serving recorded Jev bodies. It covers an
+accepted proposal, threshold fallback and no key without an external host.
+Its output reports `route=<declared option>  decided_by=<decision|fallback>`;
+only the no-key case adds `detail=jev not_configured: JEV_API_KEY is not set`.
+Removing the installed entry point makes all three tests fail. The package
+suite passes without a credential and skips its one live test with a reason
+that names `JEV_API_KEY`; its autouse fixture removes `JEV_*` and
+`OPENCODE_API_KEY`. Real-boot tests cover the bearer key and endpoint,
+no-key detail, secret redaction, silent unknown keys and invalid-timeout
+warning. The live test is a **release-time operator-host** check, not a PR
+secret or scheduled CI job: `JEV_API_KEY` supplies the key, `JEV_ENDPOINT`
+defaults to the typesafe URL, and `JEV_MODEL` defaults to `jev-1.13-free`.
+The opencode form sets the endpoint to
+`https://opencode.ai/zen/v1/systemone`; the test checks answer shape rather
+than a winning option, skips on `429`, and never prints the key. A default-host
+live run remains not run until a host-issued key exists.
+
+**Documentation and CI surfaces (C8).** The contract appears in
+`plugins/PUBLISHING.md`, `src/functualize/_cli/data/plugin_catalog.toml`,
+`docs/guides/workflows.md`,
+`contributor/architecture/codemaps/overview.md`, the package README and
+`CHANGELOG.md` `[Unreleased]`. The `OPENCODE_API_KEY` migration is explicit:
+the old variable and host are no longer an implicit fallback; an existing
+0.1.0 user exports the key as `JEV_API_KEY` and sets the opencode endpoint to
+keep the old service. A single hand-written `plugin-decision-jev` CI job runs
+the package tests and examples with no secret until the shared generated
+plugin-suite matrix replaces it; it carries a `TRANSITIONAL` marker.
+
+**Boundaries and release evidence.** Core gate semantics, the Jev wire, a
+second provider, the generated plugin-suite matrix, the credential value and
+vault provisioning for plugin sections are outside this change. Core's
+declared-field resolution and unknown-key inspection are separate work. The wider
+plugin test standard, including recorded-wire fixtures for every response
+class, a scenario manifest and every-example uninstall sabotage, remains
+post-release work. AC-11 is release-time, not a PR gate. **AC-5's PyPI row is
+open, pending the release:** core and `functualize-decision-jev` ship in the
+same `0.5.0` release with no guaranteed upload order. The release branch sets
+the plugin's core dependency to `functualize>=0.5.0,<0.6.0`; this feature
+branch makes no dependency-range change. AC-5 is not passed until a clean,
+PyPI-only install of `functualize-decision-jev==0.5.0` resolves core
+`functualize==0.5.0` and loads the Jev entry point. If only part of the
+release reaches PyPI, retry missing uploads from the same verified tag run;
+a partial upload is not a pass. Preserving this contract does not itself close
+the independent verification task.
 
 **Hermetic router — delivered** on `sdd/hermetic-router`. A decision may
 declare `ChoiceDecision(fallback=...)`, one of its options, taken when no
@@ -5036,3 +5160,36 @@ default substrate writes `.functualize/tasks.json` (and its
 
 Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki
 before this clearing (PR #147).
+
+## flow-viz-enabled-switch — implementation branch 2026-12-02
+
+The installed flow visualization entry point registers its ambient construct at
+`APP_READY`, after the app's resolution chain is built. Its plugin-local
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from the project
+`config.base.toml`, a `config.<env>.toml` environment overlay, or the
+unprefixed `FLOW_VIZ_ENABLED` variable in the process environment. The default
+is `true`; the unprefixed environment spelling is `FLOW_VIZ_ENABLED`. A
+resolution error logs a warning and keeps the default-on behavior. Registration
+uses the public hook, configuration, and extensions facades; no new public API
+and no framework setting is added.
+
+The real-boot plugin tests isolate the project and user roots, discover the
+installed entry point, disable the other installed plugins, and inspect
+`app.extensions.resolve_ambient_constructs(descriptor)` for a workflow with
+child steps. They cover default, explicit file false and true, environment
+false, environment overriding file true, and invalid-value fallback. The
+plugin suite passed with 22 tests before commit.
+
+An adjacent plugin predicate defect became visible through the real descriptor:
+`JobDescriptor` has neither `uses_invoke` nor `workflow_steps`. The predicate
+now uses its recorded `workflow.nodes` for branched workflows, which works on
+cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
+descriptor, so the existing ambient eligibility limitation for ordinary jobs
+remains; addressing that needs a separate metadata decision.
+
+Four post-commit sabotages went red: forcing `_enabled` true broke file false
+(`True is False`); changing the resolved section so its env name would be
+`FUNCTUALIZE_FLOW_VIZ_ENABLED` broke the `FLOW_VIZ_ENABLED=false` case (one
+unexpected construct); reading `app.settings` broke file false (`True is
+False`); and removing the ready-hook registration broke default-on (`False is
+True`). The plugin file was restored to the committed version after each.

@@ -386,6 +386,7 @@ def test_with_no_provider_configured_the_fallback_answers(
 ) -> None:
     """The router runs with nothing installed or configured: the fallback answers."""
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.delenv("JEV_API_KEY", raising=False)
     app = FunctualizeApp(name="hermetic-router")
     ran = build_router(app, _TEXT)
     routed = Routed(app, ran, FakeProvider(), scope="req-1")

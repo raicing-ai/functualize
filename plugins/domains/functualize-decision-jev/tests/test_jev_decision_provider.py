@@ -126,7 +126,7 @@ class TestChoose:
         _provider(transport).choose(_REQUEST)
 
         (sent,) = transport.sent
-        assert sent.url == "https://opencode.ai/zen/v1/systemone"
+        assert sent.url == "https://api.typesafe.ai/v1/systemone"
         assert sent.timeout == 30.0
         assert json.loads(sent.body) == {
             "model": "jev-1.13-free",
@@ -275,22 +275,49 @@ class TestCredential:
             _provider(transport, key=key).choose(_REQUEST)
 
         assert raised.value.kind is DecisionFailure.NOT_CONFIGURED
-        assert str(raised.value) == "jev not_configured: OPENCODE_API_KEY is not set"
+        assert str(raised.value) == "jev not_configured: JEV_API_KEY is not set"
         assert transport.sent == []
 
-    def test_the_default_supplier_reads_the_environment_at_call_time(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    def test_the_default_supplier_reads_the_configured_key(self) -> None:
+        """The key is the secret ``[jev] api_key`` setting, sent as the bearer."""
         transport = FakeTransport()
-        provider = JevDecisionProvider(transport=transport)
 
-        with pytest.raises(DecisionUnavailableError):
-            provider.choose(_REQUEST)
-        monkeypatch.setenv("OPENCODE_API_KEY", _SENTINEL)
-        provider.choose(_REQUEST)
+        JevDecisionProvider(JevConfig(api_key=_SENTINEL), transport=transport).choose(
+            _REQUEST
+        )
 
         assert transport.sent[0].headers["Authorization"] == f"Bearer {_SENTINEL}"
+
+    @pytest.mark.parametrize("config", [JevConfig(), JevConfig(api_key="")])
+    def test_without_a_configured_key_it_is_not_configured(
+        self, config: JevConfig
+    ) -> None:
+        """An unset or empty ``api_key`` names ``JEV_API_KEY`` and sends nothing."""
+        transport = FakeTransport()
+
+        with pytest.raises(DecisionUnavailableError) as raised:
+            JevDecisionProvider(config, transport=transport).choose(_REQUEST)
+
+        assert raised.value.kind is DecisionFailure.NOT_CONFIGURED
+        assert raised.value.detail == "JEV_API_KEY is not set"
+        assert transport.sent == []
+
+    def test_the_environment_is_not_read_by_the_provider(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The chain resolves ``JEV_API_KEY``; the provider never reads it itself."""
+        monkeypatch.setenv("JEV_API_KEY", _SENTINEL)
+
+        with pytest.raises(DecisionUnavailableError):
+            JevDecisionProvider(transport=FakeTransport()).choose(_REQUEST)
+
+    def test_a_configured_key_is_not_in_the_providers_repr(self) -> None:
+        provider = JevDecisionProvider(
+            JevConfig(api_key=_SENTINEL), transport=FakeTransport()
+        )
+
+        assert _SENTINEL not in repr(provider)
+        assert _SENTINEL not in str(provider)
 
     @pytest.mark.parametrize(
         "response",
@@ -351,8 +378,9 @@ class TestShape:
     def test_the_defaults(self) -> None:
         assert JevConfig() == JevConfig(
             model="jev-1.13-free",
-            endpoint="https://opencode.ai/zen/v1/systemone",
+            endpoint="https://api.typesafe.ai/v1/systemone",
             timeout_seconds=30.0,
+            api_key=None,
         )
 
 
