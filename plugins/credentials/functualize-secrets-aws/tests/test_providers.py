@@ -116,6 +116,19 @@ class TestParameterStore:
 
 
 class TestTheOverridesReachTheSession:
+    @pytest.mark.parametrize(
+        "provider", [SecretsManagerProvider, ParameterStoreProvider]
+    )
+    def test_a_present_empty_query_is_refused_before_client_creation(
+        self, provider: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unexpected_client(*_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("AWS client reached before empty-query refusal")
+
+        monkeypatch.setattr(session_mod.SessionResolver, "client", unexpected_client)
+        with pytest.raises(InvalidReferenceError):
+            provider().fetch("prod/db?")
+
     def test_the_parsed_reference_is_what_builds_the_client(
         self, patched_client: Any
     ) -> None:

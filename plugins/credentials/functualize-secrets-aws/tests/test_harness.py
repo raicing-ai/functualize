@@ -14,7 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from ._journey import DOORS, Project, leaks
+from ._journey import DOORS, Outcome, Project, leaks, vault_surfaces
+
+_SIX_VAULT_SURFACES = {
+    f"vault {command}{suffix}"
+    for command in ("status", "list", "inspect")
+    for suffix in ("", " --json")
+}
 
 
 @pytest.fixture
@@ -80,6 +86,35 @@ class TestTheNetworkGuard:
 
 
 class TestTheLeakScan:
+    @pytest.mark.parametrize("surface", sorted(_SIX_VAULT_SURFACES))
+    @pytest.mark.parametrize("label", ("seeded secret", "credential sentinel"))
+    def test_all_six_read_only_vault_surfaces_detect_a_planted_sentinel(
+        self, surface: str, label: str
+    ) -> None:
+        marker = "planted-value-never-print-this"  # gitleaks:allow
+
+        class FakeProject:
+            def func(self, *args: str, **_kw: object) -> Outcome:
+                name = f"vault {args[2]}" + (" --json" if "--json" in args else "")
+                return Outcome(args, 0, marker if name == surface else "safe", "")
+
+        outputs = vault_surfaces(FakeProject())  # type: ignore[arg-type]
+        assert set(outputs) == _SIX_VAULT_SURFACES
+        found = leaks(outputs, {label: marker})
+        assert found == [f"{label} in {surface}"]
+        assert marker not in " ".join(found)
+
+    @pytest.mark.parametrize(
+        "channel", ("stdout", "stderr", "log records", "exception text")
+    )
+    def test_each_output_channel_reports_only_a_sentinel_label(
+        self, channel: str
+    ) -> None:
+        marker = "planted-value-never-print-this"  # gitleaks:allow
+        found = leaks({channel: marker}, {"seeded secret": marker})
+        assert found == [f"seeded secret in {channel}"]
+        assert marker not in " ".join(found)
+
     def test_it_names_the_surface_and_the_sentinel(self) -> None:
         found = leaks(
             {"stdout": "x hunter2 y", "stderr": "clean"},

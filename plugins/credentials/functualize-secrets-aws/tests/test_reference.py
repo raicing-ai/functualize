@@ -39,6 +39,10 @@ class TestThePlainForm:
         with pytest.raises(InvalidReferenceError, match="No secret id"):
             parse_reference("?profile=admin")
 
+    def test_a_present_empty_query_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError):
+            parse_reference("prod/db?")
+
 
 class TestEachHonouredKey:
     def test_profile(self) -> None:

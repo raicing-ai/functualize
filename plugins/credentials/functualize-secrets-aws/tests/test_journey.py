@@ -91,12 +91,31 @@ def test_sync_then_read_cold_then_warm_offline(
         )
     for outcome in (synced, cold, warm):
         assert "Traceback" not in outcome.output
-    surfaces = {
-        "sync": synced.output,
-        "cold run": cold.output,
-        "warm run": warm.output,
-        **vault_surfaces(project, env=env, block_network=True),
+    vault_outputs = vault_surfaces(project, env=env, block_network=True)
+    assert set(vault_outputs) == {
+        f"vault {command}{suffix}"
+        for command in ("status", "list", "inspect")
+        for suffix in ("", " --json")
     }
+    info = project.func(
+        "--log-level",
+        "INFO",
+        "builtin",
+        "vault",
+        "status",
+        env=env,
+        block_network=True,
+    )
+    assert info.returncode == 0
+    surfaces = {**vault_outputs}
+    for name, outcome in (
+        ("sync", synced),
+        ("cold run", cold),
+        ("warm run", warm),
+        ("INFO status", info),
+    ):
+        surfaces[f"{name} stdout"] = outcome.stdout
+        surfaces[f"{name} stderr, logs and exception text"] = outcome.stderr
     assert leaks(surfaces, sentinels) == []
     if keyring is not None:
         calls = keyring.calls()

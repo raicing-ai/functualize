@@ -55,13 +55,32 @@ def test_the_published_flow_works_and_leaks_nothing(project: tuple) -> None:
     assert ran.connections == ()
     for name, fp in (("db_password", DB_PASSWORD), ("api_token", API_TOKEN)):
         assert _fingerprint(fp) in checked.output, name
-    surfaces = {
-        "seed": seeded.output,
-        "preflight": checked.output,
-        "sync": synced.output,
-        "run": ran.output,
-        **journey.vault_surfaces(made, env=env, block_network=True),
+    vault_outputs = journey.vault_surfaces(made, env=env, block_network=True)
+    assert set(vault_outputs) == {
+        f"vault {command}{suffix}"
+        for command in ("status", "list", "inspect")
+        for suffix in ("", " --json")
     }
+    info = made.func(
+        "--log-level",
+        "INFO",
+        "builtin",
+        "vault",
+        "status",
+        env=env,
+        block_network=True,
+    )
+    assert info.returncode == 0
+    surfaces = {**vault_outputs}
+    for name, outcome in (
+        ("seed", seeded),
+        ("preflight", checked),
+        ("sync", synced),
+        ("run", ran),
+        ("INFO status", info),
+    ):
+        surfaces[f"{name} stdout"] = outcome.stdout
+        surfaces[f"{name} stderr, logs and exception text"] = outcome.stderr
     sentinels = {
         "db password": DB_PASSWORD,
         "api token": API_TOKEN,

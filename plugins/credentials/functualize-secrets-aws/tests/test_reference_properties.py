@@ -88,6 +88,12 @@ def test_property_a_plus_is_never_read_as_a_space(name: str, profile: str) -> No
     assert parse_reference(raw).profile == f"{profile}+x"
 
 
+@given(names)
+def test_property_a_present_empty_query_is_refused(name: str) -> None:
+    with pytest.raises(InvalidReferenceError):
+        parse_reference(f"{name}?")
+
+
 @given(
     names,
     st.from_regex(r"[a-z_]{1,14}", fullmatch=True),
