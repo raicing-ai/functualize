@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — Jev decision provider becomes Tier 1
+
+`functualize-decision-jev` now ships package-local tests, licence files, and a
+runnable routing example. It proposes a declared choice; the gate still applies
+its own thresholds and fallback. The provider reads the secret `[jev] api_key`
+setting through the configuration chain (`JEV_API_KEY` in the environment),
+instead of reading `OPENCODE_API_KEY` directly. Its default endpoint now targets
+the System One service itself. Upgrading from `0.1.0` with an opencode key
+requires setting `JEV_API_KEY` to that key and setting `JEV_ENDPOINT` to the
+opencode endpoint. The package remains in the `all` extra and standalone binary.
+
 ### Fixed — AI configuration examples name the files their readers use
 
 The AI and domain SDK guides and the Pydantic AI plugin README now place

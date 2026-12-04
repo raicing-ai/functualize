@@ -333,6 +333,31 @@ jobs:
       - name: Run functualize-substrate-sqlite examples
         run: uv run pytest plugins/substrates/functualize-substrate-sqlite/examples -v
 
+  # TRANSITIONAL(plugin-suites matrix): replaced by the generated per-plugin leg; until then the only CI job that collects this package's suites.
+  plugin-decision-jev:
+    needs: spec-only-change
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Install dependencies (workspace packages, not just extras)
+        run: uv sync --all-packages
+
+      - name: Run functualize-decision-jev plugin tests
+        run: uv run pytest plugins/domains/functualize-decision-jev/tests -q
+
+      - name: Run functualize-decision-jev examples
+        run: uv run pytest plugins/domains/functualize-decision-jev/examples -v
+
   # Every example command this repository publishes, run from a CLEAN CLONE.
   #
   # This closes a class the other jobs structurally cannot see. `055310b` and
