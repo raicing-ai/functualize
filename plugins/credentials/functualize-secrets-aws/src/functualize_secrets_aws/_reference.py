@@ -155,9 +155,11 @@ def parse_reference(reference: str) -> AwsReference:
         InvalidReferenceError: The name is empty, an override key is unknown or
             repeated, or a value does not have the shape its key requires.
     """
-    name, _, query = reference.partition("?")
+    name, separator, query = reference.partition("?")
     if not name:
         raise _fail(reference, "No secret id or parameter name before the '?'.")
+    if separator and not query:
+        raise _fail(reference, "Empty override block after '?'.")
 
     values: dict[str, str] = {}
     if query:
