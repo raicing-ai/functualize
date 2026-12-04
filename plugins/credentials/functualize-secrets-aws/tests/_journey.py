@@ -430,8 +430,12 @@ def leaks(surfaces: Mapping[str, str], sentinels: Mapping[str, str]) -> list[str
 def vault_surfaces(project: Project, **kw: object) -> dict[str, str]:
     """The text of every read-only `vault` command, plain and `--json`."""
     out: dict[str, str] = {}
-    for cmd in ("status", "list"):
+    for cmd in ("status", "list", "inspect"):
         for extra in ((), ("--json",)):
-            result = project.func("builtin", "vault", cmd, *extra, **kw)
+            identity = ("--job", JOB, "--field", FIELD) if cmd == "inspect" else ()
+            result = project.func("builtin", "vault", cmd, *identity, *extra, **kw)
+            assert result.returncode == 0, (
+                f"vault {cmd} failed with exit {result.returncode}"
+            )
             out[f"vault {cmd} {' '.join(extra)}".strip()] = result.output
     return out

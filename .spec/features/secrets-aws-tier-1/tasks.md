@@ -22,7 +22,9 @@ Wave 0 evidence (unchanged parser and helper):
 
 P3 evidence: the three reference/provider test files passed (`89 passed`, exit 0). After committing the parser guard, disabling it made all four focused empty-query tests fail again (exit 1), including both public provider paths; the committed guard was restored.
 
-- [ ] **P4. Capture inspect in the shared vault helper.** [F] `tests/_journey.py`. Depends on P2. Inputs: B9, C4. Use the `Project`'s declared job and field for `vault inspect`; capture `status`, `list`, `inspect` in plain and JSON forms, and assert command success before leak scanning. Gate: P2's red six-surface assertions now pass; the 18 journeys and example tests are green with emulator required, and `vault_surfaces` includes six distinct surfaces. Evidence: zero skipped journeys and example result. No production API change.
+- [x] **P4. Capture inspect in the shared vault helper.** [F] `tests/_journey.py`. Depends on P2. Inputs: B9, C4. Use the `Project`'s declared job and field for `vault inspect`; capture `status`, `list`, `inspect` in plain and JSON forms, and assert command success before leak scanning. Gate: P2's red six-surface assertions now pass; the 18 journeys and example tests are green with emulator required, and `vault_surfaces` includes six distinct surfaces. Evidence: zero skipped journeys and example result. No production API change.
+
+P4 evidence: with `FUNCTUALIZE_REQUIRE_EMULATOR=1` against the pinned floci image, `test_harness.py` plus `test_journey.py` passed (45 passed, zero skipped), including all 18 journey cells; all four published example tests passed (4 passed, zero skipped). The six-surface harness includes plain and JSON inspect. After committing the helper, removing inspect made the twelve focused six-surface cases fail again (exit 1), and the committed helper was restored.
 
 ### Wave 2 — full evidence and handoff
 
