@@ -76,6 +76,7 @@ class RecordingInputProvider:
     """An InputProvider that records what request it receives and returns a fixed response."""
 
     name: str = "recording-provider"
+    needs_terminal = False
 
     def __init__(self, response: PromptResponse | None = None):
         self._response = response or PromptResponse(value="input", source="user")
@@ -97,6 +98,7 @@ class ValidatingInputProvider:
     """
 
     name: str = "validating-provider"
+    needs_terminal = False
 
     def __init__(self, user_inputs: list[str]):
         """Initialize with a sequence of user inputs to simulate."""

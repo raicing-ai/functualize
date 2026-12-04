@@ -2,6 +2,65 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Terminal eligibility for prompt collectors
+
+**Collector contract.** The host routes prompt requests through
+`FunctualizeApp.collector()` to `_engine/surface_routing.py:active_collector()`.
+A human terminal is available only when both stdin and stdout are TTYs; an
+`isatty` probe that raises counts as unavailable. A controlling terminal behind
+a redirected standard stream does not make the run interactive. The router
+applies that condition to both pushed and registered collectors. A collector
+can declare `needs_terminal = False` to remain eligible off-terminal; an absent
+attribute means `True`. This optional declaration does not become a required
+`PromptCollector` protocol member. Among eligible collectors, the existing
+topmost-pushed, then first-registered, then stdin-fallback priority remains.
+Event fan-out is unchanged.
+
+**Job-author contract.** The existing `Prompt.ask(PromptRequest)`,
+`Prompt.text`, `Prompt.confirm`, `Prompt.choice`, and `RunContext` prompt
+signatures and `PromptRequest` fields remain. With no eligible collector, a
+required prompt without a default raises `InputNotAvailable` and a job-body
+failure exits 1. A declared default yields
+`PromptResponse(value=<default>, source="default")`. EOF, an empty string, or
+pipe bytes never become an inferred answer. The rule covers destructive and
+neutral confirmation, text and secret input, selection, multi-selection, and
+acknowledgement. No ineligible path calls `input`, `getpass`, or a console read,
+consumes or closes stdin, or emits a password echo warning. A job may read all
+of its piped stdin after a defaulted prompt. A collector explicitly declared
+headless may answer under its own contract.
+
+**Existing refusal contracts.** A required Pydantic config field absent from
+all sources retains its original field-level validation panel, config-source
+hint, and exit 2 on every route; the job body never starts. This is the
+approved D1=A behavior. A missing shell sudo password retains
+`MissingValueError` and exit 2. With both streams on a TTY, a typed response
+remains effective, a secret remains masked, and typed destructive confirmation
+can succeed. Redirecting stdout from an otherwise terminal-run command now
+causes terminal-dependent prompts to refuse.
+
+**Boundary.** This change is the eligibility decision in `active_collector`,
+scripted test collectors that declare headless operation, and its public-route
+matrix. It does not change `StdoutSurface` intent semantics on a terminal,
+consult `/dev/tty`, edit the inline plugin, add MCP or HTTP headless collectors,
+or change existing message wording. It introduces no CLI flag, environment
+variable, public exception, event payload, API response type, or schema. The
+only production dependency remains `_engine` → `_types` and `_engine` →
+`_engine`; `executor.py` is unchanged.
+
+**Evidence.** `tests/execution/test_surface_routing.py` covers stream probes,
+default-terminal declarations, explicit headless opt-out, and stack/registry
+priority. `tests/integration/test_noninteractive_prompt_refusal.py` runs
+core-only and inline-plugin `func` processes with isolated HOME and XDG roots,
+a disabled keyring, and bounded stream probes. Its off-terminal matrix spans
+data-pipe, closed, and TTY stdin against piped or TTY stdout, seven intents,
+and absent or declared defaults. Separate sharp cells prove missing-secret
+validation, no destructive pipe confirmation, no password fallback, intact
+stdin after a default, live-job refusal, sudo refusal, and masked interactive
+secret plus typed confirmation on tty/tty. The tty/tty coordinate is excluded
+from the off-terminal matrix because it is interactive and is exercised by
+those separate tests. The feature artifacts are recoverable from the parent
+of the pull request's final cleanup commit.
+
 ## Selected domain providers are activated at boot
 
 **The job-author contract.** A job declares `ai: AI` (from `functualize_ai`) or

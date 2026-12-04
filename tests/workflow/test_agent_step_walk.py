@@ -50,6 +50,8 @@ def _isolated_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generato
 class _Surface:
     """A surface that answers prompts, so `cli-prompt` has someone to ask."""
 
+    needs_terminal = False
+
     def __init__(self, answer: object = "done") -> None:
         self.answer = answer
         self.questions: list[str] = []
@@ -157,6 +159,23 @@ class TestAnAgentStepRuns:
         scope = _store().get_scope(str(result.metadata["workflow_scope"]))
         assert scope is not None
         assert scope["steps"]["draft::"]["status"] == "failed"
+
+    def test_unflagged_surface_off_terminal_cannot_answer_step(
+        self, monkeypatch
+    ) -> None:
+        from functualize._engine.capabilities.stdin_collector import StdinCollector
+
+        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
+        monkeypatch.delattr(_Surface, "needs_terminal")
+        surface = _Surface()
+        app = _single_agent_step_app(surface)
+
+        result = app.execute(request_for("release"))
+
+        assert result.status is RunStatus.FAILURE
+        assert result.exception is not None
+        assert "InputNotAvailable" in str(result.exception)
+        assert surface.questions == []
 
     def test_an_executor_that_is_not_registered_refuses_before_anything_runs(
         self,

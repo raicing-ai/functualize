@@ -58,7 +58,7 @@ class StdinCollector:
         """
         try:
             return bool(sys.stdin.isatty() and sys.stdout.isatty())
-        except (AttributeError, OSError, ValueError):
+        except Exception:  # noqa: BLE001 — custom streams may raise any ordinary error
             return False
 
     # ─── PromptCollector protocol ────────────────────────────────────
