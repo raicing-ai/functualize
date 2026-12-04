@@ -25,8 +25,18 @@ vault views, and the local-vault and DEBUG-sync boundaries.
   `[Unreleased]` entry in `CHANGELOG.md`;
 - one matrix row in a shared interim CI job (D1);
 - this plugin's scenario manifest;
-- core's `RemoteProvider` protocol **docstring**, and the two texts that quote
-  it (D8). Nothing else in `src/functualize/` changes.
+- core's `RemoteProvider` protocol **docstring** and the two texts that quote
+  it (D8), plus shared public test support accepted by ADR-047:
+  `functualize.testing.FakeKeyring` and `FakeKeyringState` are implemented in
+  `src/functualize/testing/fake_keyring.py` (with the private
+  `_secretstorage.py` shim), exported from `src/functualize/testing/__init__.py`,
+  guarded by `tests/test_public_api_surface.py`, and documented in
+  `docs/api/testing.md`. This branch carries the shared API commits. In the
+  current release train, this PR (#155) owns the API: Bitwarden PR #154 is
+  still open behind its core prerequisite, while draft release-candidate PR
+  #99 follows the stage-1 merges. When #155 merges first, #154 rebases past
+  the duplicate commits. Recheck ownership if that merge order changes. No
+  other core behavior changes are in scope.
 
 **Out of scope:**
 
@@ -40,8 +50,8 @@ vault views, and the local-vault and DEBUG-sync boundaries.
 - any real AWS account in PR CI.
 
 Shared publishing, changelog and CI edits stay scoped to this plugin's row or
-entry. Merge order and reuse of another plugin's test helpers belong to Plan,
-not to this behavioural contract.
+entry. The shared test API's current PR ownership is disclosed above; detailed
+merge mechanics remain in Plan, not in this behavioural contract.
 
 ### 1. Problem
 

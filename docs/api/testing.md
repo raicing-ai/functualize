@@ -159,4 +159,3 @@ rather than reaching the developer's real keyring.
 
 Worked example: `examples/standalone/secrets_lab/tests/test_keyring_states.py`.
 Decision record: ADR-047.
-
