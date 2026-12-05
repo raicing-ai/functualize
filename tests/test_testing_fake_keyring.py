@@ -158,6 +158,37 @@ def test_an_unlock_answer_persists_for_the_next_process(
     assert after.stdout.split()[0] == ("locked" if locked_after else "unlocked")
 
 
+@pytest.mark.parametrize(
+    ("state", "stored"), [("unlocked", _KEY), ("locked", _KEY), ("empty", None)]
+)
+def test_a_child_run_leaves_the_stored_key_observable(
+    state: Any, stored: str | None, tmp_path: Path, project: Path
+) -> None:
+    """After a child ran through ``env()``, the fake reports the key it holds.
+
+    The value comes from the public property, never from the fake's state file:
+    a project's test has no other supported way to see what the run left.
+    """
+    keyring = FakeKeyring(tmp_path / "keyring", state=state, key=_KEY)
+    env = _child_env(tmp_path, keyring)
+
+    if state == "locked":
+        # The run this observes is an unlock: the stored key survives it.
+        unlock = _child(
+            "from functualize.app.vault import vault_unlock\n"
+            f"vault_unlock(cwd={str(project)!r})\n"
+            "print('unlocked')\n",
+            env,
+        )
+        assert unlock.stdout.split() == ["unlocked"], unlock.stderr
+
+    probe = _child(_probe(project), env)
+
+    assert probe.returncode == 0, probe.stderr
+    assert keyring.stored_key == stored
+    assert keyring.calls()[0] == "import", "the child did not load the fake"
+
+
 def test_a_child_that_misses_the_shim_still_cannot_reach_a_real_keyring(
     tmp_path: Path, project: Path
 ) -> None:
