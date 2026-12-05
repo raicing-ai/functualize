@@ -42,7 +42,8 @@ Publish the stand-in as `functualize.testing.FakeKeyring` (and the state type
   current process, which re-runs `keyring`'s own backend selection with the fake
   swapped in — so "absent" reads as no keyring in-process exactly as in a child
   — and restores everything after.
-- `calls()` and `locked` to observe what a run touched and left.
+- `calls()`, `locked` and `stored_key` to observe what a run touched and left —
+  the touches, whether an unlock happened, and the key still stored.
 - The stand-in module itself is private (`testing/_secretstorage.py`); its
   configuration variables are namespaced `FUNCTUALIZE_FAKE_KEYRING_*`.
 - Its environment also points the D-Bus session bus at an address nothing
@@ -52,6 +53,23 @@ Publish the stand-in as `functualize.testing.FakeKeyring` (and the state type
   session bus.)
 
 Core's keyring E2E moves onto it and the private copy is deleted: one fake.
+
+### Amendment — 2026-12-05: `stored_key`
+
+`stored_key` is added to the public surface as a read-only property: the vault
+key the keyring holds now, as hex, or `None` when it holds nothing.
+
+The plugin test standard asks a keyring stand-in to report, after a run, both
+what was touched *and* the stored key. `calls()` covered the first half; the
+second had no accessor, so the value was only reachable by reading the fake's
+own state file — the private layout this ADR exists to keep out of a consumer's
+test. It belongs here rather than in a plugin's promotion PR: the file is
+core's, and a testing-surface addition should not ride on a release claim.
+
+It publishes what the fake already holds — it adds no writer, no real keyring
+and no credential. Because it reads the state every process of the test shares,
+it is a genuine after-the-fact observation: a run that unlocked, or that left
+the key untouched, is visible in it.
 
 ## Consequences
 

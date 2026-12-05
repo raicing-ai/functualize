@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — `FakeKeyring.stored_key`
+
+`functualize.testing.FakeKeyring` publishes the key it holds as a read-only
+`stored_key` property — the hex key, or `None` when the keyring holds nothing.
+It reads the state every process of a test shares, so a test can assert what a
+run left behind after a `func` child or an in-process `activate()`, instead of
+reading the fake's own files. It adds no writer: the fake still serves the key
+it was built with and never accepts a new one. See `docs/api/testing.md` and
+ADR-047.
+
 ### Changed — Jev decision provider becomes Tier 1
 
 `functualize-decision-jev` now ships package-local tests, licence files, and a
