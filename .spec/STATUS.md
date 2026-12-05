@@ -2,6 +2,159 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## functualize-secrets-aws Tier 1 contracts
+
+**Clause inventory.** The archived `contracts.md` (revision 2) carries nine
+clauses, and every one is carried here without narrowing: C1 the public Python
+surface of `functualize_secrets_aws`; C2 the `aws-sm://` / `aws-ssm://` reference
+grammar the user's config speaks; C3 the entry points and package metadata; C4
+what `func builtin vault` shows, observed and owned by core; C4b core's
+`RemoteProvider` protocol text; C5 the environment variables the plugin and its
+tests read; C6 the published example commands; C7 the scenario manifest; C8 the
+CI job row. The binding surface is the approved `shape.md` at
+`9f74b81df432ea3dd552dc73e6803c3247a8838e`.
+
+**C1 — Public Python surface contract.** Kept names (member decision D4), every
+one with a caller under `examples/`, are `HONOURED_KEYS` (tuple of `"account"`,
+`"profile"`, `"region"`, `"role"`), `AccountMismatchError` (a `RuntimeError`
+subclass), `AwsReference` (frozen dataclass: name, profile, region, role,
+account; `.identity_key`), `InvalidReferenceError` (a `ValueError` subclass),
+`ParameterStoreProvider` (a `RemoteProvider` whose `identifier()` is
+`"aws-ssm"`), `SecretNotFoundError` (a `KeyError` subclass),
+`SecretsManagerProvider` (a `RemoteProvider` whose `identifier()` is
+`"aws-sm"`), and `parse_reference((reference: str) -> AwsReference)`.
+Removed (D4b): the module function `clear_credential_cache()`, which emptied a
+module-level cache (a forbidden pattern) and had no caller outside the package.
+Provider members are `__init__(self) -> None` with no arguments (core
+instantiates the entry point), `identifier(self) -> str`, `is_ready(self) -> bool`
+(meaning tightened by spec B4), `fetch(self, reference: str) -> str`, and
+`clear_credential_cache(self) -> None`, which drops this provider's cached role
+assumptions only. Reaching that method from an app in a long-lived process is
+`app.config_registry.list_remote_providers()["aws-sm"].clear_credential_cache()`;
+the same method exists on the `aws-ssm` provider, and it does not erase the
+local vault, change a profile, revoke AWS credentials, or clear another
+provider's or app's cache, the cache key being `(profile, role, region)`.
+Importing the package and instantiating either provider does not import
+`boto3` or `botocore` (spec B10), and `boto3` is imported on the first `fetch`.
+Names added by this feature, binding under the approved shape, are
+`UnknownOverrideError(InvalidReferenceError)` for an unknown override key,
+`BinarySecretError(ValueError)` for an SM secret holding `SecretBinary`,
+`CredentialsNotFoundError` for no credentials in any chain,
+`SsoSessionExpiredError` for an SSO token expired and not refreshable,
+`RegionNotSetError` for no region from reference, profile or env,
+`EndpointUnreachableError` for a failed connection to the AWS endpoint, and
+`AccessDeniedError` for AWS refusing the call (`AccessDenied*`). Each is in
+`__all__`, in the README's failure table with cause and remedy, and has an
+example caller; existing classes keep their names and bases;
+`BinarySecretError` identifies a valid reference whose stored value is binary
+and is not an `InvalidReferenceError`; and messages name the entry and the
+remedy and never contain a value or a credential.
+
+**C2 — Reference grammar contract.** The user's config surface is one
+`[[vault_secret]]` table with `job = "<job>"` and/or `group = "<group>"`,
+`field = "<secret-marked field>"`, and
+`source = "aws-sm://<secret-id>[?<key>=<value>[&...]]"`,
+`source = "aws-ssm://<parameter-name>[?<key>=<value>[&...]]"`, or the pipe form
+`"<source> | <source> ..."` (core's fallback chain, up to 5).
+
+| Key | Value shape | Meaning |
+|---|---|---|
+| `profile` | non-empty | named profile from the shared AWS config; replaces the ambient chain for this value |
+| `role` | `arn:aws[-partition]:iam::<12 digits>:role/<name>` | role assumed from the profile or ambient identity |
+| `region` | region-shaped (`us-east-1`, `us-gov-west-1`, …) | client region |
+| `account` | 12 digits | assertion against the resolved identity; never a selector |
+
+The optional `?` is present only when at least one complete `key=value` entry
+follows it; refused before any AWS call are an empty name, a trailing `?`, an
+empty entry (`&&` or trailing `&`), an empty key or value, a repeated key, a
+missing `=`, an unknown key, and a malformed `account`/`region`/`role`. `+` is
+literal and `%XX` decodes. The README's tables and examples use only this form;
+the inline `field = "aws-sm://…"` form is not published anywhere in the package.
+
+**C3 — Entry points and package metadata contract.** The entry points are
+`aws-sm = "functualize_secrets_aws:SecretsManagerProvider"` and
+`aws-ssm = "functualize_secrets_aws:ParameterStoreProvider"` in the
+`functualize.remote_providers` group. `dependencies` carries
+`functualize>=0.5.0,<0.6.0` as released in 0.5.0, set in the release PR beside
+the version bump (D3c), so on this branch it stays
+`functualize>=0.1.0,<1.0.0`, and `boto3>=1.34.0`, tested at that floor.
+Classifiers are `Development Status :: 3 - Alpha` (unchanged), Python 3, 3.11,
+3.12, 3.13, and `Typing :: Typed`; `license = "Apache-2.0"` with no
+`License ::` classifier. The wheel contains
+`functualize_secrets_aws/py.typed` and the licence files. The distribution
+name, import name and entry-point names are unchanged, and the package is not
+in `[all]` and not in the standalone binary.
+
+**C4 — `func builtin vault` contract (observed, owned by core).** The plugin
+does not render these surfaces; it must make them true: `vault status` lists
+`aws-sm` and `aws-ssm` under `Providers:` when installed; `vault sync` prints
+one line per failed entry naming the provider identifier and the failure and
+exits `ExitCode.REFUSED` when anything did not land
+(`src/functualize/app/utils.py:2121` today prints
+`<provider>: <ExceptionClass> during fetch`), and this feature leaves that
+rendering alone while making `<ExceptionClass>` one of C1's names for every
+failure `spec.md` B8 lists; `vault status`, `vault list` and `vault inspect`
+omit synced values and credentials in both plain and `--json` output, the same
+holding for stdout, stderr, log records and exception text at default and INFO
+logging; and at DEBUG `vault sync` passes botocore request headers and response
+bodies through unchanged, which may contain values and an access-key ID — the
+approved exception, not a clean-DEBUG guarantee.
+
+**C4b — Core's `RemoteProvider` protocol text contract (D8).** The signature is
+unchanged (`identifier`, `is_ready`, `fetch`), and the docstrings say that
+where credentials come from is each provider's business (environment, a
+per-value override in the reference, a local CLI session) and that whatever the
+source, a provider never writes a credential to disk or into the vault and
+never puts one in an exception message; `is_ready()` answers, cheaply and
+without network calls, whether the provider can attempt a fetch at all,
+returning `False` only when no fetch could succeed and, when readiness depends
+on the reference, returning `True` and letting `fetch()` raise a specifically
+named exception, because `vault sync` reports a failure by exception class name
+only.
+
+**C5 — Environment variables contract.** The plugin and its tests read exactly
+these: `AWS_ENDPOINT_URL`, read by botocore (not the plugin), pointing every
+client at an emulator; the standard AWS chain (`AWS_PROFILE`,
+`AWS_ACCESS_KEY_ID`, …, shared config files, SSO cache), read by botocore, as
+the ambient identity when a reference names no `profile`; and
+`FUNCTUALIZE_REQUIRE_EMULATOR`, read by the plugin's test fixtures only, where
+`1` turns "no emulator reachable" from a skip into a failure (shared with the
+bitwarden feature, D1).
+
+**C6 — Published example commands contract.** `examples/vault_sync_journey/`
+publishes the README's steps — export a vault key, `func builtin vault sync`,
+then the job command — and needs the emulator (`AWS_ENDPOINT_URL`) or real
+AWS; `examples/check_references/` publishes one command that checks a config
+file's `aws-sm`/`aws-ssm` sources offline and prints one line per problem, and
+needs nothing, no network; `examples/README.md` names both and gives each
+command.
+
+**C7 — Scenario manifest contract.** One file in the plugin package, in the
+format of `examples/docs/scenarios/*.toml` (`[scenario]`, `[source]`,
+`[[steps]]` with `engine`, `command`, `expected`), lists every command
+published by the README, `examples/` and the docs sections that name this
+plugin; each step is either run in CI or names its owning developer-run tier
+(`credential-live` for separately authorized real AWS), and an unrun live step
+is recorded as not run and does not fail the PR or tag gate.
+
+**C8 — CI job row contract (shared shape, D1).** The row is
+`plugin-credentials`, marked `TRANSITIONAL(plugin-suites matrix)`, with
+`needs: spec-only-change`, the name
+`plugin-credentials (${{ matrix.plugin }}, ${{ matrix.python }})`, and
+`strategy.fail-fast: false` over `matrix.python` `["3.11", "3.12", "3.13"]` and
+`matrix.plugin` including `functualize-secrets-aws`, whose `include` entry pins
+the emulator `floci/floci@sha256:<pinned>` with a readiness check and
+`AWS_ENDPOINT_URL`; the row sets `FUNCTUALIZE_REQUIRE_EMULATOR: "1"`; every
+row's steps are identical — plugin tests, examples, `mypy <pkg>/src`, and
+`build` → `twine check --strict` → fresh-venv wheel install with entry-point
+load and `pip check` — with the emulator start the only row-gated step
+(`if: matrix.plugin == ...`); and no repository secret and no real AWS
+credential is referenced.
+
+The feature artifacts are recoverable from the parent of the pull request's
+final cleanup commit with
+`git fetch origin refs/pull/155/head && git show FETCH_HEAD^:.spec/features/secrets-aws-tier-1/contracts.md`.
+
 ## Terminal eligibility for prompt collectors
 
 **Collector contract.** The host routes prompt requests through
