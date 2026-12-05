@@ -15,11 +15,9 @@ from functualize._types.naming import normalize_name
 if TYPE_CHECKING:
     from functualize._types.descriptors import JobDescriptor
 
-# TRANSITIONAL(1.2): discovery still has this marker set until it imports this one.
 PROVENANCE_MARKERS = frozenset({"<entry_point>", "<dynamic>"})
 
 
-# TRANSITIONAL(1.2): discovery has not yet imported the shared site projection.
 @dataclass(frozen=True, slots=True)
 class DefinitionSite:
     """The file and Python definition, independent of its import spelling."""

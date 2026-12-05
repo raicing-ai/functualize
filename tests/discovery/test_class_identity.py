@@ -9,9 +9,15 @@ from types import ModuleType
 import pytest
 
 from functualize._discovery.cached_provider import CachedDirectoryScanProvider
-from functualize._discovery.collisions import claim_order, resolve_name_collisions
+from functualize._discovery.collisions import (
+    _PROVENANCE_MARKERS,
+    claim_order,
+    resolve_name_collisions,
+    strict_collision,
+)
 from functualize._discovery.providers import DirectoryScanProvider
 from functualize._primitives.job_identity import (
+    PROVENANCE_MARKERS,
     callable_site,
     descriptor_site,
     identity_for,
@@ -260,3 +266,52 @@ def test_two_registrations_at_one_site_keep_ambiguity(tmp_path: Path) -> None:
     with pytest.raises(AmbiguousJobError) as error:
         identity_for(function, "ship_by_string", source, descriptors)
     assert error.value.candidates == ["one.ship-by-string", "two.ship-by-string"]
+
+
+def test_discovery_uses_the_shared_marker_set() -> None:
+    assert _PROVENANCE_MARKERS is PROVENANCE_MARKERS
+
+
+def test_claim_order_keeps_the_original_path_spelling(tmp_path: Path) -> None:
+    source = tmp_path / "deploy.py"
+    source.write_text("def ship_by_string(): pass\n")
+    alias = tmp_path / "alias.py"
+    alias.symlink_to(source)
+    descriptor = JobDescriptor(
+        name="ship-by-string",
+        group=None,
+        source_file=str(alias),
+        python_name="ship_by_string",
+    )
+
+    assert descriptor_site(descriptor) == callable_site(_job_function(source, "deploy"))
+    assert claim_order(descriptor) == (str(alias), "ship_by_string")
+
+
+def test_collision_diagnostic_keeps_the_callable_source_spelling(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "deploy.py"
+    source.write_text("def ship_by_string(): pass\n")
+    alias = tmp_path / "alias.py"
+    alias.symlink_to(source)
+    function = _job_function(alias, "aliased_deploy")
+    claimants = [
+        JobDescriptor(
+            name="ship-by-string",
+            group=None,
+            source_file="<entry_point>",
+            python_name="ship_by_string",
+            function=function,
+        ),
+        JobDescriptor(
+            name="ship-by-string",
+            group=None,
+            source_file=str(source),
+            python_name="ship_by_string",
+        ),
+    ]
+
+    record = strict_collision("ship-by-string", claimants)
+    assert record.collision is not None
+    assert [path for _, path in record.collision.claimants] == [str(alias), str(source)]
