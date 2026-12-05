@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tests._harness.project import JourneyProject
+from tests.conftest import SESSION_KEY
 
 HERE = Path(__file__).resolve().parent
 
@@ -53,7 +54,9 @@ def test_sync_then_run_then_run_with_bitwarden_out_of_reach(
     assert project.leaks({"value": value}, synced, first, unreachable) == []
 
 
-def test_the_readme_describes_these_files() -> None:
+def test_the_readme_describes_these_files(bw_shim: Any, tmp_path: Path) -> None:
+    """The prose names these files and these commands — and the commands work
+    on the files, so the README cannot drift into instructions nobody runs."""
     readme = (HERE / "README.md").read_text()
     config = (HERE / "config.base.toml").read_text()
 
@@ -61,3 +64,24 @@ def test_the_readme_describes_these_files() -> None:
     assert "bwpm://deploy-token/password" in readme
     for command in ("func builtin vault sync", "func deploy"):
         assert command in readme
+
+    value = f"README-{uuid.uuid4().hex}-never-rendered"
+    shim = bw_shim(items=[], session=SESSION_KEY)
+    shim.add_item(
+        {
+            "name": "deploy-token",
+            "type": 1,
+            "login": {"username": "deployer", "password": value, "uris": []},
+        }
+    )
+    project = _this_example(tmp_path / "readme")
+    project.use(shim.env()).with_env_key()
+
+    synced = project.func("builtin", "vault", "sync")
+    ran = project.func("deploy")
+
+    assert synced.returncode == 0, synced.stdout + synced.stderr[-800:]
+    assert "1 synced" in synced.stdout, synced.stdout
+    assert f"fingerprint {_fingerprint(value)}" in ran.stdout, (
+        ran.stdout + ran.stderr[-800:]
+    )

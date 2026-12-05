@@ -215,10 +215,29 @@ class JourneyProject:
     # -- the doors -------------------------------------------------------------
 
     def func(
-        self, *args: str, blocked: bool = False, script: Path | None = None
+        self,
+        *args: str,
+        blocked: bool = False,
+        script: Path | None = None,
+        python_path: tuple[Path, ...] = (),
+        extra_env: dict[str, str] | None = None,
     ) -> Run:
-        """Run ``func`` in a child. ``script`` selects single-file mode."""
+        """Run ``func`` in a child. ``script`` selects single-file mode.
+
+        ``python_path`` prepends directories to the child's ``PYTHONPATH`` —
+        how a test changes what the installation *looks like* to a real boot
+        (``_harness/registry_shim``). It cannot be combined with ``blocked``:
+        both deliver a module named ``sitecustomize``, and ``site`` imports
+        only the first one it finds, so one of the two would silently not run.
+        ``extra_env`` overrides for this run alone.
+        """
+        assert not (blocked and python_path), "one sitecustomize per child"
         env = {**self.env, **(self._blocked_env() if blocked else {})}
+        env.update(extra_env or {})
+        for directory in reversed(python_path):
+            env["PYTHONPATH"] = os.pathsep.join(
+                part for part in (str(directory), env.get("PYTHONPATH", "")) if part
+            )
         argv = [str(Path(sys.executable).parent / "func")]
         if script is not None:
             argv.append(str(script))
