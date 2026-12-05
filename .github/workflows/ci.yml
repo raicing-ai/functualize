@@ -284,11 +284,14 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13"]
-        plugin: [functualize-secrets-aws]
+        plugin: [functualize-secrets-aws, functualize-secrets-bitwarden]
         include:
           - plugin: functualize-secrets-aws
             path: plugins/credentials/functualize-secrets-aws
             emulator: floci
+          - plugin: functualize-secrets-bitwarden
+            path: plugins/credentials/functualize-secrets-bitwarden
+            emulator: vaultwarden
     env:
       FUNCTUALIZE_REQUIRE_EMULATOR: "1"
     steps:
@@ -318,6 +321,25 @@ jobs:
           done
           curl -sf http://localhost:4566/_localstack/health >/dev/null
           echo "AWS_ENDPOINT_URL=http://localhost:4566" >> "$GITHUB_ENV"
+
+      # Vaultwarden 1.37.5 over TLS (pinned by digest in the script), which the
+      # Bitwarden CLI requires, and that CLI, pinned. The tests sign up their
+      # own throwaway account. This row also runs the packaging checks that
+      # need PyPI: platform resolution, and on 3.11 the suite with
+      # bitwarden-sdk at its declared floor.
+      - name: Set up Node for the Bitwarden CLI
+        if: matrix.emulator == 'vaultwarden'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Start Vaultwarden and install the Bitwarden CLI
+        if: matrix.emulator == 'vaultwarden'
+        run: |
+          npm install -g @bitwarden/cli@2026.10.1
+          bw --version
+          ${{ matrix.path }}/tests/_harness/start_vaultwarden.sh "$RUNNER_TEMP/vaultwarden" >> "$GITHUB_ENV"
+          echo "FUNCTUALIZE_NETWORK_TESTS=1" >> "$GITHUB_ENV"
 
       - name: Plugin tests
         run: uv run pytest ${{ matrix.path }}/tests -q -rs

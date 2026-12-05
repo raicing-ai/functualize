@@ -150,7 +150,7 @@ def parse_pm_reference(reference: str) -> PmReference:
         raise _fail(
             reference,
             "No field after the '/'. A field is never defaulted: name one of "
-            f"{' , '.join(PM_FIELDS)}, or a custom field as "
+            f"{', '.join(PM_FIELDS)}, or a custom field as "
             f"'{CUSTOM_FIELD_PREFIX}<name>'.",
         )
 
@@ -178,6 +178,6 @@ def parse_pm_reference(reference: str) -> PmReference:
     raise _fail(
         reference,
         f"Unknown field '{field}'.{_suggest(field)} Honoured fields: "
-        f"{' , '.join(PM_FIELDS)}, or a custom field as "
+        f"{', '.join(PM_FIELDS)}, or a custom field as "
         f"'{CUSTOM_FIELD_PREFIX}<name>'.",
     )

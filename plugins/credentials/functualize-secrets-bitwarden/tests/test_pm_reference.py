@@ -72,6 +72,13 @@ class TestTheFieldSlot:
         ):
             parse_pm_reference("deploy-token/api-key")
 
+    @pytest.mark.parametrize("reference", ["deploy-token/api-key", "deploy-token/"])
+    def test_the_honoured_fields_read_as_a_list(self, reference: str) -> None:
+        """Both refusals name the fields the way a person writes a list."""
+        with pytest.raises(InvalidReferenceError) as raised:
+            parse_pm_reference(reference)
+        assert ", ".join(PM_FIELDS) + ", or a custom field" in str(raised.value)
+
     def test_a_builtin_looking_custom_name_is_addressed_with_the_prefix(
         self,
     ) -> None:

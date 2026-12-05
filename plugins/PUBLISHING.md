@@ -213,7 +213,7 @@ is a separate question, answered by `release.yml` and set out in
 | functualize-tasks-local | 1 — Ready | 1 | Local state-backed task queue |
 | functualize-ai-pydantic | 1 — Ready | 1 | PydanticAI provider bridge |
 | functualize-secrets-aws | 1 — Ready | 0 | AWS Secrets Manager (`aws-sm`) and SSM Parameter Store (`aws-ssm`) credential providers. Included in the PyPI upload; opt-in outside `[all]` and the standalone binary. Waivers: CI runs against a pinned local AWS emulator plus one operator-only run against a real account; macOS and Windows are not tested; no post-publish smoke yet |
-| functualize-secrets-bitwarden | 2 — Bundled | 0 | Bitwarden Secrets Manager credential provider. Included in the PyPI upload; opt-in outside `[all]` (see `pyproject.toml`) |
+| functualize-secrets-bitwarden | 1 — Ready | 0 | Bitwarden Secrets Manager (`bws`) and Password Manager (`bwpm`, through the `bw` CLI) credential providers. Included in the PyPI upload; opt-in outside `[all]` and the standalone binary, because its SDK has no musl wheel. Waivers: `bws` runs on a fake SDK in CI plus one operator-only live run; macOS and Windows are checked by dependency resolution only; no post-publish smoke yet |
 | functualize-decision-jev | 1 — Ready | 0 | Jev decision provider; its choice proposal remains subject to the gate's thresholds. Published at `0.1.0` and included in `[all]` |
 | functualize-fullscreen-tui | 3 — Experimental | — | **Not a package.** No `pyproject.toml`, so it is not a uv workspace member and is never built or published. Source and tests only |
 
@@ -228,11 +228,14 @@ merge.
 examples run in the `plugin-credentials` CI row against a pinned local AWS
 emulator, a scenario manifest covers every published command, and its wheel
 carries the `py.typed` marker.
+`functualize-secrets-bitwarden` meets
+Tier 1 by the plugin test standard: tests and examples run in the
+`plugin-credentials` CI row against a throwaway Vaultwarden with the real `bw`
+CLI, a scenario manifest covers every published command, and its README carries
+the template and a fix for every refusal.
 `functualize-decision-jev` has a `py.typed` marker, package-local tests,
 and a runnable example; the transitional `plugin-decision-jev` CI job collects
 both suites until the generated plugin matrix replaces it.
-`functualize-secrets-bitwarden` has tests, a README and a `py.typed` marker but
-no `examples/` directory, and sits at Tier 2.
 
 **Publish every uploaded name together, including the ones nobody imports
 directly.** Two things break otherwise. The core package's `[all]` extra names eleven

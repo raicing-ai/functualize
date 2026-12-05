@@ -52,6 +52,7 @@ the error would send the reader debugging the wrong credential system.
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any
 
 from functualize_secrets_bitwarden._client import (
@@ -59,11 +60,12 @@ from functualize_secrets_bitwarden._client import (
     ORGANIZATION_VAR,
     BitwardenAuthError,
     BitwardenRequestError,
+    ClientIdentity,
     MissingOrganizationError,
     build_client,
-    clear_client_cache,
+    client_identity,
     organization_for,
-    unwrap,
+    request,
 )
 from functualize_secrets_bitwarden._pm_client import (
     AmbiguousFieldError,
@@ -117,7 +119,6 @@ __all__ = [
     "PmReference",
     "SecretNotFoundError",
     "SecretsManagerProvider",
-    "clear_client_cache",
     "parse_pm_reference",
     "parse_reference",
 ]
@@ -139,19 +140,30 @@ class AmbiguousKeyError(LookupError):
 
 
 class SecretsManagerProvider:
-    """``bws://<uuid>`` or ``bws://<key>`` — Bitwarden Secrets Manager."""
+    """``bws://<uuid>`` or ``bws://<key>`` — Bitwarden Secrets Manager.
+
+    Owns the authenticated client it builds, keyed by the identity it was built
+    for (access token and endpoints): one sync authenticates once, and a token
+    changed within one process authenticates again rather than answering from
+    the previous account. The entry point builds one instance per app.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._identity: ClientIdentity | None = None
+        self._authenticated: Any = None
 
     def identifier(self) -> str:
         return "bws"
 
     def is_ready(self) -> bool:
-        """Whether an access token is present.
+        """Whether a fetch could succeed at all: is an access token set.
 
-        Genuinely env-only, as ``RemoteProvider.is_ready``'s docstring asks —
-        the AWS provider cannot honour that clause, this one can. Deliberately
-        does not authenticate: readiness is asked per value, and a network
-        round-trip per value to answer "is a token set" is not a readiness
-        check, it is a fetch.
+        For Secrets Manager that is the whole question, and it is cheap.
+        Deliberately does not authenticate: readiness is asked per value, and
+        a network round-trip per value to answer "is a token set" is not a
+        readiness check, it is a fetch. A rejected token is ``fetch``'s to
+        report, by its own exception class.
         """
         import os
 
@@ -168,25 +180,43 @@ class SecretsManagerProvider:
 
         Raises:
             InvalidReferenceError: Malformed, or an unknown override key.
-            BitwardenAuthError: No access token, or it was rejected.
+            BitwardenAuthError: No access token, or Bitwarden did not accept
+                it: rejected, malformed, or the identity server unreachable.
             MissingOrganizationError: A key name with nowhere to search.
             AmbiguousKeyError: A key name matching more than one secret.
             SecretNotFoundError: Well-formed, and nothing is there.
+            BitwardenRequestError: The service refused the request — an id
+                or organization this machine account cannot read.
         """
         ref = parse_reference(reference)
-        client = build_client()
+        client = self._client()
         secret_id = ref.secret_id or self._resolve_key(client, ref)
-        secret = unwrap(client.secrets().get(secret_id), f"secret {ref.label!r}")
+        secret = request(
+            lambda: client.secrets().get(secret_id), f"secret {ref.label!r}"
+        )
         value = getattr(secret, "value", None)
         if value is None:
             raise SecretNotFoundError(f"Secret {ref.label!r} holds no value.")
         return str(value)
 
+    def _client(self) -> Any:
+        """The client for the identity the environment names now.
+
+        Only the current identity is kept: a changed token replaces the old
+        client instead of accumulating one per token.
+        """
+        identity = client_identity()
+        with self._lock:
+            if self._identity != identity or self._authenticated is None:
+                self._authenticated = build_client(identity)
+                self._identity = identity
+            return self._authenticated
+
     def _resolve_key(self, client: Any, ref: BwsReference) -> str:
         """Turn a key name into a secret id, or explain why it cannot."""
         organization = organization_for(ref)
-        listing = unwrap(
-            client.secrets().list(organization),
+        listing = request(
+            lambda: client.secrets().list(organization),
             f"the secret list for organization {organization!r}",
         )
         matches = self._matching(getattr(listing, "data", []) or [], ref)
