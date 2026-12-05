@@ -485,7 +485,7 @@ Not every pairing exists (for example, MCP never takes a file path). Such a cell
 | S2 = G6, function-to-function | every warm in-project script-door row |
 | S3 `run_name = function_name` (no canonicalization) | every multi-word, trailing-underscore and grouped script-door row, inside and outside a project |
 | S4 remove `resolve_name` from the script door | the canonical-spelling and camel-spelling script-door rows |
-| S5 let real-file lazy entries fall through to the `__module__` + `__qualname__` pass after a site miss | the warm `scripts/deploy.py ship_by_ref` row |
+| S5 let real-file lazy entries fall through to the `__module__` + `__qualname__` pass after a site miss | `test_real_file_lazy_entry_never_falls_to_module_pass` (both execution suites): passes intact; red when the site-miss guard is removed |
 | S6 restore skip-if-taken peer registration | the cold `scripts/deploy.py ship_by_ref` and `scripts/copy_of_deploy.py ship_by_ref` rows |
 | S7 make the fallback site-only (drop the module + qualname pass) | G9 |
 

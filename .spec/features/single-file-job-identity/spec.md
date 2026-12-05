@@ -152,7 +152,7 @@ Each criterion is a gate. Its **Today** column was observed at `6699d442` with t
 | S2 | function-to-function comparison | the warm runs of AC-1 / AC-2 |
 | S3 | `run_name = function_name` | AC-2, AC-4, AC-5, AC-6 |
 | S4 | no `resolve_name` at the script door | AC-3 |
-| S5 | a real-file lazy entry falls through to module matching | AC-9 warm |
+| S5 | a real-file lazy entry falls through to module matching | `test_real_file_lazy_entry_never_falls_to_module_pass` (both execution suites): passes intact; red when the site-miss guard is removed |
 | S6 | skip-if-taken peer registration | AC-9 cold |
 | S7 | a site-only fallback | AC-10 |
 
