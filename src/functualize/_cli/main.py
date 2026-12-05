@@ -1720,7 +1720,7 @@ def _handle_single_file(
         Exit code (0 = success).
     """
     from functualize._cli.pep723 import maybe_delegate_to_uv, parse_script_metadata
-    from functualize.app.utils import import_job
+    from functualize.app.utils import import_job, own_job_canonicals
 
     file_path = Path(file_args[0]).resolve()
     # Parsed once and threaded through: a second parse would re-print any
@@ -1753,10 +1753,11 @@ def _handle_single_file(
 
     try:
         if function_name is not None:
-            from functualize.app.utils import resolve_single_file_job
-
-            target_fn, target_canonical = resolve_single_file_job(
-                file_path, function_name
+            target_fn = import_job(file_path, function_name)
+            assert callable(target_fn)
+            module = sys.modules.get(target_fn.__module__)
+            target_canonical = own_job_canonicals(module).get(
+                target_fn.__name__, target_fn.__name__
             )
         else:
             result = import_job(file_path)

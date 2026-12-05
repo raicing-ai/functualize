@@ -56,7 +56,9 @@ from functualize._primitives.fresh_store import FreshStore
 from functualize._primitives.job_identity import (
     _own_public_jobs,
     _resolve_job_spelling,
-    identity_for,
+)
+from functualize._primitives.job_identity import (
+    identity_for as identity_for,
 )
 from functualize._primitives.job_schema import (
     field_property,
@@ -282,9 +284,6 @@ __all__ = [
     "GroupOptionsSpec",
     "GroupTrie",
     "import_job",
-    "resolve_single_file_job",
-    "own_job_canonicals",
-    "identity_for",
     "is_display_provider",
     "JobMaterializationError",
     "list_project_config_files",
@@ -622,71 +621,6 @@ def import_job(
             functions.append(obj)
 
     return functions
-
-
-def resolve_single_file_job(
-    path: str | Path,
-    function_name: str,
-) -> tuple[Callable[..., Any], str]:
-    """Import one of a file's own jobs and its group-aware canonical name.
-
-    The single-file door needs both the callable and the canonical name
-    discovery would give that function in this file — the declared group
-    (``@job(group=)`` else the module's ``JOB_GROUP``) joined to the Python
-    name and normalized — because that canonical name is what the shared site
-    rule (``identity_for``) decides the run identity from. ``import_job``
-    returns only the callable, so the door would otherwise re-derive the
-    canonical against the wrong naming policy.
-
-    ``function_name`` is a spelling of one of the file's own public jobs (the
-    Python name, the canonical name, or camel case), resolved exactly as
-    ``import_job`` resolves it. The returned canonical is the key of the
-    file's own public-job map, so it carries the group.
-
-    Raises:
-        ImportError: If the path does not exist or cannot be imported.
-        LookupError: If the spelling does not denote one of this file's own
-            public jobs.
-    """
-    file_path = Path(path).resolve()
-    if not file_path.exists():
-        raise ImportError(f"Cannot import job from '{path}': file not found")
-    if not file_path.is_file():
-        raise ImportError(f"Cannot import job from '{path}': not a file")
-
-    module_name = file_path.stem
-    spec = importlib.util.spec_from_file_location(module_name, file_path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot import job from '{path}': invalid module spec")
-
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception as exc:
-        del sys.modules[module_name]
-        raise ImportError(f"Cannot import job from '{path}': {exc}") from exc
-
-    try:
-        python_name = _resolve_job_spelling(module, function_name)
-    except LookupError:
-        raise LookupError(
-            f"Function '{function_name}' not found in module '{path}'"
-        ) from None
-
-    func: Callable[..., Any] | None = getattr(module, python_name, None)
-    if func is None or not callable(func):
-        raise LookupError(f"Function '{function_name}' not found in module '{path}'")
-
-    # Canonical = the key whose value is this Python name in the file's own
-    # public-job map. `_own_public_jobs` maps canonical -> python_name.
-    canonical = python_name
-    for canonical_name, attr in _own_public_jobs(module).items():
-        if attr == python_name:
-            canonical = canonical_name
-            break
-
-    return func, canonical
 
 
 def own_job_canonicals(module: Any) -> dict[str, str]:
