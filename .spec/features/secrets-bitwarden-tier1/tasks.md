@@ -172,7 +172,11 @@ is named and sabotage-checked (commit first, then break, then restore —
   (both params on the VW leg).
 - **Gates:** `uv run pytest B/tests/test_journey.py -q` → 16 passed (fake);
   VW env → 24 passed (16 + 8 Vaultwarden), 0 skipped; sabotage: removing the
-  `bwpm` entry point fails every `bwpm` cell.
+  `bwpm` entry point fails every `bwpm` cell. AC-19's remaining surfaces
+  (`vault status`, `vault status --json`, `vault list`, `vault list --json`,
+  `vault sync --json`, a job under `--emit-format json`) are leak-scanned with
+  the value, session and token sentinels, each paired with the digest the job
+  received (`test_{bwpm,bws}_surfaces_never_show_*`).
 
 ### [x] 3.2 Pairwise matrix
 - **AC:** 15 (single-file), 21, AC-12
@@ -281,6 +285,15 @@ is named and sabotage-checked (commit first, then break, then restore —
   `ci` scenarios; uninstall sabotage — for each example test, remove the entry
   points from the installed metadata, run, record the failure; restore.
 - **Gates:** every example test fails under sabotage; everything green after restore.
+- **Evidence:** 2026-12-05, local, branch `test/secrets-bitwarden-tier1`. Plugin
+  tests + examples with the Vaultwarden 1.37.5 emulator and `bw` 2026.10.1:
+  `259 passed, 8 skipped, 1 xfailed` (skips: live `bws`, PyPI resolution ×6,
+  lowest-direct; the xfail is 3.2's single-file cell, pending the core identity
+  fix). Examples alone: `15 passed`. Sabotage — the plugin's distribution hidden
+  from the installed metadata and both its entry points raising on load
+  (`tests/_harness/registry_shim`): `15 failed`, every collected test; without
+  the emulator `14 failed, 1 skipped`, the skip being the backend-parametrized
+  cell that fails when one is configured. Restored: green.
 
 ## Wave 8 — claim the tier
 

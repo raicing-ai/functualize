@@ -222,17 +222,47 @@ def _shell_commands(path: Path) -> list[str]:
     return found
 
 
+#: A line in ``docs/**`` is this plugin's business when it names the package or
+#: one of its schemes. Everything else there is core documentation.
+_MENTIONS_PLUGIN = re.compile(r"\b(bitwarden|bws|bwpm)\b", re.IGNORECASE)
+
+
+def _bare(command: str) -> str:
+    """A command without its trailing ``#`` comment, whitespace collapsed."""
+    return " ".join(re.sub(r"\s+#.*$", "", command).split())
+
+
+def _docs_commands() -> list[tuple[Path, str]]:
+    """Every command ``docs/**`` publishes for this plugin (AC-24).
+
+    Narrowed to lines that name the plugin: the manifest is this package's, and
+    a generic core command there is not its to own. A new install or run line
+    written for this plugin still cannot escape the manifest.
+    """
+    return [
+        (path, command)
+        for path in sorted((REPO / "docs").rglob("*.md"))
+        for command in _shell_commands(path)
+        if _MENTIONS_PLUGIN.search(command)
+    ]
+
+
 def test_every_published_shell_command_is_in_the_manifest() -> None:
     manifest = tomllib.loads(MANIFEST.read_text())
     covered = [step["command"] for step in manifest["steps"]]
     covered += [entry["command"] for entry in manifest["manual"]]
-    lines = {line.strip() for command in covered for line in command.splitlines()}
+    lines = {_bare(line) for command in covered for line in command.splitlines()}
 
     missing = [
         f"{doc.relative_to(PACKAGE)}: {command}"
         for doc in _published_docs()
         for command in _shell_commands(doc)
-        if command not in lines
+        if _bare(command) not in lines
+    ]
+    missing += [
+        f"{path.relative_to(REPO)}: {command}"
+        for path, command in _docs_commands()
+        if _bare(command) not in lines
     ]
     assert missing == []
 
