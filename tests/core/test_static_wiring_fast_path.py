@@ -8,6 +8,7 @@ Validates: Requirements 17.1, 17.2, 17.3, 17.4, 17.5
 
 from __future__ import annotations
 
+import gc
 import time
 from unittest.mock import patch
 
@@ -331,18 +332,30 @@ class TestStaticWiringBootPerformance:
             plugin_sources=PluginSources(entry_point_group="", explicit_plugins=[]),
         )
 
-        # Measure actual boot time (average of 5 runs)
+        # Measure actual boot time (average of 5 runs). The collector is
+        # emptied first and paused while timing: in a serial run this test
+        # inherits the heap of every test before it, and a full collection of
+        # that heap (693 ms in one CI iteration) is not boot time. Which
+        # iteration it lands in depends on how many tests ran first, so
+        # without this the result changed whenever a test was added elsewhere.
         durations: list[float] = []
-        for _ in range(5):
-            start = time.perf_counter()
-            FunctualizeApp(
-                "bench",
-                job_sources=JobSources(functions=[deploy, build, test_job]),
-                config_sources=ConfigSources(config_resolution_chain=chain),
-                plugin_sources=PluginSources(entry_point_group="", explicit_plugins=[]),
-            )
-            duration_ms = (time.perf_counter() - start) * 1000
-            durations.append(duration_ms)
+        gc.collect()
+        gc.disable()
+        try:
+            for _ in range(5):
+                start = time.perf_counter()
+                FunctualizeApp(
+                    "bench",
+                    job_sources=JobSources(functions=[deploy, build, test_job]),
+                    config_sources=ConfigSources(config_resolution_chain=chain),
+                    plugin_sources=PluginSources(
+                        entry_point_group="", explicit_plugins=[]
+                    ),
+                )
+                duration_ms = (time.perf_counter() - start) * 1000
+                durations.append(duration_ms)
+        finally:
+            gc.enable()
 
         avg_ms = sum(durations) / len(durations)
         # Allow generous margin (5ms target, 10ms test threshold for CI variance)

@@ -14,7 +14,7 @@ When source code docstrings are updated, the API reference reflects those change
 | [Types](discovery.md) | `functualize.types` | Shared types: `JobDescriptor`, `FieldDescriptor`, `JobResult`, `RunStatus`, enums. |
 | [Types — Run Model](types.md) | `functualize.types` | The door a run entered through and its status translation: `RunSurface`, `RUN_SURFACES`, `request_from_envelope`, `wire_value`, `status_from_wire`, `report_line`. |
 | [Workflow](workflow.md) | `functualize.workflow` | Graph-based job orchestration: `@workflow`, `Step`, `Gate`, `AgentStep`, `Edge`, `ConditionalEdge`, `OnFailure`, `Notify`, `Notification`, `END`. |
-| [Testing](testing.md) | `functualize.testing` | Test doubles for job unit tests: `TestRunContext`, `FakeShell`, `FakeShellCall`, `FakeStdout`, and friends. |
+| [Testing](testing.md) | `functualize.testing` | Test doubles for job unit tests: `TestRunContext`, `FakeShell`, `FakeShellCall`, `FakeStdout`, `FakeKeyring`, and friends. |
 
 ## Internal Module References
 

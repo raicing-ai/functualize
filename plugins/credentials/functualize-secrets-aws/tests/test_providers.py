@@ -14,11 +14,11 @@ from typing import Any
 import pytest
 from functualize_secrets_aws import (
     AccountMismatchError,
+    BinarySecretError,
     InvalidReferenceError,
     ParameterStoreProvider,
     SecretNotFoundError,
     SecretsManagerProvider,
-    clear_credential_cache,
     parse_reference,
 )
 from functualize_secrets_aws import _session as session_mod
@@ -49,16 +49,16 @@ def _ssm_client(value: str = _SECRET) -> FakeClient:
 
 @pytest.fixture
 def patched_client(monkeypatch: Any) -> Any:
-    """Replace `client_for`, recording the reference and service it was handed."""
+    """Replace the resolver's `client`, recording the reference and service."""
     seen: dict[str, Any] = {}
 
     def install(client: FakeClient) -> dict[str, Any]:
-        def fake_client_for(ref: Any, service: str) -> FakeClient:
+        def fake_client(self: Any, ref: Any, service: str) -> FakeClient:
             seen["ref"] = ref
             seen["service"] = service
             return client
 
-        monkeypatch.setattr("functualize_secrets_aws.client_for", fake_client_for)
+        monkeypatch.setattr(session_mod.SessionResolver, "client", fake_client)
         return seen
 
     return install
@@ -86,7 +86,7 @@ class TestSecretsManager:
             exception_names=("ResourceNotFoundException",),
         )
         patched_client(client)
-        with pytest.raises(InvalidReferenceError, match="binary"):
+        with pytest.raises(BinarySecretError, match="binary"):
             SecretsManagerProvider().fetch("prod/blob")
 
 
@@ -116,6 +116,19 @@ class TestParameterStore:
 
 
 class TestTheOverridesReachTheSession:
+    @pytest.mark.parametrize(
+        "provider", [SecretsManagerProvider, ParameterStoreProvider]
+    )
+    def test_a_present_empty_query_is_refused_before_client_creation(
+        self, provider: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def unexpected_client(*_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("AWS client reached before empty-query refusal")
+
+        monkeypatch.setattr(session_mod.SessionResolver, "client", unexpected_client)
+        with pytest.raises(InvalidReferenceError):
+            provider().fetch("prod/db?")
+
     def test_the_parsed_reference_is_what_builds_the_client(
         self, patched_client: Any
     ) -> None:
@@ -187,7 +200,8 @@ def fake_sessions(monkeypatch: Any) -> Any:
 
     def install(sts: _FakeSts) -> type[_FakeSession]:
         _FakeSession.sts = sts
-        monkeypatch.setattr(session_mod.boto3, "Session", _FakeSession)
+        fake_boto3 = type("FakeBoto3", (), {"Session": _FakeSession})
+        monkeypatch.setattr(session_mod, "_boto3", lambda: fake_boto3)
         return _FakeSession
 
     return install
@@ -196,14 +210,14 @@ def fake_sessions(monkeypatch: Any) -> Any:
 class TestCredentialPrecedence:
     def test_profile_selects_the_source_identity(self, fake_sessions: Any) -> None:
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference("n?profile=admin"))
+        session_mod.SessionResolver().resolve(parse_reference("n?profile=admin"))
         assert _FakeSession.made[0]["profile_name"] == "admin"
 
     def test_no_profile_leaves_the_ambient_chain_alone(
         self, fake_sessions: Any
     ) -> None:
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference("n"))
+        session_mod.SessionResolver().resolve(parse_reference("n"))
         assert "profile_name" not in _FakeSession.made[0]
 
     def test_role_is_assumed_from_the_profile_not_instead_of_it(
@@ -215,7 +229,9 @@ class TestCredentialPrecedence:
         """
         sts = _FakeSts("111111111111")
         fake_sessions(sts)
-        session_mod.resolve_session(parse_reference(f"n?profile=admin&role={_ROLE}"))
+        session_mod.SessionResolver().resolve(
+            parse_reference(f"n?profile=admin&role={_ROLE}")
+        )
         assert _FakeSession.made[0]["profile_name"] == "admin"
         assert sts.assume_calls[0]["RoleArn"] == _ROLE
 
@@ -223,38 +239,44 @@ class TestCredentialPrecedence:
         self, fake_sessions: Any
     ) -> None:
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference(f"n?role={_ROLE}"))
+        session_mod.SessionResolver().resolve(parse_reference(f"n?role={_ROLE}"))
         assert _FakeSession.made[-1]["aws_session_token"] == "fake-token"
 
     def test_region_reaches_the_session(self, fake_sessions: Any) -> None:
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference("n?region=eu-west-1"))
+        session_mod.SessionResolver().resolve(parse_reference("n?region=eu-west-1"))
         assert _FakeSession.made[0]["region_name"] == "eu-west-1"
 
     def test_region_survives_the_role_assumption(self, fake_sessions: Any) -> None:
         """The final session is built from scratch; the region must be carried
         onto it or a role'd fetch silently lands in the default region."""
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference(f"n?region=eu-west-1&role={_ROLE}"))
+        session_mod.SessionResolver().resolve(
+            parse_reference(f"n?region=eu-west-1&role={_ROLE}")
+        )
         assert _FakeSession.made[-1]["region_name"] == "eu-west-1"
 
 
 class TestTheAccountAssertion:
     def test_a_match_passes(self, fake_sessions: Any) -> None:
         fake_sessions(_FakeSts("123456789012"))
-        session_mod.resolve_session(parse_reference("n?account=123456789012"))
+        session_mod.SessionResolver().resolve(parse_reference("n?account=123456789012"))
 
     def test_a_mismatch_raises(self, fake_sessions: Any) -> None:
         """The whole reason `account` is checked rather than ignored: reading
         another account's secret while the config names the right one."""
         fake_sessions(_FakeSts("999999999999"))
         with pytest.raises(AccountMismatchError):
-            session_mod.resolve_session(parse_reference("n?account=123456789012"))
+            session_mod.SessionResolver().resolve(
+                parse_reference("n?account=123456789012")
+            )
 
     def test_the_error_names_both_accounts(self, fake_sessions: Any) -> None:
         fake_sessions(_FakeSts("999999999999"))
         with pytest.raises(AccountMismatchError) as exc:
-            session_mod.resolve_session(parse_reference("n?account=123456789012"))
+            session_mod.SessionResolver().resolve(
+                parse_reference("n?account=123456789012")
+            )
         assert "123456789012" in str(exc.value)
         assert "999999999999" in str(exc.value)
 
@@ -264,7 +286,7 @@ class TestTheAccountAssertion:
         """
         sts = _FakeSts("123456789012")
         fake_sessions(sts)
-        session_mod.resolve_session(
+        session_mod.SessionResolver().resolve(
             parse_reference(f"n?role={_ROLE}&account=123456789012")
         )
         assert sts.assume_calls, "the role was never assumed"
@@ -274,7 +296,7 @@ class TestTheAccountAssertion:
         """An assertion nobody asked for should not cost a round-trip per value."""
         sts = _FakeSts("123456789012")
         fake_sessions(sts)
-        session_mod.resolve_session(parse_reference("n?profile=admin"))
+        session_mod.SessionResolver().resolve(parse_reference("n?profile=admin"))
         assert sts.identity_calls == 0
 
 
@@ -284,19 +306,17 @@ class TestTemporaryCredentialsStayInMemory:
     ) -> None:
         sts = _FakeSts("111111111111")
         fake_sessions(sts)
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
-        session_mod.resolve_session(parse_reference(f"b?role={_ROLE}"))
+        resolver = session_mod.SessionResolver()
+        resolver.resolve(parse_reference(f"a?role={_ROLE}"))
+        resolver.resolve(parse_reference(f"b?role={_ROLE}"))
         assert len(sts.assume_calls) == 1
 
     def test_a_different_role_assumes_again(self, fake_sessions: Any) -> None:
         sts = _FakeSts("111111111111")
         fake_sessions(sts)
-        session_mod.resolve_session(
-            parse_reference("a?role=arn:aws:iam::123456789012:role/One")
-        )
-        session_mod.resolve_session(
-            parse_reference("a?role=arn:aws:iam::123456789012:role/Two")
-        )
+        resolver = session_mod.SessionResolver()
+        resolver.resolve(parse_reference("a?role=arn:aws:iam::123456789012:role/One"))
+        resolver.resolve(parse_reference("a?role=arn:aws:iam::123456789012:role/Two"))
         assert len(sts.assume_calls) == 2
 
     def test_expiring_credentials_are_re_assumed(self, fake_sessions: Any) -> None:
@@ -304,13 +324,14 @@ class TestTemporaryCredentialsStayInMemory:
         credentials that die mid-call."""
         sts = _FakeSts("111111111111")
         fake_sessions(sts)
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
+        resolver = session_mod.SessionResolver()
+        resolver.resolve(parse_reference(f"a?role={_ROLE}"))
         key = parse_reference(f"a?role={_ROLE}").identity_key
-        session_mod._ASSUMED[key] = session_mod._Assumed(
-            credentials=session_mod._ASSUMED[key].credentials,
+        resolver._assumed[key] = session_mod._Assumed(
+            credentials=resolver._assumed[key].credentials,
             expires_at=datetime.now(UTC) + timedelta(minutes=1),
         )
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
+        resolver.resolve(parse_reference(f"a?role={_ROLE}"))
         assert len(sts.assume_calls) == 2
 
     def test_nothing_is_written_to_disk(
@@ -321,16 +342,30 @@ class TestTemporaryCredentialsStayInMemory:
         should fail here first."""
         monkeypatch.chdir(tmp_path)
         fake_sessions(_FakeSts("111111111111"))
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
+        session_mod.SessionResolver().resolve(parse_reference(f"a?role={_ROLE}"))
         assert list(tmp_path.rglob("*")) == []
 
-    def test_the_cache_can_be_cleared(self, fake_sessions: Any) -> None:
+    def test_a_provider_clears_its_own_cache(self, fake_sessions: Any) -> None:
         sts = _FakeSts("111111111111")
         fake_sessions(sts)
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
-        clear_credential_cache()
-        session_mod.resolve_session(parse_reference(f"a?role={_ROLE}"))
+        provider = SecretsManagerProvider()
+        provider._resolver.resolve(parse_reference(f"a?role={_ROLE}"))
+        provider.clear_credential_cache()
+        provider._resolver.resolve(parse_reference(f"a?role={_ROLE}"))
         assert len(sts.assume_calls) == 2
+
+    def test_clearing_one_provider_leaves_another_alone(
+        self, fake_sessions: Any
+    ) -> None:
+        """No module-level cache: two providers, as in two apps, share nothing."""
+        sts = _FakeSts("111111111111")
+        fake_sessions(sts)
+        one, other = SecretsManagerProvider(), SecretsManagerProvider()
+        one._resolver.resolve(parse_reference(f"a?role={_ROLE}"))
+        other._resolver.resolve(parse_reference(f"a?role={_ROLE}"))
+        one.clear_credential_cache()
+        other._resolver.resolve(parse_reference(f"a?role={_ROLE}"))
+        assert len(sts.assume_calls) == 2, "the other provider re-assumed"
 
 
 class TestNothingRendersTheValue:
@@ -363,13 +398,31 @@ class TestTheEntryPointContract:
         assert isinstance(SecretsManagerProvider(), RemoteProvider)
         assert isinstance(ParameterStoreProvider(), RemoteProvider)
 
-    def test_is_ready_is_false_with_no_credentials_anywhere(self) -> None:
-        """`no_ambient_aws` has cut every path boto3 uses. A provider claiming
-        readiness here would fail at the first fetch instead."""
+    def test_is_ready_with_no_credentials_anywhere(self) -> None:
+        """`no_ambient_aws` has cut every path boto3 uses. Readiness is about
+        whether a fetch can be attempted; the missing credentials are reported
+        per value by `fetch` as `CredentialsNotFoundError` (spec B4, B8)."""
+        assert SecretsManagerProvider().is_ready() is True
+
+    def test_is_not_ready_without_the_sdk(self, monkeypatch: Any) -> None:
+        monkeypatch.setattr(
+            "functualize_secrets_aws.find_spec",
+            lambda name: None if name == "boto3" else object(),
+        )
         assert SecretsManagerProvider().is_ready() is False
 
-    def test_is_ready_is_cached(self, monkeypatch: Any) -> None:
-        provider = SecretsManagerProvider()
-        assert provider.is_ready() is False
-        monkeypatch.setattr(provider, "_ready", True)
-        assert provider.is_ready() is True
+    def test_asking_for_readiness_imports_nothing(self) -> None:
+        import subprocess
+        import sys
+
+        script = (
+            "import sys; from functualize_secrets_aws import SecretsManagerProvider; "
+            "SecretsManagerProvider().is_ready(); print('boto3' in sys.modules)"
+        )
+        done = subprocess.run(
+            (sys.executable, "-I", "-c", script),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert done.stdout.strip() == "False"

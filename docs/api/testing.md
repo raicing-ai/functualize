@@ -25,10 +25,12 @@ from functualize.testing import (
     FakeShell,
     FakeShellCall,
     FakeStdout,
+    FakeKeyring,
+    FakeKeyringState,
 )
 ```
 
-`TestRunContext`, `CapturingLog`, `MockInvoke`, `AutoPrompt`, `NoopPerf`, and `FakeShell` are covered in the [Composing Capabilities](../guides/composition.md) and [Shell Capability](../guides/shell.md) guides. `FakeShellCall` and `FakeStdout` are documented here.
+`TestRunContext`, `CapturingLog`, `MockInvoke`, `AutoPrompt`, `NoopPerf`, and `FakeShell` are covered in the [Composing Capabilities](../guides/composition.md) and [Shell Capability](../guides/shell.md) guides. `FakeShellCall`, `FakeStdout` and `FakeKeyring` are documented here.
 
 ---
 
@@ -96,3 +98,64 @@ run_job(export, out=fake)
 assert fake.emitted == [{"id": 1}, {"id": 2}]
 assert fake.text.splitlines() == ['{"id":1}', '{"id":2}']
 ```
+
+---
+
+## `FakeKeyring`
+
+A stand-in OS keyring — the Linux Secret Service — for testing what a project
+does in each keyring state, without touching the machine's real keyring.
+functualize's real keyring code (the `keyring` backend and its Secret Service
+adapter) runs unchanged on top of it, so what a test observes is what a user's
+run would do.
+
+```python
+FakeKeyringState = Literal["unlocked", "locked", "empty", "absent", "raises"]
+
+class FakeKeyring:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        state: FakeKeyringState = "unlocked",
+        key: str | None = None,
+        unlock: Literal["accept", "cancel"] = "accept",
+    ) -> None: ...
+
+    def env(self) -> dict[str, str]: ...
+    def activate(self) -> ContextManager[None]: ...
+    def calls(self) -> list[str]: ...
+    @property
+    def locked(self) -> bool: ...
+```
+
+| Member | Description |
+|---|---|
+| `root` | A scratch directory the fake owns: its shim package, the state shared by every process of one test, and the call log. |
+| `state` | `unlocked` and `locked` hold `key`; `empty` is unlocked and holds nothing; `absent` has no Secret Service at all; `raises` fails any process that touches it — for runs that must never reach the keyring. |
+| `key` | The stored vault key (hex). Required for `unlocked` and `locked`. |
+| `unlock` | The answer a person gives if a run asks to unlock: `accept` or `cancel`. |
+| `env()` | Variables to merge into a **child** process's environment (`func`). |
+| `activate()` | A context manager that puts the **current** process on the fake — an embedding `FunctualizeApp` — and restores everything on exit. It runs the same backend selection a fresh process runs, so `absent` reads as "no keyring" here exactly as in a child. |
+| `calls()` | Every touch, in order: `import` (a child loaded the fake), `dbus_init`, `get_secret`, `unlock` (a prompt was requested). |
+| `locked` | The state now, after any unlock a run performed. |
+
+```python
+from functualize.testing import FakeKeyring
+
+keyring = FakeKeyring(tmp_path / "keyring", state="locked", key=vault_key_hex)
+run = subprocess.run(["func", "deploy"], env={**os.environ, **keyring.env()})
+
+assert run.returncode != 0             # refused: the keyring is locked
+assert "unlock" not in keyring.calls() # and a run never prompts
+```
+
+**Platform.** Linux only: on macOS and Windows functualize reads the platform's
+own keyring through a different adapter, so constructing a `FakeKeyring` there
+raises `RuntimeError`. **Requires** the `keychain` extra (`functualize[keychain]`). It serves a stored key;
+it does not accept new items. Its environment also points the D-Bus session bus
+at an address nothing listens on, so a test that somehow misses the fake fails
+rather than reaching the developer's real keyring.
+
+Worked example: `examples/standalone/secrets_lab/tests/test_keyring_states.py`.
+Decision record: ADR-047.

@@ -346,6 +346,10 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
     "functualize.testing": {
         "AutoPrompt",
         "CapturingLog",
+        # A Secret Service stand-in, so a project can test each keyring state
+        # without touching the machine's real keyring.
+        "FakeKeyring",
+        "FakeKeyringState",
         "FakeShell",
         "FakeShellCall",
         "FakeStdout",
