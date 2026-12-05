@@ -21,6 +21,7 @@ any file the runs could write.
 from __future__ import annotations
 
 import contextlib
+import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,35 @@ if TYPE_CHECKING:
 
 _BWS_TOKEN = "0.journey-machine-account.access-token-never-rendered"  # gitleaks:allow
 _BWS_ORG = "11111111-2222-3333-4444-555555555555"
+
+#: The ``bws`` key name, distinct from the value sentinel by more than a prefix:
+#: the scanner is substring-based, so a key that began with ``JOURNEY-`` would
+#: make a value hit indistinguishable from legitimate item metadata.
+KEY_SENTINEL = "VKEY-6b3e-journey-never-rendered"  # gitleaks:allow
+
+#: A second job over the same reference, emitting through the explicit stdout
+#: channel so ``--emit-format json`` has a document to serialize.
+_EMIT_JOB = '''\
+"""The same credential, serialized through the explicit stdout channel."""
+
+import hashlib
+
+from pydantic import BaseModel, Field
+
+from functualize.job import RunContext, Stdout
+from functualize.job.decorators import job
+from functualize.types import Secret
+
+
+class EmitConfig(BaseModel):
+    token: Secret[str] = Field(description="The credential under test")
+
+
+@job
+def emit(config: EmitConfig, rc: RunContext, out: Stdout) -> None:
+    value = config.token.get_secret_value().encode()
+    out.emit({"digest": hashlib.sha256(value).hexdigest()})
+'''
 
 
 def _secret() -> str:
@@ -83,7 +113,7 @@ def _bws_project(tmp_path: Path, secret: str) -> tuple[JourneyProject, FakeBws]:
     secret_id = str(uuid.uuid4())
     project = JourneyProject.create(tmp_path / "journey", source=f"bws://{secret_id}")
     bws = FakeBws(project.fakes / "bws").add_account(
-        _BWS_TOKEN, _BWS_ORG, [Secret(id=secret_id, key="JOURNEY_KEY", value=secret)]
+        _BWS_TOKEN, _BWS_ORG, [Secret(id=secret_id, key=KEY_SENTINEL, value=secret)]
     )
     project.use(bws.env()).use(
         {"BWS_ACCESS_TOKEN": _BWS_TOKEN, "BWS_ORGANIZATION_ID": _BWS_ORG}
@@ -201,3 +231,83 @@ def test_bws_journey(
     _assert_journey(project, runs, secret, {"token": _BWS_TOKEN})
     fetches = [c for c in bws.calls() if c["call"] in ("get", "list")]
     assert len(fetches) == 1, f"one sync, one fetch — not {fetches}"
+
+
+# --- the surfaces AC-19 names -------------------------------------------------
+
+
+def _emit_project(
+    tmp_path: Path, source: str, backend_env: dict[str, str]
+) -> JourneyProject:
+    """A project declaring the same reference twice: for the digest job and for
+    the ``out.emit`` job, so both report the value they actually received."""
+    project = JourneyProject.create(
+        tmp_path / "journey",
+        source=source,
+        extra_toml=(
+            f'\n[[vault_secret]]\njob = "emit"\nfield = "token"\nsource = "{source}"\n'
+        ),
+    )
+    (project.project / "jobs" / "emit.py").write_text(_EMIT_JOB)
+    return project.use(backend_env).with_env_key()
+
+
+def _surface_runs(project: JourneyProject) -> list[Run]:
+    """Every output surface AC-19 names beyond the three journey runs, each a
+    real ``func`` process: the two commands a user inspects a vault with, the
+    sync report in its machine form, and a job whose stdout is JSON."""
+    return [
+        project.func("builtin", "vault", "status"),
+        project.func("builtin", "vault", "status", "--json"),
+        project.func("builtin", "vault", "list"),
+        project.func("builtin", "vault", "list", "--json"),
+        project.func("builtin", "vault", "sync", "--json"),
+        project.func("--emit-format", "json", "emit"),
+    ]
+
+
+def _assert_surfaces(
+    project: JourneyProject, secret: str, sentinels: dict[str, str]
+) -> None:
+    """Absence on each surface, each paired with the value's arrival."""
+    synced = project.func("builtin", "vault", "sync")
+    assert synced.returncode == 0, f"sync failed: {synced.stdout} {synced.stderr}"
+    runs = _surface_runs(project)
+
+    for run in runs:
+        assert run.returncode == 0, f"{run.stdout} {run.stderr[-800:]}"
+    report = json.loads(runs[4].stdout)
+    assert report["ok"] is True and report["failed"] == [], runs[4].stdout
+    assert [entry["target"] for entry in report["synced"]] == ["deploy", "emit"]
+    assert json.loads(runs[5].stdout)["digest"] == digest(secret), runs[5].stdout
+    assert project.func("deploy").received() == digest(secret)
+    assert project.leaks({"value": secret, **sentinels}, synced, *runs) == []
+
+
+def test_bwpm_surfaces_never_show_the_value_or_the_session(
+    bwpm_backend: Any, tmp_path: Path
+) -> None:
+    """AC-19 for ``bwpm``: the value and the session stay out of every surface
+    the criterion names, and the job still received the exact value."""
+    secret = _secret()
+    item_id = bwpm_backend.add_item(_login_item(secret))
+    project = _emit_project(tmp_path, f"bwpm://{item_id}/password", bwpm_backend.env())
+    session = project.env.get("BW_SESSION", "")
+    assert session, "the fake backend must supply a sentinel session"
+
+    _assert_surfaces(project, secret, {"session": session})
+
+
+def test_bws_surfaces_never_show_the_value_or_the_token(tmp_path: Path) -> None:
+    """AC-19 for ``bws``: the value and the access token stay out of every
+    surface the criterion names, and the job still received the exact value."""
+    secret = _secret()
+    secret_id = str(uuid.uuid4())
+    bws = FakeBws(tmp_path / "bws").add_account(
+        _BWS_TOKEN, _BWS_ORG, [Secret(id=secret_id, key=KEY_SENTINEL, value=secret)]
+    )
+    with bws.activate():
+        project = _emit_project(tmp_path, f"bws://{secret_id}", bws.env()).use(
+            {"BWS_ACCESS_TOKEN": _BWS_TOKEN, "BWS_ORGANIZATION_ID": _BWS_ORG}
+        )
+        _assert_surfaces(project, secret, {"token": _BWS_TOKEN})
