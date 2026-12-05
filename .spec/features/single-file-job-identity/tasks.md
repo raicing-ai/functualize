@@ -16,7 +16,7 @@
 
 ### Wave 2 — discovery reuse
 
-- [ ] **1.2 Reuse the one source-marker and site projection in discovery.** Inputs: 1.1 helper and `_discovery/collisions.py::claim_order`/`_PROVENANCE_MARKERS`. [F] `src/functualize/_discovery/collisions.py`, `tests/discovery/test_class_identity.py`. Move the marker set to the helper and import it here; make claimant site projection consistent while preserving existing deterministic sort order and all existing collision diagnostics. No second marker literal list. Dependencies: 1.1. Completion: `tests/discovery/test_class_identity.py` and collision tests pass cold and warm; `lint-imports` remains 7/7. This task is serialized after 1.1 because the test file and helper are producer/consumer.
+- [x] **1.2 Reuse the one source-marker and site projection in discovery.** Inputs: 1.1 helper and `_discovery/collisions.py::claim_order`/`_PROVENANCE_MARKERS`. [F] `src/functualize/_discovery/collisions.py`, `tests/discovery/test_class_identity.py`. Move the marker set to the helper and import it here; make claimant site projection consistent while preserving existing deterministic sort order and all existing collision diagnostics. No second marker literal list. Dependencies: 1.1. Completion: `tests/discovery/test_class_identity.py` and collision tests pass cold and warm; `lint-imports` remains 7/7. This task is serialized after 1.1 because the test file and helper are producer/consumer.
 
 ### Wave 3 — script name facade
 
