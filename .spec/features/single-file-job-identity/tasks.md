@@ -28,7 +28,7 @@
 
 ### Wave 5 — callable lookup
 
-- [ ] **3.1 Match lazy real-file entries by site, source-less entries by metadata.** Inputs: 1.2, 2.2, contracts C3; `WiredInvoke._resolve_job_name` references in `__call__`, `schema`, parallel; G9. [F] `src/functualize/_engine/capabilities/invoke.py`, `tests/execution/test_lazy_materialization.py`, `tests/execution/test_get_job_fallback.py`. Preserve live identity/`__wrapped__` first. Use the existing engine host descriptor lookup, without materialization, for the real-file lazy pass; return one or raise existing `AmbiguousJobError` for several. Only source-less lazy registrations take the module/qualname pass, then unchanged `JobNotFoundError`. Do not change the base `Invoke` resolver. Dependencies: 2.2. Completion: AC-9/10 and G8 lazy cells green cold and warm; G9 remains green/unmaterialized; S5 and S7 each turn their named rows red.
+- [x] **3.1 Match lazy real-file entries by site, source-less entries by metadata.** Inputs: 1.2, 2.2, contracts C3; `WiredInvoke._resolve_job_name` references in `__call__`, `schema`, parallel; G9. [F] `src/functualize/_engine/capabilities/invoke.py`, `tests/execution/test_lazy_materialization.py`, `tests/execution/test_get_job_fallback.py`. Preserve live identity/`__wrapped__` first. Use the existing engine host descriptor lookup, without materialization, for the real-file lazy pass; return one or raise existing `AmbiguousJobError` for several. Only source-less lazy registrations take the module/qualname pass, then unchanged `JobNotFoundError`. Do not change the base `Invoke` resolver. Dependencies: 2.2. Completion: AC-9/10 and G8 lazy cells green cold and warm; G9 remains green/unmaterialized; S5 and S7 each turn their named rows red.
 
 ### Wave 6 — user-facing records
 
