@@ -95,6 +95,7 @@ def _write_job_module(
         group=None,
         module_path=module_name,
         source_file=str(source),
+        python_name=func_name,
         docstring="cached docstring",
     )
     return descriptor, marker
@@ -608,10 +609,19 @@ class TestWarmParallelMaterialization:
 
 
 class TestInvokeByCallableFallback:
-    def test_unmaterialized_proxy_resolves_by_metadata(self, tmp_path: Path) -> None:
+    def test_real_file_lazy_entry_resolves_by_site_unmaterialized(
+        self, tmp_path: Path
+    ) -> None:
+        """A lazy entry with a real file matches by definition site, and only.
+
+        The caller imports the real function themselves, so identity never
+        matches; the site (file + Python name) does. The entry stays
+        unmaterialized: resolve-by-name is not a trigger to import.
+        """
         descriptor, _ = _write_job_module(tmp_path, "myjob")
+        entry = _lazy_entry(descriptor)
         engine = _make_engine()
-        engine.register_job(_lazy_entry(descriptor))
+        engine.register_job(entry)
 
         # Caller imports the real function themselves (identity mismatch)
         sys.path.insert(0, str(tmp_path))
@@ -630,6 +640,90 @@ class TestInvokeByCallableFallback:
             max_invoke_depth=10,
         )
         assert invoke._resolve_job_name(real_fn) == "myjob"
+        assert entry.function._real_fn is None  # noqa: SLF001
+
+    def test_real_file_lazy_entry_never_falls_to_module_pass(
+        self, tmp_path: Path
+    ) -> None:
+        """The one-way rule: a real-source lazy entry that misses on site is a
+        miss, never a module/qualname match (UC-4 / S5's inverse).
+
+        The caller is constructed so its ``__module__`` + ``__qualname__``
+        mirror the entry's metadata exactly — so a module pass *would* match —
+        but it lives in a different file, so the site differs. The entry names
+        a real file, so it takes the site pass only and must not resolve.
+        """
+        descriptor, _ = _write_job_module(tmp_path, "myjob")
+        engine = _make_engine()
+        engine.register_job(_lazy_entry(descriptor))
+
+        def _imposter(x: int = 1):
+            return x
+
+        _imposter.__module__ = descriptor.module_path
+        _imposter.__qualname__ = "myjob"
+
+        invoke = WiredInvoke(
+            execution_engine=engine,
+            run_context=MagicMock(),
+            invoke_depth=0,
+            max_invoke_depth=10,
+        )
+        from functualize._types.errors import JobNotFoundError
+
+        with pytest.raises(JobNotFoundError):
+            invoke._resolve_job_name(_imposter)
+
+    def test_real_file_lazy_entries_same_site_are_ambiguous(
+        self, tmp_path: Path
+    ) -> None:
+        """Two real-file lazy entries at one site cannot be told apart, so the
+        site pass raises the existing AmbiguousJobError rather than guess.
+        """
+        descriptor, _ = _write_job_module(tmp_path, "myjob")
+        source = descriptor.source_file
+        first = _lazy_entry(
+            JobDescriptor(
+                name="myjob",
+                group=None,
+                module_path=descriptor.module_path,
+                source_file=source,
+                python_name="myjob",
+            )
+        )
+        second = _lazy_entry(
+            JobDescriptor(
+                name="tool-kit.myjob",
+                group=None,
+                module_path=descriptor.module_path,
+                source_file=source,
+                python_name="myjob",
+            )
+        )
+        engine = _make_engine()
+        engine.register_job(first)
+        engine.register_job(second)
+
+        sys.path.insert(0, str(tmp_path))
+        try:
+            import importlib
+
+            module = importlib.import_module(descriptor.module_path)
+        finally:
+            sys.path.remove(str(tmp_path))
+        real_fn = module.myjob
+
+        invoke = WiredInvoke(
+            execution_engine=engine,
+            run_context=MagicMock(),
+            invoke_depth=0,
+            max_invoke_depth=10,
+        )
+        from functualize._types.errors import AmbiguousJobError
+
+        with pytest.raises(AmbiguousJobError) as excinfo:
+            invoke._resolve_job_name(real_fn)
+        assert sorted(excinfo.value.candidates) == ["myjob", "tool-kit.myjob"]
 
     def test_live_entries_keep_strict_identity(self) -> None:
         engine = _make_engine()
