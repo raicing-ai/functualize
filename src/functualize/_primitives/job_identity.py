@@ -10,7 +10,7 @@ from types import CodeType
 from typing import TYPE_CHECKING, Any
 
 from functualize._types.errors import AmbiguousJobError
-from functualize._types.naming import normalize_name
+from functualize._types.naming import normalize_name, resolve_name
 
 if TYPE_CHECKING:
     from functualize._types.descriptors import JobDescriptor
@@ -94,3 +94,62 @@ def identity_for(
     qualified = normalize_name(f"{Path(file_path).stem}.{canonical}")
     assert qualified is not None
     return qualified
+
+
+# ─── Script-door spelling facade ─────────────────────────────────────────
+#
+# Narrow, deliberately non-``__all__`` entry point for the script door
+# (``_cli`` -> ``app.utils.import_job``): it answers "which of *this file's
+# own* public jobs does a typed spelling denote?" and returns that job's Python
+# attribute, so the door accepts every spelling the naming policy accepts while
+# a private name or an imported function never resolves. Not a documented
+# job-author API; 2.2 folds it behind the app facade.
+
+
+def _own_public_jobs(module: Any) -> dict[str, str]:
+    """Map each of the file's own public jobs' canonical name to its Python name.
+
+    "Own" excludes imported functions (``__module__`` is a different module) and
+    private names, so neither is ever a candidate. The canonical name is the
+    declared group (``@job(group=)`` else the module's ``JOB_GROUP``) joined to
+    the Python name and normalized — the same ``normalize_name`` policy that
+    ``_discovery``'s ``qualified_name`` composes (kept here as ``normalize_name``
+    because ``_primitives`` may not import ``_discovery``).
+    """
+    module_name = getattr(module, "__name__", None)
+    module_group = getattr(module, "JOB_GROUP", None)
+    if not isinstance(module_group, str):
+        module_group = None
+    jobs: dict[str, str] = {}
+    for python_name, obj in inspect.getmembers(module, inspect.isfunction):
+        if python_name.startswith("_"):
+            continue
+        if getattr(obj, "__module__", None) != module_name:
+            continue
+        declaration = getattr(obj, "__functualize_job__", None)
+        declared = (
+            getattr(declaration, "group", None) if declaration is not None else None
+        )
+        group = declared if declared is not None else module_group
+        raw = f"{group}.{python_name}" if group else python_name
+        canonical = normalize_name(raw)
+        jobs[canonical if canonical is not None else raw] = python_name
+    return jobs
+
+
+def _resolve_job_spelling(module: Any, spelling: str) -> str:
+    """Resolve a typed spelling to a file's own job's Python attribute name.
+
+    Candidates are the file's own public jobs only. The established naming
+    policy (``resolve_name``) picks the one canonical descriptor the spelling
+    denotes — Python name, canonical name or camel case — and its Python
+    attribute is returned. A private name or an imported function is not one of
+    the file's own jobs and never resolves; ``LookupError`` here means "no such
+    job in this file", which callers translate to their own message.
+
+    Raises:
+        LookupError: unknown or ambiguous spelling within this file.
+    """
+    candidates = _own_public_jobs(module)
+    canonical = resolve_name(spelling, candidates)
+    return candidates[canonical]

@@ -53,6 +53,7 @@ from functualize._primitives.fresh_format import (
     resolve_fresh_path,
 )
 from functualize._primitives.fresh_store import FreshStore
+from functualize._primitives.job_identity import _resolve_job_spelling
 from functualize._primitives.job_schema import (
     field_property,
     input_schema,
@@ -552,20 +553,24 @@ def import_job(
 ) -> Callable[..., Any] | list[Callable[..., Any]]:
     """Import job function(s) from a file path.
 
-    When ``function_name`` is provided, returns the single callable matching
-    that name. When None, returns a list of all public (non-underscore-prefixed)
-    functions defined in the module.
+    When ``function_name`` is provided, it is a *spelling* of one of the file's
+    own public jobs — the Python name, the canonical name, or camel case — and
+    the single callable for that job is returned. The spelling is resolved
+    against the file's own public jobs only: a private name or an imported
+    function is never a job here and raises ``LookupError``. When None, returns
+    a list of all public (non-underscore-prefixed) functions defined in the
+    module.
 
     Args:
         path: Path to the Python file containing job function(s).
-        function_name: Specific function to import (None = all public functions).
+        function_name: Spelling of a specific job (None = all public functions).
 
     Returns:
         Single callable if function_name is provided, otherwise list of callables.
 
     Raises:
         ImportError: If the path does not exist or cannot be imported.
-        LookupError: If function_name does not exist in the module.
+        LookupError: If function_name does not spell a job of this file.
     """
     file_path = Path(path).resolve()
 
@@ -590,7 +595,13 @@ def import_job(
         raise ImportError(f"Cannot import job from '{path}': {exc}") from exc
 
     if function_name is not None:
-        func: Callable[..., Any] | None = getattr(module, function_name, None)
+        try:
+            python_name = _resolve_job_spelling(module, function_name)
+        except LookupError:
+            raise LookupError(
+                f"Function '{function_name}' not found in module '{path}'"
+            ) from None
+        func: Callable[..., Any] | None = getattr(module, python_name, None)
         if func is None or not callable(func):
             raise LookupError(
                 f"Function '{function_name}' not found in module '{path}'"

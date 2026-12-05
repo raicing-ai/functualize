@@ -65,6 +65,56 @@ def empty_job_file(tmp_path: Path) -> Path:
     return file
 
 
+@pytest.fixture()
+def spelling_file(tmp_path: Path) -> Path:
+    """A file with one own public job, a private helper, and an imported function.
+
+    ``ship_by_string`` is the file's own public job (canonical ``ship-by-string``).
+    ``_private_helper`` is private and ``textwrap.dedent`` is imported, so neither
+    is one of the file's own public jobs.
+    """
+    content = textwrap.dedent("""\
+        from textwrap import dedent
+
+        def ship_by_string():
+            return "shipped"
+
+        def ship_it():
+            return "shipped-it"
+
+        def _private_helper():
+            return "private"
+    """)
+    file = tmp_path / "spelling.py"
+    file.write_text(content)
+    return file
+
+
+@pytest.fixture()
+def grouped_file(tmp_path: Path) -> Path:
+    """A file with a module ``JOB_GROUP`` and a per-function ``@job(group=)``.
+
+    ``provision_db`` inherits the module ``JOB_GROUP = "infra"`` -> canonical
+    ``infra.provision-db``. ``rotate_keys`` declares ``@job(group="ops")``, which
+    overrides the module group -> canonical ``ops.rotate-keys``.
+    """
+    content = textwrap.dedent("""\
+        from functualize.job import job
+
+        JOB_GROUP = "infra"
+
+        @job(group="ops")
+        def rotate_keys():
+            return "rotated"
+
+        def provision_db():
+            return "provisioned"
+    """)
+    file = tmp_path / "grouped.py"
+    file.write_text(content)
+    return file
+
+
 class TestImportJobSingleFunction:
     """Tests for importing a specific function by name (Requirement 8.4)."""
 
@@ -167,11 +217,15 @@ class TestImportJobMissingFunctionName:
         with pytest.raises(LookupError, match="not found in module"):
             import_job(job_file, "missing_fn")
 
-    def test_private_function_accessible_by_explicit_name(self, job_file: Path) -> None:
-        """Private functions are accessible when explicitly named (filtering only applies to None case)."""
-        result = import_job(job_file, "_private_helper")
-        assert callable(result)
-        assert result() == "private"
+    def test_private_function_is_refused_by_explicit_name(self, job_file: Path) -> None:
+        """A private name is not one of the file's own public jobs (2.1).
+
+        Supplied-spelling resolution is scoped to the file's own public jobs, so
+        a private helper never resolves: it is refused with the same
+        unknown-function message.
+        """
+        with pytest.raises(LookupError, match="_private_helper"):
+            import_job(job_file, "_private_helper")
 
 
 class TestImportJobEdgeCases:
@@ -191,3 +245,70 @@ class TestImportJobEdgeCases:
         """A non-callable attribute (like MY_CONSTANT) should raise LookupError."""
         with pytest.raises(LookupError):
             import_job(job_file, "MY_CONSTANT")
+
+
+class TestImportJobSpellingResolution:
+    """Supplied-spelling resolution against the file's own public jobs (2.1).
+
+    Every spelling the naming policy accepts reaches the one job it denotes;
+    a private name or an imported function is not one of the file's own public
+    jobs and is refused.
+    """
+
+    def test_python_spelling_resolves(self, spelling_file: Path) -> None:
+        result = import_job(spelling_file, "ship_by_string")
+        assert callable(result)
+        assert result() == "shipped"
+
+    def test_canonical_spelling_resolves(self, spelling_file: Path) -> None:
+        result = import_job(spelling_file, "ship-by-string")
+        assert callable(result)
+        assert result() == "shipped"
+
+    def test_camel_spelling_resolves(self, spelling_file: Path) -> None:
+        result = import_job(spelling_file, "shipByString")
+        assert callable(result)
+        assert result() == "shipped"
+
+    def test_pep723_spelling_resolves(self, spelling_file: Path) -> None:
+        """PEP 723 supplies the job's Python name as ``job = "ship_it"``."""
+        result = import_job(spelling_file, "ship_it")
+        assert callable(result)
+        assert result() == "shipped-it"
+
+    def test_grouped_declaration_python_spelling(self, grouped_file: Path) -> None:
+        result = import_job(grouped_file, "rotate_keys")
+        assert callable(result)
+        assert result() == "rotated"
+
+    def test_grouped_declaration_canonical_spelling(self, grouped_file: Path) -> None:
+        result = import_job(grouped_file, "ops.rotate-keys")
+        assert callable(result)
+        assert result() == "rotated"
+
+    def test_module_job_group_canonical_spelling(self, grouped_file: Path) -> None:
+        result = import_job(grouped_file, "infra.provision-db")
+        assert callable(result)
+        assert result() == "provisioned"
+
+    def test_module_job_group_python_spelling(self, grouped_file: Path) -> None:
+        result = import_job(grouped_file, "provision_db")
+        assert callable(result)
+        assert result() == "provisioned"
+
+    def test_unknown_name_keeps_the_message(self, spelling_file: Path) -> None:
+        with pytest.raises(LookupError, match="no_such_job") as excinfo:
+            import_job(spelling_file, "no_such_job")
+        assert (
+            excinfo.value.args[0]
+            == f"Function 'no_such_job' not found in module '{spelling_file}'"
+        )
+
+    def test_private_name_is_refused(self, spelling_file: Path) -> None:
+        with pytest.raises(LookupError, match="_private_helper"):
+            import_job(spelling_file, "_private_helper")
+
+    def test_imported_function_is_refused(self, spelling_file: Path) -> None:
+        """``dedent`` is imported into the file, so it is not one of its own jobs."""
+        with pytest.raises(LookupError, match="dedent"):
+            import_job(spelling_file, "dedent")
