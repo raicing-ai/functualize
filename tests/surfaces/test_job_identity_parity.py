@@ -442,6 +442,34 @@ def test_identity_matrix_agrees(g8_project: tuple[Path, Path]) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("script", "expected_child"),
+    [
+        ("scripts/deploy.py", "deploy.deploy"),
+        ("scripts/copy_of_deploy.py", "copy-of-deploy.deploy"),
+    ],
+)
+def test_callable_peer_keeps_its_own_file_cold_and_warm(
+    tmp_path: Path, script: str, expected_child: str
+) -> None:
+    """AC-9: callable invocation reaches the source file's peer on both boots."""
+    project = proj.write_project(tmp_path)
+    for phase in ("cold", "warm"):
+        before = set(proj.run_ids(project, tmp_path))
+        result = proj.func(project, script, "ship_by_ref", root=tmp_path)
+        assert result.returncode == 0, f"{script} {phase}: {result.stderr}"
+        new_ids = [
+            run_id for run_id in proj.run_ids(project, tmp_path) if run_id not in before
+        ]
+        new_jobs = [
+            proj.read_run_job(project, tmp_path, run_id=run_id) for run_id in new_ids
+        ]
+        assert expected_child in new_jobs, (
+            f"{script} {phase}: expected own-file child {expected_child!r}, "
+            f"found {new_jobs!r}"
+        )
+
+
 def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
     """Axis 3: every observable carrier reads the same identity.
 

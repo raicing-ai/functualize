@@ -104,3 +104,36 @@ $ uv run --no-sync mypy src/
 Success: no issues found in 423 source files
 exit 0
 ```
+
+### AC-9 coverage gap and downstream vault journey
+
+The original G8 declaration includes `ship_by_ref` in the generated script
+files but its matrix does not execute it. A focused test now runs the real
+`func` twice per source file from one fresh project, so the first boot is cold
+and the second reuses that project's cache. It checks the child's run record
+for `deploy.deploy` from `scripts/deploy.py` and
+`copy-of-deploy.deploy` from the byte-identical copy. The existing collision
+CLI tests verify the target file's own code; this new test verifies the callable
+peer's identity on both boots.
+
+```console
+$ HOME="$task_root/home" XDG_CONFIG_HOME="$task_root/config" XDG_DATA_HOME="$task_root/data" XDG_CACHE_HOME="$task_root/cache" uv run --no-sync pytest -q --no-header tests/surfaces/test_job_identity_parity.py -k test_callable_peer_keeps_its_own_file_cold_and_warm
+..                                                                       [100%]
+2 passed, 5 deselected in 7.21s
+exit 0
+```
+
+PR #154 head `6565840588504753d495483d3a9523ff1979751f` was fetched into a
+disposable local worktree, then combined with feature checkpoint
+`452d92325a9ee9b407c03f3715fce7faecc01ced` as local merge
+`3bbb0310db635c7b4407689d054d9cb4146f74b5`. The only merge conflict was
+the two independent Unreleased changelog entries, retained together there;
+neither source branch was edited by this verification. The journey's strict
+xfail remains on the plugin PR; `--runxfail` measures the real test body.
+
+```console
+$ HOME="$task_root/home" XDG_CONFIG_HOME="$task_root/config" XDG_DATA_HOME="$task_root/data" XDG_CACHE_HOME="$task_root/cache" uv run pytest plugins/credentials/functualize-secrets-bitwarden/tests/test_journey_pairs.py -k single_file_mode --runxfail -q
+.                                                                        [100%]
+1 passed, 9 deselected in 4.09s
+exit 0
+```
