@@ -1,9 +1,9 @@
 """`functualize.testing.FakeKeyring` drives core's real keyring path, in a child and in-process.
 
-Every assertion goes through a public core read (`vault_key_state`,
-`vault_unlock`), so what is pinned is what a project's own test would see: the
-real ``keyring`` Secret Service backend and functualize's real adapter running
-on top of the fake — never the fake inspected directly.
+Runs go through public core reads (`vault_key_state`, `vault_unlock`), so what is
+pinned is what a project's own test would see: the real ``keyring`` Secret
+Service backend and functualize's real adapter running on top of the fake.
+Tests inspect the fake's public `stored_key` directly, never its private state file.
 """
 
 from __future__ import annotations

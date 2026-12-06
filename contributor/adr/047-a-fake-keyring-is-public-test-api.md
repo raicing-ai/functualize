@@ -68,8 +68,8 @@ core's, and a testing-surface addition should not ride on a release claim.
 
 It publishes what the fake already holds — it adds no writer, no real keyring
 and no credential. Because it reads the state every process of the test shares,
-it is a genuine after-the-fact observation: a run that unlocked, or that left
-the key untouched, is visible in it.
+it reports the stored key after a run, not whether an unlock occurred. `calls()`
+and `locked` report the unlock event and the state the run left behind.
 
 ## Consequences
 
