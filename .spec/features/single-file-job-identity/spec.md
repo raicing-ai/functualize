@@ -161,3 +161,21 @@ Each criterion is a gate. Its **Today** column was observed at `6699d442` with t
 - No pytest command may be expected to exceed the 600 s tool-call cap (test-tiers). The subprocess half of AC-11 is split across files, or marked for the full leg. No cell is dropped (shape R4).
 - Every subprocess sets `HOME` and every `XDG_*` root (AGENTS.md).
 - No new public API surface beyond what `contracts.md` names.
+
+
+## Change-control addendum — file-scoped registered job paths (proposed, 2026-12-06)
+
+The maintainer requires MCH-343 to integrate into this feature before master merge, and requested the shape account for grouped and nested module functions. The parent completed implementation at `c75009a5e644d44666f257e6e0cffce2ad7124bd` is a historical checkpoint, not final combined acceptance. The child shape at `.spec/features/script-class-job-door/shape.md` revision 2 defines the proposed additional behavior. This addendum records the proposed delta; it does not authorize production edits, reopen completed tasks or change the original baseline.
+
+| Parent contract | Combined-branch disposition after child approval |
+| --- | --- |
+| B1–B3/B5–B7, site identity, canonical/qualified names, peers, cold/warm, CWD project context | Preserved. File scope restricts selection, not project registry or config. Apply owner_class site identity and normal class materialization. |
+| B4 spelling | Preserve accepted module-function shorthand and dotted spelling (including grouped and nested names); add canonical space-separated registered paths at arbitrary depth. No project dotted-name acceptance change. |
+| Scope exclusion: class method script route | Superseded only by approved child scope; grouped/nested module and class navigation are child-owned. |
+| B8 and AC14 file listing byte-identical | Superseded only for file listing/help/completion: new registered hierarchy and existing discoverability. Preserve legacy unknown-function diagnostic, project dotted and bare-segment refusals, collision and PEP behavior. |
+| AC11 G8 C-01 strict xfail | Keep historical baseline. Child must promote explicit file + pg + start-up to green, retain bare-method refusal as a named test, and extend grouped/nested paths without replacing S-05/S-06/S-21/S-22/P-11. |
+| AC11 expanded oracle | Add sparse child-owned witnesses for mixed/class/nested cases, collision, argv precedence, group options, help/list/completion, actual config/env/vault values, cold/warm and source ownership. Baseline new cases separately against pinned parent checkpoint; combined results recorded separately. |
+| AC13 Bitwarden | Re-run disposable integration with combined core and current plugin branch; plugin owner removes its strict xfail only after proof. |
+| G9 and seven import contracts | Remain binding; no CLI-to-internal imports or accidental public API changes. |
+
+The child native Specify/Plan must establish an authorized graph and precise affected file scopes, including any compatibility escape syntax, before Execute. No parent graph/checkbox edits are authorized by this draft. Previous parent sabotage evidence remains historical and affected sabotage/quality gates must be refreshed at the combined head. Independent review and QA, exact-head merge approval, full combined CI and the two-push durable migration/artifact cleanup sequence remain mandatory. Do not merge the parent or trigger downstream completion until this child is integrated and the combined gates pass.
