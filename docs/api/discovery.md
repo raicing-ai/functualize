@@ -24,7 +24,7 @@ A frozen dataclass representing a registered job's full metadata. Accessible via
 | Field | Type | Description |
 |---|---|---|
 | `name` | `str` | The unique job name. |
-| `group` | `str \| None` | Command group (from `JOB_GROUP`). |
+| `group` | `str \| None` | Effective normalized group, after discovery and explicit registration/transform rules. |
 | `function` | `Callable \| None` | The job function (None for cache-only descriptors). |
 | `docstring` | `str \| None` | The job function's docstring. |
 | `parameters` | `list[FieldDescriptor]` | Structured parameter schema for the job's configuration fields. |
@@ -99,6 +99,114 @@ def deploy(rc):
 !!! note "Replaces @job_metadata"
     The `@job_metadata` decorator has been removed. Use `@job` for all metadata,
     dependency, caching, guard, and execution declarations.
+
+## Grouping and canonical command paths
+
+The following grouping rules describe default filesystem discovery. The file-scoped hierarchical command examples are the 0.5.0 target tracked by MCH-343 (not claimed shipped until its combined verification is complete). Ordinary project commands and grouping semantics already exist.
+
+
+`JOB_GROUP` (singular, uppercase) is the module default namespace. A function with no decorator, bare `@job`, or `@job(group=None)` inherits it. A non-None decorator group replaces the complete module group, not a relative subgroup. No module group means a root function. An empty group string is invalid; there is no root-escape decorator. Group segments are Python identifiers before normalization, dots separate segments, and CLI uses normalized hyphenated tokens.
+
+```python
+# jobs/database.py
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+def status():
+    return "healthy"
+
+@job
+def restart():
+    return "restarted"
+
+@job(group="db")
+def migrate():
+    return "migrated"
+
+@job(group="infra.db")
+def backup_now():
+    return "backed up"
+```
+
+```text
+func
+├── infra
+│   ├── status
+│   ├── restart
+│   └── db
+│       └── backup-now
+└── db
+    └── migrate
+```
+
+| Function | Registered identity | Project command | File command |
+| --- | --- | --- | --- |
+| status | infra.status | `func infra status` | `func jobs/database.py infra status` |
+| restart | infra.restart | `func infra restart` | `func jobs/database.py infra restart` |
+| migrate | db.migrate | `func db migrate` | `func jobs/database.py db migrate` |
+| backup_now | infra.db.backup-now | `func infra db backup-now` | `func jobs/database.py infra db backup-now` |
+
+Full function combination table (leaf `run`):
+
+| Module JOB_GROUP | No explicit decorator group | group="ops" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | run | ops.run | ops.db.run |
+| "infra" | infra.run | ops.run | ops.db.run |
+| "infra.aws" | infra.aws.run | ops.run | ops.db.run |
+
+Class jobs require `@job` on a BaseModel subclass. Without explicit class group, normalized class name contributes one segment beneath the module group (or at root if absent). Explicit class group replaces the whole default, including the class name.
+
+```python
+from pydantic import BaseModel
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+@job
+class Postgres(BaseModel):
+    host: str = "localhost"
+
+    def start_up(self):
+        return f"Starting {self.host}"
+
+    def shut_down(self):
+        return f"Stopping {self.host}"
+```
+
+```console
+$ func infra postgres start-up
+$ func jobs/database.py infra postgres start-up
+$ func infra postgres shut-down
+$ func jobs/database.py infra postgres shut-down
+```
+
+If the class is instead declared as `@job(group="db")`, both paths become `func db start-up` and `func jobs/database.py db start-up`; not infra.db or db.postgres.
+
+Full class combination table (class Postgres, method start_up):
+
+| Module JOB_GROUP | No explicit class group | group="db" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | postgres.start-up | db.start-up | ops.db.start-up |
+| "infra" | infra.postgres.start-up | db.start-up | ops.db.start-up |
+| "infra.aws" | infra.aws.postgres.start-up | db.start-up | ops.db.start-up |
+
+Methods may declare operational metadata, but must not change their owning class group:
+
+```python
+@job(group="db")
+class Postgres(BaseModel):
+    @job(group="other")
+    def start_up(self):
+        return "never registered"
+```
+
+The conflicting method is refused at discovery. Class instance config belongs to the effective class group; ordinary function config belongs to the job, and inherited GroupOptions belong to their declaring group. The same definition must resolve actual values and vault addresses consistently across both doors. These are distinct address domains, not forced identical strings.
+
+Custom providers and explicit transforms (e.g. GroupByModuleTransform) may intentionally supply different registered identities; preserve their public contracts. Default filesystem discovery uses the above precedence. Both standard doors consume the effective registered descriptor, not a competing interpretation of decorators or module globals. Explicit static wiring is not silently converted to filesystem discovery.
+
+
+For the complete conformance obligations see the [MCH-343 shape, §11b](https://github.com/raicing-ai/functualize/blob/21cd992f74dca1df50b2c08f560696900b6dee11/.spec/features/script-class-job-door/shape.md). The 18 grouping combinations must be verified through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
 
 ## Internal Location
 
