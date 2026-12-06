@@ -242,3 +242,71 @@ dead-code delta 08c8e009246c..fa8a6be31bc5 (vulture 2.16, min confidence 60)
 NEW_DEAD: 0  TESTS_ONLY: 0
 exit 0
 ```
+
+### Expanded G8 recovery and renewed Wave-7 verdict
+
+The audit above was accurate at `4a25ae6e7028d97b7aa405fb73ec6ee8f293e8cb`;
+the approved 0.1 recovery now supersedes its **incomplete** verdicts. The
+reopened 0.1 was checked again at `3b0c536e127f032bc3da6f641f3f1e92949046e8`.
+Only the two G8 test/fixture paths, `matrix/unfixed-g8.md`, and the 0.1
+checkbox/recovery note changed in that range. The retrospective baseline at
+original production SHA `8a392379661dcaffc1639627aa39282275e2a5e0`
+records 32 in-scope red cells and two D1 callable-peer failures, with full
+output and a measured PEP 723 child re-entry. No out-of-scope red appeared.
+
+The expanded `CELLS` table and `AXIS_WITNESSES` classify the reachable door,
+cwd, file location, job shape, collision, cache and observable witnesses.
+`UNREACHABLE` plus J-02 give reasons for invalid pairings. C-01 is an executed
+strict xfail for the filed class-method issue MCH-343. The one skipped pytest
+item is the unused `[func]` fixture variant; the `[app]` variant runs the whole
+matrix oracle. The probe checks actual vault sync write/read keys, hook/event
+names, completion, info, fingerprint, actual environment and config values;
+the CLI cells check JSON emission, validation panel, run records, history,
+freshness, and the PEP delegate marker. The registry adapters are compared
+cold and warm in the same oracle. AC-4's cwd and path witnesses, AC-7's actual
+resolved env value, and AC-11's complete sparse matrix are therefore **green**.
+All other AC-1–AC-14 verdicts above remain green. S1–S7's committed red and
+restore evidence above remains valid because this recovery changed no
+production source or sabotage target. The AC-14 controlled comparison and
+the Bitwarden disposable-merge journey above remain valid for the same reason.
+
+Commands on feature head `bef2353be7a0f6d034699ecafe7d1cff6d9accea`:
+
+```console
+$ uv run pytest tests/surfaces/test_job_identity_parity.py -q -p no:cacheprovider
+...xs.....                                                               [100%]
+8 passed, 1 skipped, 1 xfailed in 138.66s (0:02:18)
+exit 0
+```
+
+Renewed focused and quality gates on `3b0c536e127f032bc3da6f641f3f1e92949046e8`:
+
+```console
+$ uv run --no-sync pytest -q --no-header tests/execution/test_lazy_materialization.py tests/execution/test_get_job_fallback.py tests/test_import_job.py tests/cli/test_single_file_name_collision.py tests/cli/test_single_file_cwd_isolation.py tests/cli/test_single_file_in_own_directory.py tests/config/test_env_name_rule_parity.py tests/config/test_vault_identity.py tests/discovery/test_class_identity.py
+155 passed, 14 skipped in 9.46s
+exit 0
+$ uv run --no-sync ruff check src/ tests/ plugins/ examples/
+All checks passed!
+exit 0
+$ uv run --no-sync ruff format --check src/ tests/ plugins/ examples/
+1822 files already formatted
+exit 0
+$ uv run --no-sync mypy src/
+Success: no issues found in 423 source files
+exit 0
+$ uv run --no-sync lint-imports
+Contracts: 7 kept, 0 broken.
+exit 0
+$ git diff --check
+exit 0
+$ uv run --no-sync python .github/scripts/dead_code_delta.py 4a25ae6e7028d97b7aa405fb73ec6ee8f293e8cb HEAD
+NEW_DEAD: 0  TESTS_ONLY: 0
+exit 0
+```
+
+The S1–S7 sabotage and restore checkpoint above used committed source
+`1559ae47d014d639a16a92c263aadaa5e1d5747b`; the strengthened G8 oracle
+was committed before this renewed gate, and no new production call path was
+introduced by the recovery. The independent Wave-4 correction review and final
+independent verification remain external review gates; this implementer has
+not performed either review.
