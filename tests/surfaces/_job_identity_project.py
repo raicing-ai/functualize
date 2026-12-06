@@ -40,6 +40,7 @@ from typing import Any
 #: ``env_name_for`` — so a divergence between doors is a real divergence, not a
 #: probe artifact.
 PROBE_SOURCE = r"""
+import asyncio
 import json
 import traceback
 
@@ -59,6 +60,29 @@ class JobIdentityProbe:
 
     def __call__(self, app):
         self._app = app
+        self._hook_names = []
+        self._event_names = []
+
+        @app.hooks.on_job_success
+        def capture_success(rc, result=None):
+            self._hook_names.append(rc.name)
+
+        @app.hooks.on_event("job.execute.start")
+        def capture_event(event):
+            self._event_names.append(event.payload.get("job_name"))
+
+        class VaultProvider:
+            def identifier(self):
+                return "g8"
+
+            def is_ready(self):
+                return True
+
+            def fetch(self, reference):
+                assert reference == "probe", reference
+                return "G8_VAULT_VALUE"
+
+        app.config_registry.register_remote_provider(VaultProvider())
         app.extensions.register_plugin_command(
             "dump", self._dump, namespace="job-identity"
         )
@@ -72,7 +96,6 @@ class JobIdentityProbe:
         app = self._app
         names = json.loads(open(jobs).read()) if jobs else [d.name for d in app.get_jobs()]
         data = extract_completion_data(app)
-        by_name = {j.name: j for j in app.get_jobs()}
 
         results = {}
         for name in names:
@@ -100,7 +123,13 @@ class JobIdentityProbe:
             fp = _guard(lambda: fingerprint_key(name, "HASH", "run"))
 
             # 5. completion entry present
-            in_completion = name in by_name or name in data.paths()
+            path = ""
+            in_completion = True
+            for segment in name.split("."):
+                if segment not in data.command_tree.get(path, []):
+                    in_completion = False
+                    break
+                path = (path + " " + segment).strip()
 
             results[name] = {
                 "registered": True,
@@ -117,8 +146,139 @@ class JobIdentityProbe:
                 "fingerprint": fp,
                 "in_completion": in_completion,
             }
+        results["__doors__"] = self._doors(app)
+        results["__hook_names__"] = self._hook_names
+        results["__event_names__"] = self._event_names
+        results["__vault_sync__"] = _guard(lambda: self._vault_sync(app))
         with open(out, "w", encoding="utf-8") as handle:
             json.dump(results, handle, default=repr)
+
+    def _vault_sync(self, app):
+        from pathlib import Path
+        from functualize.app.utils import vault_sync
+        from functualize.app.vault import resolve_vault_identity, _read_value
+
+        expected = resolve_vault_identity(
+            app, job="push-release", field="api_key")
+        report = vault_sync(app, cwd=Path.cwd())
+        value = _guard(lambda: _read_value(app, expected, cwd=Path.cwd()))
+        return {"read_key": expected.encode(),
+                "write_keys": [key for key, _ in report.synced],
+                "value": value,
+                "active_environment": app.configuration.active_environment(),
+                "failed": report.failed,
+                "unresolved": report.unresolved}
+
+    def _doors(self, app):
+        # Every door runs a job that returns its own rc.name.
+        from functualize.types import RunRequest
+        from functualize.app import FunctualizeApp
+        from functualize.app.config import JobSources
+        from functualize_http import HttpServerCore
+        from functualize_lambda import LambdaAdapter
+        from functualize_mcp._config import MCPConfig
+        from functualize_mcp._server import JobTool
+        from functualize_mcp._tools import MCPToolRegistry
+        from functualize_mcp._translator import JobToolTranslator
+        from functualize._cli.tui.cli_arg_parser import (
+            build_group_option_trie, parse_job_args, resolve_tui_command,
+            tokenize_bar_text,
+        )
+        from functualize._cli.tui.descriptor_fields import get_descriptor_fields
+        from functualize._cli.tui.smart_bar_autocomplete import SmartBarAutoComplete
+        from functualize._cli.completions.provenance import CompletionProvenanceClassifier
+
+        name = "deploy"
+        doors = {}
+        direct = _guard(lambda: app.execute(RunRequest(job_name=name, surface="app.execute")))
+        doors["app.execute"] = {
+            "job": getattr(direct, "return_value", None),
+            "result_job": getattr(direct, "job_name", None),
+        } if not isinstance(direct, dict) else direct
+
+        translator = JobToolTranslator()
+        tool = JobTool.for_job(translator.translate(app.get_job(name)), app)
+        mcp = _guard(lambda: asyncio.run(tool.run({})))
+        doors["mcp.per_job"] = (
+            {"job": (mcp.structured_content or {}).get("return_value"),
+             "is_error": mcp.is_error}
+            if not isinstance(mcp, dict) else mcp
+        )
+        registry = MCPToolRegistry(app, config=MCPConfig())
+        generic = _guard(lambda: asyncio.run(registry._run_job(name)))
+        doors["mcp.run_job"] = (
+            {"job": generic.get("return_value"), "status": generic.get("status")}
+            if isinstance(generic, dict) and "raised" not in generic else generic
+        )
+
+        async def run_async():
+            started = await registry._run_job_async(name)
+            if "execution_id" not in started:
+                return started
+            for _ in range(100):
+                state = await registry._get_execution_status(started["execution_id"])
+                if state.get("status") != "running":
+                    return state
+                await asyncio.sleep(.01)
+            return {"raised": "MCP async execution did not complete"}
+
+        async_result = _guard(lambda: asyncio.run(run_async()))
+        doors["mcp.run_job_async"] = (
+            {"job": async_result.get("return_value"), "status": async_result.get("status")}
+            if isinstance(async_result, dict) and "raised" not in async_result
+            else async_result
+        )
+
+        def post():
+            code, payload = asyncio.run(HttpServerCore(app).handle_request(
+                "POST", f"/jobs/{name}/execute", b'{"arguments":{}}'))
+            return {"job": payload.get("return_value"), "code": code}
+        doors["http"] = _guard(post)
+
+        def thin():
+            lam = LambdaAdapter()
+            lam(app)
+            result = lam.make_handler(name)({"arguments": {}}, None)
+            body = result.get("body")
+            return {"job": body,
+                    "code": result.get("statusCode")}
+        doors["lambda"] = _guard(thin)
+
+        def inline():
+            resolution = resolve_tui_command(build_group_option_trie(app),
+                                             tokenize_bar_text(name))
+            desc = app.get_job(resolution.job_name)
+            kwargs = parse_job_args(resolution.args, get_descriptor_fields(desc) or [])
+            result = app.execute(RunRequest(
+                job_name=resolution.job_name, surface="tui.inline",
+                kwargs=dict(kwargs), group_option_values=resolution.group_values or None))
+            return {"job": result.return_value, "result_job": result.job_name}
+        doors["tui.inline"] = _guard(inline)
+
+        class State:
+            text = name
+            cursor_position = len(name)
+
+        def smartbar():
+            bar = SmartBarAutoComplete(
+                app=app, provenance=CompletionProvenanceClassifier(app))
+            candidates = [getattr(getattr(c, "main", c), "plain", None) or str(c)
+                          for c in bar.get_candidates(State())]
+            return {"job": name if any(name in str(c) for c in candidates) else None,
+                    "candidates": candidates}
+        doors["tui.smartbar"] = _guard(smartbar)
+
+        def child_mount():
+            from pathlib import Path
+            child = FunctualizeApp("g8-child", job_sources=JobSources(
+                children={"ns": str(Path.cwd() / "child")}, lazy=True))
+            desc = child.get_job("ns.hello")
+            result = child.execute(RunRequest(
+                job_name="ns.hello", surface="app.execute"))
+            return {"job": result.return_value, "registered": desc.name,
+                    "result_job": result.job_name}
+        doors["child.mount"] = _guard(child_mount)
+        return doors
 
 
 plugin = JobIdentityProbe()
@@ -130,13 +290,13 @@ plugin = JobIdentityProbe()
 
 #: ``jobs/deploy.py`` — bare function, string invoke, ref invoke, name_ kwarg.
 JOBS_DEPLOY = '''
-from functualize.job import RunContext, job
+from functualize.job import Deps, Invoke, RunContext, Stdout, job
 
 
 @job
-def deploy() -> str:
+def deploy(rc: RunContext) -> str:
     """Deploy the thing."""
-    return "deployed"
+    return rc.name
 
 
 @job
@@ -155,6 +315,37 @@ def ship_by_ref(rc: RunContext) -> str:
 def name_kwarg(name_: str = "x") -> str:
     """A job whose parameter is spelled name_."""
     return name_
+
+
+@job
+def name_() -> str:
+    """A job whose Python name itself ends in an underscore."""
+    return "named"
+
+
+@job(deps=Deps("deploy"))
+def by_name_dependency() -> str:
+    """A string dependency runs the declared job."""
+    return "by-name"
+
+
+@job(deps=Deps(deploy))
+def by_ref_dependency() -> str:
+    """A callable dependency runs the declared job."""
+    return "by-ref"
+
+
+@job
+def parallel_invoke(invoke: Invoke) -> str:
+    """Invoke a peer through the parallel capability."""
+    return str(invoke.parallel([("deploy", {})])[0].return_value)
+
+
+@job
+def emit_identity(rc: RunContext, out: Stdout) -> str:
+    """Emit the actual run identity over the JSON wire."""
+    out.emit({"job": rc.name})
+    return rc.name
 '''
 
 #: ``jobs/infra.py`` — ``JOB_GROUP`` module constant grouping.
@@ -168,6 +359,18 @@ JOB_GROUP = "infra"
 def provision_db() -> str:
     """Provision a database."""
     return "provisioned"
+'''
+
+JOBS_NESTED = '''
+from functualize.job import job
+
+JOB_GROUP = "infra.db"
+
+
+@job
+def backup_now() -> str:
+    """Nested declared group."""
+    return "backed-up"
 '''
 
 #: ``jobs/decorated.py`` — explicit ``@job(group=...)``.
@@ -202,15 +405,17 @@ JOBS_NEEDS = '''
 from pydantic import BaseModel
 
 from functualize.job import job
+from functualize.types import Secret
 
 
 class PushReleaseConfig(BaseModel):
-    api_key: str
+    api_key: Secret[str]
 
 
 @job
 def push_release(config: PushReleaseConfig) -> str:
     """Push a release; needs config.api_key."""
+    print("G8_CONFIG_VALUE=" + config.api_key.get_secret_value())
     return "pushed"
 '''
 
@@ -231,15 +436,35 @@ def call_dotted(rc: RunContext) -> str:
     return str(rc.invoke("infra.provision-db").return_value)
 '''
 
+JOBS_WORKFLOW = '''
+from functualize.workflow import END, Edge, Step, workflow
+
+
+@workflow(steps=[Step("deploy")], edges=[Edge(source="deploy", target=END)])
+def release_flow() -> str:
+    """The workflow step is the same registered deploy job."""
+    return "flow"
+'''
+
+JOBS_FRESH = '''
+from functualize.job import Fingerprint, RunContext, job
+
+
+@job(cache=Fingerprint(sources=["input.txt"]))
+def build_report(rc: RunContext) -> str:
+    """Use the registered identity as the freshness key."""
+    return rc.name
+'''
+
 #: ``scripts/deploy.py`` — a *different* ``deploy`` (collision with jobs/deploy).
 SCRIPTS_DEPLOY = '''
 from functualize.job import RunContext, job
 
 
 @job
-def deploy() -> str:
+def deploy(rc: RunContext) -> str:
     """A different deploy (collides with jobs/deploy.py)."""
-    return "script-deployed"
+    return rc.name
 
 
 @job
@@ -260,6 +485,35 @@ def ship_it() -> str:
     """The PEP 723 entry point."""
     return "shipped"
 '''
+
+# The uv shim executes the exact child argv requested by maybe_delegate_to_uv.
+# It supplies only the named local dependency, so the child sees a successful
+# dependency resolution without network access or a different functualize build.
+SCRIPTS_ENTRY_WITH_DEP = """#!/usr/bin/env -S func
+# /// script
+# dependencies = ["g8-reentry-probe"]
+# [tool.functualize]
+# job = "ship_it"
+# ///
+
+def ship_it() -> str:
+    return "shipped"
+"""
+UV_SHIM = """#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+assert args[:3] == ["run", "--with", "functualize"], args
+child = args[args.index("--") + 1:]
+env = dict(os.environ)
+dep_path = str(Path(__file__).resolve().parent.parent / "uv-deps")
+env["PYTHONPATH"] = dep_path + os.pathsep + env.get("PYTHONPATH", "")
+print("G8_UV_SHIM_CHILD", file=sys.stderr)
+raise SystemExit(subprocess.call(child, env=env))
+"""
 
 #: ``loose/tool_kit.py`` — a job outside any project.
 LOOSE_TOOL_KIT = '''
@@ -292,13 +546,13 @@ plugin = _WidgetProvider()
 
 #: A child-mount project's job.
 CHILD_JOB = '''
-from functualize.job import job
+from functualize.job import RunContext, job
 
 
 @job
-def hello() -> str:
+def hello(rc: RunContext) -> str:
     """A child-mount job."""
-    return "hello"
+    return rc.name
 '''
 
 #: A minimal pyproject pointing at ``jobs/``.
@@ -325,6 +579,25 @@ ALIAS_CONFIG = """[aliases]
 sbs = "ship-by-string"
 """
 
+# One declaration table drives the generated project. The right-hand side is
+# source, never an independently hand-maintained second fixture.
+DECLARATIONS = {
+    "jobs/deploy.py": JOBS_DEPLOY,
+    "jobs/infra.py": JOBS_INFRA,
+    "jobs/nested.py": JOBS_NESTED,
+    "jobs/decorated.py": JOBS_DECORATED,
+    "jobs/db.py": JOBS_DB,
+    "jobs/needs.py": JOBS_NEEDS,
+    "jobs/callers.py": JOBS_CALLERS,
+    "jobs/workflow.py": JOBS_WORKFLOW,
+    "jobs/fresh.py": JOBS_FRESH,
+    "scripts/deploy.py": SCRIPTS_DEPLOY,
+    "scripts/entry.py": SCRIPTS_ENTRY,
+    "scripts/entry_with_dep.py": SCRIPTS_ENTRY_WITH_DEP,
+    "scripts/copy_of_deploy.py": JOBS_DEPLOY,
+    ".functualize/plugins/widget.py": PLUGIN_SOURCE,
+}
+
 
 def write_project(root: Path) -> Path:
     """Lay the measured project out under ``root`` and return it."""
@@ -334,23 +607,19 @@ def write_project(root: Path) -> Path:
     (project / ".functualize" / "plugins").mkdir(parents=True, exist_ok=True)
 
     (project / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
-    (project / "jobs" / "deploy.py").write_text(JOBS_DEPLOY, encoding="utf-8")
-    (project / "jobs" / "infra.py").write_text(JOBS_INFRA, encoding="utf-8")
-    (project / "jobs" / "decorated.py").write_text(JOBS_DECORATED, encoding="utf-8")
-    (project / "jobs" / "db.py").write_text(JOBS_DB, encoding="utf-8")
-    (project / "jobs" / "needs.py").write_text(JOBS_NEEDS, encoding="utf-8")
-    (project / "jobs" / "callers.py").write_text(JOBS_CALLERS, encoding="utf-8")
-    (project / "scripts" / "deploy.py").write_text(SCRIPTS_DEPLOY, encoding="utf-8")
-    (project / "scripts" / "entry.py").write_text(SCRIPTS_ENTRY, encoding="utf-8")
-    (project / ".functualize" / "plugins" / "widget.py").write_text(
-        PLUGIN_SOURCE, encoding="utf-8"
-    )
+    (project / "input.txt").write_text("source\n", encoding="utf-8")
+    for relative_path, source in DECLARATIONS.items():
+        target = project / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source, encoding="utf-8")
+    shim = root / "uv-shim" / "uv"
+    shim.parent.mkdir(parents=True, exist_ok=True)
+    shim.write_text(UV_SHIM, encoding="utf-8")
+    shim.chmod(0o755)
+    dependency = root / "uv-deps" / "g8_reentry_probe.py"
+    dependency.parent.mkdir(parents=True, exist_ok=True)
+    dependency.write_text('MARKER = "resolved by child"\n', encoding="utf-8")
     (project / ".functualize.toml").write_text(NEEDS_CONFIG, encoding="utf-8")
-
-    # A byte-identical copy of jobs/deploy.py (the copy_of_deploy cell).
-    (project / "scripts" / "copy_of_deploy.py").write_text(
-        JOBS_DEPLOY, encoding="utf-8"
-    )
 
     # A symlink into jobs/deploy.py (the linked.py cell).
     elsewhere = root / "elsewhere"
@@ -388,6 +657,8 @@ def environment(project: Path, root: Path | None = None) -> dict[str, str]:
     env["XDG_CACHE_HOME"] = str(home / ".cache")
     env["XDG_STATE_HOME"] = str(home / ".state")
     env["XDG_DATA_HOME"] = str(home / ".data")
+    env["FUNCTUALIZE_ENV"] = "base"
+    env.pop("FUNCTUALIZE_VAULT_KEY", None)
     # The alias config lives at the user level.
     cfg = home / ".config" / "functualize"
     cfg.mkdir(parents=True, exist_ok=True)
@@ -396,13 +667,23 @@ def environment(project: Path, root: Path | None = None) -> dict[str, str]:
 
 
 def func(
-    project: Path, *argv: str, root: Path | None = None
+    project: Path,
+    *argv: str,
+    root: Path | None = None,
+    cwd: Path | None = None,
+    delegate: bool = False,
+    env_overrides: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run the real ``func`` in a subprocess, cwd = project."""
+    """Run the real ``func`` in a subprocess from the selected directory."""
     env = environment(project, root)
+    env.update(env_overrides or {})
+    if delegate:
+        env["PATH"] = (
+            str((root or project.parent) / "uv-shim") + os.pathsep + env.get("PATH", "")
+        )
     return subprocess.run(
         [sys.executable, "-m", "functualize", *argv],
-        cwd=project,
+        cwd=cwd or project,
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -414,37 +695,32 @@ def func(
 def install_probe(project: Path) -> None:
     """Write the probe plugin into the generated project."""
     path = project / ".functualize" / "plugins" / "job_identity_probe.py"
-    path.write_text(PROBE_SOURCE, encoding="utf-8")
+    if not path.exists() or path.read_text(encoding="utf-8") != PROBE_SOURCE:
+        path.write_text(PROBE_SOURCE, encoding="utf-8")
 
 
-def _runs_file(project: Path) -> Path:
-    """Where the subprocess ``func`` wrote its run store.
-
-    Read the file the writer used directly rather than re-resolving the
-    substrate: ``RunStore.for_project`` performs an upward ``.functualize/``
-    walk that, under pytest's per-test ``tmp_path`` redirection, can resolve to
-    a *different* directory than the one the ``func`` subprocess (launched with
-    ``cwd=project``) wrote to. Parsing ``project/.functualize/runs.json`` is the
-    ground truth for the door-assigned identity this matrix measures.
-    """
-    return project / ".functualize" / "runs.json"
-
-
-def _read_runs_envelope(project: Path) -> dict[str, Any]:
-    path = _runs_file(project)
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    runs = data.get("runs") if isinstance(data, dict) else None
-    return runs if isinstance(runs, dict) else {}
+def _read_runs_envelope(project: Path, root: Path | None = None) -> dict[str, Any]:
+    """Read both project and XDG run stores under this isolated project root."""
+    stores = [project / ".functualize" / "runs.json"]
+    if root is not None:
+        stores.extend((root / ".home" / ".cache").rglob("runs.json"))
+    runs: dict[str, Any] = {}
+    for path in stores:
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        records = data.get("runs") if isinstance(data, dict) else None
+        if isinstance(records, dict):
+            runs.update(records)
+    return runs
 
 
 def run_ids(project: Path, root: Path | None = None) -> list[str]:
     """Every run id in the project's run store, oldest first."""
-    return sorted(_read_runs_envelope(project))
+    return sorted(_read_runs_envelope(project, root))
 
 
 def read_run_job(
@@ -458,7 +734,7 @@ def read_run_job(
     after and pass the first-new one, so a nested child's record never masks the
     door's own assignment.
     """
-    runs = _read_runs_envelope(project)
+    runs = _read_runs_envelope(project, root)
     if run_id is None:
         if not runs:
             return None
@@ -492,14 +768,25 @@ def run_job(
 
 
 def dump(
-    project: Path, out_name: str = "g8.json", root: Path | None = None
+    project: Path,
+    out_name: str = "g8.json",
+    root: Path | None = None,
+    env_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run ``func job-identity dump`` and return the probe's per-job observables."""
     install_probe(project)
     out_path = project / out_name
     if out_path.exists():
         out_path.unlink()
-    result = func(project, "job-identity", "dump", "--out", str(out_path), root=root)
+    result = func(
+        project,
+        "job-identity",
+        "dump",
+        "--out",
+        str(out_path),
+        root=root,
+        env_overrides=env_overrides,
+    )
     if result.returncode != 0 or not out_path.exists():
         return {
             "__error__": {

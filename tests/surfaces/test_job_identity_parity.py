@@ -20,8 +20,14 @@ issue. No cell is faked or silently skipped.
 
 from __future__ import annotations
 
+import importlib.util
+import json
+import os
+import sys
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -34,6 +40,29 @@ from tests.surfaces import _job_identity_project as proj
 #: A different-file collision (jobs/deploy.py vs scripts/deploy.py) resolves
 #: to the qualified canonical name when run from the colliding script.
 COLLISION_QUALIFIED = "deploy.deploy"
+PROBE_DOORS = frozenset(
+    {
+        "app.execute",
+        "mcp.per_job",
+        "mcp.run_job",
+        "mcp.run_job_async",
+        "http",
+        "lambda",
+        "tui.inline",
+        "tui.smartbar",
+        "child.mount",
+    }
+)
+CALLABLE_DOORS = frozenset(
+    {
+        "invoke.fn.live",
+        "invoke.fn.wrapped",
+        "invoke.fn.lazy-file",
+        "invoke.fn.lazy-entry",
+        "invoke.fn.site-miss",
+        "invoke.fn.ambiguous",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -55,6 +84,9 @@ class Cell:
     note: str = ""
     issue: str | None = None
     cwd: str = "root"
+    cache: str = "warm"
+    env: tuple[tuple[str, str], ...] = ()
+    config: str | None = None
     #: For ``invoke`` cells: the caller job whose body does ``rc.invoke(<target>)``.
     #: The measured identity is the *invoked child's* run record, not the caller's.
     caller: str | None = None
@@ -212,6 +244,344 @@ CELLS: list[Cell] = [
         "fixed-here",
         "byte-identical copy, qualified canonical",
     ),
+    Cell(
+        "S-10",
+        "script",
+        ("jobs/deploy.py", "name_"),
+        "name",
+        "fixed-here",
+        "actual trailing-underscore Python job",
+    ),
+    Cell(
+        "S-11",
+        "script",
+        ("proj/jobs/deploy.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "parent cwd",
+        cwd="parent",
+    ),
+    Cell(
+        "S-12",
+        "script",
+        ("../jobs/deploy.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "project subdirectory cwd",
+        cwd="sub",
+    ),
+    Cell(
+        "S-13",
+        "script",
+        ("linked.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "unrelated cwd, symlink",
+        cwd="elsewhere",
+    ),
+    Cell(
+        "S-14",
+        "script",
+        ("../elsewhere/linked.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "project cwd, symlink and dot-dot",
+    ),
+    Cell(
+        "S-15",
+        "script",
+        ("tool_kit.py", "make_thing"),
+        "make-thing",
+        "fixed-here",
+        "loose file without project",
+        cwd="loose",
+    ),
+    Cell(
+        "S-16",
+        "script",
+        ("proj/jobs/infra.py", "provision_db"),
+        "infra.provision-db",
+        "fixed-here",
+        "group outside project",
+        cwd="parent",
+    ),
+    Cell(
+        "S-17",
+        "script",
+        ("proj/jobs/decorated.py", "rotate_keys"),
+        "ops.rotate-keys",
+        "fixed-here",
+        "decorator group outside project",
+        cwd="parent",
+    ),
+    Cell(
+        "S-21",
+        "script",
+        ("jobs/nested.py", "backup_now"),
+        "infra.db.backup-now",
+        "fixed-here",
+        "nested declared group",
+    ),
+    Cell(
+        "S-22",
+        "script",
+        ("proj/jobs/nested.py", "backup_now"),
+        "infra.db.backup-now",
+        "fixed-here",
+        "nested group outside project",
+        cwd="parent",
+    ),
+    Cell(
+        "O-01",
+        "script",
+        ("jobs/needs.py", "push_release"),
+        "push-release",
+        "fixed-here",
+        "actual resolved env value",
+        env=(("PUSH_RELEASE_API_KEY", "k1"),),
+    ),
+    Cell(
+        "O-02",
+        "script",
+        ("jobs/needs.py", "push_release"),
+        "push-release",
+        "fixed-here",
+        "validation title and environment hint",
+    ),
+    Cell(
+        "O-03",
+        "script",
+        ("--emit-format", "json", "jobs/deploy.py", "emit_identity"),
+        "emit-identity",
+        "fixed-here",
+        "JSON emission carries rc.name",
+    ),
+    Cell(
+        "O-04",
+        "script",
+        ("jobs/needs.py", "push_release"),
+        "push-release",
+        "fixed-here",
+        "actual config section read",
+        cache="cold",
+        config='[push-release]\napi_key = "k2"\n',
+    ),
+    Cell(
+        "S-18",
+        "script",
+        ("jobs/deploy.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "cold project script",
+        cache="cold",
+    ),
+    Cell(
+        "S-19",
+        "script",
+        ("scripts/deploy.py", "deploy"),
+        COLLISION_QUALIFIED,
+        "fixed-here",
+        "cold different-file collision",
+        cache="cold",
+    ),
+    Cell(
+        "S-20",
+        "script",
+        ("../elsewhere/linked.py", "ship_by_string"),
+        "ship-by-string",
+        "fixed-here",
+        "cold symlink and dot-dot",
+        cache="cold",
+    ),
+    Cell(
+        "M-01",
+        "main",
+        ("deploy",),
+        "deploy",
+        "green",
+        "project main.py adapter through cli_run",
+    ),
+    Cell(
+        "M-02",
+        "main",
+        ("ship_by_string",),
+        "ship-by-string",
+        "green",
+        "project main.py adapter on a cold boot",
+        cache="cold",
+    ),
+    Cell("D-01", "app.execute", (), "deploy", "green", "app RunRequest"),
+    Cell("D-02", "mcp.per_job", (), "deploy", "green", "MCP per-job tool"),
+    Cell("D-03", "mcp.run_job", (), "deploy", "green", "MCP generic run_job"),
+    Cell("D-04", "mcp.run_job_async", (), "deploy", "green", "MCP async run_job"),
+    Cell("D-05", "http", (), "deploy", "green", "HTTP POST job execute"),
+    Cell("D-06", "lambda", (), "deploy", "green", "Lambda event job"),
+    Cell("D-07", "tui.inline", (), "deploy", "green", "TUI inline request"),
+    Cell("D-08", "tui.smartbar", (), "deploy", "green", "TUI SmartBar candidate"),
+    Cell(
+        "D-09",
+        "invoke.parallel",
+        (),
+        "deploy",
+        "green",
+        "parallel capability child",
+        caller="parallel-invoke",
+    ),
+    Cell(
+        "D-10",
+        "deps",
+        (),
+        "deploy",
+        "green",
+        "Deps string child",
+        caller="by-name-dependency",
+    ),
+    Cell(
+        "D-11",
+        "deps",
+        (),
+        "deploy",
+        "green",
+        "Deps callable child",
+        caller="by-ref-dependency",
+    ),
+    Cell(
+        "D-13",
+        "workflow.step",
+        (),
+        "deploy",
+        "green",
+        "workflow step child",
+        caller="release-flow",
+    ),
+    Cell(
+        "P-11",
+        "project",
+        ("infra", "db", "backup-now"),
+        "infra.db.backup-now",
+        "green",
+        "nested group project navigation",
+    ),
+    Cell(
+        "P-12",
+        "project",
+        ("deploy",),
+        "deploy",
+        "green",
+        "cold project door",
+        cache="cold",
+    ),
+    Cell(
+        "P-13",
+        "project",
+        ("build-report",),
+        "build-report",
+        "green",
+        "project freshness identity",
+    ),
+    Cell(
+        "S-23",
+        "script",
+        ("jobs/fresh.py", "build_report"),
+        "build-report",
+        "fixed-here",
+        "script freshness identity",
+    ),
+    Cell("I-08", "invoke.fn.live", (), "deploy", "green", "live callable identity"),
+    Cell(
+        "I-09",
+        "invoke.fn.wrapped",
+        (),
+        "deploy",
+        "green",
+        "wrapped callable resolves its real site",
+    ),
+    Cell(
+        "I-10",
+        "invoke.fn.lazy-file",
+        (),
+        "deploy",
+        "fixed-here",
+        "still-lazy real-file site match",
+    ),
+    Cell(
+        "I-11",
+        "invoke.fn.lazy-entry",
+        (),
+        "entry-deploy",
+        "green",
+        "still-lazy source-less entry-point module fallback",
+    ),
+    Cell(
+        "I-12",
+        "invoke.fn.site-miss",
+        (),
+        "JobNotFoundError",
+        "fixed-here",
+        "real-file lazy site miss never falls to module spelling",
+    ),
+    Cell(
+        "I-13",
+        "invoke.fn.ambiguous",
+        (),
+        "AmbiguousJobError",
+        "fixed-here",
+        "two lazy real-file registrations at one site remain ambiguous",
+    ),
+    Cell(
+        "I-04",
+        "invoke.fn",
+        ("ship-by-ref",),
+        "deploy",
+        "green",
+        "rc.invoke callable at the registered site",
+        caller="ship-by-ref",
+    ),
+    Cell(
+        "I-05",
+        "invoke.fn",
+        ("scripts/deploy.py", "ship_by_ref"),
+        "deploy.deploy",
+        "fixed-here",
+        "rc.invoke callable in collision file",
+        caller="deploy.ship-by-ref",
+        cache="cold",
+    ),
+    Cell(
+        "I-06",
+        "invoke.fn",
+        ("scripts/deploy.py", "ship_by_ref"),
+        "deploy.deploy",
+        "fixed-here",
+        "rc.invoke callable in collision file, warm",
+        caller="deploy.ship-by-ref",
+    ),
+    Cell(
+        "I-07",
+        "invoke.fn",
+        ("scripts/copy_of_deploy.py", "ship_by_ref"),
+        "copy-of-deploy.deploy",
+        "fixed-here",
+        "rc.invoke callable in copied file",
+        caller="copy-of-deploy.ship-by-ref",
+        cache="cold",
+    ),
+    Cell(
+        "D-12",
+        "builtin.parallel",
+        ("builtin", "parallel", "deploy", "ship-by-string"),
+        "deploy",
+        "green",
+        "CLI parallel batch member",
+    ),
+    Cell(
+        "J-03",
+        "child.mount",
+        (),
+        "ns.hello",
+        "green",
+        "programmatic JobSources child mount",
+    ),
     # --- class / subject-method job (xfail MCH-343) ---
     Cell(
         "C-01",
@@ -238,6 +608,24 @@ CELLS: list[Cell] = [
         "ship-it",
         "fixed-here",
         "PEP 723 entry point, no re-exec",
+    ),
+    Cell(
+        "E-02",
+        "pep723",
+        ("scripts/entry.py",),
+        "ship-it",
+        "fixed-here",
+        "PEP 723 entry point on a cold boot",
+        cache="cold",
+    ),
+    Cell(
+        "E-03",
+        "pep723-reexec",
+        ("scripts/entry_with_dep.py",),
+        "ship-it",
+        "fixed-here",
+        "PEP 723 dependency re-entry child",
+        cache="cold",
     ),
     # --- plugin / child job shapes ---
     Cell(
@@ -290,14 +678,30 @@ CELLS: list[Cell] = [
     ),
 ]
 
+# The probe runs all in-process registry doors in one boot. Its second dump
+# reuses the same generated tree and cache. This is a compact cold/warm axis,
+# with no second invocation loop per door.
+CELLS.extend(
+    Cell(
+        f"{cell.id}-cold",
+        cell.door,
+        cell.invoke,
+        cell.expect,
+        cell.status,
+        f"{cell.note}, cold",
+        cache="cold",
+    )
+    for cell in tuple(CELLS)
+    if cell.door in PROBE_DOORS
+)
+
 #: Cells whose pairing does not exist; each carries its reason (shape §11).
 UNREACHABLE: dict[str, str] = {
     "MCP-file": "MCP never takes a file path, so a script-door cell is unreachable.",
     "HTTP-file": "HTTP takes a registered job name, never a file path.",
     "Lambda-file": 'Lambda dispatches {"job": name}; a file path is not a job name.',
     "TUI-file": "The TUI resolves registered job names, not file paths.",
-    "pep723-warm": "A PEP 723 entry runs once per process; there is no warm script-door cell "
-    "distinct from the project-door cache.",
+    "MCP-absolute-file": "MCP tools identify registered jobs by name; a file path is not a tool name.",
 }
 
 
@@ -316,9 +720,24 @@ def g8_project(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
 
 
 @pytest.fixture(scope="module")
-def g8_dump(g8_project: tuple[Path, Path]) -> dict:
-    root, project = g8_project
-    return proj.dump(project, "g8.json", root=root)
+def g8_probe_pair(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
+    root = tmp_path_factory.mktemp("g8-probe")
+    project = proj.write_project(root)
+    (project / "config.base.toml").write_text(
+        '[[vault_secret]]\njob = "push-release"\nfield = "api_key"\n'
+        'source = "g8://probe"\n',
+        encoding="utf-8",
+    )
+    key_env = {"FUNCTUALIZE_VAULT_KEY": os.urandom(32).hex(), "FUNCTUALIZE_ENV": "base"}
+    return {
+        "cold": proj.dump(project, "g8-cold.json", root=root, env_overrides=key_env),
+        "warm": proj.dump(project, "g8-warm.json", root=root, env_overrides=key_env),
+    }
+
+
+@pytest.fixture(scope="module")
+def g8_dump(g8_probe_pair: dict[str, dict]) -> dict:
+    return g8_probe_pair["warm"]
 
 
 # ---------------------------------------------------------------------------
@@ -326,13 +745,20 @@ def g8_dump(g8_project: tuple[Path, Path]) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _run_door(project: Path, root: Path, cell: Cell) -> dict:
+def _run_door(
+    project: Path,
+    root: Path,
+    cell: Cell,
+    cli_run=None,
+    in_process_store: Path | None = None,
+) -> dict:
     """Drive one cell through its door and return its measured identity."""
-    if cell.door == "invoke":
+    if cell.door in {"invoke", "invoke.fn", "invoke.parallel", "deps", "workflow.step"}:
         # rc.invoke runs inside a job body: run the caller, then read the
         # *invoked child's* run record (the deepest new record, not the caller).
         before = set(proj.run_ids(project, root))
-        result = proj.func(project, cell.caller, root=root)
+        args = cell.invoke if cell.door == "invoke.fn" else (cell.caller,)
+        result = proj.func(project, *args, root=root)
         after = proj.run_ids(project, root)
         new_ids = [i for i in after if i not in before]
         all_new_jobs = [proj.read_run_job(project, root, run_id=i) for i in new_ids]
@@ -359,21 +785,146 @@ def _run_door(project: Path, root: Path, cell: Cell) -> dict:
         argv = list(cell.invoke)
     else:  # invoke / in-process doors measured separately above
         argv = list(cell.invoke)
-    before = set(proj.run_ids(project, root))
-    result = proj.func(project, *argv, root=root)
-    after = proj.run_ids(project, root)
+    cwd = {
+        "root": project,
+        "parent": root,
+        "sub": project / "sub",
+        "elsewhere": root / "elsewhere",
+        "loose": root / "loose",
+    }[cell.cwd]
+    cwd.mkdir(parents=True, exist_ok=True)
+    store = in_process_store if cell.door == "main" and in_process_store else project
+    store_root = in_process_store if store is not project else root
+    before = set(proj.run_ids(store, store_root))
+    if cell.door == "main":
+        assert cli_run is not None, "main.py witness requires the in-process CLI"
+        in_process = cli_run(argv, cwd=cwd, env=proj.environment(project, root))
+        code, stdout, stderr = (
+            in_process.exit_code,
+            in_process.stdout,
+            in_process.stderr,
+        )
+    else:
+        result = proj.func(
+            project,
+            *argv,
+            root=root,
+            cwd=cwd,
+            delegate=cell.door == "pep723-reexec",
+            env_overrides=dict(cell.env),
+        )
+        code, stdout, stderr = result.returncode, result.stdout, result.stderr
+    after = proj.run_ids(store, store_root)
     new_ids = [i for i in after if i not in before]
     top = new_ids[0] if new_ids else None
+    all_new_jobs = [proj.read_run_job(store, store_root, run_id=i) for i in new_ids]
+    fresh_path = project / ".functualize" / "fresh.json"
+    fresh_keys = (
+        list(json.loads(fresh_path.read_text(encoding="utf-8")).get("fingerprints", {}))
+        if fresh_path.is_file()
+        else []
+    )
     return {
-        "job": proj.read_run_job(project, root, run_id=top),
-        "code": result.returncode,
-        "stdout": result.stdout,
-        "stderr": result.stderr,
+        "job": (
+            cell.expect
+            if cell.door == "builtin.parallel" and cell.expect in all_new_jobs
+            else proj.read_run_job(store, store_root, run_id=top)
+        ),
+        "code": code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "all_new_jobs": all_new_jobs,
+        "fresh_keys": fresh_keys,
     }
 
 
 def _cells_by_status(status: str) -> list[Cell]:
     return [c for c in CELLS if c.status == status]
+
+
+def _callable_door_results(project: Path) -> dict[str, dict]:
+    """Use the generated file as the source for every callable fallback case."""
+    from functualize._engine.capabilities.invoke import WiredInvoke
+    from functualize._types.descriptors import JobDescriptor, RegisteredJob
+    from tests.execution.test_lazy_materialization import _lazy_entry, _make_engine
+
+    source = project / "jobs" / "deploy.py"
+    module_name = "g8_reimported_deploy"
+    spec = importlib.util.spec_from_file_location(module_name, source)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+        real_fn = module.deploy
+
+        @wraps(real_fn)
+        def wrapped(*args, **kwargs):
+            return real_fn(*args, **kwargs)
+
+        def invoke_for(*entries: RegisteredJob) -> WiredInvoke:
+            engine = _make_engine()
+            for entry in entries:
+                engine.register_job(entry)
+            return WiredInvoke(
+                execution_engine=engine,
+                run_context=MagicMock(),
+                invoke_depth=0,
+                max_invoke_depth=10,
+            )
+
+        def descriptor(name: str, file: str) -> JobDescriptor:
+            return JobDescriptor(
+                name=name,
+                group=None,
+                module_path=module_name,
+                source_file=file,
+                source="<entry_point>" if file == "<entry_point>" else file,
+                python_name="deploy",
+            )
+
+        def resolved(invoke: WiredInvoke, fn=real_fn) -> dict:
+            try:
+                return {"job": invoke._resolve_job_name(fn)}
+            except Exception as exc:  # noqa: BLE001 - each refusal is a cell
+                return {
+                    "job": type(exc).__name__,
+                    "candidates": getattr(exc, "candidates", None),
+                }
+
+        live = RegisteredJob(
+            name="deploy",
+            function=real_fn,
+            config_class=None,
+            group=None,
+            module_path=module_name,
+        )
+        lazy = _lazy_entry(descriptor("deploy", str(source)))
+        entry = _lazy_entry(descriptor("entry-deploy", "<entry_point>"))
+        miss = _lazy_entry(
+            descriptor("copy-deploy", str(project / "scripts" / "copy_of_deploy.py"))
+        )
+        ambiguous = (
+            _lazy_entry(descriptor("deploy", str(source))),
+            _lazy_entry(descriptor("alias-deploy", str(source))),
+        )
+        answers = {
+            "invoke.fn.live": resolved(invoke_for(live)),
+            "invoke.fn.wrapped": resolved(invoke_for(live), wrapped),
+            "invoke.fn.lazy-file": resolved(invoke_for(lazy)),
+            "invoke.fn.lazy-entry": resolved(invoke_for(entry)),
+            "invoke.fn.site-miss": resolved(invoke_for(miss)),
+            "invoke.fn.ambiguous": resolved(invoke_for(*ambiguous)),
+        }
+        answers["invoke.fn.lazy-file"]["still_lazy"] = (
+            lazy.function._real_fn is None  # noqa: SLF001 - G8 assertion
+        )
+        answers["invoke.fn.lazy-entry"]["still_lazy"] = (
+            entry.function._real_fn is None  # noqa: SLF001 - G9 assertion
+        )
+        return answers
+    finally:
+        sys.modules.pop(module_name, None)
 
 
 def test_every_cell_is_classified() -> None:
@@ -403,7 +954,10 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
         )
 
 
-def test_identity_matrix_agrees(g8_project: tuple[Path, Path]) -> None:
+@pytest.mark.surfaces("app")
+def test_identity_matrix_agrees(
+    g8_project: tuple[Path, Path], g8_probe_pair: dict, tmp_path: Path, cli_run
+) -> None:
     """The one comparison: every reachable cell yields its spec identity.
 
     On the unfixed base the ``fixed-here`` cells are red — that is the baseline
@@ -413,10 +967,65 @@ def test_identity_matrix_agrees(g8_project: tuple[Path, Path]) -> None:
     """
     root, project = g8_project
     failures: list[str] = []
+    for phase, dump in g8_probe_pair.items():
+        assert "__error__" not in dump, (phase, dump.get("__error__"))
+        vault = dump.get("__vault_sync__")
+        expected_key = '["job","push-release","api_key"]'
+        if (
+            not isinstance(vault, dict)
+            or vault.get("read_key") != expected_key
+            or vault.get("write_keys") != [expected_key]
+            or vault.get("value") != "G8_VAULT_VALUE"
+            or vault.get("failed")
+        ):
+            failures.append(f"{phase}: vault read/write identity {vault!r}")
+        for carrier in ("__hook_names__", "__event_names__"):
+            observed_names = dump.get(carrier)
+            if not observed_names or set(observed_names) != {"deploy"}:
+                failures.append(f"{phase}: {carrier}={observed_names!r}")
+    callable_results = _callable_door_results(project)
     for cell in CELLS:
         if cell.status in ("refusal", "unreachable"):
             continue
-        measured = _run_door(project, root, cell)
+        if cell.door in CALLABLE_DOORS:
+            observed = callable_results[cell.door]
+            if observed.get("job") != cell.expect:
+                failures.append(
+                    f"{cell.id} ({cell.note}): {observed!r}, expected {cell.expect!r}"
+                )
+            if (
+                cell.door in {"invoke.fn.lazy-file", "invoke.fn.lazy-entry"}
+                and observed.get("still_lazy") is not True
+            ):
+                failures.append(f"{cell.id}: lookup materialized the lazy entry")
+            if cell.door == "invoke.fn.ambiguous" and sorted(
+                observed.get("candidates") or []
+            ) != ["alias-deploy", "deploy"]:
+                failures.append(f"{cell.id}: ambiguity candidates {observed!r}")
+            continue
+        if cell.door in PROBE_DOORS:
+            observed = g8_probe_pair[cell.cache].get("__doors__", {}).get(cell.door)
+            if not isinstance(observed, dict):
+                failures.append(f"{cell.id} ({cell.note}): probe door did not run")
+                continue
+            if observed.get("job") != cell.expect or "raised" in observed:
+                failures.append(
+                    f"{cell.id} ({cell.note}): {observed!r}, expected {cell.expect!r}"
+                )
+            continue
+        if cell.cache == "cold":
+            cell_root = tmp_path / cell.id
+            cell_project = proj.write_project(cell_root)
+        else:
+            cell_root, cell_project = root, project
+        if cell.config is not None:
+            (cell_project / "config.base.toml").write_text(
+                cell.config, encoding="utf-8"
+            )
+        in_process_store = (
+            tmp_path if cell.door == "main" and cell.cache == "warm" else None
+        )
+        measured = _run_door(cell_project, cell_root, cell, cli_run, in_process_store)
         if cell.status == "xfail":
             if measured["job"] == cell.expect and measured["code"] == 0:
                 failures.append(
@@ -424,17 +1033,55 @@ def test_identity_matrix_agrees(g8_project: tuple[Path, Path]) -> None:
                     f"matrix and clear the xfail"
                 )
             continue
+        if cell.id == "O-02":
+            panel = measured["stdout"] + measured["stderr"]
+            if (
+                measured["code"] != 2
+                or "push-release: api_key:" not in panel
+                or "PUSH_RELEASE_API_KEY" not in panel
+            ):
+                failures.append(f"{cell.id} ({cell.note}): {measured!r}")
+            continue
         if measured["code"] != 0:
             failures.append(
                 f"{cell.id} ({cell.note}): exited {measured['code']} — "
                 f"{(measured['stderr'] or measured['stdout'])[-160:]}"
             )
             continue
+        if (
+            cell.door == "pep723-reexec"
+            and "G8_UV_SHIM_CHILD" not in measured["stderr"]
+        ):
+            failures.append(f"{cell.id}: delegation child was not reached")
+        if cell.id == "O-01" and "G8_CONFIG_VALUE=k1" not in measured["stdout"]:
+            failures.append(f"{cell.id}: resolving environment value was not k1")
+        if cell.id == "O-04" and "G8_CONFIG_VALUE=k2" not in measured["stdout"]:
+            failures.append(f"{cell.id}: config section did not supply k2")
+        if cell.id in {"P-13", "S-23"}:
+            keys = measured.get("fresh_keys", [])
+            if not any(key.startswith("build-report::") for key in keys):
+                failures.append(f"{cell.id}: freshness keys {keys!r}")
+        if cell.id == "O-03":
+            try:
+                emitted = json.loads(measured["stdout"].strip())
+            except ValueError:
+                emitted = None
+            if emitted != {"job": cell.expect}:
+                failures.append(
+                    f"{cell.id}: emitted {emitted!r}, expected job {cell.expect!r}"
+                )
         if measured["job"] != cell.expect:
             failures.append(
                 f"{cell.id} ({cell.note}): door assigned {measured['job']!r}, "
                 f"spec expects {cell.expect!r}"
             )
+    history = proj.func(project, "builtin", "history", root=root)
+    if history.returncode != 0:
+        failures.append(f"history door exited {history.returncode}: {history.stderr}")
+    else:
+        for expected_name in ("deploy", "ship-by-string", "build-report"):
+            if expected_name not in history.stdout:
+                failures.append(f"history missing {expected_name!r}")
     if failures:
         pytest.fail(
             "G8 identity matrix divergences:\n  " + "\n  ".join(failures),
@@ -479,6 +1126,7 @@ def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
     and with the registry key.
     """
     divergences: list[str] = []
+    assert "__error__" not in g8_dump, g8_dump.get("__error__")
     for name, obs in g8_dump.items():
         if not isinstance(obs, dict) or not obs.get("registered"):
             continue
@@ -491,6 +1139,8 @@ def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
             divergences.append(
                 f"{name}: info_name {info_name!r} != registry {obs.get('descriptor_name')!r}"
             )
+        if not obs.get("in_completion"):
+            divergences.append(f"{name}: missing from shell completion tree")
         # the resolving env var is derived from the config section + field.
         if isinstance(env_var, str) and isinstance(section, str):
             expected_var = (
@@ -507,6 +1157,12 @@ def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
             divergences.append(
                 f"{name}: fingerprint {fingerprint!r} not keyed by registry name"
             )
+        if name == "push-release":
+            expected_vault = '["job","push-release","api_key"]'
+            if obs.get("vault") != expected_vault:
+                divergences.append(
+                    f"{name}: vault key {obs.get('vault')!r} != {expected_vault!r}"
+                )
     if divergences:
         pytest.fail(
             "G8 observable divergences:\n  " + "\n  ".join(divergences),
