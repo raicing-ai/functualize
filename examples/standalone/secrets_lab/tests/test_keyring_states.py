@@ -13,6 +13,7 @@ on top of it — so what this file asserts is what a user's run would do.
     env()       a `func` child process (merge into its environment)
     calls()     what the run touched — "unlock" means it asked to unlock
     locked      the state after the run
+    stored_key  the vault key the keyring holds now, or None
 """
 
 from __future__ import annotations
@@ -93,6 +94,7 @@ def test_an_unlocked_keyring_lets_the_run_read_its_secret(
         result = _app(project).execute(request_for("report"))
 
     assert result.return_value == "report written to ./out"
+    assert keyring.stored_key == _KEY
     assert "get_secret" in keyring.calls()
     assert "unlock" not in keyring.calls()
 
@@ -113,6 +115,7 @@ def test_a_closed_keyring_refuses_and_never_asks_to_unlock(
 
     assert "unlock" not in keyring.calls()
     assert keyring.locked is (state == "locked")
+    assert keyring.stored_key == (_KEY if state == "locked" else None)
 
 
 def test_the_same_refusal_from_a_func_process(project: Path, tmp_path: Path) -> None:

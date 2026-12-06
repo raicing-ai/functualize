@@ -127,6 +127,8 @@ class FakeKeyring:
     def calls(self) -> list[str]: ...
     @property
     def locked(self) -> bool: ...
+    @property
+    def stored_key(self) -> str | None: ...
 ```
 
 | Member | Description |
@@ -139,6 +141,7 @@ class FakeKeyring:
 | `activate()` | A context manager that puts the **current** process on the fake — an embedding `FunctualizeApp` — and restores everything on exit. It runs the same backend selection a fresh process runs, so `absent` reads as "no keyring" here exactly as in a child. |
 | `calls()` | Every touch, in order: `import` (a child loaded the fake), `dbus_init`, `get_secret`, `unlock` (a prompt was requested). |
 | `locked` | The state now, after any unlock a run performed. |
+| `stored_key` | The vault key the keyring holds now, as hex — read-only, and `None` when it holds nothing (`empty`, `absent`). It is read after a run from the state every process shares, so a run can be observed to have left the stored key alone. |
 
 ```python
 from functualize.testing import FakeKeyring
@@ -148,6 +151,7 @@ run = subprocess.run(["func", "deploy"], env={**os.environ, **keyring.env()})
 
 assert run.returncode != 0             # refused: the keyring is locked
 assert "unlock" not in keyring.calls() # and a run never prompts
+assert keyring.stored_key == vault_key_hex  # and the stored key is unchanged
 ```
 
 **Platform.** Linux only: on macOS and Windows functualize reads the platform's
