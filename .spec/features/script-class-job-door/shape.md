@@ -3,14 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring — revision 4 |
+| Status | Exploring — revision 5 |
 | Authority | Proposed; reporter approval of the final committed revision required |
 | Owner | Functualize maintainer |
 | Product | Functualize |
 | Last reviewed | 2026-12-06 |
 | Carried by | MCH-343; integrates into MCH-332 before master merge |
 | Base | MCH-332 implementation `c75009a5e644d44666f257e6e0cffce2ad7124bd` |
-| Previous draft | `115618306b591fc9b266ce55bd3e9d6ddb714793` |
+| Previous draft | `21cd992f74dca1df50b2c08f560696900b6dee11` |
 | Related | Parent approved shape `f2155c0010861ac7cfb9c80721e8bb9584f60b26`; parent spec alignment addendum on this child branch |
 
 **Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The member subsequently directed removal of inconsistent legacy file selectors by 0.5.0 (MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af). This revision preserves identity, replaces selector compatibility with canonical-only routing, and incorporates the full grouping precedence review. This is a draft, not a graph or Execute approval.
@@ -191,7 +191,7 @@ Remove the inconsistent single-file-only bare grouped selector, dotted group-qua
 
 ## 4. Disambiguation and refusal
 
-Use the same registered tree and validation as project mode. No compatibility-first fallback, longest-match guess, or --job-path escape. Root/group conflict must follow project hierarchy validation and refuse ambiguous paths rather than silently run a different definition. Consume only route tokens up to the leaf; pass remaining job arguments and -- separator unchanged. A missing group, missing leaf, obsolete grouped shorthand, or unsupported dotted route refuses with canonical guidance and executes nothing. File selection cannot hide strict class collision or collapse duplicate claimants before resolution. Preserve PEP entry-point argument boundary and public helper contract. GroupOptions semantics match project mode for applicable declarations, including ancestor vs leaf flag precedence. Exact diagnostic wording and internal implementation are Specify details; the refusal and no-execution guarantees are binding.
+Use the same registered tree and validation as project mode. No compatibility-first fallback, longest-match guess, or --job-path escape. A valid dual job/group node is not a collision: preserve current project group-navigation priority in the selected tree (see §11c). Actual ambiguous or invalid paths refuse rather than silently selecting another definition. Consume only route tokens up to the leaf; pass remaining job arguments and -- separator unchanged. A missing group, missing leaf, obsolete grouped shorthand, or unsupported dotted route refuses with canonical guidance and executes nothing. File selection cannot hide strict class collision or collapse duplicate claimants before resolution. Preserve PEP entry-point argument boundary and public helper contract. GroupOptions semantics match project mode for applicable declarations, including ancestor vs leaf flag precedence. Exact diagnostic wording and internal implementation are Specify details; the refusal and no-execution guarantees are binding.
 
 ## 5. Architecture and identity
 
@@ -227,7 +227,7 @@ File is a target-selection scope, **not an isolation sandbox**: MCH-332 keeps su
 | External file, parent/subdir/unrelated cwd, symlink and .. | Existing context/site identity rules; only named file selects |
 | Same leaf in different groups | Full registered path disambiguates; shorthand refuses |
 | Different-file collision | Parent qualification and strict collision policies; no cross-file secret or execution |
-| Root/group conflict and positional args | Project-equivalent validation; no legacy fallback, no ambiguous execution |
+| Root/group duality and positional args | Project-equivalent group navigation on the selected tree; no legacy fallback, no ambiguous execution |
 | Listing, help, completion | File-owned registered tree, canonical paths only |
 | Group options and leaf options | Same recognized ancestor options, precedence and argument boundary |
 | PEP 723 entry point and reexec | Existing fixed entry point, argv and exit contract |
@@ -308,10 +308,177 @@ Each cell below requires four actual execution observations: project cold (PC), 
 
 18 semantic cells × 2 doors × 2 cache states = 72 required observations (IDs here are local grouping obligations, not historical G8 C-01 IDs). Independently authored expectations come from §1 grouping tables, not resolver output. For each verify canonical identity, complete command tokens, source/owner marker, actual result, resolved config identity and value, run status; representative actual env/vault values including class group, group options and function job. Check no decorator/bare decorator/explicit None equivalence separately; method group conflict, invalid/empty groups, same-leaf across groups, file-owned selection vs peer, normalized names, class collision, root/group conflict, rejected retired selectors, discovery marker/filter parity, cache invalidation after group/override changes, and warm lazy materialization. No fake internal resolver or executor. Preserve old G8 historical evidence but require new canonical-path witnesses and refusals for retired spellings; retain unrelated PEP, programmatic and collision contracts. Bind each obligation to real test IDs and measured results; reuse existing tests only if they prove the same behavior at the combined head. §11a remains mandatory for sparse cross-surface interactions, not a Cartesian multiplication of all 72 observations by all adapters.
 
+## 11c. Nested group/job duality and configuration ownership (revision 5)
+
+A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision. The registry contains three distinct jobs, plus two GroupOptions declarations in this example. Default filesystem discovery supports this structure today. The current project CLI gives navigation precedence at dual nodes (ADR-004, tests/cli/test_group_dispatch_trie.py::test_a_duality_node_lists_rather_than_runs); do not silently change it in this child. The trie unit resolver can return a payload at a dual node, but the actual CLI chooses group listing. Making dual nodes directly executable using a new CLI syntax is a separate product decision, not implicit in canonical-only selection.
+
+```python
+# jobs/deployments.py
+from pydantic import BaseModel
+from functualize.job import GroupOptions, job
+
+class DeployOptions(GroupOptions, group="deploy"):
+    region: str = "us-east-1"
+
+class AppOptions(GroupOptions, group="deploy.app"):
+    namespace: str = "staging"
+
+class DeployConfig(BaseModel):
+    release: str = "current"
+
+class AppConfig(BaseModel):
+    revision: str = "main"
+
+class WebConfig(BaseModel):
+    image: str = "nginx"
+
+def deploy(config: DeployConfig, fleet: DeployOptions) -> str:
+    return f"deploy:{config.release}:{fleet.region}"
+
+@job(group="deploy")
+def app(config: AppConfig, fleet: DeployOptions, target: AppOptions) -> str:
+    return f"app:{config.revision}:{fleet.region}:{target.namespace}"
+
+@job(group="deploy.app")
+def web(config: WebConfig, fleet: DeployOptions, target: AppOptions) -> str:
+    return f"web:{config.image}:{fleet.region}:{target.namespace}"
+```
+
+```text
+deploy                 JOB deploy + GROUP deploy
+├─ job: release        JOB config
+├─ group: region       GroupOptions
+└─ app                 JOB deploy.app + GROUP deploy.app
+   ├─ job: revision    JOB config
+   ├─ group: namespace GroupOptions
+   └─ web              JOB deploy.app.web (leaf)
+      └─ job: image    JOB config
+```
+
+```toml
+# config.base.toml
+[deploy]
+region = "eu-west-1"
+release = "v1"
+
+[deploy.app]
+namespace = "production"
+revision = "abc123"
+
+[deploy.app.web]
+image = "nginx:1.27"
+```
+
+| Registered name | Job's config section | Job env example | GroupOptions consumed | Group env examples |
+| --- | --- | --- | --- | --- |
+| deploy | [deploy] | DEPLOY_RELEASE | deploy | DEPLOY__REGION |
+| deploy.app | [deploy.app] | DEPLOY_APP_REVISION | deploy, deploy.app | DEPLOY__REGION, DEPLOY_APP__NAMESPACE |
+| deploy.app.web | [deploy.app.web] | DEPLOY_APP_WEB_IMAGE | deploy, deploy.app | DEPLOY__REGION, DEPLOY_APP__NAMESPACE |
+
+Group and job share the textual TOML section at a dual node: distinct fields work; equal field names cannot be independently set in that same table. No new TOML namespace is invented here. Group vs job env keys use double vs single underscore; vault identities distinguish scope=group vs scope=job even if target/field/environment are identical (tests/cli/test_vault_commands.py::test_group_and_job_entries_with_the_same_text_stay_distinct). Only declared secret fields are eligible; demonstrate a separate fixture with Secret[str] on both schemas. GroupOptions is opt-in by parameter annotation (not automatic injection into arbitrary jobs); a same-name nested group flag shadows its ancestor for routing. The request group_option_values map is flat, not one independently addressed dictionary per ancestor; test actual precedence and avoid claiming separately addressable same-name overrides. A leaf's own flags follow its job token. Bare Invoke/Step do not inherit the caller's group flags; explicit Invoke/RunRequest and wire envelopes may set them. Class-job instance fields resolve by class group, not method name, as in §1. No secret plaintext in output.
+
+```console
+$ func deploy
+# group listing, no deploy execution
+$ func deploy app
+# nested group listing, no app execution
+$ func deploy --region eu-west-1 app --namespace production web --image nginx:1.27
+# executes deploy.app.web
+$ func jobs/deployments.py deploy
+# target: same file-owned dual node listing, no execution
+$ func jobs/deployments.py deploy app
+# target: same nested dual node listing
+$ func jobs/deployments.py deploy --region eu-west-1 app --namespace production web --image nginx:1.27
+# target: same leaf, same values
+```
+
+File scope projects the registered tree to file-owned jobs; if a parent payload is the only file-owned job at that route, the scoped node can be a leaf even if children exist elsewhere in project scope. Explicitly test mixed-file layout, help/listing and refusal to select peers in other files. Do not fabricate a new escape selector or claim project CLI directly runs dual payloads. Exact registered-name APIs below remain unambiguous. This is a selection-scope distinction, not a change of job identity.
+
+| Surface | deploy | deploy.app | deploy.app.web |
+| --- | --- | --- | --- |
+| Registry/schema | exact job deploy | exact job deploy.app | exact job deploy.app.web |
+| Project CLI | func deploy (list) | func deploy app (list) | func deploy app web (run) |
+| File CLI (all in same file) | func jobs/deployments.py deploy (list) | func jobs/deployments.py deploy app (list) | func jobs/deployments.py deploy app web (run) |
+| app.execute | request_for("deploy") | request_for("deploy.app") | request_for("deploy.app.web") |
+| Invoke / rc.invoke | invoke("deploy") | invoke("deploy.app") | invoke("deploy.app.web") |
+| HTTP POST | /jobs/deploy/execute | /jobs/deploy.app/execute | /jobs/deploy.app.web/execute |
+| MCP run_job | name=deploy | name=deploy.app | name=deploy.app.web |
+| Lambda event | job=deploy | job=deploy.app | job=deploy.app.web |
+| Workflow Step | Step("deploy") | Step("deploy.app") | Step("deploy.app.web") |
+| Deps / FromJob | registered name deploy | registered name deploy.app | registered name deploy.app.web |
+| FromStep | node deploy | node deploy.app | node deploy.app.web |
+
+```python
+from functualize.types import RunRequest
+
+app_instance.execute(RunRequest(
+    job_name="deploy.app.web", surface="app.execute",
+    kwargs={"image": "nginx:1.27"},
+    group_option_values={"region": "eu-west-1", "namespace": "production"},
+))
+```
+
+```python
+from functualize.job import Invoke
+
+def maintain(invoke: Invoke):
+    for name in ("deploy", "deploy.app", "deploy.app.web"):
+        invoke(name).raise_for_status()
+    result = invoke("deploy.app.web", image="nginx:1.27",
+                    group_option_values={"region": "eu-west-1", "namespace": "production"})
+    result.raise_for_status()
+    return result.return_value
+```
+
+```bash
+curl -X POST http://localhost:8080/jobs/deploy.app.web/execute \
+  -H 'Content-Type: application/json' \
+  -d '{"arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}'
+```
+
+```json
+{"name":"run_job","arguments":{"name":"deploy.app.web","arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}}
+```
+
+```json
+{"job":"deploy.app.web","arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}
+```
+
+```python
+from typing import Annotated
+from functualize.workflow import END, Edge, FromStep, Step, workflow
+
+@workflow(
+    steps=[Step("deploy"), Step("deploy.app"), Step("deploy.app.web")],
+    edges=[Edge("deploy", "deploy.app"),
+           Edge("deploy.app", "deploy.app.web"),
+           Edge("deploy.app.web", END)],
+)
+def rollout(result: Annotated[str, FromStep("deploy.app.web")]) -> str:
+    return result
+```
+
+The three Steps deliberately execute three jobs, not namespace navigation; FromStep reads the recorded node result, never launches another run. Configure workflow steps through their own resolved configuration; no implicit propagation of CLI mid-path flags. Test callable variants and FromJob/Deps according to §11a; distinguish registry identity from graph key and schema/wire alias. MCP per-job tool aliases must be taken from discovery/schema, not guessed. TUI and embedded CLI must be characterized separately (existing project CLI behavior not assumed automatically for them). For exposed HTTP/MCP/Lambda use configured host/auth; snippets are local/test protocol forms.
+
+### Nested hierarchy conformance obligations (in addition to §11a and §11b)
+
+| Obligation | Minimum actual evidence |
+| --- | --- |
+| N01 dual at root / nested / leaf | Registry contains all 3 jobs; project and file cold/warm same-file tree lists both dual nodes, runs only web; assert zero execution on listing/help; actual values |
+| N02 mixed files | File-selected dual vs leaf based on file-owned children, same registered identity; other-file child refusal; project tree unchanged |
+| N03 config ownership | Actual job and group model values for all 3; shared section, job vs group env keys, distinct same-field secret scopes, nearest group/duplicate flag behavior, no cross-scope leakage |
+| N04 CLI options | Group flags at both depths plus leaf job flags, same-name group vs leaf, precedence and negative placement; help/completion schema vs execution; cache invalidation |
+| N05 exact execution | app.execute, Invoke name and supported callable, HTTP, MCP generic/per-job/async, Lambda all 3 exact registered jobs; assert site, value, run count/status, not group listing |
+| N06 composition | 3-node Step graph, FromStep result, Deps/FromJob and parallel across dual and leaf, explicit group options vs no inheritance; real child lineage |
+| N07 alternative delivery | Embedded CLI and TUI listing/execution characterization and equivalent supported forms; unsupported or divergent forms recorded, no fabricated route |
+| N08 regression/sabotage | Wrongly collapse job and group, strip ancestor, swap job/group config/secret, wrongly execute on listing or choose outside file, wrong graph key; red/restore proof |
+
+Reuse §11a fixtures and boot cycles where possible, do not multiply all 72 observations by every adapter. A real failed advertised behavior must be reported, not silently hidden; newly required success within file selector scope needs a fix; broader pre-existing divergence requires explicit change-control disposition. Provenance: docs/guides/group-options.md, docs/guides/job-classes.md, docs/cli/modes.md, contributor/architecture/group-trie.md, _cli/main.py:1093, _cli/dispatch.py, tests/cli/test_group_dispatch_trie.py, tests/cli/test_vault_commands.py, pinned c75009a5; member review 2026-12-07. No new runtime results claimed.
+
 ## 12. Reporter review
 
 The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Reporter reviews this exact committed revision before Specify/Plan; unresolved implementation details are not a reason to re-ask settled product choices.
 
 ## 13. Outcome
 
-Draft revision 4, no production code or approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+Draft revision 5; member authorizes approval of this revised shape, with exact approval recorded in Multica. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
