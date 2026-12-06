@@ -3,17 +3,17 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring — revision 3 |
+| Status | Exploring — revision 4 |
 | Authority | Proposed; reporter approval of the final committed revision required |
 | Owner | Functualize maintainer |
 | Product | Functualize |
 | Last reviewed | 2026-12-06 |
 | Carried by | MCH-343; integrates into MCH-332 before master merge |
 | Base | MCH-332 implementation `c75009a5e644d44666f257e6e0cffce2ad7124bd` |
-| Previous draft | `c8715afe161f1cccc35bf43bbc428552c306619e` |
+| Previous draft | `115618306b591fc9b266ce55bd3e9d6ddb714793` |
 | Related | Parent approved shape `f2155c0010861ac7cfb9c80721e8bb9584f60b26`; parent spec alignment addendum on this child branch |
 
-**Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The identity rule and existing legacy spellings stay intact. Proposed disambiguation and discoverability are explicit below. This is a draft, not a graph or Execute approval.
+**Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The member subsequently directed removal of inconsistent legacy file selectors by 0.5.0 (MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af). This revision preserves identity, replaces selector compatibility with canonical-only routing, and incorporates the full grouping precedence review. This is a draft, not a graph or Execute approval.
 
 ## 1. Shape at a glance
 
@@ -34,14 +34,11 @@ def backup_now():
 ```console
 $ func infra provision-db
 $ func jobs/infra.py infra provision-db
-$ func jobs/infra.py provision_db
-$ func jobs/infra.py infra.provision-db
-# all select the same definition, identity infra.provision-db
+# both select the same definition, identity infra.provision-db
 
 $ func infra db backup-now
 $ func jobs/infra.py infra db backup-now
-$ func jobs/infra.py backup_now
-# all select infra.db.backup-now
+# both select infra.db.backup-now
 ```
 
 ```python
@@ -64,6 +61,110 @@ $ func jobs/db.py pg start-up
 
 File path scopes **selection**, not the surrounding project's config, registry, or dependencies. A selected definition uses the existing MCH-332 identity rule, not a new path-derived name.
 
+### Grouping precedence — default filesystem discovery
+
+`JOB_GROUP` (singular, uppercase) is the module default namespace. A function with no decorator, bare `@job`, or `@job(group=None)` inherits it. A non-None decorator group replaces the complete module group, not a relative subgroup. No module group means a root function. An empty group string is invalid; there is no root-escape decorator. Group segments are Python identifiers before normalization, dots separate segments, and CLI uses normalized hyphenated tokens.
+
+```python
+# jobs/database.py
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+def status():
+    return "healthy"
+
+@job
+def restart():
+    return "restarted"
+
+@job(group="db")
+def migrate():
+    return "migrated"
+
+@job(group="infra.db")
+def backup_now():
+    return "backed up"
+```
+
+```text
+func
+├── infra
+│   ├── status
+│   ├── restart
+│   └── db
+│       └── backup-now
+└── db
+    └── migrate
+```
+
+| Function | Registered identity | Project command | File command |
+| --- | --- | --- | --- |
+| status | infra.status | `func infra status` | `func jobs/database.py infra status` |
+| restart | infra.restart | `func infra restart` | `func jobs/database.py infra restart` |
+| migrate | db.migrate | `func db migrate` | `func jobs/database.py db migrate` |
+| backup_now | infra.db.backup-now | `func infra db backup-now` | `func jobs/database.py infra db backup-now` |
+
+Full function combination matrix (leaf `run`):
+
+| Module JOB_GROUP | No explicit decorator group | group="ops" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | run | ops.run | ops.db.run |
+| "infra" | infra.run | ops.run | ops.db.run |
+| "infra.aws" | infra.aws.run | ops.run | ops.db.run |
+
+Class jobs require `@job` on a BaseModel subclass. Without explicit class group, normalized class name contributes one segment beneath the module group (or at root if absent). Explicit class group replaces the whole default, including the class name.
+
+```python
+from pydantic import BaseModel
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+@job
+class Postgres(BaseModel):
+    host: str = "localhost"
+
+    def start_up(self):
+        return f"Starting {self.host}"
+
+    def shut_down(self):
+        return f"Stopping {self.host}"
+```
+
+```console
+$ func infra postgres start-up
+$ func jobs/database.py infra postgres start-up
+$ func infra postgres shut-down
+$ func jobs/database.py infra postgres shut-down
+```
+
+If the class is instead declared as `@job(group="db")`, both paths become `func db start-up` and `func jobs/database.py db start-up`; not infra.db or db.postgres.
+
+Full class combination matrix (class Postgres, method start_up):
+
+| Module JOB_GROUP | No explicit class group | group="db" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | postgres.start-up | db.start-up | ops.db.start-up |
+| "infra" | infra.postgres.start-up | db.start-up | ops.db.start-up |
+| "infra.aws" | infra.aws.postgres.start-up | db.start-up | ops.db.start-up |
+
+Methods may declare operational metadata, but must not change their owning class group:
+
+```python
+@job(group="db")
+class Postgres(BaseModel):
+    @job(group="other")
+    def start_up(self):
+        return "never registered"
+```
+
+The conflicting method is refused at discovery. Class instance config belongs to the effective class group; ordinary function config belongs to the job, and inherited GroupOptions belong to their declaring group. The same definition must resolve actual values and vault addresses consistently across both doors. These are distinct address domains, not forced identical strings.
+
+Custom providers and explicit transforms (e.g. GroupByModuleTransform) may intentionally supply different registered identities; preserve their public contracts. Default filesystem discovery uses the above precedence. Both standard doors consume the effective registered descriptor, not a competing interpretation of decorators or module globals. Explicit static wiring is not silently converted to filesystem discovery.
+
+Provenance: maintainer's grouping review in ChatGPT, 2026-12-07; verified at c75009a5 against docs/guides/jobs-discovery.md, docs/guides/job-classes.md, docs/guides/group-options.md, _discovery/sync.py (_job_class_group and method conflict), _discovery/registry.py and _discovery/providers.py. No fresh matrix execution claimed.
+
 ## 2. Problem and current reality
 
 Static inspection at the pinned base, plus committed test evidence (not a fresh runtime measurement):
@@ -84,17 +185,13 @@ Parent verification.md records 8 passed, 1 skipped, 1 xfailed (138.66s) for the 
 
 ## 3. Scope and grammar
 
-Proposed canonical syntax: `func <file.py> <group> ... <subgroup> <job> [job args]`, arbitrary depth with the same normalization and registered command-path rules as project mode. A root job uses one token. `func <file.py>` lists file-owned jobs; group-only paths navigate/list when not shadowed by an existing executable legacy selector. `--help` and completion expose the same reachable paths. A file outside declared project sources still has explicit declared groups; project-derived groups and identities apply under the existing parent context/site rule, not invented from file stems. No discovery of arbitrary neighbouring files merely to select a file job.
+Canonical syntax: `func <file.py> <group> ... <subgroup> <job> [job args]`, arbitrary depth and the same registered command-path grammar as project mode. Root jobs use one token. File/group listing, help, completion and ancestor GroupOptions use the same command projection. File-scoped selection never invents a filename group or selects an unrelated file. External files, context, site identity and genuine collisions obey the parent rules.
 
-Legacy module-function selector compatibility: retain Python, kebab, camel, trailing-underscore and accepted dotted spelling, and existing bare-last-segment lookup where unambiguous. Do not broaden legacy dotted syntax to the project CLI (its refusal remains). Do not promise dotted aliases for class jobs; canonical hierarchical class paths are required. Preserve public `import_job(path, function_name)` return types and behavior for existing module-function callers. Do not reinterpret PEP 723 entry point arguments as route tokens.
+Remove the inconsistent single-file-only bare grouped selector, dotted group-qualified selector, raw Python selector aliases and camel/underscore variants accepted only by the old file parser. Canonical root jobs remain valid; do not remove shared project normalization policy, programmatic dotted identities, public import_job(path, function_name) helper contract, or PEP 723 metadata-selected entry-point argv. Specify must enumerate exact retired spellings relative to the project grammar and migration/refusal tests, not silently reinterpret an old invocation. A literal dot in a genuinely ungrouped descriptor leaf is not a group separator (use descriptor.command_path).
 
-## 4. Disambiguation: routes are not merely argument count
+## 4. Disambiguation and refusal
 
-A legacy function may accept positional arguments. Example: a root function `infra(value: str)` and a grouped function `infra.provision-db` may compete for `func file.py infra provision-db`. Blind longest-prefix matching could silently run a different job.
-
-**Recommended policy (reporter decision Q1):** build the candidate registered tree with the same project command rules; preserve any previously successful legacy function invocation. Where a legacy executable selector conflicts with a group prefix, do not guess or silently steal positional arguments. Prefer the existing legacy selector for the old invocation, and expose the registered path through an explicit disambiguation mechanism for that collision (candidate `--job-path` before the file or an explicit file selector, exact spelling to be selected during Specify with reporter review). If project registration itself strictly refuses the collision, do not invent a callable route; report the actual refusal. If a registered route and legacy selector resolve to the same site, treat as one candidate. Do not infer uniqueness from a dict keyed by canonical name; collect claimants before resolution. Private/imported functions and unrelated files cannot satisfy a file selector. Missing registered path, ambiguity and strict class collision execute nothing; preserve unknown legacy function diagnostic.
-
-For normal non-conflicting paths, consume only the path tokens before the leaf; then pass all remaining arguments unchanged to the existing command/schema. Missing subgroup or job refuses rather than guessing. A bare method name still does not select a class method. Existing leaf argument parsing, global flags, -- separator and PEP entry-point behavior must be preserved. Project group routing already supports declared ancestor GroupOptions mid-path; registered file routes should reuse that contract for reachable declarations, not implement another parser or import ambient neighbours. Specify must verify actual group-options ownership and precedence, including same flag at leaf, and escalate any incompatibility before execution.
+Use the same registered tree and validation as project mode. No compatibility-first fallback, longest-match guess, or --job-path escape. Root/group conflict must follow project hierarchy validation and refuse ambiguous paths rather than silently run a different definition. Consume only route tokens up to the leaf; pass remaining job arguments and -- separator unchanged. A missing group, missing leaf, obsolete grouped shorthand, or unsupported dotted route refuses with canonical guidance and executes nothing. File selection cannot hide strict class collision or collapse duplicate claimants before resolution. Preserve PEP entry-point argument boundary and public helper contract. GroupOptions semantics match project mode for applicable declarations, including ancestor vs leaf flag precedence. Exact diagnostic wording and internal implementation are Specify details; the refusal and no-execution guarantees are binding.
 
 ## 5. Architecture and identity
 
@@ -125,31 +222,31 @@ File is a target-selection scope, **not an isolation sandbox**: MCH-332 keeps su
 
 | Case | Expected |
 | --- | --- |
-| Root module function, explicit decorator group, JOB_GROUP, nested group | Legacy and canonical path forms same site and identity |
-| Mixed module/class file, nested class group | Registered paths select intended descriptor; preserve class options, methods and injection |
-| Project-discovered vs external file, parent/subdir/unrelated cwd, symlink and .. | Existing context and identity semantics; only named file selects |
-| Two groups with same leaf; Python/canonical/camel variants; trailing underscore | Full path disambiguates; ambiguous shorthand refuses, never arbitrary winner |
-| Different-file collision | Existing parent qualification and strict-collision policies; no cross-file execution or secret access |
-| Group prefix versus legacy leaf with positional argument | Q1 policy; preserve existing invocation; no silent reroute |
-| File list, group list, file/group/leaf --help, completion | Same file-owned tree; legacy names discoverable; no private/imported/unrelated jobs |
-| Group options and leaf options | Same recognized ancestor option rules, precedence, argument boundary; no unrelated global grammar change |
-| PEP 723 entry point and delegated dependency child | Existing entry point, argv and exit semantics unchanged; no new metadata syntax |
-| Class configuration and vault | Actual distinct config/env/vault values resolved through both doors, same identity; no second key |
-| Refusal | No job execution, actionable requested-path and file diagnostic; existing legacy unknown preserved |
+| Root function, inherited module group, explicit single/nested override | Canonical project/file routes select same registered definition; §1 tables |
+| Mixed module/class file, nested class group | Correct owner, class fields, injection and actual output |
+| External file, parent/subdir/unrelated cwd, symlink and .. | Existing context/site identity rules; only named file selects |
+| Same leaf in different groups | Full registered path disambiguates; shorthand refuses |
+| Different-file collision | Parent qualification and strict collision policies; no cross-file secret or execution |
+| Root/group conflict and positional args | Project-equivalent validation; no legacy fallback, no ambiguous execution |
+| Listing, help, completion | File-owned registered tree, canonical paths only |
+| Group options and leaf options | Same recognized ancestor options, precedence and argument boundary |
+| PEP 723 entry point and reexec | Existing fixed entry point, argv and exit contract |
+| Class configuration and vault | Actual distinct config/env/vault values resolved via both doors |
+| Retired selector or unknown path | Actionable canonical guidance, no execution |
 
-Observable parity includes rc.name, registry key, run record and JSON emit, validation title, actual config section and value, resolved env value (derived using real resolver), vault sync write/read identity, history/freshness/fingerprint, hooks/events, builtin info and completion. Verify these by targeted sentinels, not every Cartesian combination. No new HTTP/MCP/Lambda/TUI file syntax; existing project routes remain unchanged.
+Observable parity: rc.name, registry key, run record and JSON emit, validation title, actual config section/value, resolved env value, vault sync/write/read identity, history/freshness/fingerprint, hooks/events, builtin info and completion. Use targeted sentinels; §11a/11b specify coverage. No file argument in HTTP/MCP/Lambda/TUI/programmatic APIs.
 
 ## 7. Binding and provisional
 
-Binding member direction: file-scoped registered paths, including grouped and nested module functions and classes; preserve legacy supported calls; merge into MCH-332 before master. Parent identity and collision contract remains binding. Proposed for approval: Q1 precedence/disambiguation and Q2 full discoverability; shared project group-option grammar for reachable file declarations. Exact fallback escape syntax, diagnostics, listing format, helper/module split are provisional, subject to native Specify/Plan and explicit review if behavior changes. Examples use existing declaration conventions; no new decorator, cache or vault schema. No new plugin implementation or changes to unrelated project routing.
+Member direction: canonical file-scoped registered paths for functions/classes, remove inconsistent legacy selectors by 0.5.0, existing grouping precedence as §1, shared discoverability and applicable GroupOptions, integrate into MCH-332 before master. Parent identity/collision contract remains binding. Exact diagnostic text, listing layout and implementation scope require native Specify/Plan. Preserve PEP metadata and programmatic APIs; no unrelated project routing changes.
 
 ## 8. Parent alignment and scope boundaries
 
-Parent AC14/B8 currently preserve the listing byte-for-byte, and class route is out of scope with C-01 strict xfail. This child intentionally supersedes only the file listing/help compatibility assertion and C-01 disposition on the **combined** branch, after its own approval. Keep legacy listing entries discoverable; retain exact legacy missing-function message and project dotted/bare refusals. Do not rewrite historical evidence or pretend parent Wave 0 anticipated the new paths. Add new child baseline evidence against c75009a5, and combined final verdicts linked to the parent. Parent spec change-control addendum records these deltas. Keep prior parent implementation and all unrelated G8/G9 assertions.
+Change control supersedes parent B4, affected B8/AC14 listing, old selector spellings and C-01 disposition only upon approved combined shape/spec. Historical checkpoint evidence remains immutable. Replace old successful grouped file-selector acceptance rows with canonical success plus obsolete-selector refusal witnesses. Preserve unrelated project dotted/bare refusals, PEP argv, programmatic import_job, site collision and all unrelated G8/G9 assertions. New baseline against c75009a5, exact combined-head verification and native scope/task review required.
 
 ## 9. Candidate models
 
-A: shared registered path navigation for all file-owned job kinds, legacy compatibility (recommended). B: add a class-only two-segment dispatch branch (rejected: grouped module/nested navigation remains inconsistent). C: raw Python attributes such as LocalDb.start_up (rejected: bypasses registration). D: force all existing script invocations onto the tree with no compatibility (rejected: breaks existing scripts/PEP argv).
+Selected: shared registered path navigation, canonical-only grammar (member decision). Rejected: class-only dispatch, raw Python attribute selection, compatibility-first aliases and escape mechanism. PEP fixed-entry metadata is separate, not a legacy selector.
 
 ## 10. Risks
 
@@ -157,7 +254,7 @@ Wrong-file or wrong-site selection, duplicate canonical names collapsed by dict,
 
 ## 11. Test and integration strategy
 
-First build focused red tests on pinned parent c75009a5, using actual CLI subprocesses and isolated HOME/XDG, then small implementation iterations. Add explicit grouped and nested routes using existing G8 fixtures S-05/06/21/22 and P-11; retain all those legacy witnesses. Change C-01 invocation from unsupported bare method to explicit pg start-up, promote to green and retain bare-method refusal as a new named row. Add class outside configured directories, mixed/nested file, collision/ambiguity, positional arg, group flag, help/list/completion, PEP and source isolation witnesses. Assert actual execution via distinguishing outputs and vault/env values, cold/warm. Test selector/materialization sabotage: wrong site, stripped owner/group, wrong argument boundary, hidden completion; record red/restore. Retest existing import_job public contract, collision, cwd isolation, class discovery and PEP suites. Existing G8 suite took 138.66s; use bounded slices under 600s, then final combined oracle. Re-run parent affected ACs including revised AC14, G9 and Bitwarden PR154 disposable integration; independent review/QA at combined exact head. Preserve native graph/file scope/architecture/CI gates; no master merge until both features validated, durable artifacts migrated and deletion-only final push.
+First build focused red tests on pinned parent c75009a5, using actual CLI subprocesses and isolated HOME/XDG, then small implementation iterations. Add explicit grouped and nested routes using existing G8 fixtures S-05/06/21/22 and P-11; retain their historical evidence; replace old selector success obligations with canonical success and retired-selector refusals. Change C-01 invocation from unsupported bare method to explicit pg start-up, promote to green and retain bare-method refusal as a new named row. Add class outside configured directories, mixed/nested file, collision/ambiguity, positional arg, group flag, help/list/completion, PEP and source isolation witnesses. Assert actual execution via distinguishing outputs and vault/env values, cold/warm. Test selector/materialization sabotage: wrong site, stripped owner/group, wrong argument boundary, hidden completion; record red/restore. Retest existing import_job public contract, collision, cwd isolation, class discovery and PEP suites. Existing G8 suite took 138.66s; use bounded slices under 600s, then final combined oracle. Re-run parent affected ACs including revised AC14, G9 and Bitwarden PR154 disposable integration; independent review/QA at combined exact head. Preserve native graph/file scope/architecture/CI gates; no master merge until both features validated, durable artifacts migrated and deletion-only final push.
 
 ## 11a. Cross-surface coverage contract (revision 3)
 
@@ -171,7 +268,7 @@ Use a compact shared fixture family: root job (control), module JOB_GROUP nested
 
 | Boundary | Minimum high-value witnesses (actual supported forms only) |
 | --- | --- |
-| CLI, app.cli_command / cli_run, file route | Nested module and class via project + file, legacy spelling, outside source and warm; actual file help/completion; descriptor command_path distinguishes a literal dotted leaf from true group segments (docs/guides/jobs-discovery.md:80–88). |
+| CLI, app.cli_command / cli_run, file route | Nested module and class via project + file, obsolete spelling refusal, outside source and warm; actual file help/completion; descriptor command_path distinguishes a literal dotted leaf from true group segments (docs/guides/jobs-discovery.md:80–88). |
 | app.execute / RunRequest | Nested function and class by full registered name, lazy then materialized, with explicit group options or class input as applicable. |
 | Invoke / rc.invoke | Nested module by string and callable, decorator group callable, class by registered string and callable only if public contract supports that reference. Test file-launched caller reaching its own peer versus project peer; live/wrapped/lazy and different-site collision. Verify result and actual child run. |
 | Invoke.parallel / builtin parallel | Mixed nested function and class; string/callable where accepted; assert all result identities, input order, actual child sites and failure behavior, not just membership of one expected name. |
@@ -193,10 +290,28 @@ Coverage is not a full Cartesian product. Specify/Plan must enumerate supported 
 - Parameterize PROBE_SOURCE._doors by target shape, preserve cold/warm phases and actual adapter statuses (HTTP code, MCP is_error/status, Lambda statusCode, RunResult names). Record all requested results for parallel and parent/child relations for composition. Use parent_run_id/scope/step keys where exposed, rather than selecting the last non-caller record. Distinguish source markers and actual resolved values from derived metadata.
 - First probe grouped callable serialization and class materialization; then file routing; then adapter/composition slices. Reuse existing feature-specific tests if they prove the same interaction at exact combined head, with explicit mapping and commands. Avoid adding duplicate end-to-end subprocesses for each combination; share booted fixtures and batch calls. Establish baseline on c75009a5; compare new red/green and final combined head; respect existing 600s cap and seek split approval if needed. Require negative/sabotage checks for dropped group, wrong source/owner, wrong graph key and swapped adapter target. Preserve prior baseline and sabotage history.
 
-## 12. Reporter review questions
+## 11b. Exhaustive grouping precedence obligations (revision 4)
 
-Q1: approve the compatibility-first policy in §4, including a deliberate escape for a shadowed registered route (exact escape syntax subject to Specify review), rather than longest-match silently changing old argv semantics. Q2: approve file/group/leaf listing, help and completion from the same file-owned registered tree, preserving legacy discoverability. Q3: approve reuse of existing reachable project group-options semantics for new hierarchical file routes, while keeping legacy and PEP argv behavior intact. Recommend all three; any conflicting existing behavior discovered during Specify is escalated, not silently changed.
+Each cell below requires four actual execution observations: project cold (PC), project warm (PW), file cold (FC), file warm (FW). Use independent cold fixtures or invalidate cache before each cold witness; warm means valid persisted metadata in a fresh process. Reuse fixture modules, batch local descriptor checks and share warmed projects when safe. No result is claimed yet.
+
+| Ordinary function module group | No explicit group | Single explicit group | Nested explicit group |
+| --- | --- | --- | --- |
+| None | F01 PC/PW/FC/FW | F02 PC/PW/FC/FW | F03 PC/PW/FC/FW |
+| Single | F04 PC/PW/FC/FW | F05 PC/PW/FC/FW | F06 PC/PW/FC/FW |
+| Nested | F07 PC/PW/FC/FW | F08 PC/PW/FC/FW | F09 PC/PW/FC/FW |
+
+| Class method module group | No explicit class group | Single explicit group | Nested explicit group |
+| --- | --- | --- | --- |
+| None | C01 PC/PW/FC/FW | C02 PC/PW/FC/FW | C03 PC/PW/FC/FW |
+| Single | C04 PC/PW/FC/FW | C05 PC/PW/FC/FW | C06 PC/PW/FC/FW |
+| Nested | C07 PC/PW/FC/FW | C08 PC/PW/FC/FW | C09 PC/PW/FC/FW |
+
+18 semantic cells × 2 doors × 2 cache states = 72 required observations (IDs here are local grouping obligations, not historical G8 C-01 IDs). Independently authored expectations come from §1 grouping tables, not resolver output. For each verify canonical identity, complete command tokens, source/owner marker, actual result, resolved config identity and value, run status; representative actual env/vault values including class group, group options and function job. Check no decorator/bare decorator/explicit None equivalence separately; method group conflict, invalid/empty groups, same-leaf across groups, file-owned selection vs peer, normalized names, class collision, root/group conflict, rejected retired selectors, discovery marker/filter parity, cache invalidation after group/override changes, and warm lazy materialization. No fake internal resolver or executor. Preserve old G8 historical evidence but require new canonical-path witnesses and refusals for retired spellings; retain unrelated PEP, programmatic and collision contracts. Bind each obligation to real test IDs and measured results; reuse existing tests only if they prove the same behavior at the combined head. §11a remains mandatory for sparse cross-surface interactions, not a Cartesian multiplication of all 72 observations by all adapters.
+
+## 12. Reporter review
+
+The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Reporter reviews this exact committed revision before Specify/Plan; unresolved implementation details are not a reason to re-ask settled product choices.
 
 ## 13. Outcome
 
-Draft revision 3, no production code or approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+Draft revision 4, no production code or approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
