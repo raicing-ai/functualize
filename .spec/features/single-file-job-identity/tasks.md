@@ -32,9 +32,9 @@
 
 ### Wave 6 — user-facing records
 
-- [ ] **4.1 Correct the script-door and invoke documentation.** Inputs: AC-12, B6/B7, the measured passages. [F] `docs/cli/modes.md`, `docs/guides/modes.md`, `contributor/architecture/developer-modes.md`. Replace the project-bypass claims at `modes.md:9/11` and `developer-modes.md:16,36`; explain the site-first then source-less fallback at `developer-modes.md:173`. Dependencies: 3.1. Completion: prose accurately states the project discovery and lookup rule and no longer claims the script door universally skips project setup.
+- [x] **4.1 Correct the script-door and invoke documentation.** Inputs: AC-12, B6/B7, the measured passages. [F] `docs/cli/modes.md`, `docs/guides/modes.md`, `contributor/architecture/developer-modes.md`. Replace the project-bypass claims at `modes.md:9/11` and `developer-modes.md:16,36`; explain the site-first then source-less fallback at `developer-modes.md:173`. Dependencies: 3.1. Completion: prose accurately states the project discovery and lookup rule and no longer claims the script door universally skips project setup.
 
-- [ ] **4.2 Correct configuration prose and changelog.** Inputs: AC-12/B9, grouped-job G8 cells. [F] `docs/guides/configuration.md`, `CHANGELOG.md`. Correct row 11's “no project involved” claim. Add exactly one `[Unreleased]` entry naming the identities renamed by this change, the grouped-job env-prefix change and the need to re-sync old vault keys; do not generate the changelog. Dependencies: 3.1. Completion: AC-12 prose and changelog verified against behavior.
+- [x] **4.2 Correct configuration prose and changelog.** Inputs: AC-12/B9, grouped-job G8 cells. [F] `docs/guides/configuration.md`, `CHANGELOG.md`. Correct row 11's “no project involved” claim. Add exactly one `[Unreleased]` entry naming the identities renamed by this change, the grouped-job env-prefix change and the need to re-sync old vault keys; do not generate the changelog. Dependencies: 3.1. Completion: AC-12 prose and changelog verified against behavior.
 
 ### Wave 7 — feature gate and sabotage checkpoint
 
