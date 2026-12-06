@@ -697,11 +697,60 @@ CELLS.extend(
 
 #: Cells whose pairing does not exist; each carries its reason (shape §11).
 UNREACHABLE: dict[str, str] = {
-    "MCP-file": "MCP never takes a file path, so a script-door cell is unreachable.",
-    "HTTP-file": "HTTP takes a registered job name, never a file path.",
-    "Lambda-file": 'Lambda dispatches {"job": name}; a file path is not a job name.',
-    "TUI-file": "The TUI resolves registered job names, not file paths.",
-    "MCP-absolute-file": "MCP tools identify registered jobs by name; a file path is not a tool name.",
+    "registry-door × file-path": "app.execute, invoke, invoke.parallel, Deps, and workflow steps take registered names or callables, not a script path; S-01 is the file-path witness.",
+    "adapter-door × file-path": "MCP (per-job, run_job, async), HTTP, Lambda and TUI take registered names, not a file path; D-02 through D-08 cover their valid form.",
+    "constructed-app × cwd-lookup": "An already-constructed app or adapter has no cwd lookup argument; S-11 through S-15 exercise cwd-sensitive CLI entry instead.",
+    "config-child × project-cli": "The [children] TOML key is not parsed as a Setting; J-02 is unreachable, while J-03 mounts the child programmatically.",
+    "successful-no-field × validation-panel": "A successful job with no required field produces no validation panel; O-02 supplies a required api_key and asserts its refusal.",
+    "no-vault-field × vault-entry": "A job without a vault-backed field has no vault key to read; the push-release probe exercises sync and read.",
+    "PEP-no-missing-dependency × reexec": "maybe_delegate_to_uv returns without spawning when requirements are already available; E-03 supplies a missing dependency.",
+    "real-file-lazy-site-miss × metadata-fallback": "A lazy descriptor with a real source file cannot take the source-less module/qualname pass; I-12 asserts JobNotFoundError.",
+}
+
+# Sparse reachable witnesses for each independent shape §11 axis. This is a
+# classification of real CELLS, not a Cartesian product: an adapter has no
+# script path or cwd lookup, and a no-field job has no vault entry or panel.
+AXIS_WITNESSES: dict[str, dict[str, tuple[str, ...]]] = {
+    "file_location": {
+        "registered project source": ("P-01", "S-01", "I-04"),
+        "different source": ("S-03", "S-19", "I-05", "I-06"),
+        "byte-identical copy": ("S-09", "I-07"),
+        "symlink and dot-dot": ("S-13", "S-14", "S-20"),
+        "loose outside project": ("S-15",),
+        "PEP 723 entry": ("E-01", "E-02", "E-03"),
+        "source-less provider": ("J-01", "I-11"),
+        "mounted child": ("J-03",),
+    },
+    "job_shape": {
+        "bare": ("P-01", "S-01"),
+        "multiword and aliases": ("P-02", "P-03", "P-04", "P-05", "S-07", "S-08"),
+        "trailing underscore": ("S-10",),
+        "module group": ("P-06", "S-06", "S-16"),
+        "decorator group": ("P-09", "S-05", "S-17"),
+        "nested group": ("P-11", "S-21", "S-22"),
+        "class method": ("C-01", "C-02"),
+        "plugin and child": ("J-01", "J-03"),
+        "lazy callable": ("I-10", "I-11", "I-12", "I-13"),
+    },
+    "collision": {
+        "same site registration": ("S-01", "I-10"),
+        "different file": ("S-03", "S-19", "I-05", "I-06"),
+        "byte copy": ("S-09", "I-07"),
+        "ambiguous site": ("I-13",),
+        "none": ("P-01", "D-01", "J-01"),
+    },
+    "observable": {
+        "run record and rc.name": ("P-01", "S-01", "D-01"),
+        "JSON emission": ("O-03",),
+        "validation panel and env hint": ("O-02",),
+        "resolved environment value": ("O-01",),
+        "config section value": ("O-04",),
+        "vault write and read": ("D-01",),
+        "fingerprint and freshness": ("P-13", "S-23"),
+        "history": ("P-01", "P-13"),
+        "hook and event": ("D-01",),
+        "builtin info and completion": ("D-01",),
+    },
 }
 
 
@@ -938,6 +987,56 @@ def test_every_cell_is_classified() -> None:
             assert cell.note, f"{cell.id}: unreachable must carry its reason"
 
 
+def test_shape_axes_have_reachable_witnesses() -> None:
+    """Every named axis value points to an executed or strict-xfail cell."""
+    ids = {cell.id for cell in CELLS}
+    assert len(ids) == len(CELLS), "duplicate matrix cell ID"
+    for axis, values in AXIS_WITNESSES.items():
+        for value, witnesses in values.items():
+            assert witnesses, (axis, value)
+            assert set(witnesses) <= ids, (axis, value, set(witnesses) - ids)
+            assert any(
+                cell.id in witnesses and cell.status != "unreachable" for cell in CELLS
+            ), (axis, value)
+    assert {cell.cwd for cell in CELLS if cell.status != "unreachable"} == {
+        "root",
+        "parent",
+        "sub",
+        "elsewhere",
+        "loose",
+    }
+    assert {cell.cache for cell in CELLS if cell.status != "unreachable"} == {
+        "cold",
+        "warm",
+    }
+    assert {cell.door for cell in CELLS if cell.status != "unreachable"} >= {
+        "project",
+        "script",
+        "pep723",
+        "pep723-reexec",
+        "main",
+        "app.execute",
+        "invoke",
+        "invoke.fn",
+        "invoke.fn.lazy-file",
+        "invoke.fn.lazy-entry",
+        "invoke.fn.site-miss",
+        "invoke.fn.ambiguous",
+        "invoke.parallel",
+        "builtin.parallel",
+        "deps",
+        "workflow.step",
+        "mcp.per_job",
+        "mcp.run_job",
+        "mcp.run_job_async",
+        "http",
+        "lambda",
+        "tui.inline",
+        "tui.smartbar",
+        "child.mount",
+    }
+
+
 def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
     """A refusal cell asserts the refusal text, not a run."""
     root, project = g8_project
@@ -952,6 +1051,17 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
         assert expected[cell.id] in combined, (
             f"{cell.id} ({cell.note}) refusal changed: {combined[-200:]}"
         )
+
+
+@pytest.mark.xfail(
+    reason="MCH-343: class method is not a script-door target", strict=True
+)
+def test_class_method_script_cell(g8_project: tuple[Path, Path]) -> None:
+    """Keep the reachable C-01 attempt as a strict filed-issue xfail."""
+    root, project = g8_project
+    cell = next(cell for cell in CELLS if cell.id == "C-01")
+    measured = _run_door(project, root, cell)
+    assert measured["code"] == 0 and measured["job"] == cell.expect
 
 
 @pytest.mark.surfaces("app")
@@ -969,6 +1079,7 @@ def test_identity_matrix_agrees(
     failures: list[str] = []
     for phase, dump in g8_probe_pair.items():
         assert "__error__" not in dump, (phase, dump.get("__error__"))
+        failures.extend(f"{phase}: {item}" for item in _observable_divergences(dump))
         vault = dump.get("__vault_sync__")
         expected_key = '["job","push-release","api_key"]'
         if (
@@ -1117,8 +1228,8 @@ def test_callable_peer_keeps_its_own_file_cold_and_warm(
         )
 
 
-def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
-    """Axis 3: every observable carrier reads the same identity.
+def _observable_divergences(dump: dict) -> list[str]:
+    """Collect actual identity carriers for the matrix's cold and warm boots.
 
     The probe dumped, per job, the registry/``builtin info`` name, the config
     section, the resolving env var, the vault key and the fingerprint key — all
@@ -1126,8 +1237,7 @@ def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
     and with the registry key.
     """
     divergences: list[str] = []
-    assert "__error__" not in g8_dump, g8_dump.get("__error__")
-    for name, obs in g8_dump.items():
+    for name, obs in dump.items():
         if not isinstance(obs, dict) or not obs.get("registered"):
             continue
         info_name = obs.get("info_name")
@@ -1163,6 +1273,16 @@ def test_observables_agree_on_the_registry(g8_dump: dict) -> None:
                 divergences.append(
                     f"{name}: vault key {obs.get('vault')!r} != {expected_vault!r}"
                 )
+    return divergences
+
+
+def test_observables_agree_on_the_registry(g8_probe_pair: dict) -> None:
+    """The focused observable view uses the same checks as the single oracle."""
+    divergences = [
+        f"{phase}: {item}"
+        for phase, dump in g8_probe_pair.items()
+        for item in _observable_divergences(dump)
+    ]
     if divergences:
         pytest.fail(
             "G8 observable divergences:\n  " + "\n  ".join(divergences),
