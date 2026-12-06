@@ -31,8 +31,8 @@ from tests.surfaces import _job_identity_project as proj
 # The oracle: what identity each definition site must carry post-fix (§5, §11).
 # ---------------------------------------------------------------------------
 
-#: The collision deploy (jobs/deploy.py vs scripts/deploy.py) resolves to the
-#: qualified canonical name when run from the file whose bare name is contested.
+#: A different-file collision (jobs/deploy.py vs scripts/deploy.py) resolves
+#: to the qualified canonical name when run from the colliding script.
 COLLISION_QUALIFIED = "deploy.deploy"
 
 
@@ -143,16 +143,16 @@ CELLS: list[Cell] = [
         "S-01",
         "script",
         ("jobs/deploy.py", "deploy"),
-        COLLISION_QUALIFIED,
+        "deploy",
         "fixed-here",
-        "script door, one-word, collision -> qualified",
+        "script door, same-site one-word job keeps registered name",
         cwd="root",
     ),
     Cell(
         "S-02",
         "script",
         ("jobs/deploy.py", "ship_by_string"),
-        "deploy.ship-by-string",
+        "ship-by-string",
         "fixed-here",
         "script door, multi-word, inside jobs_directories",
     ),
@@ -160,7 +160,7 @@ CELLS: list[Cell] = [
         "S-03",
         "script",
         ("scripts/deploy.py", "deploy"),
-        "deploy.deploy",
+        COLLISION_QUALIFIED,
         "fixed-here",
         "script door, one-word, collision file",
     ),
@@ -168,7 +168,7 @@ CELLS: list[Cell] = [
         "S-04",
         "script",
         ("jobs/deploy.py", "name_kwarg"),
-        "deploy.name-kwarg",
+        "name-kwarg",
         "fixed-here",
         "script door, trailing underscore",
     ),
@@ -192,7 +192,7 @@ CELLS: list[Cell] = [
         "S-07",
         "script",
         ("jobs/deploy.py", "ship-by-string"),
-        "deploy.ship-by-string",
+        "ship-by-string",
         "fixed-here",
         "script door, canonical spelling",
     ),
@@ -200,7 +200,7 @@ CELLS: list[Cell] = [
         "S-08",
         "script",
         ("jobs/deploy.py", "shipByString"),
-        "deploy.ship-by-string",
+        "ship-by-string",
         "fixed-here",
         "script door, camel spelling",
     ),
@@ -390,19 +390,16 @@ def test_every_cell_is_classified() -> None:
 def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
     """A refusal cell asserts the refusal text, not a run."""
     root, project = g8_project
+    expected = {
+        "P-07": "Error: 'infra.provision-db' crosses a group; navigate groups with spaces: func infra provision-db",
+        "P-08": "Error: Unknown command 'provision-db'.",
+    }
     for cell in _cells_by_status("refusal"):
         measured = _run_door(project, root, cell)
         assert measured["code"] != 0, f"{cell.id} ({cell.note}) should be refused"
-        combined = (measured["stdout"] + measured["stderr"]).lower()
-        assert (
-            "refus" in combined
-            or "not" in combined
-            or "unknown" in combined
-            or "crosses" in combined
-            or "navigate" in combined
-        ), (
-            f"{cell.id} ({cell.note}) refused without a refusal message: "
-            f"{combined[-200:]}"
+        combined = measured["stdout"] + measured["stderr"]
+        assert expected[cell.id] in combined, (
+            f"{cell.id} ({cell.note}) refusal changed: {combined[-200:]}"
         )
 
 
