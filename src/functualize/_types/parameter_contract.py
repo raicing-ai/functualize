@@ -86,3 +86,4 @@ class ParameterContract:
     reject_reason: str | None = None
     display: str = ""
     description: str = ""
+    prompt_if_missing: bool = False

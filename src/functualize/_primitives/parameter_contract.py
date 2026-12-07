@@ -32,7 +32,7 @@ from typing import get_origin as _origin
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
 from functualize._primitives.group_options_detection import is_group_options_subclass
 from functualize._types.annotations import resolved_hints
-from functualize._types.cli_markers import Arg, Option, Stdin
+from functualize._types.cli_markers import Arg, Option, PromptIfMissing, Stdin
 from functualize._types.descriptors import _REQUIRED_SENTINEL
 from functualize._types.from_job import FromJob, FromStep
 from functualize._types.parameter_contract import (
@@ -90,6 +90,8 @@ _REASONS = {
     "config": "Config field {name!r} has type '{type}', which no config source or flag can supply. Declare a scalar, an Enum, Secret[str], or list[T] or tuple[T, ...] of a scalar",
     "choice_set": "'{type}' is a choice set whose values are not all str or all int. Use an Enum whose values are all str or all int",
     "provider": "No provider is registered for {type} {what}. Register one from a plugin, or declare a type the caller supplies",
+    "prompt_injected": "Parameter {name!r} combines PromptIfMissing() with an injected value. Remove the prompt marker",
+    "prompt_duplicate": "Parameter {name!r} repeats PromptIfMissing(). Keep one marker",
 }
 
 
@@ -119,7 +121,7 @@ def build_contracts(func: Callable[..., Any]) -> tuple[ParameterContract, ...]:
                 has_default, default = _declared_default(parameter.default)
                 contracts.append(_rejected(name, annotation, has_default, default, why))
                 continue
-        if _reads_from_step(annotation):
+        if _reads_from_step(annotation) and not _has_prompt_marker(annotation):
             continue
         contracts.append(build_contract(parameter, annotation))
     return tuple(contracts)
@@ -129,6 +131,11 @@ def _reads_from_step(annotation: Any) -> bool:
     """A step value is supplied by the walk, outside the caller contract."""
     _, metadata = _split(annotation)
     return any(isinstance(item, FromStep) for item in metadata)
+
+
+def _has_prompt_marker(annotation: Any) -> bool:
+    _, metadata = _split(annotation)
+    return any(isinstance(item, PromptIfMissing) for item in metadata)
 
 
 def build_contract(
@@ -162,7 +169,11 @@ def build_field_contract(
     cli = _flag(name, shape, option)
     contract = _contract(name, verdict, annotation, has_default, default, shape, cli)
     description = field.description or (option.help if option else None) or ""
-    return dataclasses.replace(contract, description=description)
+    return dataclasses.replace(
+        contract,
+        description=description,
+        prompt_if_missing=any(isinstance(m, PromptIfMissing) for m in field.metadata),
+    )
 
 
 def admit(
@@ -226,10 +237,18 @@ def _classify(
             )
         raise _RefusalError("unevaluable", what=annotation, detail="")
     base, meta = _split(annotation)
+    prompts = [m for m in meta if isinstance(m, PromptIfMissing)]
     markers = [m for m in meta if isinstance(m, (Arg, Option, Stdin))]
     from_job = next((m for m in meta if isinstance(m, FromJob)), None)
+    from_step = next((m for m in meta if isinstance(m, FromStep)), None)
     # Matched by name: this module may not import `di.py` (schema invariant 1).
     provide = next((m for m in meta if type(m).__name__ == "Provide"), None)
+    if len(prompts) > 1:
+        raise _RefusalError("prompt_duplicate", name=name)
+    if prompts and (
+        from_job is not None or from_step is not None or provide is not None
+    ):
+        raise _RefusalError("prompt_injected", name=name)
     if len(markers) > 1:
         spelled = ", ".join(f"{type(m).__name__}()" for m in markers)
         raise _RefusalError("markers", name=name, what=spelled)
@@ -240,9 +259,16 @@ def _classify(
     description = next((t for t in texts if isinstance(t, str) and t), "")
 
     def done(contract: ParameterContract, **extra: Any) -> ParameterContract:
-        return dataclasses.replace(contract, description=description, **extra)
+        return dataclasses.replace(
+            contract,
+            description=description,
+            prompt_if_missing=bool(prompts),
+            **extra,
+        )
 
     def injected(injection: Injection) -> ParameterContract:
+        if prompts:
+            raise _RefusalError("prompt_injected", name=name)
         contract = _contract(name, Verdict.INJECTED, annotation, has_default, default)
         return done(contract, injection=injection)
 
