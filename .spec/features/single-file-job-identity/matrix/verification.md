@@ -310,3 +310,114 @@ was committed before this renewed gate, and no new production call path was
 introduced by the recovery. The independent Wave-4 correction review and final
 independent verification remain external review gates; this implementer has
 not performed either review.
+
+### AC-11 observable oracle correction — review blocker
+
+The independent Wave-4/close review at `c75009a5e644d44666f257e6e0cffce2ad7124bd`
+found that `_observable_divergences` compared the carriers with each other
+instead of with the job's identity. It derived the expected env variable from
+the section the probe reported, and checked the fingerprint against the probe's
+own descriptor name. It also skipped the env and fingerprint checks when a
+carrier was missing or not a string. Two inputs returned `[]`: a registered
+`deploy` with `config_section="wrong"`, `env_var="WRONG_API_KEY"` and
+`fingerprint="deploy::x"`, and the same job with all three set to `None`.
+
+The oracle comes from shape §11 Axis 3 and contracts C2: for each registered
+job, every observable equals `identity(fn)`. The test now holds the oracle as an
+explicit table, `REGISTERED_IDENTITIES`. It names the canonical identity of all
+19 jobs that the generated project registers, read from their definition
+sites, and gives the `(section, scope)` each one owns. A class job reads its
+group's section, so `pg.start-up` owns `("pg", "group")`. Every function job
+reads its own name. For each identity:
+
+- the registry key, the `builtin info` name, the config section and scope, and
+  the fingerprint must each equal the table value. A missing, non-string or
+  `raised` carrier is a divergence, not a skip.
+- for a job-scope identity, the env carrier must equal the resolving
+  `JOB_FIELD` spelling built from the expected section. The probe builds every
+  row with the job rule, so for the group-scope class job it carries
+  `PG_API_KEY`, not the resolving `PG__API_KEY`. For that row the oracle checks
+  only the identity prefix (`PG`). The probe module is outside this
+  correction's file scope.
+- a completion entry must be present.
+- `push-release` must carry the vault key `["job","push-release","api_key"]`.
+  Every other job must have the vault resolver refuse under its own identity.
+- the set of registered identities must equal the table. A missing job is red,
+  and so is an unexpected registration such as `deploy.deploy`.
+
+`test_identity_matrix_agrees` and `test_observables_agree_on_the_registry` both
+call this function on the real cold and warm probe dumps.
+`test_observable_oracle_accepts_the_conforming_boot` keeps the oracle from
+passing because it rejects everything. The parametrized
+`test_observable_oracle_rejects_wrong_or_missing_carriers` runs 14 negative
+boots and requires a divergence naming the job:
+`wrong-section-env-fingerprint`, the review's exact input;
+`coherent-wrong-identity`, `deploy.deploy` section, env and fingerprint on a
+job with no collision; `all-carriers-missing`; `section-missing`;
+`env-missing`; `fingerprint-missing`; `carriers-raised`;
+`class-job-reads-method-section`; `job-env-uses-group-separator`;
+`info-name-coherent-wrong`; `vault-key-missing`; `registered-job-absent`;
+`registered-job-unregistered`; and `unexpected-registration`.
+
+Red first: the negative cases ran against the **previous** checker. The
+working tree was `c75009a5` with only the oracle table and the negative test
+added, at 2026-12-07T14:27:59Z.
+
+```console
+$ uv run pytest tests/surfaces/test_job_identity_parity.py -q --no-header -p no:randomly
+...xs....FFF.FF..FFF..F..                                                [100%]
+E       AssertionError: all-carriers-missing: oracle accepted a boot it must reject
+E       assert []
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[all-carriers-missing]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[carriers-raised]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[class-job-reads-method-section]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[env-missing]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[fingerprint-missing]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[registered-job-absent]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[registered-job-unregistered]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[section-missing]
+FAILED tests/surfaces/test_job_identity_parity.py::test_observable_oracle_rejects_wrong_or_missing_carriers[wrong-section-env-fingerprint]
+9 failed, 14 passed, 1 skipped, 1 xfailed in 166.85s (0:02:46)
+exit 1
+```
+
+Each failure reads `oracle accepted a boot it must reject` / `assert []`. The
+other five negative cases already failed on the old checker by accident: for
+example, the fingerprint prefix happened to differ. The new oracle rejects them
+because they differ from the table.
+
+Green on the corrected oracle, test commit
+`1f61ad5bcf5be019213351cb0fda4eaf00b976d8`, at 2026-12-07T14:32:34Z:
+
+```console
+$ uv run pytest tests/surfaces/test_job_identity_parity.py -q --no-header -p no:randomly
+...xs....................                                                [100%]
+23 passed, 1 skipped, 1 xfailed in 160.89s (0:02:40)
+exit 0
+$ uv run ruff check tests/surfaces/test_job_identity_parity.py
+All checks passed!
+$ uv run ruff format --check tests/surfaces/test_job_identity_parity.py
+1 file already formatted
+$ git diff --check
+exit 0
+```
+
+The skipped item is still the unused `[func]` fixture variant, and the xfail is
+still C-01 (MCH-343). Outside pytest, the corrected function was also given a
+fresh real probe dump from `proj.dump` and returned `[]`. The same real dump,
+mutated to the review's input, returned three divergences:
+`deploy: config_section 'wrong' != expected 'deploy'`,
+`deploy: fingerprint 'deploy::x' != expected 'deploy::HASH::run'`, and
+`deploy: env_var 'WRONG_API_KEY' != expected 'DEPLOY_API_KEY'`. Mutated to all
+`None`, it returned `config_section missing`, `fingerprint missing` and
+`env_var missing` for `deploy`.
+
+Why `0.1` and `4.3` stay checked: the blocker was in the oracle, not in a
+measured identity. Real cold and warm boots of the unchanged production source
+pass the stricter comparison, and the comparison is red for every wrong or
+absent carrier listed above. This correction changes no `src/` file and no
+historical section above, and it does not touch `unfixed-g8.md`. S1–S7 and the
+AC-14 comparison therefore keep their recorded evidence. This record does not
+review, verify or approve itself. Independent QA on this head, the MCH-343
+integration into this branch, and the combined-head review, QA and CI remain
+outstanding.
