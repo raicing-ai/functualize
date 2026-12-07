@@ -3,14 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring — revision 6 |
+| Status | Exploring — revision 7 |
 | Authority | Proposed; reporter approval of the final committed revision required |
 | Owner | Functualize maintainer |
 | Product | Functualize |
 | Last reviewed | 2026-12-07 |
 | Carried by | MCH-343; integrates into MCH-332 before master merge |
 | Base | MCH-332 implementation `c75009a5e644d44666f257e6e0cffce2ad7124bd` |
-| Previous draft | `b77f51ad400e08631020d1fe4c7dbbea207e82f2` |
+| Previous draft | `8667e8312d5df5c6561e9a912288ff42c737f95b` |
 | Related | Parent approved shape `f2155c0010861ac7cfb9c80721e8bb9584f60b26`; parent spec alignment addendum on this child branch |
 
 **Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The member subsequently directed removal of inconsistent legacy file selectors by 0.5.0 (MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af). This revision preserves identity, replaces selector compatibility with canonical-only routing, and incorporates the full grouping precedence review. This is a draft, not a graph or Execute approval.
@@ -483,13 +483,13 @@ Member decision 2026-12-07 supersedes revision 5's group-first delivery policy a
 
 ### Effective Input Contract (conceptual internal name, not a new public API)
 
-Build one catalog-derived contract per selected job from its descriptor, existing ParameterContract/FieldDescriptor, own config/signature (including class fields and class storage scope), applicable path groups, actually injected GroupOptions models, capabilities and references. A field has a canonical wire key, owner (job or declaring group), config/vault address, CLI aliases and arity, constraints, required/default metadata, source/site and secret marker. Keep CLI flag ownership distinct from configuration storage: class config can be job-facing arguments stored at class group scope. Preserve opt-in GroupOptions consumption, including existing explicitly injected off-path group models for config resolution; their CLI placement/exposure requires disposition in Specify (see open decisions). Cache only stable metadata, invalidate on declarations, filters/provider/catalog generation changes; do not cache live values or secrets as schema.
+Build one catalog-derived contract per selected job from its descriptor, existing ParameterContract/FieldDescriptor, own config/signature (including class fields and class storage scope), applicable path groups, actually injected GroupOptions models, capabilities and references. A field has a canonical wire key, owner (job or declaring group), config/vault address, CLI aliases and arity, constraints, required/default metadata, source/site and secret marker. Keep CLI flag ownership distinct from configuration storage: class config can be job-facing arguments stored at class group scope. Preserve opt-in GroupOptions consumption, including explicitly injected off-path group models with terminal flag exposure, as approved in R7-C. Cache only stable metadata, invalidate on declarations, filters/provider/catalog generation changes; do not cache live values or secrets as schema.
 
 Registration rules accumulate independent typed findings before admitting an affected executable contract: one canonical wire key and normalized flag spelling/short alias/boolean positive-negative alias per effective path; refuse group-vs-job and ancestor-vs-descendant overlap, including aliases and normalized collisions, regardless of precedence. Unrelated jobs/sibling groups may reuse names. Group-only navigation and unrelated valid jobs remain available; no ambiguous executable schema or silent winner. Retain existing one GroupOptions declaration per path rule. Report owners, declaration sites and key, redact values. Preserve separate vault scopes as storage capability; historical same-text job/group entries may exist but the same exposed key cannot be admitted twice in one effective command. No new global prohibition or TOML namespace.
 
 ### Command path and placement
 
-First resolve the selected command path, respecting option arity (value token is not child token), then bind known options using its effective contract. Once a group has been reached, its options can appear there, at any deeper node, or after the selected job, in any order; own job flags only after its selected job token. No flags before declaring group, no sibling group leakage. A supplied group option must be consumed by the selected job's declared parameter(s), otherwise structured unused_group_option refusal; same behavior for explicit HTTP/MCP/Invoke overrides. Do not infer implicit execution of namespace payloads. Preserve repeatable collections, bool positive/negative and aliases from ParameterContract; exact duplicate scalar policy and positional child ambiguity are open below, not guessed by implementation. Root global options remain in their existing placement.
+First resolve the selected command path, respecting option arity (value token is not child token), then bind known options using its effective contract. Once a group has been reached, its options can appear there, at any deeper node, or after the selected job, in any order; own job flags only after its selected job token. No flags before declaring group, no sibling group leakage. A supplied group option must be consumed by the selected job's declared parameter(s), otherwise structured unused_group_option refusal; same behavior for explicit HTTP/MCP/Invoke overrides. Do not infer implicit execution of namespace payloads. Preserve repeatable collections, bool positive/negative and aliases from ParameterContract; apply approved R7-A/R7-B below for positional boundary and duplicate scalar semantics. Root global options remain in their existing placement.
 
 ```python
 class DeployOptions(GroupOptions, group="deploy"):
@@ -530,11 +530,11 @@ Equivalent resolved values (image default nginx); repeat with optional file scop
 | Group only, no child selected | group listing |
 | Explicit child path | select child regardless of readiness of ancestor payload |
 | Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
-| Dual, missing/invalid required inputs | input diagnostic + same combined help; nonzero, no job execution |
+| Dual, missing/invalid required inputs | non-interactive input diagnostic + same combined help; nonzero, no job execution; interactive prompting policy remains open |
 | Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
 | Exact-name API | selected job or structured validation failure, never namespace listing |
 
-Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. For job-only input validation preserve established prompt/exit policies unless explicit change control; dual missing-input path must not prompt merely to decide navigation. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. Interactive missing-input prompting policy remains open for reporter (see below); non-interactive incomplete dual gives error and combined help, and previews/help never prompt. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
 
 ### Additive implementation requirement
 
@@ -565,17 +565,45 @@ Catalog registration validation uses a separate rule set; consumers use shared s
 
 Keep historical group-first tests and old MCP shadow behavior as retrospective baseline; replace those expectations in final tests with approved outcomes. Document migration and exact supported/refused forms. No claims of runtime implementation or passing tests.
 
-### Remaining precise product decisions, not silent assumptions
+### Binding revision 7 refinements — member approval 2026-12-07
 
-1. Positional value identical to child command: recommendation child navigation wins, standard -- terminates path/options to pass a literal positional to current payload. Verify parser feasibility and semantics of -- after group-only, flags and PEP. User did not explicitly settle this.
-2. Repeated scalar flags across placements: recommend reject conflicting repeated values (including aliases), allow identical repeats or choose strict refusal; existing repeatable collection semantics remain. Exact behavior requires decision.
-3. Existing off-path GroupOptions injection (documented): recommend preserve read via config/env/vault/default, expose explicit override by exact-name API and, if desired, only after selected job token (no fictitious declaration node). Need decision on CLI/MCP exposure and overlap with path group keys. No silently removing the existing capability.
-4. Existing interactive missing-input prompting: dual bare incomplete must show error+help, no prompt. Whether explicitly selected incomplete job (dual or leaf) retains existing prompts or always emits findings is not yet decided beyond retaining existing behavior by default. Determine explicit invocation versus preview and --help guarantees; do not broaden change without approval.
+**R7-A — Positional boundary.** At each node, a token matching a registered child selects that child before positional interpretation. An explicit `--` stops navigation and option interpretation; remaining tokens are literal positional argv of the current selected payload. It is not a new selector alias. `func deploy app` selects deploy.app; `func deploy -- app` selects deploy and supplies the positional string app. A group-only node cannot execute using this boundary. Honor option arity: `--target app` consumes app as the flag value, not a child. Keep PEP 723 fixed entry-point argv and normal leaf parser contracts. Diagnose invalid or surplus literal arguments without falling back to another job. Verify both file/project doors, nested dual nodes, option values matching children, help before vs after boundary, and refusal at group-only nodes.
+
+**R7-B — Repeated scalar overrides.** Multiple occurrences of one scalar input, including normalized long/short/boolean aliases and mixed legal positions, are accepted only when their validated typed values are equal. Conflicting occurrences refuse before execution with a redacted field/owner diagnostic; never silently last-wins. Compare normalized typed values using the existing parameter contract (e.g. integer 01 and 1), not raw token spelling; invalid values remain invalid. Keep repeatable collection accumulation/order and established collection parsing semantics, and do not confuse a CLI override of a lower-priority configuration source with repeated explicit values. Preserve duplicate occurrences through parsing until checked; do not lose them by flattening early. Exact-name APIs use their existing request maps, validate input ownership and never silently resolve ambiguous aliases; duplicate wire-object-key parsing is a separate transport concern, not new public wire syntax. Test identical and conflicting repeats across placements/aliases, positive/negative booleans, typed equivalence, invalid input, repeatable collections and no execution on conflict.
+
+**R7-C — Off-path GroupOptions.** Explicitly injected GroupOptions whose declared group is outside the selected path remain supported. Their flag names participate in the selected job's unique effective input namespace, with ownership and config/vault/env scope remaining the original group. CLI exposes these flags only after selection of the job token; do not invent a namespace node or permit them on ancestors. Consumed off-path fields appear in the selected job's schema/help/completion and MCP flat per-job tool, generic MCP/HTTP/Lambda/Invoke/RunRequest group_option_values uses the same keys. Unconsumed supplied fields refuse; colliding off-path vs own/path/other injected fields refuse registration of affected executable contract. Multiple parameters injecting the very same declaration refer to one owner, not independent claims. Example:
+
+```python
+class DeployOptions(GroupOptions, group="deploy"):
+    target: str = "staging"
+
+@job(group="monitoring")
+def check(options: DeployOptions):
+    return options.target
+```
+
+```console
+func monitoring check --target prod
+func jobs/monitor.py monitoring check --target prod
+# both return prod; func monitoring --target prod check refuses
+```
+
+`invoke("monitoring.check", group_option_values={"target": "prod"})`; HTTP `POST /jobs/monitoring.check/execute` with `{"arguments":{},"group_option_values":{"target":"prod"}}`; per-job MCP `{"name":"monitoring.check","arguments":{"target":"prod"}}` (if exposed). Config remains [deploy], DEPLOY__TARGET and group vault scope deploy for secret fields; no monitoring.check-derived second group address. Workflow Step still resolves its own values and does not implicitly inherit caller overrides.
+
+| Obligation | Required evidence |
+| --- | --- |
+| D20 | Child vs literal positional and --; arity-safe routing, group-only refusal, same project/file cold/warm semantics, help never executes except literal help token is ordinary positional |
+| D21 | Same/conflicting scalar repetitions, mixed placements and aliases, typed equality, boolean negation, preserved repeatable collection ordering, rejected conflicts never execute |
+| D22 | Off-path consumed field accepted after job, before-job and unused refused; unique ownership vs path/own/other injected models; actual config/env/vault and all exact-name/per-job schema paths; cold/warm and file/project parity |
+
+### Remaining product decision — interactive prompting (open)
+
+Member deliberately left this decision unapproved. Existing interactive missing-input prompting versus incomplete readiness is unresolved: whether a bare incomplete dual node always reports error+combined help without prompting, and whether an explicitly invoked incomplete dual or leaf job retains prompting, requires reporter direction. Readiness preview, explicit --help, listing and completion never prompt or execute (binding). A non-interactive request lacking required inputs must fail structurally; a runtime workflow Gate is separate. Do not infer permission to remove existing interactive prompting or to auto-prompt on a bare dual node. Specify/Plan can proceed on settled scope, characterize existing prompting by surface and propose a precise interaction contract; affected implementation/acceptance requires explicit disposition. The earlier §11d missing-input no-prompt language and examples express the recommended non-interactive behavior, not a settled interactive policy.
 
 ## 12. Reporter review
 
-The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Member explicitly approved revision 6 design recommendations and requested shape/book update. Record exact SHA approval in Multica; §11d lists remaining narrow product decisions for reporter, resolve before affected implementation. Do not re-ask settled grouping/ownership/readiness choices.
+The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Member explicitly approved revision 6 recommendations and revision 7 R7-A, R7-B, R7-C; interactive prompting alone remains open. Record exact SHA approval in Multica; resolve remaining prompting policy before affected implementation. Do not re-ask settled grouping/ownership/readiness choices.
 
 ## 13. Outcome
 
-Revision 6; member authorizes approval of the revised shape, with exact approval recorded in Multica and open decisions explicitly tracked. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+Revision 7; member authorizes approval of the three refinements, with exact approval recorded in Multica and interactive prompting explicitly open. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
