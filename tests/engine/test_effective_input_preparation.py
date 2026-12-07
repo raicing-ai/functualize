@@ -105,9 +105,6 @@ def test_discovery_metadata_does_not_run_model_default_factory() -> None:
     assert calls == []
 
 
-@pytest.mark.xfail(
-    reason="unfixed request has no explicit run-scoped collector", strict=True
-)
 def test_run_request_declares_explicit_collector_capability() -> None:
     assert "input_collector" in {item.name for item in fields(RunRequest)}
 
