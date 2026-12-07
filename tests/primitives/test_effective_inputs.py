@@ -18,6 +18,7 @@ import pytest
 
 from functualize._primitives import effective_inputs as module
 from functualize._primitives.effective_inputs import (
+    AMBIGUOUS_GROUP_DECLARATION,
     INPUT_NAME_CONFLICT,
     UNUSED_GROUP_OPTION,
     build_effective_contract,
@@ -34,6 +35,7 @@ from functualize._types.effective_inputs import (
     StorageAddress,
 )
 from functualize._types.naming import GroupTrie
+from functualize._types.parameter_contract import DefaultKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -163,18 +165,19 @@ class Catalog:
         return build_effective_contract(self.jobs[name], self.group_options)
 
 
-@pytest.fixture(scope="module")
-def catalog(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Catalog]:
+def _discover(
+    root: Path, files: dict[str, str], groups: tuple[str, ...], entry: str
+) -> Iterator[Catalog]:
+    """Discover ``files`` as a real project and yield its descriptors."""
     from functualize._app.state import AppState
     from functualize.app import FunctualizeApp, JobSources
 
-    root = tmp_path_factory.mktemp("effective-inputs")
     project = root / "project"
     jobs = project / "jobs"
     jobs.mkdir(parents=True)
     (project / ".functualize").mkdir()
-    source = jobs / "catalog.py"
-    source.write_text(_CATALOG, encoding="utf-8")
+    for name, text in files.items():
+        (jobs / name).write_text(text, encoding="utf-8")
     home = root / "home"
     home.mkdir()
     with pytest.MonkeyPatch.context() as patch:
@@ -196,15 +199,22 @@ def catalog(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Catalog]:
             found = {d.name: d for d in app.get_jobs()}
             specs = {
                 group: spec
-                for group in _GROUPS
+                for group in groups
                 if (spec := app.get_group_options_spec(group)) is not None
             }
-            # `pg` answers with the vault facade's class-field synthesis; the
-            # builder must not read it as a second declaration (asserted below).
-            assert specs["pg"].class_name == ""
-            yield Catalog(found, specs, str(source))
+            yield Catalog(found, specs, str(jobs / entry))
         finally:
             AppState.reset()
+
+
+@pytest.fixture(scope="module")
+def catalog(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Catalog]:
+    root = tmp_path_factory.mktemp("effective-inputs")
+    for found in _discover(root, {"catalog.py": _CATALOG}, _GROUPS, "catalog.py"):
+        # `pg` answers with the vault facade's class-field synthesis; the
+        # builder must not read it as a second declaration (asserted below).
+        assert found.group_options["pg"].class_name == ""
+        yield found
 
 
 def _keys(contract: EffectiveInputContract) -> dict[str, tuple[OwnerKind, str]]:
@@ -269,9 +279,12 @@ class TestOwnerSiteAddressPlacement:
         contract = catalog.contract("deploy.db.migrate")
         dry_run = {i.key: i for i in contract.inputs}["dry_run"]
         assert set(dry_run.spellings) == {"--dry-run", "--no-dry-run"}
-        for spelling in ("--dry_run", "--dry-run", "--no_dry_run", "--no-dry-run"):
+        for spelling in ("--dry-run", "--no-dry-run"):
             owner = owner_of_spelling(contract, spelling)
             assert owner is not None and owner.key == "dry_run", spelling
+        # The CLI rejects the snake spellings, so the contract owns neither.
+        for spelling in ("--dry_run", "--no_dry_run"):
+            assert owner_of_spelling(contract, spelling) is None, spelling
         target = owner_of_spelling(contract, "-t")
         assert target is not None and target.owner.path == "deploy"
         assert owner_of_spelling(contract, "--target=prod") is target
@@ -503,3 +516,255 @@ def test_builder_imports_no_peer_layer() -> None:
     }
     internal = {name for name in imported if name.startswith("functualize")}
     assert internal and all(name.startswith("functualize._types") for name in internal)
+
+
+# ── G1 repair witnesses (independent review R1–R6, N1) ─────────────────────
+
+_REPAIR_PROD = """
+from functualize.job import GroupOptions
+
+
+class DeployOptions(GroupOptions, group="prod"):
+    region: str = "us-east-1"
+
+
+class MirrorOptions(GroupOptions, group="mirror.east"):
+    region: str = "east"
+"""
+
+_REPAIR_STAGING = """
+from functualize.job import GroupOptions
+
+
+class DeployOptions(GroupOptions, group="staging"):
+    zone: str = "eu-west-1"
+
+
+class MirrorOptions(GroupOptions, group="mirror.west"):
+    region: str = "west"
+"""
+
+_REPAIR_JOBS = """
+from typing import Annotated
+
+import eirepair_prod
+from pydantic import BaseModel
+
+from functualize.job import Option, PromptIfMissing, RunContext, job
+
+
+@job(group="ops")
+def deploy(prod: eirepair_prod.DeployOptions) -> str:
+    return "deploy"
+
+
+@job(group="ops")
+def mirror(target: eirepair_prod.MirrorOptions) -> str:
+    return "mirror"
+
+
+@job(group="ops")
+def plain(level: int = 0) -> int:
+    return level
+
+
+@job(group="prod")
+def ship(count: int = 1) -> int:
+    return count
+
+
+@job(group="database")
+class Database(BaseModel):
+    target: str = "local"
+    port: int = 5432
+
+    def migrate(self, rc: RunContext, target: str = "remote") -> str:
+        return target
+
+
+@job(group="cli")
+def flags(
+    force: Annotated[bool, Option("--force-all")] = False,
+    tag: Annotated[str, Option("-t", "--label")] = "x",
+    cache: bool = True,
+    no_cache: bool = False,
+    dry_run: bool = False,
+) -> str:
+    return tag
+
+
+@job(group="cli")
+def collect(
+    mapping: Annotated[dict[str, int], PromptIfMissing()],
+    pair: tuple[int, str] = (1, "a"),
+    plain: dict[str, int] | None = None,
+) -> int:
+    return len(mapping)
+
+
+@job(group="cli")
+def toggle(
+    enabled: Annotated[bool, PromptIfMissing()],
+    off: Annotated[bool, PromptIfMissing()] = False,
+    bare: bool = False,
+) -> bool:
+    return enabled
+"""
+
+_REPAIR_GROUPS = (
+    "ops",
+    "prod",
+    "staging",
+    "mirror",
+    "mirror.east",
+    "mirror.west",
+    "database",
+    "cli",
+)
+
+
+@pytest.fixture(scope="module")
+def repair(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Catalog]:
+    root = tmp_path_factory.mktemp("effective-inputs-repair")
+    files = {
+        "eirepair_prod.py": _REPAIR_PROD,
+        "eirepair_staging.py": _REPAIR_STAGING,
+        "eirepair_jobs.py": _REPAIR_JOBS,
+    }
+    yield from _discover(root, files, _REPAIR_GROUPS, "eirepair_jobs.py")
+
+
+def _ambiguous(contract: EffectiveInputContract) -> dict[str, set[str]]:
+    return {
+        f.name: {
+            f"{c.owner.path}:{c.site.module_path or c.site.source_file}"
+            for c in f.claims
+        }
+        for f in contract.findings
+        if f.code == AMBIGUOUS_GROUP_DECLARATION
+    }
+
+
+class TestSameNameDeclarations:
+    """R2 / A1-G: a class name two declarations share is refused, never guessed."""
+
+    def test_disjoint_fields_are_not_attributed(self, repair: Catalog) -> None:
+        contract = repair.contract("ops.deploy")
+        assert contract.admitted is False
+        assert set(_ambiguous(contract)) == {"DeployOptions"}
+        owners = {c.owner.path for f in contract.findings for c in f.claims}
+        assert owners == {"prod", "staging"}
+        # Neither declaration's field becomes an input of this job.
+        assert {i.key for i in contract.inputs} == set()
+        assert not _conflicts(contract)
+
+    def test_overlapping_field_is_not_a_phantom_conflict(self, repair: Catalog) -> None:
+        contract = repair.contract("ops.mirror")
+        assert set(_ambiguous(contract)) == {"MirrorOptions"}
+        assert not _conflicts(contract)
+        assert "region" not in {i.key for i in contract.inputs}
+
+    def test_jobs_that_do_not_inject_the_name_stay_admitted(
+        self, repair: Catalog
+    ) -> None:
+        assert repair.contract("ops.plain").admitted
+        ship = repair.contract("prod.ship")
+        assert ship.admitted, ship.findings
+        region = {i.key: i for i in ship.inputs}["region"]
+        assert (region.reach, region.consumed) == (InputReach.PATH, False)
+
+
+class TestClassFieldAndMethodParameter:
+    """R3 / A2: two declarations of one name both reach admission."""
+
+    def test_collision_names_both_owners(self, repair: Catalog) -> None:
+        contract = repair.contract("database.migrate")
+        assert contract.admitted is False
+        assert _conflicts(contract) == {
+            "target": {"class:database.target", "job:database.migrate.target"}
+        }
+
+    def test_function_job_double_record_is_one_input(self, repair: Catalog) -> None:
+        descriptor = repair.jobs["ops.plain"]
+        assert [f.name for f in descriptor.parameters] == ["level"]
+        assert [f.name for f in descriptor.config_fields] == ["level"]
+        assert [i.key for i in repair.contract("ops.plain").inputs] == ["level"]
+
+
+def _rendered_spellings(descriptor: JobDescriptor) -> set[str]:
+    """Every option spelling the real click renderer accepts for a job."""
+    import click
+
+    from functualize.app.adapters.click_params import build_click_params_from_fields
+
+    fields = descriptor.config_fields or descriptor.parameters
+    params = build_click_params_from_fields(
+        [f for f in fields if f.contract is not None]
+    )
+    return {
+        spelling
+        for param in params
+        if isinstance(param, click.Option)
+        for spelling in (*param.opts, *param.secondary_opts)
+        if spelling != "--help"
+    }
+
+
+class TestExactCliGrammar:
+    """R4/R5 / A3-A4: the contract owns exactly what the CLI accepts."""
+
+    @pytest.mark.parametrize("job", ["cli.flags", "cli.collect", "cli.toggle"])
+    def test_spellings_equal_the_rendered_cli(self, repair: Catalog, job: str) -> None:
+        contract = repair.contract(job)
+        owned = {s for i in contract.inputs for s in i.spellings}
+        assert owned == _rendered_spellings(repair.jobs[job])
+
+    def test_renamed_long_and_suppressed_negative(self, repair: Catalog) -> None:
+        contract = repair.contract("cli.flags")
+        assert contract.admitted, contract.findings
+        by_key = {i.key: set(i.spellings) for i in contract.inputs}
+        assert by_key["force"] == {"--force-all", "--no-force-all"}
+        assert by_key["tag"] == {"--label", "-t"}
+        # A sibling literally named no_cache owns `--no-cache`.
+        assert by_key["cache"] == {"--cache"}
+        assert by_key["no_cache"] == {"--no-cache", "--no-no-cache"}
+        assert by_key["dry_run"] == {"--dry-run", "--no-dry-run"}
+        for absent in ("--force", "--tag", "--dry_run", "--no_dry_run"):
+            assert owner_of_spelling(contract, absent) is None, absent
+
+    def test_invocation_only_inputs_have_no_spelling(self, repair: Catalog) -> None:
+        contract = repair.contract("cli.collect")
+        by_key = {i.key: i for i in contract.inputs}
+        assert set(by_key) == {"mapping", "pair", "plain"}
+        assert all(i.spellings == () for i in by_key.values())
+        assert by_key["mapping"].prompt_if_missing is True
+        assert by_key["mapping"].required is True
+
+
+class TestMarkedBoolean:
+    """R6 / A5: marked no-default bool is required; explicit False is ready."""
+
+    def test_contract_requiredness(self, repair: Catalog) -> None:
+        by_key = {i.key: i for i in repair.contract("cli.toggle").inputs}
+        enabled, off, bare = by_key["enabled"], by_key["off"], by_key["bare"]
+        assert (enabled.required, enabled.prompt_if_missing) == (True, True)
+        assert enabled.contract is not None
+        assert enabled.contract.default_kind is DefaultKind.REQUIRED
+        assert enabled.positional is False
+        assert set(enabled.spellings) == {"--enabled", "--no-enabled"}
+        assert (off.required, off.contract.default_json) == (False, False)  # type: ignore[union-attr]
+        assert (bare.required, bare.contract.default_json) == (False, False)  # type: ignore[union-attr]
+        assert bare.prompt_if_missing is False
+
+
+class TestRefusedLookup:
+    """N1: a refused contract names no winner for a contested spelling."""
+
+    def test_refused_contract_has_no_owner(self, catalog: Catalog) -> None:
+        refused = catalog.contract("deploy.db.seed")
+        assert refused.admitted is False
+        assert owner_of_spelling(refused, "--target") is None
+        assert owner_of_spelling(refused, "-t") is None
+        admitted = catalog.contract("deploy.db.migrate")
+        owner = owner_of_spelling(admitted, "--target")
+        assert owner is not None and owner.owner.path == "deploy"

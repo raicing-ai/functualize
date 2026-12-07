@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "AMBIGUOUS_GROUP_DECLARATION",
     "INPUT_NAME_CONFLICT",
     "UNUSED_GROUP_OPTION",
     "build_effective_contract",
@@ -62,6 +63,7 @@ __all__ = [
     "unused_group_options",
 ]
 
+AMBIGUOUS_GROUP_DECLARATION = "ambiguous_group_declaration"
 INPUT_NAME_CONFLICT = "input_name_conflict"
 UNUSED_GROUP_OPTION = "unused_group_option"
 
