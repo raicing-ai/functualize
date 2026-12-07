@@ -80,9 +80,6 @@ def test_null_false_and_empty_are_supplied_values() -> None:
     assert bound == {"optional": None, "enabled": False, "label": ""}
 
 
-@pytest.mark.xfail(
-    reason="unfixed admission calls the model default factory", strict=True
-)
 def test_discovery_metadata_does_not_run_model_default_factory() -> None:
     calls: list[str] = []
 

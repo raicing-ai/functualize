@@ -38,6 +38,7 @@ from functualize._types.from_job import FromJob, FromStep
 from functualize._types.parameter_contract import (
     CliSpelling,
     Container,
+    DefaultKind,
     Injection,
     ParameterContract,
     Scalar,
@@ -57,6 +58,7 @@ __all__ += ["build_field_contract", "shape_json_schema"]
 #: ``default_json`` of a parameter with no default: the descriptor codec's own
 #: sentinel, so a contract and its descriptor encode "required" alike.
 REQUIRED: str = _REQUIRED_SENTINEL
+_FACTORY_DEFAULT = object()
 
 #: B-3's scalars. Each one's ``__name__`` is its ``Scalar`` value.
 _SCALAR_TYPES = frozenset({str, int, float, bool, uuid.UUID, decimal.Decimal})
@@ -158,7 +160,13 @@ def build_field_contract(
     annotation = field.annotation
     option = next((m for m in field.metadata if isinstance(m, Option)), None)
     has_default = not field.is_required()
-    default = field.get_default(call_default_factory=True) if has_default else None
+    default = (
+        _FACTORY_DEFAULT
+        if field.default_factory is not None
+        else field.get_default(call_default_factory=False)
+        if has_default
+        else None
+    )
     try:
         shape = _value_shape(annotation, config=True)
         if shape is None or shape.container in _INVOCATION_ONLY:
@@ -405,6 +413,15 @@ def _contract(
         shape=shape,
         required=not has_default,
         default_json=_default_json(has_default, default, shape),
+        default_kind=(
+            DefaultKind.REQUIRED
+            if not has_default
+            else DefaultKind.FACTORY
+            if default is _FACTORY_DEFAULT
+            else DefaultKind.NONE
+            if default is None
+            else DefaultKind.LITERAL
+        ),
         cli=cli,
         json_schema=shape_json_schema(shape) if shape is not None else None,
         display=_display(annotation),
@@ -446,6 +463,8 @@ def _default_json(has_default: bool, default: Any, shape: ValueShape | None) -> 
     """JSON-native default; never a secret, and None for an unencodable object."""
     if not has_default:
         return REQUIRED
+    if default is _FACTORY_DEFAULT:
+        return None
     if isinstance(default, Secret) or (shape and shape.scalar is Scalar.SECRET_STR):
         return None
     from pydantic_core import to_jsonable_python
@@ -489,7 +508,9 @@ def _declared_default(default: Any) -> tuple[bool, Any]:
     if type(default).__name__ == "FieldInfo" and hasattr(default, "is_required"):
         if default.is_required():
             return False, None
-        return True, default.get_default(call_default_factory=True)
+        if default.default_factory is not None:
+            return True, _FACTORY_DEFAULT
+        return True, default.get_default(call_default_factory=False)
     return True, default
 
 
