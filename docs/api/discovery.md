@@ -208,7 +208,9 @@ Custom providers and explicit transforms (e.g. GroupByModuleTransform) may inten
 
 For the complete conformance obligations see the [MCH-343 shape, §11b](https://github.com/raicing-ai/functualize/blob/21cd992f74dca1df50b2c08f560696900b6dee11/.spec/features/script-class-job-door/shape.md). The 18 grouping combinations must be verified through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
 
-## Nested group/job duality and configuration ownership
+## Nested group/job duality and configuration ownership (historical group-first baseline)
+
+The approved 0.5.0 target below supersedes group-first routing and shadowed flags; the examples in this baseline section are retained for identity/configuration ownership, not final CLI behavior.
 
 A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision. The registry contains three distinct jobs, plus two GroupOptions declarations in this example. Default filesystem discovery supports this structure today. The current project CLI gives navigation precedence at dual nodes (ADR-004, tests/cli/test_group_dispatch_trie.py::test_a_duality_node_lists_rather_than_runs); do not silently change it in this child. The trie unit resolver can return a payload at a dual node, but the actual CLI chooses group listing. Making dual nodes directly executable using a new CLI syntax is a separate product decision, not implicit in canonical-only selection.
 
@@ -376,6 +378,103 @@ The three Steps deliberately execute three jobs, not namespace navigation; FromS
 Reuse grouping and cross-surface fixtures and boot cycles where possible, do not multiply all 72 observations by every adapter. A real failed advertised behavior must be reported, not silently hidden; newly required success within file selector scope needs a fix; broader pre-existing divergence requires explicit change-control disposition. Provenance: docs/guides/group-options.md, docs/guides/job-classes.md, docs/cli/modes.md, contributor/architecture/group-trie.md, _cli/main.py:1093, _cli/dispatch.py, tests/cli/test_group_dispatch_trie.py, tests/cli/test_vault_commands.py, pinned c75009a5; member review 2026-12-07. No new runtime results claimed.
 
 [Full shape and conformance contract](https://github.com/raicing-ai/functualize/blob/b77f51ad400e08631020d1fe4c7dbbea207e82f2/.spec/features/script-class-job-door/shape.md).
+
+## Approved 0.5.0 target: readiness and unique flag ownership
+
+Member decision 2026-12-07 supersedes revision 5's group-first delivery policy and the earlier position-based group/job flag clash and nested-group shadowing policy. This is a deliberate 0.5.0 breaking UX change; include migration/changelog, release examples and executable contracts. Preserve historical tests as baseline evidence, not as contradictory new success requirements. No new escape aliases. The implementation must reuse a common input contract rather than build another CLI-only resolver.
+
+### Effective Input Contract (conceptual internal name, not a new public API)
+
+Build one catalog-derived contract per selected job from its descriptor, existing ParameterContract/FieldDescriptor, own config/signature (including class fields and class storage scope), applicable path groups, actually injected GroupOptions models, capabilities and references. A field has a canonical wire key, owner (job or declaring group), config/vault address, CLI aliases and arity, constraints, required/default metadata, source/site and secret marker. Keep CLI flag ownership distinct from configuration storage: class config can be job-facing arguments stored at class group scope. Preserve opt-in GroupOptions consumption, including existing explicitly injected off-path group models for config resolution; their CLI placement/exposure requires disposition in Specify (see open decisions). Cache only stable metadata, invalidate on declarations, filters/provider/catalog generation changes; do not cache live values or secrets as schema.
+
+Registration rules accumulate independent typed findings before admitting an affected executable contract: one canonical wire key and normalized flag spelling/short alias/boolean positive-negative alias per effective path; refuse group-vs-job and ancestor-vs-descendant overlap, including aliases and normalized collisions, regardless of precedence. Unrelated jobs/sibling groups may reuse names. Group-only navigation and unrelated valid jobs remain available; no ambiguous executable schema or silent winner. Retain existing one GroupOptions declaration per path rule. Report owners, declaration sites and key, redact values. Preserve separate vault scopes as storage capability; historical same-text job/group entries may exist but the same exposed key cannot be admitted twice in one effective command. No new global prohibition or TOML namespace.
+
+### Command path and placement
+
+First resolve the selected command path, respecting option arity (value token is not child token), then bind known options using its effective contract. Once a group has been reached, its options can appear there, at any deeper node, or after the selected job, in any order; own job flags only after its selected job token. No flags before declaring group, no sibling group leakage. A supplied group option must be consumed by the selected job's declared parameter(s), otherwise structured unused_group_option refusal; same behavior for explicit HTTP/MCP/Invoke overrides. Do not infer implicit execution of namespace payloads. Preserve repeatable collections, bool positive/negative and aliases from ParameterContract; exact duplicate scalar policy and positional child ambiguity are open below, not guessed by implementation. Root global options remain in their existing placement.
+
+```python
+class DeployOptions(GroupOptions, group="deploy"):
+    target: str = "staging"
+
+class AppOptions(GroupOptions, group="deploy.app"):
+    revision: str
+
+class WebConfig(BaseModel):
+    image: str = "nginx"
+
+@job(group="deploy.app")
+def web(config: WebConfig, deployment: DeployOptions, application: AppOptions):
+    return (deployment.target, application.revision, config.image)
+```
+
+| Flag | after deploy | after app | after web |
+| --- | --- | --- | --- |
+| --target | yes | yes | yes |
+| --revision | no | yes | yes |
+| --image | no | no | yes |
+
+```console
+func deploy --target prod app --revision 0.5 web
+func deploy app --target prod --revision 0.5 web
+func deploy app web --target prod --revision 0.5
+func deploy --target prod app web --revision 0.5
+func deploy app web --revision 0.5 --image nginx --target prod
+```
+
+Equivalent resolved values (image default nginx); repeat with optional file scope. The first four need not carry image in explicit kwargs; compare resolved input, not raw explicitness. Group options flatten only because owners are unique; both HTTP/Lambda envelope and generic MCP have arguments + group_option_values, per-job MCP tool has flat arguments split using contract, Invoke and RunRequest name the two maps. Step receives no implicit caller group override.
+
+### Readiness routing and combined help
+
+| Node / intent | Outcome |
+| --- | --- |
+| Explicit --help or discovery/completion | help/projection only, never run; dual help includes own job, group configuration, children |
+| Group only, no child selected | group listing |
+| Explicit child path | select child regardless of readiness of ancestor payload |
+| Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
+| Dual, missing/invalid required inputs | input diagnostic + same combined help; nonzero, no job execution |
+| Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
+| Exact-name API | selected job or structured validation failure, never namespace listing |
+
+Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. For job-only input validation preserve established prompt/exit policies unless explicit change control; dual missing-input path must not prompt merely to decide navigation. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+
+### Additive implementation requirement
+
+Use existing ParameterContract, descriptors, GroupTrie, ResolvedField/resolve_job_fields and actual config/model resolver. An immutable selected-input contract + invocation context feeds a small ordered set of typed rule functions returning findings; aggregate all independently evaluable errors, defer checks whose prerequisites failed. No generic rules engine or new public plugin SPI. One resolution/validation pass per submission where feasible, shared model/provenance/owner information; no repeated secret fetch or model construction per rule. Preparation must not run jobs, guards, dependencies, remote synchronization, LLM, or effecting capability factories just to render help/readiness. Explicit execution revalidates stale context or consumes the prepared inputs with correct generation; never treat an advisory TUI preview as authorization. Live resolution failure distinct from missing and invalid; mask secrets in all diagnostics. Runtime guard/freshness Preflight remains separate.
+
+```python
+# conceptual internal architecture; not API
+RULES = (KnownArguments(), ConsumedGroupOptions(), RequiredInputs(),
+         ValidatedInputs(), AvailableSecrets(), AvailableCapabilities())
+
+def evaluate_readiness(context):
+    findings = tuple(f for rule in RULES for f in rule.evaluate(context))
+    return ReadinessReport(findings=findings)
+```
+
+Catalog registration validation uses a separate rule set; consumers use shared structured findings (code, owner, scope, field, source, redacted message, severity), not independently re-derived logic. CLI standardized help: job config, declaring/inherited group config, subcommands, required/default/owner and input diagnostic preamble. TUI SmartBar, CLI, app CLI, HTTP/Lambda/MCP/Invoke and Step use the same contract and equivalent validation; exact API surfaces keep their own response/status envelopes. Prefer smallest cohesive refactor satisfying these guarantees in 0.5.0; defer broader catalog architecture overhaul to separate roadmap work.
+
+### Required tests (additional to §11a–c, superseding conflicting outcomes)
+
+| ID | Evidence |
+| --- | --- |
+| D01–D04 | job/group/dual at root/nested; selected child unaffected by ancestor job readiness; no/default/explicit/env/file/vault inputs; all placements, both doors and cache states |
+| D05–D08 | invalid/missing/secret unavailable/capability; unique canonical key, long/short/bool aliases; ancestor overlap refusal, sibling reuse; supplied but unconsumed option refusal; positional/arity boundary |
+| D09–D12 | explicit help/list/completion no execution; combined help correct; cold/warm, project/file and app CLI/TUI parity; cache change invalidation |
+| D13–D17 | exact-name HTTP/MCP per-job/generic/async/Lambda/Invoke/RunRequest/Step; runtime Gate blocks and guards skip normally; aggregated findings and no readiness side effects; structured errors/exit semantics |
+| D18 | independent positive/negative matrix across placements (declaring/deeper/end, before-owner, wrong sibling, unused, aliases, bool, collection); equal resolved input values, status and site; no repeated dependency/model/secret reads by rules |
+| D19 | mutation/red-restore proof: duplicate admitted, ignored input, wrong scope, stale cache, readiness causing execution on help, silently executing ancestor, dropped diagnostic, falsey values treated missing |
+
+Keep historical group-first tests and old MCP shadow behavior as retrospective baseline; replace those expectations in final tests with approved outcomes. Document migration and exact supported/refused forms. No claims of runtime implementation or passing tests.
+
+### Remaining precise product decisions, not silent assumptions
+
+1. Positional value identical to child command: recommendation child navigation wins, standard -- terminates path/options to pass a literal positional to current payload. Verify parser feasibility and semantics of -- after group-only, flags and PEP. User did not explicitly settle this.
+2. Repeated scalar flags across placements: recommend reject conflicting repeated values (including aliases), allow identical repeats or choose strict refusal; existing repeatable collection semantics remain. Exact behavior requires decision.
+3. Existing off-path GroupOptions injection (documented): recommend preserve read via config/env/vault/default, expose explicit override by exact-name API and, if desired, only after selected job token (no fictitious declaration node). Need decision on CLI/MCP exposure and overlap with path group keys. No silently removing the existing capability.
+4. Existing interactive missing-input prompting: dual bare incomplete must show error+help, no prompt. Whether explicitly selected incomplete job (dual or leaf) retains existing prompts or always emits findings is not yet decided beyond retaining existing behavior by default. Determine explicit invocation versus preview and --help guarantees; do not broaden change without approval.
+
+[Normative shape revision 6](https://github.com/raicing-ai/functualize/blob/8667e8312d5df5c6561e9a912288ff42c737f95b/.spec/features/script-class-job-door/shape.md). Implementation and conformance verification pending.
 
 ## Internal Location
 
