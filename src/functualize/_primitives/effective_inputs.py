@@ -96,7 +96,9 @@ def build_effective_contract(
     """The effective input namespace of ``descriptor`` and its findings."""
     path = CommandPath.of(descriptor.group, descriptor.name).segments
     site = InputSite(descriptor.source_file, descriptor.module_path)
-    injected = _injected_declarations(descriptor)
+    injected, ambiguous = _resolve_injections(
+        _injected_declarations(descriptor), group_options
+    )
     inputs = list(_own_inputs(descriptor, path, site))
     # A mounted child namespace precedes the declared group in the command
     # path; group option placement is measured from the group itself.
@@ -109,7 +111,10 @@ def build_effective_contract(
         inputs.extend(_group_inputs(spec, InputReach.PATH, earliest, consumed))
     for spec in _off_path_specs(injected, group_options, claimed):
         inputs.extend(_group_inputs(spec, InputReach.OFF_PATH, path, True))
-    findings = _conflicts(descriptor.name, inputs)
+    findings = (
+        *_ambiguity_findings(descriptor.name, ambiguous),
+        *_conflicts(descriptor.name, inputs),
+    )
     return EffectiveInputContract(
         job=descriptor.name,
         command_path=path,
@@ -326,6 +331,44 @@ def _injected_declarations(descriptor: JobDescriptor) -> frozenset[str]:
     ]
     return frozenset(
         c.display for c in contracts if c.verdict is Verdict.INJECTED and c.display
+    )
+
+
+# TRANSITIONAL(2.1): an injection point records only the declaring class
+# name, so two GroupOptions classes sharing a name cannot be told apart here.
+# Until 2.1 carries a durable declaration identity through discovery and the
+# descriptor codec, such an injection refuses instead of guessing an owner.
+def _resolve_injections(
+    injected: frozenset[str], group_options: Mapping[str, GroupOptionsSpec]
+) -> tuple[frozenset[str], dict[str, list[GroupOptionsSpec]]]:
+    """Split injected class names into unique ones and ambiguous candidates."""
+    candidates: dict[str, list[GroupOptionsSpec]] = {}
+    for _group, spec in sorted(group_options.items()):
+        if spec.class_name and spec.class_name in injected:
+            candidates.setdefault(spec.class_name, []).append(spec)
+    ambiguous = {name: specs for name, specs in candidates.items() if len(specs) > 1}
+    return injected - frozenset(ambiguous), ambiguous
+
+
+def _ambiguity_findings(
+    job: str, ambiguous: Mapping[str, Sequence[GroupOptionsSpec]]
+) -> tuple[InputFinding, ...]:
+    """One typed finding per ambiguous class name, naming every candidate."""
+    return tuple(
+        InputFinding(
+            AMBIGUOUS_GROUP_DECLARATION,
+            job,
+            name,
+            tuple(
+                InputClaim(
+                    InputOwner(OwnerKind.GROUP, spec.group, spec.class_name),
+                    InputSite(spec.source_file, spec.module_path),
+                    spec.class_name,
+                )
+                for spec in specs
+            ),
+        )
+        for name, specs in sorted(ambiguous.items())
     )
 
 
