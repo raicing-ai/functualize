@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "7418ae934023c3cc938f6c2927c8af1a3bb9c4eed3213410738f2ab9d3f41cac",
+  "source_fingerprint": "c50c327ca3d2dab06ee550a8443c2b5cdf699784fe58e70d6c42a67528efd90d",
   
   "directed": false,
   "multigraph": false,
@@ -29019,7 +29019,7 @@
       "file_type": "code",
       "norm_label": "_commit()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L290"
+      "source_location": "L292"
     },
     {
       "id": "scripts_index_finalize_load_preflight",
@@ -29043,7 +29043,7 @@
       "file_type": "code",
       "norm_label": "main()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L359"
+      "source_location": "L361"
     },
     {
       "id": "scripts_index_finalize_parser",
@@ -29055,7 +29055,7 @@
       "file_type": "code",
       "norm_label": "_parser()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L324"
+      "source_location": "L326"
     },
     {
       "id": "scripts_index_finalize_planned_graph",
@@ -29067,7 +29067,7 @@
       "file_type": "code",
       "norm_label": "_planned_graph()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L255"
+      "source_location": "L257"
     },
     {
       "id": "scripts_index_finalize_planned_serena",
@@ -29079,7 +29079,7 @@
       "file_type": "code",
       "norm_label": "_planned_serena()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L273"
+      "source_location": "L275"
     },
     {
       "id": "scripts_index_finalize_planned_zvec",
@@ -29091,7 +29091,7 @@
       "file_type": "code",
       "norm_label": "_planned_zvec()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L264"
+      "source_location": "L266"
     },
     {
       "id": "scripts_index_finalize_rebuild_graph",
@@ -29103,7 +29103,7 @@
       "file_type": "code",
       "norm_label": "_rebuild_graph()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L214"
+      "source_location": "L216"
     },
     {
       "id": "scripts_index_finalize_rebuild_serena",
@@ -29115,7 +29115,7 @@
       "file_type": "code",
       "norm_label": "_rebuild_serena()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L235"
+      "source_location": "L237"
     },
     {
       "id": "scripts_index_finalize_rebuild_zvec",
@@ -29127,7 +29127,7 @@
       "file_type": "code",
       "norm_label": "_rebuild_zvec()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L225"
+      "source_location": "L227"
     },
     {
       "id": "scripts_index_finalize_run_tool",
@@ -98121,7 +98121,7 @@
       "source_location": "L2"
     },
     {
-      "id": "scripts_index_finalize_rationale_291",
+      "id": "scripts_index_finalize_rationale_293",
       "label": "Stage exactly the portable artifacts and commit them, if they changed. Refuses\u2026",
       "_origin": "ast",
       "community": 174,
@@ -98129,7 +98129,7 @@
       "file_type": "rationale",
       "norm_label": "stage exactly the portable artifacts and commit them, if they changed. refuses...",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L291"
+      "source_location": "L293"
     },
     {
       "id": "src_functualize_app_configuration_facade",
@@ -185044,7 +185044,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L360",
+      "source_location": "L362",
       "weight": 1.0
     },
     {
@@ -185056,7 +185056,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L361",
+      "source_location": "L363",
       "weight": 1.0
     },
     {
@@ -185068,7 +185068,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L376",
+      "source_location": "L378",
       "weight": 1.0
     },
     {
@@ -185080,7 +185080,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L421",
+      "source_location": "L423",
       "weight": 1.0
     },
     {
@@ -185092,7 +185092,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L256",
+      "source_location": "L258",
       "weight": 1.0
     },
     {
@@ -185104,7 +185104,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L274",
+      "source_location": "L276",
       "weight": 1.0
     },
     {
@@ -185116,7 +185116,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L265",
+      "source_location": "L267",
       "weight": 1.0
     },
     {
@@ -185128,7 +185128,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L215",
+      "source_location": "L217",
       "weight": 1.0
     },
     {
@@ -185140,7 +185140,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L220",
+      "source_location": "L222",
       "weight": 1.0
     },
     {
@@ -185152,7 +185152,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L221",
+      "source_location": "L223",
       "weight": 1.0
     },
     {
@@ -185164,7 +185164,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L236",
+      "source_location": "L238",
       "weight": 1.0
     },
     {
@@ -185176,7 +185176,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L251",
+      "source_location": "L253",
       "weight": 1.0
     },
     {
@@ -185188,7 +185188,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L226",
+      "source_location": "L228",
       "weight": 1.0
     },
     {
@@ -185200,7 +185200,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L231",
+      "source_location": "L233",
       "weight": 1.0
     },
     {
@@ -312820,7 +312820,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L290",
+      "source_location": "L292",
       "weight": 1.0
     },
     {
@@ -312832,7 +312832,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L255",
+      "source_location": "L257",
       "weight": 1.0
     },
     {
@@ -312844,7 +312844,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L273",
+      "source_location": "L275",
       "weight": 1.0
     },
     {
@@ -312856,7 +312856,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L264",
+      "source_location": "L266",
       "weight": 1.0
     },
     {
@@ -312868,7 +312868,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L214",
+      "source_location": "L216",
       "weight": 1.0
     },
     {
@@ -312880,7 +312880,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L235",
+      "source_location": "L237",
       "weight": 1.0
     },
     {
@@ -312892,7 +312892,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L225",
+      "source_location": "L227",
       "weight": 1.0
     },
     {
@@ -333940,7 +333940,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L324",
+      "source_location": "L326",
       "weight": 1.0
     },
     {
@@ -371690,7 +371690,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L290",
+      "source_location": "L292",
       "weight": 1.0
     },
     {
@@ -371701,7 +371701,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L324",
+      "source_location": "L326",
       "weight": 1.0
     },
     {
@@ -371712,7 +371712,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L359",
+      "source_location": "L361",
       "weight": 1.0
     },
     {
@@ -442688,14 +442688,14 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_finalize_rationale_291",
+      "source": "scripts_index_finalize_rationale_293",
       "target": "scripts_index_finalize_commit",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L291",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -495412,7 +495412,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L397",
+      "source_location": "L399",
       "weight": 1.0
     },
     {
@@ -498904,7 +498904,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L284",
+      "source_location": "L286",
       "weight": 1.0
     },
     {
@@ -498916,7 +498916,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L284",
+      "source_location": "L286",
       "weight": 1.0
     },
     {
@@ -498928,7 +498928,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L285",
+      "source_location": "L287",
       "weight": 1.0
     },
     {
@@ -498940,7 +498940,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L285",
+      "source_location": "L287",
       "weight": 1.0
     },
     {
@@ -498952,7 +498952,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L286",
+      "source_location": "L288",
       "weight": 1.0
     },
     {
@@ -498964,7 +498964,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L286",
+      "source_location": "L288",
       "weight": 1.0
     },
     {
@@ -517084,5 +517084,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "060d3aa535a651080124b469fb11b320d361b9ac"
+  "built_at_commit": "654cf94ba8dd6449da2ba5f18500527461134a94"
 }
