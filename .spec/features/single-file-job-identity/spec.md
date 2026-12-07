@@ -199,3 +199,8 @@ Member decision MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af removes inc
 ### Revision 6 alignment — readiness and effective input contract
 
 [Child shape §11d](https://github.com/raicing-ai/functualize/blob/8667e8312d5df5c6561e9a912288ff42c737f95b/.spec/features/script-class-job-door/shape.md) supersedes revision 5's group-first UX and flag shadowing. Canonical selected path, unique owners including aliases, consumed group flags anywhere after declaration through end, terminal dual job executes when ready, incomplete dual reports error+combined help, explicit help never runs, children independent of ancestor payload inputs. Preserve explicit exact-name adapters and request semantics, additive shared preparation findings separate from runtime preflight. D01–D19 obligations and changelog/migration apply; §11d remaining narrow decisions require resolution before affected implementation. Historical evidence retained; no Execute/merge approval.
+
+
+### Revision 7 alignment — approved refinements
+
+[Child shape revision 7](https://github.com/raicing-ai/functualize/blob/18f384a21c0bdc70f3584487c311802ff872b1d5/.spec/features/script-class-job-door/shape.md) binds R7-A positional child precedence and literal -- boundary, R7-B identical typed scalar repeats accepted/conflicting repeats refused, R7-C consumed off-path GroupOptions accepted after the selected job, unique input ownership and original scope preserved. D20–D22 mandatory. Interactive missing-input prompting alone remains open; do not infer approval. Non-interactive failures and side-effect-free help/readiness remain binding. Historical evidence retained; no Execute/merge approval.
