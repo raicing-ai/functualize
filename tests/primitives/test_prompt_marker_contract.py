@@ -13,7 +13,7 @@ from functualize._primitives.parameter_contract import (
     build_field_contract,
 )
 from functualize._types.from_job import FromJob, FromStep
-from functualize._types.parameter_contract import Verdict
+from functualize._types.parameter_contract import DefaultKind, Verdict
 from functualize.job import Arg, Option, PromptIfMissing, Stdin
 
 
@@ -98,3 +98,77 @@ def test_public_marker_is_the_internal_value_type() -> None:
 
     assert PromptIfMissing is Internal
     assert PromptIfMissing() == PromptIfMissing()
+
+
+@pytest.mark.parametrize("future", [False, True], ids=["eager", "pep563"])
+def test_marked_bool_requiredness_table(future: bool) -> None:
+    """B9: a marked bool with no default is required and stays a flag."""
+    source = "from __future__ import annotations\n" if future else ""
+    source += (
+        "def job(\n"
+        "    marked: Annotated[bool, PromptIfMissing()],\n"
+        "    marked_option: Annotated[bool, Option('-m'), PromptIfMissing()],\n"
+        "    marked_arg: Annotated[bool, Arg(), PromptIfMissing()],\n"
+        "    marked_nullable: Annotated[bool | None, PromptIfMissing()],\n"
+        "    bare: bool,\n"
+        "    marked_false: Annotated[bool, PromptIfMissing()] = False,\n"
+        "    bare_false: bool = False,\n"
+        "):\n    pass\n"
+    )
+    namespace = {
+        "Annotated": Annotated,
+        "Arg": Arg,
+        "Option": Option,
+        "PromptIfMissing": PromptIfMissing,
+    }
+    exec(compile(source, "<bool-table>", "exec", dont_inherit=True), namespace)
+    contracts = {c.name: c for c in build_contracts(namespace["job"])}
+    observed = {
+        name: (
+            c.verdict,
+            c.required,
+            c.default_kind,
+            c.default_json if not c.required else "REQ",
+            c.cli.long if c.cli else None,
+        )
+        for name, c in contracts.items()
+    }
+    flag, positional = Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL
+    req, lit = DefaultKind.REQUIRED, DefaultKind.LITERAL
+    assert observed == {
+        "marked": (flag, True, req, "REQ", "--marked"),
+        "marked_false": (flag, False, lit, False, "--marked-false"),
+        "marked_option": (flag, True, req, "REQ", "--marked-option"),
+        "marked_arg": (positional, True, req, "REQ", None),
+        "marked_nullable": (flag, True, req, "REQ", "--marked-nullable"),
+        "bare": (flag, False, lit, False, "--bare"),
+        "bare_false": (flag, False, lit, False, "--bare-false"),
+    }
+
+
+def test_marked_bool_click_rendering_is_unchanged() -> None:
+    """Q1: the live flag still renders optional with default False.
+
+    Readiness for the missing marked value belongs to shared preparation
+    (3.2) and the cutover (6.4); the renderer is not changed by this wave.
+    """
+    import click
+
+    from functualize.app.adapters.click_params import render_click_params
+
+    def job(
+        marked: Annotated[bool, PromptIfMissing()],
+        bare: bool = False,
+    ) -> None:
+        pass
+
+    options = {
+        p.name: p
+        for p in render_click_params(build_contracts(job))
+        if isinstance(p, click.Option)
+    }
+    for name in ("marked", "bare"):
+        assert options[name].required is False
+        assert options[name].default is False
+    assert options["marked"].opts == ["--marked"]
+    assert options["marked"].secondary_opts == ["--no-marked"]

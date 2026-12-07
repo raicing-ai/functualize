@@ -306,9 +306,17 @@ def _classify(
         verdict, cli = Verdict.INVOCATION_ONLY, None
     else:
         repeatable = shape.container in _REPEATABLE
-        if shape.scalar is Scalar.BOOL and not repeatable and not has_default:
+        single_bool = shape.scalar is Scalar.BOOL and not repeatable
+        if single_bool and not has_default and not prompts:
             has_default, default = True, False  # a bare bool: off-by-default flag
-        positional = marker is None and not repeatable and not has_default
+        # A marked bool with no default is required (B9) yet stays a flag: its
+        # spelling is the same `--x/--no-x` an unmarked bool renders.
+        positional = (
+            marker is None
+            and not repeatable
+            and not has_default
+            and not (single_bool and prompts)
+        )
         if isinstance(marker, Arg) or positional:
             verdict = Verdict.ACCEPTED_POSITIONAL
             cli = CliSpelling(long=None, positional=True, variadic=repeatable)
