@@ -15,51 +15,100 @@ from tests.surfaces._script_door_project import (
 )
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
-def test_grouping_project_and_file_cold_warm(
-    case: GroupingCase, tmp_path: Path
-) -> None:
-    """Four fresh-process observations per shape §11b cell; log actual results."""
+class KnownRefusalError(Exception):
+    """Only the exact historical file-selector refusal is an expected failure."""
+
+
+@pytest.fixture(scope="module", params=CASES, ids=lambda case: case.id)
+def door_case(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> tuple:
+    """Four fresh-process observations per shape cell, shared by its checks."""
+    case: GroupingCase = request.param
     (project_root, project), (file_root, file_project) = independent_doors(
-        tmp_path, case
+        tmp_path_factory.mktemp(f"door-{case.id}"), case
     )
-    observations = []
+    observations = {}
     for label, root, target, file in (
         ("PC", project_root, project, False),
         ("PW", project_root, project, False),
         ("FC", file_root, file_project, True),
-        ("FW", file_root, file_project, True),
+        ("FR", file_root, file_project, True),
     ):
         actual = observe(target, root, case.tokens, file=file)
-        observations.append((label, actual))
+        observations[label] = actual
         print(f"{case.id} {label} {actual!r}")
-    for label, actual in observations[:2]:
-        assert actual["code"] == 0, (case.id, label, actual)
-        assert actual["job"] == case.identity, (case.id, label, actual)
-        suffix = f" configured-{case.id}" if case.kind == "class" else ""
-        assert f"W0_MARKER {case.id} {case.identity}{suffix}" in actual["stdout"], (
-            case.id,
-            label,
-            actual,
-        )
-    for label, actual in observations[2:]:
+    return case, project, file_project, observations
+
+
+def _assert_success(case: GroupingCase, label: str, actual: dict) -> None:
+    assert actual["code"] == 0, (case.id, label, actual)
+    assert actual["job"] == case.identity, (case.id, label, actual)
+    suffix = f" configured-{case.id}" if case.kind == "class" else ""
+    assert f"W0_MARKER {case.id} {case.identity}{suffix}" in actual["stdout"], (
+        case.id,
+        label,
+        actual,
+    )
+
+
+def _exact_refusal(case: GroupingCase, label: str, source: Path, actual: dict) -> None:
+    expected = f"Error: Function '{case.tokens[0]}' not found in module '{source}'\n"
+    assert actual["code"] == 1, (case.id, label, actual)
+    assert actual["stderr"] == expected, (case.id, label, actual)
+    assert actual["stdout"] == "", (case.id, label, actual)
+    assert actual["job"] is None, (case.id, label, actual)
+
+
+def test_project_cold_cache_and_warm_reuse(door_case: tuple) -> None:
+    case, _, _, observations = door_case
+    for label in ("PC", "PW"):
+        actual = observations[label]
+        _assert_success(case, label, actual)
+    cold, warm = observations["PC"], observations["PW"]
+    assert cold["cache"] is not None, (case.id, cold)
+    assert warm["cache"] == cold["cache"], (case.id, cold, warm)
+    assert cold["imports"] >= 1, (case.id, cold)
+    # The callback imports on execution; the persisted descriptor is unchanged.
+    assert warm["imports"] == cold["imports"] + 1, (case.id, cold, warm)
+    assert case.identity in warm["cache"]["names"]
+
+
+def test_file_exact_historical_characterization(door_case: tuple) -> None:
+    case, _, file_project, observations = door_case
+    source = (file_project / "jobs" / "subject.py").resolve()
+    for label in ("FC", "FR"):
+        actual = observations[label]
+        if case.id == "F01":
+            _assert_success(case, label, actual)
+        else:
+            _exact_refusal(case, label, source, actual)
+            assert actual["cache"] is None, (case.id, label, actual)
+    if case.id == "F01":
+        cold, repeat = observations["FC"], observations["FR"]
+        assert cold["cache"] is not None, cold
+        assert repeat["cache"] == cold["cache"], (cold, repeat)
+        assert repeat["imports"] == cold["imports"] + 1, (cold, repeat)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=KnownRefusalError,
+    reason="canonical file route still has the exact historical selector refusal",
+)
+def test_file_future_canonical_success(door_case: tuple) -> None:
+    case, _, file_project, observations = door_case
+    if case.id == "F01":
+        pytest.skip("root function already succeeds on both file invocations")
+    source = (file_project / "jobs" / "subject.py").resolve()
+    for label in ("FC", "FR"):
+        actual = observations[label]
         if actual["code"] != 0:
-            assert all(
-                row["code"] != 0
-                and row["job"] is None
-                and "W0_MARKER" not in row["stdout"]
-                for _, row in observations[2:]
-            ), (case.id, observations[2:])
-            pytest.xfail(
-                f"unfixed script door lacks canonical registered path: {case.id} {label}"
-            )
-        assert actual["job"] == case.identity, (case.id, label, actual)
-        suffix = f" configured-{case.id}" if case.kind == "class" else ""
-        assert f"W0_MARKER {case.id} {case.identity}{suffix}" in actual["stdout"], (
-            case.id,
-            label,
-            actual,
-        )
+            _exact_refusal(case, label, source, actual)
+        else:
+            _assert_success(case, label, actual)
+    if any(observations[label]["code"] != 0 for label in ("FC", "FR")):
+        raise KnownRefusalError(case.id)
 
 
 def test_dual_node_project_lists_while_file_runs_legacy_function(

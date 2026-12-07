@@ -1,8 +1,8 @@
 ## Wave 0 route and grouping baseline
 
-Source tree: `4d6ca7b64805f4225256324e9588ed23e82c7dc2`, whose production merge base and parent target are `c75009a5e644d44666f257e6e0cffce2ad7124bd`. No production file differs between these commits. This is observation of the unfixed implementation, not a feature success claim. All subprocesses use the real `python -m functualize`, private HOME/XDG directories, independent cold project/file copies and a second process against each valid warm cache. `tests/surfaces/_script_door_project.py` fixes expectations from approved shape §11b before invoking discovery. `test_script_class_job_door.py` observes the actual run record, printed source/owner marker, configured class field, and exit status.
+Source tree: `4d6ca7b64805f4225256324e9588ed23e82c7dc2`, whose production merge base and parent target are `c75009a5e644d44666f257e6e0cffce2ad7124bd`. No production file differs between these commits. This is observation of the unfixed implementation, not a feature success claim. All subprocesses use the real `python -m functualize`, private HOME/XDG directories and independent cold project/file copies. Project second-process observations have a created descriptor cache with unchanged path, digest and mtime. Grouped/class file refusals create no cache: their second invocation is a **repeat refusal**, not warm. `tests/surfaces/_script_door_project.py` fixes expectations from approved shape §11b before invoking discovery. `test_script_class_job_door.py` observes the actual run record, printed source/owner marker, configured class field, exit status, cache snapshot and import counter.
 
-| Shape cells | Project cold/warm | File cold/warm | Oracle and current verdict |
+| Shape cells | Project cold/cache-present second process | File cold/repeated second process | Oracle and current verdict |
 | --- | --- | --- | --- |
 | F01 | green/green | green/green | root `run`; all four result markers and run records agree |
 | F02–F03 | green/green | refusal/refusal | explicit single/nested decorator group; file parser treats first group token as Python function |
@@ -10,9 +10,23 @@ Source tree: `4d6ca7b64805f4225256324e9588ed23e82c7dc2`, whose production merge 
 | F05–F06, F08–F09 | green/green | refusal/refusal | decorator override replaces complete module group, not a relative suffix |
 | C01–C09 | green/green | refusal/refusal | class owner and canonical `start-up` path; project returns actual `configured-Cxx` host from its group config section; file parser cannot find the first group token |
 
-The 18 row IDs × `PC/PW/FC/FW` are 72 actual observations: **38 successful, 34 refused**. The 17 parametrized tests that contain an expected file refusal are strict baseline xfails after they check both file observations are refusals with no run record or body marker. F01 passes. Historical parent G8 `C-01` remains a separate strict xfail in its original test; local shape `C01` is one of nine new class combinations. None of the 34 refusals is called green.
+The 18 row IDs × `PC/PW/FC/FR` are 72 actual observations: **38 successful, 34 refused**. Historical logs below used `FW` for the fourth observation before cache inspection established that 17 rows have no file cache; those labels mean repeated invocation, not warm state. Each historical refusal now has a separate exact-error characterization. The 17 future-success tests have a strict xfail restricted to the known exact refusal exception; an unrelated error fails, and an unexpected success is a strict XPASS failure. F01 passes the existing success checks. Historical parent G8 `C-01` remains a separate strict xfail in its original test; local shape `C01` is one of nine new class combinations. None of the 34 refusals is called green.
 
 Additional independent declarations: `test_bare_and_none_decorator_inherit_module_group` covers bare `@job` and `@job(group=None)` (two green project runs). `test_dual_node_project_lists_while_file_runs_legacy_function` uses separate files to expose the current dual job/group split: project lists a child while the legacy file parser runs the module function. Wave 5 replaces this baseline oracle with the approved readiness rule. The new class rows all read real `host` values from `config.base.toml`, so default-only instantiation cannot make them pass.
+
+### Review repair: exact refusal and cache evidence
+
+The repaired test separates green historical characterization from a future canonical-success assertion. The historical assertion requires exit 1, empty stdout, no run record, and the exact `Error: Function '<first token>' not found in module '<absolute source>'` stderr for each of the 17 grouped/class file cells, on both first and second invocations. The future assertion is `xfail(strict=True, raises=KnownRefusalError)` and raises that exception only after both exact refusals pass. Any unrelated error fails; a future success fails as strict XPASS until the characterization is intentionally revised at the implementation wave. F01 is already successful and skipped only by that future assertion.
+
+For all 18 project cells, `PC` creates a cache containing the expected descriptor and `PW` sees the same cache path, SHA-256, mtime and descriptor name. The import counter increases once because executing the callback imports its source; it is not evidence that discovery rescanned. F01's file route likewise creates and retains the same descriptor cache. Each of the other 17 file routes has no cache on either attempt, so `FR` is a repeated refusal. The source probe sets distinct HOME and all four XDG roots for the project and file doors.
+
+`timeout 570 uv run pytest -q -rx --no-header tests/surfaces/test_script_class_job_door.py`
+
+```text
+39 passed, 1 skipped, 17 xfailed in 121.74s
+```
+
+After the final F01 cache assertion and exception-name formatting, `timeout 90 uv run pytest -q -rx --no-header tests/surfaces/test_script_class_job_door.py -k 'F01 or F02'` returned `4 passed, 1 skipped, 1 xfailed, 51 deselected in 12.98s`. The bounded selection retained the original 18-cell coverage, and the last targeted run verifies the touched F01/F02 paths.
 
 Immutable parent evidence mapping at `c75009a5`:
 

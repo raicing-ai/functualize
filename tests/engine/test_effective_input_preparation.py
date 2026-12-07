@@ -29,8 +29,10 @@ def isolated_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         ("XDG_CONFIG_HOME", ".config"),
         ("XDG_DATA_HOME", ".local/share"),
         ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
     ):
         monkeypatch.setenv(name, str(home / suffix))
+    monkeypatch.setattr(Path, "home", lambda: home)
     AppState.reset()
     yield
     AppState.reset()

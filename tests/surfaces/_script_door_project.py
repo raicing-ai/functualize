@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,7 +73,11 @@ def write_project(root: Path, case: GroupingCase) -> Path:
         '[tool.functualize]\njobs_directories = ["jobs"]\n',
         encoding="utf-8",
     )
-    prefix = "from functualize.job import RunContext, job\n"
+    prefix = (
+        "from functualize.job import RunContext, job\n"
+        "with open(__file__ + '.imports', 'a', encoding='utf-8') as marker:\n"
+        "    marker.write('imported\\n')\n"
+    )
     if case.module_group is not None:
         prefix += f"JOB_GROUP = {case.module_group!r}\n"
     decorator = (
@@ -105,6 +111,30 @@ def write_project(root: Path, case: GroupingCase) -> Path:
     return project
 
 
+def cache_snapshot(root: Path, project: Path) -> dict | None:
+    """Record a persisted descriptor's bytes and mtime, not merely a second run."""
+    paths = [project / ".functualize" / "cache.json"]
+    paths += list((root / ".home" / ".cache" / "functualize").rglob("cache.json"))
+    paths = [path for path in paths if path.exists()]
+    assert len(paths) <= 1, paths
+    if not paths:
+        return None
+    path = paths[0]
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    source = str((project / "jobs" / "subject.py").resolve())
+    entries = [
+        entry for entry in data["entries"].values() if entry["source_file"] == source
+    ]
+    assert entries, (path, data["entries"])
+    return {
+        "path": str(path),
+        "mtime_ns": path.stat().st_mtime_ns,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "names": sorted(entry["name"] for entry in entries),
+    }
+
+
 def observe(project: Path, root: Path, tokens: tuple[str, ...], *, file: bool) -> dict:
     before = set(parent_probe.run_ids(project, root))
     args = (("jobs/subject.py",) if file else ()) + tokens
@@ -117,13 +147,19 @@ def observe(project: Path, root: Path, tokens: tuple[str, ...], *, file: bool) -
         "job": parent_probe.read_run_job(project, root, run_id=new[0]) if new else None,
         "stdout": result.stdout,
         "stderr": result.stderr,
+        "cache": cache_snapshot(root, project),
+        "imports": (project / "jobs" / "subject.py.imports")
+        .read_text()
+        .count("imported")
+        if (project / "jobs" / "subject.py.imports").exists()
+        else 0,
     }
 
 
 def independent_doors(
     root: Path, case: GroupingCase
 ) -> tuple[tuple[Path, Path], tuple[Path, Path]]:
-    """Give each door its own cold cache and then a valid warm second process."""
+    """Give each door its own cold state and a second process to classify."""
     project_root = root / "project-door"
     file_root = root / "file-door"
     project = write_project(project_root, case)

@@ -9,7 +9,8 @@ import pytest
 from pydantic import BaseModel
 
 from functualize._app.state import AppState
-from functualize._engine.frontier import StepStatus, step_key
+from functualize._engine.effect_recovery import EffectRecovery
+from functualize._engine.frontier import step_key
 from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize.app import FunctualizeApp
 from functualize.app.utils import ScopeStore
@@ -22,8 +23,53 @@ class NeedsToken(BaseModel):
     token: str
 
 
+class PrematureAttemptError(Exception):
+    """The unfixed walker records an effecting attempt before input refusal."""
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for name, suffix in (
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(name, str(home / suffix))
+    monkeypatch.setattr(Path, "home", lambda: home)
+
+
+@pytest.fixture
+def attempt_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+    original = EffectRecovery.begin
+
+    def recorded_begin(self: EffectRecovery, name: str, previous) -> None:
+        calls.append(name)
+        original(self, name, previous)
+
+    monkeypatch.setattr(EffectRecovery, "begin", recorded_begin)
+    return calls
+
+
+def assert_no_attempt(calls: list[str], step: dict | None) -> None:
+    if calls:
+        assert step is not None, (calls, step)
+        assert step["attempt"] == len(calls), (calls, step)
+        raise PrematureAttemptError(f"begin called {len(calls)} time(s); record={step}")
+    assert step is None or step["attempt"] == 0, step
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=PrematureAttemptError,
+    reason="unfixed effect path begins before bind",
+)
 def test_missing_effecting_step_does_not_execute_body(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempt_calls: list[str]
 ) -> None:
     """Check the concrete pre-attempt guard, independent of recovery prompts."""
     project = tmp_path / "project"
@@ -52,13 +98,18 @@ def test_missing_effecting_step_does_not_execute_body(
         step = ScopeStore.for_project(project).get_step("w0", step_key("charge", ""))
         assert result.status in {RunStatus.FAILURE, RunStatus.INVALID}
         assert calls == []
-        assert step is None or step["status"] != StepStatus.ATTEMPTING
+        assert_no_attempt(attempt_calls, step)
     finally:
         AppState.reset()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=PrematureAttemptError,
+    reason="unfixed effect path begins before bind",
+)
 def test_cancelled_collection_never_starts_effecting_attempt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempt_calls: list[str]
 ) -> None:
     project = tmp_path / "project"
     (project / ".functualize").mkdir(parents=True)
@@ -96,7 +147,7 @@ def test_cancelled_collection_never_starts_effecting_attempt(
         assert questions
         assert result.status in {RunStatus.FAILURE, RunStatus.INVALID}
         assert calls == []
-        assert step is None or step["status"] != StepStatus.ATTEMPTING
+        assert_no_attempt(attempt_calls, step)
     finally:
         AppState.reset()
 
@@ -104,7 +155,7 @@ def test_cancelled_collection_never_starts_effecting_attempt(
 @pytest.mark.xfail(
     reason="unfixed graph does not reject unknown FromStep marker early", strict=True
 )
-def test_unknown_from_step_is_refused_before_any_attempt(
+def test_unknown_from_step_precursor_is_refused_before_any_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = tmp_path / "project"
