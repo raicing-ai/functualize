@@ -13,15 +13,18 @@ Admission rules (shape "Effective Input Contract"; R7-C):
   ``GroupOptions`` on the job's group path and every injected off-path
   ``GroupOptions`` share one namespace; a key claimed twice is an
   ``input_name_conflict``, whatever the precedence would have chosen.
-* One owner per normalized flag spelling, including ``--snake_name`` and
-  ``--hyphen-name`` forms, short aliases and boolean negatives.
+* One owner per flag spelling the CLI accepts: the declared long (or stdin)
+  flag, its short alias and, for a single bool, the negative the grammar
+  allows. Look-alike spellings (``--dry_run`` beside ``--dry-run``) are
+  compared in normalized form, so they collide instead of coexisting.
 * Injecting the same declaration twice is one owner, not two claims.
 * Findings are aggregated, never first-wins, and refuse only the affected job:
   each job is built independently, so siblings may reuse names.
 
-Flag spellings come from the declared :class:`CliSpelling` and the shared
-``flag_grammar`` alias rules, so the namespace and the click renderer agree on
-what ``--no-cache`` means.
+Flag spellings are exactly what ``app/adapters/click_params.render_click_params``
+renders from the same :class:`CliSpelling`, with the negative decided by the
+grammar's ``negative_flag_for``. An input with no CLI spelling — positional,
+invocation-only or contractless — owns no flag.
 """
 
 from __future__ import annotations
@@ -39,9 +42,9 @@ from functualize._types.effective_inputs import (
     OwnerKind,
     StorageAddress,
 )
-from functualize._types.flag_grammar import flag_aliases, negative_aliases
+from functualize._types.flag_grammar import negative_flag_for as _negative_flag_for
 from functualize._types.naming import CommandPath
-from functualize._types.parameter_contract import Scalar, Verdict
+from functualize._types.parameter_contract import Container, Scalar, Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -135,7 +138,7 @@ def owner_of_spelling(
     contract: EffectiveInputContract, spelling: str
 ) -> EffectiveInput | None:
     """The input that owns a flag ``spelling`` (``--name=value`` accepted)."""
-    wanted = _normalize(spelling.partition("=")[0])
+    wanted = spelling.partition("=")[0]
     for item in contract.inputs:
         if wanted in item.spellings:
             return item
@@ -233,7 +236,8 @@ def _input(
 ) -> EffectiveInput:
     contract = field.contract
     cli = contract.cli if contract is not None else None
-    positional = cli.positional if cli is not None else field.positional
+    spellings = _spellings(field, siblings)
+    positional = cli is not None and cli.positional and not spellings
     secret = field.secret or (
         contract is not None
         and contract.shape is not None
@@ -246,7 +250,7 @@ def _input(
         address=address,
         reach=reach,
         earliest=earliest,
-        spellings=() if positional else _spellings(field, siblings),
+        spellings=spellings,
         positional=positional,
         consumed=consumed,
         required=contract.required if contract is not None else field.required,
@@ -256,15 +260,40 @@ def _input(
     )
 
 
+_RENDERED = frozenset(
+    {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL, Verdict.CONFIG_FIELD}
+)
+
+
 def _spellings(field: FieldDescriptor, siblings: Sequence[str]) -> tuple[str, ...]:
-    """Every normalized flag spelling that selects ``field``, either sign."""
-    names: list[str] = [*flag_aliases(field), *negative_aliases(field, siblings)]
-    cli = field.contract.cli if field.contract is not None else None
-    if cli is not None:
-        names.extend(n for n in (cli.long, cli.short, cli.negative) if n)
-        if cli.stdin_flag:
-            names.append(cli.stdin_flag)
-    return tuple(dict.fromkeys(_normalize(n) for n in names))
+    """The exact option spellings the CLI renders for ``field``, either sign.
+
+    Mirrors ``render_click_params``: no contract, no CLI spelling, an
+    unrendered verdict or a (non-config) positional renders no option; the
+    long is the stdin flag or the declared long; the negative exists only for
+    a single bool whose ``no_<name>`` is not a sibling's own name.
+    """
+    contract = field.contract
+    if contract is None or contract.cli is None or contract.shape is None:
+        return ()
+    if contract.verdict not in _RENDERED:
+        return ()
+    cli, shape = contract.cli, contract.shape
+    is_config = contract.verdict is Verdict.CONFIG_FIELD or field.from_config_model
+    if cli.positional and not is_config:
+        return ()
+    names = [cli.stdin_flag or cli.long or f"--{field.name.replace('_', '-')}"]
+    multiple = cli.repeatable or shape.container in {Container.LIST, Container.TUPLE}
+    is_flag = shape.scalar is Scalar.BOOL and not multiple
+    if (
+        is_flag
+        and cli.negative
+        and _negative_flag_for(field.name, siblings) is not None
+    ):
+        names.append(cli.negative)
+    if cli.short:
+        names.append(cli.short)
+    return tuple(dict.fromkeys(names))
 
 
 def _normalize(spelling: str) -> str:
@@ -334,7 +363,7 @@ def _conflicts(job: str, inputs: Sequence[EffectiveInput]) -> tuple[InputFinding
     for item in inputs:
         by_key.setdefault(item.key, []).append(item)
         for spelling in item.spellings:
-            by_spelling.setdefault(spelling, []).append(item)
+            by_spelling.setdefault(_normalize(spelling), []).append(item)
     findings: list[InputFinding] = []
     reported: list[frozenset[tuple[InputOwner, str]]] = []
     for table in (by_key, by_spelling):
