@@ -204,3 +204,8 @@ Member decision MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af removes inc
 ### Revision 7 alignment — approved refinements
 
 [Child shape revision 7](https://github.com/raicing-ai/functualize/blob/18f384a21c0bdc70f3584487c311802ff872b1d5/.spec/features/script-class-job-door/shape.md) binds R7-A positional child precedence and literal -- boundary, R7-B identical typed scalar repeats accepted/conflicting repeats refused, R7-C consumed off-path GroupOptions accepted after the selected job, unique input ownership and original scope preserved. D20–D22 mandatory. Interactive missing-input prompting alone remains open; do not infer approval. Non-interactive failures and side-effect-free help/readiness remain binding. Historical evidence retained; no Execute/merge approval.
+
+
+### Revision 8 alignment — approved input collection policy
+
+[Child shape revision 8, §11e](https://github.com/raicing-ai/functualize/blob/21e570c4f37d91585ac871334f38a5683bc6c47e/.spec/features/script-class-job-door/shape.md) binds explicit PromptIfMissing opt-in, orthogonal metadata, typed codecs, complete compatibility/type/site/source/surface/workflow tables, preparation before graph/effect-attempt, authorized context propagation, no implicit Gate, replay and redaction. D23–D32 mandatory. The prior open prompting decision is settled; old T45 implicit behavior is retrospective evidence, not a target. Preserve all approved revision 7 decisions and scope. Native Specify/Plan pins details; no Execute/merge approval.
