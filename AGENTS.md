@@ -105,6 +105,18 @@ All checks must pass before any change is complete: `ruff check`, `ruff format -
 Full rules and rationale: `CONTRIBUTING.md` §§ Branching Strategy, Commit
 Message Convention, Pull Request Guidelines.
 
+### Agent index lifecycle
+
+`graphify-out/graph.json` is a committed artifact and goes stale between
+rebuilds. Before relying on retrieval — and before handing a branch off — run
+`python3 scripts/index-preflight.py . --checks graph --mode gate`; it exits
+non-zero unless the artifact's recorded `source_fingerprint` matches the live
+source. Rebuild and publish the portable artifacts with
+`python3 scripts/index-finalize.py . --targets graph --commit`. CI runs the
+same gate on every PR (`index-freshness`). Full contract:
+`.claude/rules/spec-workflow.md` § *A committed index is verified, not
+assumed*.
+
 ### Mandatory reading by task
 
 | When you are... | Read first |

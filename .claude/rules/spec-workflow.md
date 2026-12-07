@@ -201,6 +201,18 @@ architecture gate runs *before* any approach exists to blast-radius.
   in [`.claude/skills/code-intel/SKILL.md`](../skills/code-intel/SKILL.md) →
   *zvec-grep*. Start it in the background and run the `rg` half of the same pass
   while it builds.
+- **A committed index is verified, not assumed.** `graphify-out/graph.json` is
+  tracked and goes stale between rebuilds, and a stale one cites structures
+  that no longer exist. Before trusting it — and before handing a branch off —
+  run `python3 scripts/index-preflight.py . --checks graph --mode gate`: it
+  exits non-zero unless the artifact's recorded `source_fingerprint` matches
+  the live source (falling back to a names-only comparison against
+  `built_at_commit` for artifacts finalized before that contract). Rebuild and
+  publish with `python3 scripts/index-finalize.py . --targets graph --commit`,
+  which stamps the fingerprint and commits exactly `graph.json` and
+  `GRAPH_REPORT.md` — the only two portable artifacts; the zvec and serena
+  caches are machine-local and never travel. CI runs the same gate on every
+  PR (`index-freshness` in `.github/workflows/ci.yml`).
 - **A count about syntax is an AST question, not a regex question.** Annotation,
   signature and arity censuses taken with `rg` silently count docstrings and
   comments: the `app: Any` census for `plugin-host-protocol` read 42 from `rg`

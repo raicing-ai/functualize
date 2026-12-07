@@ -134,6 +134,55 @@ jobs:
             echo "Full CI run: the range touches code or an unrecognized path, or the class could not be resolved." >&2
           fi
 
+  # ---------------------------------------------------------------------------
+  # Gate: the committed knowledge graph must track the source tree.
+  #
+  # `graphify-out/graph.json` is a committed artifact, and a stale one is worse
+  # than none: retrieval answers then cite structures that no longer exist.
+  # This job runs `scripts/index-preflight.py --checks graph --mode gate`, the
+  # same entry point a worktree runs before accepting retrieval as fresh.
+  #
+  # Lane: unlike the heavy jobs below, this runs on `no_code` diffs too. Docs
+  # and root markdown are graph-eligible source (`.graphifyignore` indexes them
+  # deliberately), so a docs-only PR is exactly where the committed graph falls
+  # behind and where a lane exemption would hide it. Only the final-artifact
+  # cleanup class skips, and that gap is accepted: deleting the
+  # `contributor/architecture/research/` and `.spec/features/` trees leaves the
+  # graph stale by construction, and that commit follows a green full run by
+  # workflow rule. Do not narrow this further.
+  #
+  # Checkout depth: `fetch-depth: 0` keeps the legacy fallback — the
+  # names-vs-built_at_commit comparison in `index-preflight.py` — honest. A
+  # stamped artifact verifies without history, so a future contract-only
+  # change could go shallow; until every committed artifact carries
+  # `source_fingerprint`, full history is the safe default.
+  #
+  # Scope: `--checks graph` only. The zvec and serena targets are per-tree
+  # local caches, untracked and absent on runners, and would report `missing`
+  # — correct for a machine, noise on CI.
+  #
+  # Check status: not in the master ruleset's required contexts. Adding it
+  # there is a member decision, not this file's — the ruleset is external and
+  # a required context GitHub never reports deadlocks the merge queue. This
+  # job reports and fails visibly; promotion to required is a review note.
+  #
+  # No path filters here or anywhere in this workflow: see the note above
+  # `spec-only-change` — a filtered job never reports and deadlocks required
+  # contexts.
+  # ---------------------------------------------------------------------------
+  index-freshness:
+    needs: spec-only-change
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The legacy staleness fallback reads `built_at_commit` from history.
+          fetch-depth: 0
+
+      - name: Check committed knowledge graph freshness
+        run: python3 scripts/index-preflight.py . --checks graph --mode gate
+
   lint:
     needs: spec-only-change
     # `!cancelled()` keeps a user-cancelled run from restarting the suite;

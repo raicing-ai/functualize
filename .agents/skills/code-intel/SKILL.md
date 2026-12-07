@@ -42,7 +42,12 @@ non-negotiable is `.spec/CONSTITUTION.md` → *Retrieval Before Assertion*.
 
 Institutional knowledge that is not derivable from code lives in
 `.serena/memories/` — read those first when starting architectural work. They
-are plain markdown, committed, and portable to any checkout.
+are plain markdown and portable to any checkout, but **not committed**: the
+directory is gitignored (`.gitignore` § *Agent index directories*), because a
+memory that duplicates contract docs has a committed home
+(`.claude/rules/spec-workflow.md`, `.spec/ARCHITECTURE.md`, `AGENTS.md`) and
+goes stale the moment those change underneath it. Treat any `memories/` you
+find as a machine-local convenience, never as the authority.
 
 ## serena
 
