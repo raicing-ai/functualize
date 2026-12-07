@@ -102,6 +102,8 @@ EXPECTED_CONSUMERS = [
     "_cli/dispatch.py",
     "_cli/main.py",
     "_cli/tui/sync.py",
+    # The effective input contract: one owner per normalized flag spelling.
+    "_primitives/effective_inputs.py",
     "app/adapters/cli.py",
     "app/adapters/click_params.py",
 ]
@@ -160,7 +162,15 @@ def test_no_module_re_exports_the_grammar_outside_the_corridor() -> None:
     """
     import re as _re
 
-    corridor = {"app/utils.py", "types/__init__.py", "_types/flag_grammar.py"}
+    corridor = {
+        "app/utils.py",
+        "types/__init__.py",
+        "_types/flag_grammar.py",
+        # An internal reader, not a re-export: `_primitives` may not import the
+        # public corridor ("Internal never imports public"), and the module's
+        # `__all__` publishes none of the grammar's names.
+        "_primitives/effective_inputs.py",
+    }
     pattern = _re.compile(r"from functualize\._types\.flag_grammar import")
 
     offenders = [
