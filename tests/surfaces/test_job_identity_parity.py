@@ -1228,52 +1228,274 @@ def test_callable_peer_keeps_its_own_file_cold_and_warm(
         )
 
 
-def _observable_divergences(dump: dict) -> list[str]:
-    """Collect actual identity carriers for the matrix's cold and warm boots.
+#: The canonical identity of every job the generated project registers, read
+#: off its definition site (spec B1, contracts C1/C2), with the config
+#: ``(section, scope)`` that identity owns. This is the oracle the probe's
+#: carriers are compared against — never the carriers against each other.
+#: A class job reads its group's section (``_config_section``); every function
+#: job reads its own name.
+REGISTERED_IDENTITIES: dict[str, tuple[str, str]] = {
+    # jobs/deploy.py — bare, multi-word, trailing-underscore and caller jobs.
+    "deploy": ("deploy", "job"),
+    "ship-by-string": ("ship-by-string", "job"),
+    "ship-by-ref": ("ship-by-ref", "job"),
+    "name-kwarg": ("name-kwarg", "job"),
+    "name": ("name", "job"),
+    "by-name-dependency": ("by-name-dependency", "job"),
+    "by-ref-dependency": ("by-ref-dependency", "job"),
+    "parallel-invoke": ("parallel-invoke", "job"),
+    "emit-identity": ("emit-identity", "job"),
+    # jobs/infra.py and jobs/nested.py — JOB_GROUP module grouping.
+    "infra.provision-db": ("infra.provision-db", "job"),
+    "infra.db.backup-now": ("infra.db.backup-now", "job"),
+    # jobs/decorated.py — @job(group="ops").
+    "ops.rotate-keys": ("ops.rotate-keys", "job"),
+    # jobs/db.py — class job in group "pg": one section, the group's.
+    "pg.start-up": ("pg", "group"),
+    # jobs/needs.py, jobs/callers.py, jobs/workflow.py, jobs/fresh.py.
+    "push-release": ("push-release", "job"),
+    "call-bare": ("call-bare", "job"),
+    "call-dotted": ("call-dotted", "job"),
+    "release-flow": ("release-flow", "job"),
+    "build-report": ("build-report", "job"),
+    # .functualize/plugins/widget.py — source-less JobProvider job.
+    "plugin-widget": ("plugin-widget", "job"),
+}
 
-    The probe dumped, per job, the registry/``builtin info`` name, the config
-    section, the resolving env var, the vault key and the fingerprint key — all
-    derived from the door-assigned identity. They must agree with each other
-    and with the registry key.
+#: The one job carrying a vault-backed field (``config.base.toml``).
+VAULT_IDENTITY = "push-release"
+EXPECTED_VAULT_KEY = '["job","push-release","api_key"]'
+
+
+def _env_prefix(section: str) -> str:
+    return section.upper().replace("-", "_").replace(".", "_")
+
+
+def _expected_env_var(section: str, scope: str) -> str:
+    """The probe's ``api_key`` spelling for the expected section.
+
+    For a function job this is the resolving ``JOB_FIELD`` variable (the rule
+    pinned by ``tests/config/test_env_name_rule_parity.py``). The probe builds
+    every row with that job rule, so for the group-scoped class job it carries
+    ``PG_API_KEY`` rather than the resolving ``PG__API_KEY``; there the oracle
+    checks the identity prefix, which is what Axis 3 compares.
+    """
+    return f"{_env_prefix(section)}_API_KEY"
+
+
+def _observable_divergences(dump: dict) -> list[str]:
+    """Compare each probe carrier with the registered job's canonical identity.
+
+    Axis 3 (shape §11) and contract C2: for every job the generated project
+    registers, the registry key, ``builtin info`` name, completion entry, config
+    section, resolving env spelling, fingerprint key and vault identity each
+    equal ``identity(fn)`` taken from :data:`REGISTERED_IDENTITIES` — never
+    from another carrier, so carriers that agree with each other on a wrong
+    identity are still red. A carrier the probe did not produce (absent, not a
+    string, or a ``raised`` record) is a divergence, not a skip. The set of
+    registered identities must equal the oracle's: a missing job and an
+    unexpected registration (for example a qualified ``<stem>.<job>`` spelling)
+    are both red.
     """
     divergences: list[str] = []
-    for name, obs in dump.items():
-        if not isinstance(obs, dict) or not obs.get("registered"):
+    jobs = {
+        name: obs
+        for name, obs in dump.items()
+        if not (isinstance(name, str) and name.startswith("__"))
+    }
+    for name in sorted(set(jobs) - set(REGISTERED_IDENTITIES)):
+        divergences.append(f"{name}: registered, but not a canonical identity")
+    for identity, (section, scope) in REGISTERED_IDENTITIES.items():
+        obs = jobs.get(identity)
+        if not isinstance(obs, dict) or obs.get("registered") is not True:
+            divergences.append(f"{identity}: not registered under its identity")
             continue
-        info_name = obs.get("info_name")
-        section = obs.get("config_section")
-        env_var = obs.get("env_var")
-        fingerprint = obs.get("fingerprint")
-        # info name is the registry identity.
-        if info_name != obs.get("descriptor_name"):
-            divergences.append(
-                f"{name}: info_name {info_name!r} != registry {obs.get('descriptor_name')!r}"
-            )
-        if not obs.get("in_completion"):
-            divergences.append(f"{name}: missing from shell completion tree")
-        # the resolving env var is derived from the config section + field.
-        if isinstance(env_var, str) and isinstance(section, str):
-            expected_var = (
-                f"{section}_API_KEY".upper().replace("-", "_").replace(".", "_")
-            )
-            if env_var != expected_var:
+        expected = {
+            "descriptor_name": identity,
+            "info_name": identity,
+            "config_section": section,
+            "config_scope": scope,
+            "fingerprint": f"{identity}::HASH::run",
+        }
+        if scope == "job":
+            expected["env_var"] = _expected_env_var(section, scope)
+        for carrier, value in expected.items():
+            observed = obs.get(carrier)
+            if not isinstance(observed, str):
+                divergences.append(f"{identity}: {carrier} missing ({observed!r})")
+            elif observed != value:
                 divergences.append(
-                    f"{name}: env var {env_var!r} != derived {expected_var!r}"
+                    f"{identity}: {carrier} {observed!r} != expected {value!r}"
                 )
-        # the fingerprint key is keyed by the registered name.
-        if isinstance(fingerprint, str) and not fingerprint.startswith(
-            f"{obs.get('descriptor_name')}::"
-        ):
-            divergences.append(
-                f"{name}: fingerprint {fingerprint!r} not keyed by registry name"
+        env_var = obs.get("env_var")
+        if scope == "group":
+            # The identity prefix of the group-scoped spelling (see
+            # _expected_env_var): ``PG`` + one or two separators + the field.
+            prefix = (
+                env_var.removesuffix("API_KEY") if isinstance(env_var, str) else None
             )
-        if name == "push-release":
-            expected_vault = '["job","push-release","api_key"]'
-            if obs.get("vault") != expected_vault:
+            if not isinstance(env_var, str):
+                divergences.append(f"{identity}: env_var missing ({env_var!r})")
+            elif not env_var.endswith("_API_KEY") or prefix.rstrip("_") != _env_prefix(
+                section
+            ):
                 divergences.append(
-                    f"{name}: vault key {obs.get('vault')!r} != {expected_vault!r}"
+                    f"{identity}: env_var {env_var!r} not prefixed by "
+                    f"{_env_prefix(section)!r}"
+                )
+        if obs.get("in_completion") is not True:
+            divergences.append(f"{identity}: missing from shell completion tree")
+        vault = obs.get("vault")
+        if identity == VAULT_IDENTITY:
+            if vault != EXPECTED_VAULT_KEY:
+                divergences.append(
+                    f"{identity}: vault key {vault!r} != expected {EXPECTED_VAULT_KEY!r}"
+                )
+        else:
+            # No vault-backed field (UNREACHABLE "no-vault-field × vault-entry"):
+            # the resolver must still refuse under this identity.
+            raised = vault.get("raised") if isinstance(vault, dict) else None
+            if not isinstance(raised, str) or not raised.startswith(
+                f"VaultPathError: '{identity}' has no field 'api_key'"
+            ):
+                divergences.append(
+                    f"{identity}: vault refusal {vault!r} does not name the identity"
                 )
     return divergences
+
+
+def _conforming_observables(identity: str) -> dict:
+    """The probe record a correct boot produces for one registered identity."""
+    section, scope = REGISTERED_IDENTITIES[identity]
+    return {
+        "registered": True,
+        "descriptor_name": identity,
+        "info_name": identity,
+        "config_section": section,
+        "config_scope": scope,
+        "env_var": _expected_env_var(section, scope),
+        "vault": (
+            EXPECTED_VAULT_KEY
+            if identity == VAULT_IDENTITY
+            else {
+                "raised": f"VaultPathError: '{identity}' has no field 'api_key'. "
+                "Run `func builtin info jobs` to see its inputs."
+            }
+        ),
+        "fingerprint": f"{identity}::HASH::run",
+        "in_completion": True,
+    }
+
+
+def _conforming_dump() -> dict:
+    return {
+        identity: _conforming_observables(identity)
+        for identity in REGISTERED_IDENTITIES
+    }
+
+
+def _with(identity: str, **carriers: object) -> dict:
+    dump = _conforming_dump()
+    dump[identity] = {**dump[identity], **carriers}
+    return dump
+
+
+def _without(identity: str) -> dict:
+    dump = _conforming_dump()
+    del dump[identity]
+    return dump
+
+
+def _with_extra(identity: str) -> dict:
+    dump = _conforming_dump()
+    dump[identity] = {**_conforming_observables("deploy"), "descriptor_name": identity}
+    dump[identity]["info_name"] = identity
+    return dump
+
+
+#: Inputs the oracle must reject. Each one is a boot whose carriers disagree
+#: with the registered job's canonical identity, or whose carrier is absent.
+#: Several are internally coherent on purpose: a check that only compares the
+#: carriers with each other accepts them.
+NEGATIVE_ORACLE_CASES: dict[str, tuple[dict, str]] = {
+    # The review's exact read-only probe of the committed checker.
+    "wrong-section-env-fingerprint": (
+        _with(
+            "deploy",
+            config_section="wrong",
+            env_var="WRONG_API_KEY",
+            fingerprint="deploy::x",
+        ),
+        "deploy",
+    ),
+    # Coherent but wrong: the collision spelling on a job that has no collision.
+    "coherent-wrong-identity": (
+        _with(
+            "deploy",
+            config_section="deploy.deploy",
+            env_var="DEPLOY_DEPLOY_API_KEY",
+            fingerprint="deploy.deploy::HASH::run",
+        ),
+        "deploy",
+    ),
+    "all-carriers-missing": (
+        _with("deploy", config_section=None, env_var=None, fingerprint=None),
+        "deploy",
+    ),
+    "section-missing": (_with("deploy", config_section=None), "deploy"),
+    "env-missing": (_with("deploy", env_var=None), "deploy"),
+    "fingerprint-missing": (_with("deploy", fingerprint=None), "deploy"),
+    "carriers-raised": (
+        _with(
+            "push-release",
+            config_section={"raised": "KeyError: 'push-release'"},
+            env_var={"raised": "KeyError: 'push-release'"},
+            fingerprint={"raised": "KeyError: 'push-release'"},
+        ),
+        "push-release",
+    ),
+    "class-job-reads-method-section": (
+        _with(
+            "pg.start-up",
+            config_section="pg.start-up",
+            config_scope="job",
+            env_var="PG_START_UP_API_KEY",
+        ),
+        "pg.start-up",
+    ),
+    "job-env-uses-group-separator": (
+        _with("infra.provision-db", env_var="INFRA_PROVISION_DB__API_KEY"),
+        "infra.provision-db",
+    ),
+    "info-name-coherent-wrong": (
+        _with(
+            "ship-by-string",
+            descriptor_name="deploy.ship-by-string",
+            info_name="deploy.ship-by-string",
+        ),
+        "ship-by-string",
+    ),
+    "vault-key-missing": (_with("push-release", vault=None), "push-release"),
+    "registered-job-absent": (_without("deploy"), "deploy"),
+    "registered-job-unregistered": (_with("deploy", registered=False), "deploy"),
+    "unexpected-registration": (_with_extra("deploy.deploy"), "deploy.deploy"),
+}
+
+
+def test_observable_oracle_accepts_the_conforming_boot() -> None:
+    """The oracle is not vacuously red: the registry's own boot passes it."""
+    assert _observable_divergences(_conforming_dump()) == []
+
+
+@pytest.mark.parametrize("case", sorted(NEGATIVE_ORACLE_CASES))
+def test_observable_oracle_rejects_wrong_or_missing_carriers(case: str) -> None:
+    """Negative regression: the oracle is red for each wrong or absent carrier."""
+    dump, identity = NEGATIVE_ORACLE_CASES[case]
+    divergences = _observable_divergences(dump)
+    assert divergences, f"{case}: oracle accepted a boot it must reject"
+    assert any(item.startswith(f"{identity}:") for item in divergences), (
+        f"{case}: divergence does not name {identity!r}: {divergences!r}"
+    )
 
 
 def test_observables_agree_on_the_registry(g8_probe_pair: dict) -> None:
