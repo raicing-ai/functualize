@@ -177,7 +177,9 @@ def _stamp_graph(root: Path) -> dict[str, str]:
         text = path.read_text(encoding="utf-8")
         graph = json.loads(text)
     except (OSError, json.JSONDecodeError) as error:
-        raise TargetFailureError(f"graph.json unreadable after rebuild ({error})") from error
+        raise TargetFailureError(
+            f"graph.json unreadable after rebuild ({error})"
+        ) from error
     if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
         raise TargetFailureError("graph.json has no node list after rebuild")
     keys: dict[str, str] = {}
