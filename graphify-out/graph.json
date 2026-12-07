@@ -1,4 +1,6 @@
 {
+  "source_fingerprint": "7418ae934023c3cc938f6c2927c8af1a3bb9c4eed3213410738f2ab9d3f41cac",
+  
   "directed": false,
   "multigraph": false,
   "graph": {},
@@ -1759,15 +1761,15 @@
       "source_location": "L95"
     },
     {
-      "id": "scripts_index_preflight_unusable",
-      "label": "Unusable",
+      "id": "scripts_index_preflight_unusableerror",
+      "label": "UnusableError",
       "_callable": true,
       "_callable_class": true,
       "_origin": "ast",
       "community": 135,
       "community_name": "Community 135",
       "file_type": "code",
-      "norm_label": "unusable",
+      "norm_label": "unusableerror",
       "source_file": "scripts/index-preflight.py",
       "source_location": "L125"
     },
@@ -3215,15 +3217,15 @@
       "source_location": "L251"
     },
     {
-      "id": "scripts_index_finalize_targetfailure",
-      "label": "TargetFailure",
+      "id": "scripts_index_finalize_targetfailureerror",
+      "label": "TargetFailureError",
       "_callable": true,
       "_callable_class": true,
       "_origin": "ast",
       "community": 174,
       "community_name": "Community 174",
       "file_type": "code",
-      "norm_label": "targetfailure",
+      "norm_label": "targetfailureerror",
       "source_file": "scripts/index-finalize.py",
       "source_location": "L133"
     },
@@ -22117,7 +22119,7 @@
       "file_type": "code",
       "norm_label": "main()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L449"
+      "source_location": "L454"
     },
     {
       "id": "scripts_index_preflight_parser",
@@ -22129,7 +22131,7 @@
       "file_type": "code",
       "norm_label": "_parser()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L428"
+      "source_location": "L433"
     },
     {
       "id": "scripts_index_preflight_run_checks",
@@ -22141,7 +22143,7 @@
       "file_type": "code",
       "norm_label": "run_checks()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L418"
+      "source_location": "L423"
     },
     {
       "id": "scripts_index_preflight_source_at_commit",
@@ -29041,7 +29043,7 @@
       "file_type": "code",
       "norm_label": "main()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L357"
+      "source_location": "L359"
     },
     {
       "id": "scripts_index_finalize_parser",
@@ -29053,7 +29055,7 @@
       "file_type": "code",
       "norm_label": "_parser()",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L322"
+      "source_location": "L324"
     },
     {
       "id": "scripts_index_finalize_planned_graph",
@@ -86852,12 +86854,12 @@
     },
     {
       "id": "scripts_index_preflight_rationale_141",
-      "label": "Return stdout lines from ``git -C root`` or raise Unusable.",
+      "label": "Return stdout lines from ``git -C root`` or raise UnusableError.",
       "_origin": "ast",
       "community": 135,
       "community_name": "Community 135",
       "file_type": "rationale",
-      "norm_label": "return stdout lines from ``git -c root`` or raise unusable.",
+      "norm_label": "return stdout lines from ``git -c root`` or raise unusableerror.",
       "source_file": "scripts/index-preflight.py",
       "source_location": "L141"
     },
@@ -185042,7 +185044,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L358",
+      "source_location": "L360",
       "weight": 1.0
     },
     {
@@ -185054,7 +185056,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L359",
+      "source_location": "L361",
       "weight": 1.0
     },
     {
@@ -185066,7 +185068,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L372",
+      "source_location": "L376",
       "weight": 1.0
     },
     {
@@ -185078,7 +185080,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L413",
+      "source_location": "L421",
       "weight": 1.0
     },
     {
@@ -185215,7 +185217,7 @@
     },
     {
       "source": "scripts_index_finalize_run_tool",
-      "target": "scripts_index_finalize_targetfailure",
+      "target": "scripts_index_finalize_targetfailureerror",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -185227,7 +185229,7 @@
     },
     {
       "source": "scripts_index_finalize_stamp_graph",
-      "target": "scripts_index_finalize_targetfailure",
+      "target": "scripts_index_finalize_targetfailureerror",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -185270,7 +185272,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L398",
+      "source_location": "L401",
       "weight": 1.0
     },
     {
@@ -185282,19 +185284,19 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L401",
+      "source_location": "L404",
       "weight": 1.0
     },
     {
       "source": "scripts_index_preflight_check_graph",
-      "target": "scripts_index_preflight_unusable",
+      "target": "scripts_index_preflight_unusableerror",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L406",
+      "source_location": "L409",
       "weight": 1.0
     },
     {
@@ -185407,7 +185409,7 @@
     },
     {
       "source": "scripts_index_preflight_git",
-      "target": "scripts_index_preflight_unusable",
+      "target": "scripts_index_preflight_unusableerror",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -185426,7 +185428,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L450",
+      "source_location": "L455",
       "weight": 1.0
     },
     {
@@ -185438,7 +185440,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L451",
+      "source_location": "L456",
       "weight": 1.0
     },
     {
@@ -185450,7 +185452,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L461",
+      "source_location": "L468",
       "weight": 1.0
     },
     {
@@ -185462,7 +185464,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L467",
+      "source_location": "L474",
       "weight": 1.0
     },
     {
@@ -312998,7 +313000,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L418",
+      "source_location": "L423",
       "weight": 1.0
     },
     {
@@ -333938,7 +333940,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L322",
+      "source_location": "L324",
       "weight": 1.0
     },
     {
@@ -333950,7 +333952,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L428",
+      "source_location": "L433",
       "weight": 1.0
     },
     {
@@ -371627,7 +371629,7 @@
     },
     {
       "source": "scripts_index_finalize",
-      "target": "scripts_index_finalize_targetfailure",
+      "target": "scripts_index_finalize_targetfailureerror",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -371699,7 +371701,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L322",
+      "source_location": "L324",
       "weight": 1.0
     },
     {
@@ -371710,12 +371712,12 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L357",
+      "source_location": "L359",
       "weight": 1.0
     },
     {
       "source": "scripts_index_preflight",
-      "target": "scripts_index_preflight_unusable",
+      "target": "scripts_index_preflight_unusableerror",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -371842,7 +371844,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L418",
+      "source_location": "L423",
       "weight": 1.0
     },
     {
@@ -371853,7 +371855,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L428",
+      "source_location": "L433",
       "weight": 1.0
     },
     {
@@ -371864,7 +371866,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L449",
+      "source_location": "L454",
       "weight": 1.0
     },
     {
@@ -397905,7 +397907,7 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_finalize_targetfailure",
+      "source": "scripts_index_finalize_targetfailureerror",
       "target": "scripts_index_finalize_py_exception",
       "relation": "inherits",
       "_origin": "ast",
@@ -397916,7 +397918,7 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_unusable",
+      "source": "scripts_index_preflight_unusableerror",
       "target": "scripts_index_preflight_py_exception",
       "relation": "inherits",
       "_origin": "ast",
@@ -442643,7 +442645,7 @@
     },
     {
       "source": "scripts_index_finalize_rationale_134",
-      "target": "scripts_index_finalize_targetfailure",
+      "target": "scripts_index_finalize_targetfailureerror",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -442698,7 +442700,7 @@
     },
     {
       "source": "scripts_index_preflight_rationale_126",
-      "target": "scripts_index_preflight_unusable",
+      "target": "scripts_index_preflight_unusableerror",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -495410,7 +495412,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/index-finalize.py",
-      "source_location": "L391",
+      "source_location": "L397",
       "weight": 1.0
     },
     {
@@ -495434,7 +495436,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L424",
+      "source_location": "L429",
       "weight": 1.0
     },
     {
@@ -498974,7 +498976,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L415",
+      "source_location": "L420",
       "weight": 1.0
     },
     {
@@ -498986,7 +498988,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L415",
+      "source_location": "L420",
       "weight": 1.0
     },
     {
@@ -498998,7 +499000,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L415",
+      "source_location": "L420",
       "weight": 1.0
     },
     {
@@ -517082,5 +517084,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "dfc5823dcb2067ae5b4d77519bf6147ff95981df"
+  "built_at_commit": "060d3aa535a651080124b469fb11b320d361b9ac"
 }
