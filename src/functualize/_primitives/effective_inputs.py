@@ -142,7 +142,13 @@ def may_appear_at(
 def owner_of_spelling(
     contract: EffectiveInputContract, spelling: str
 ) -> EffectiveInput | None:
-    """The input that owns a flag ``spelling`` (``--name=value`` accepted)."""
+    """The input that owns a flag ``spelling`` (``--name=value`` accepted).
+
+    A refused contract names no owner: its job may not run, and answering
+    would hand a later parser the very winner admission refused to pick.
+    """
+    if not contract.admitted:
+        return None
     wanted = spelling.partition("=")[0]
     for item in contract.inputs:
         if wanted in item.spellings:
