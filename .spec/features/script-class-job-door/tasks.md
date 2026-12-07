@@ -6,6 +6,8 @@
 
 **Wave 1 reviewed scope amendment:** the reporter authorized bounded Execute of 1.0–1.3 starting at `fda23c24e9fbcc31331d3f535b6c6aaa748250d1`. Tasks 1.0 and 1.2 may additionally edit `tests/engine/test_effective_input_preparation.py` solely to promote applicable strict xfails on actual proof; historical baseline logs stay intact. Task 1.1 may additionally edit `_types/cli_markers.py`, `_primitives/parameter_contract.py`, and `_types/parameter_contract.py` for internal marker ownership, declared metadata and invalid-pair classification, coordinated with 1.2. G1 is a pure-contract checkpoint; no live preparation/admission/collection cutover is authorized. Later-wave scope and gates are unchanged.
 
+**Task 1.3 reviewed scope amendment:** the reporter approved adding `tests/types/test_flag_grammar_consumer_count.py` to 1.3's `[F]` (comment `01a25106-2430-7bd0-9aaa-12047ff569ed`), solely to register `_primitives/effective_inputs.py` as a reader of the flag-grammar authority in the pinned reader set and the import corridor. No other edit to that file and no second copy of the alias rules.
+
 Within each wave, the listed task dependencies are binding; a wave is a review boundary, not a promise that all its tasks can run concurrently.
 
 ### Wave 0 — baseline and executable obligation ledger
