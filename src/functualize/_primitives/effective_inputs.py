@@ -187,15 +187,22 @@ def _is_value_input(field: FieldDescriptor) -> bool:
 def _own_inputs(
     descriptor: JobDescriptor, path: tuple[str, ...], site: InputSite
 ) -> Iterable[EffectiveInput]:
-    """Signature parameters and class/config fields, each name once."""
-    seen: set[str] = set()
+    """Signature parameters and class/config fields, each declaration once.
+
+    A function job lists the same declarations in ``parameters`` and
+    ``config_fields``; those collapse. A class field and a method parameter
+    of one name are two declarations (``from_config_model`` tells them apart),
+    so both reach admission and refuse rather than one silently winning.
+    """
+    seen: set[tuple[str, bool]] = set()
     fields = [*descriptor.parameters, *descriptor.config_fields]
     own = [f for f in fields if _is_value_input(f)]
-    siblings = [f.name for f in own]
+    siblings = list(dict.fromkeys(f.name for f in own))
     for field in own:
-        if field.name in seen:
+        identity = (field.name, field.from_config_model)
+        if identity in seen:
             continue
-        seen.add(field.name)
+        seen.add(identity)
         class_field = descriptor.owner_class is not None and field.from_config_model
         if class_field:
             section = descriptor.group or ""
