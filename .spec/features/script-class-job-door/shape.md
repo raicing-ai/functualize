@@ -3,14 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring — revision 5 |
+| Status | Exploring — revision 6 |
 | Authority | Proposed; reporter approval of the final committed revision required |
 | Owner | Functualize maintainer |
 | Product | Functualize |
-| Last reviewed | 2026-12-06 |
+| Last reviewed | 2026-12-07 |
 | Carried by | MCH-343; integrates into MCH-332 before master merge |
 | Base | MCH-332 implementation `c75009a5e644d44666f257e6e0cffce2ad7124bd` |
-| Previous draft | `21cd992f74dca1df50b2c08f560696900b6dee11` |
+| Previous draft | `b77f51ad400e08631020d1fe4c7dbbea207e82f2` |
 | Related | Parent approved shape `f2155c0010861ac7cfb9c80721e8bb9584f60b26`; parent spec alignment addendum on this child branch |
 
 **Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The member subsequently directed removal of inconsistent legacy file selectors by 0.5.0 (MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af). This revision preserves identity, replaces selector compatibility with canonical-only routing, and incorporates the full grouping precedence review. This is a draft, not a graph or Execute approval.
@@ -191,7 +191,7 @@ Remove the inconsistent single-file-only bare grouped selector, dotted group-qua
 
 ## 4. Disambiguation and refusal
 
-Use the same registered tree and validation as project mode. No compatibility-first fallback, longest-match guess, or --job-path escape. A valid dual job/group node is not a collision: preserve current project group-navigation priority in the selected tree (see §11c). Actual ambiguous or invalid paths refuse rather than silently selecting another definition. Consume only route tokens up to the leaf; pass remaining job arguments and -- separator unchanged. A missing group, missing leaf, obsolete grouped shorthand, or unsupported dotted route refuses with canonical guidance and executes nothing. File selection cannot hide strict class collision or collapse duplicate claimants before resolution. Preserve PEP entry-point argument boundary and public helper contract. GroupOptions semantics match project mode for applicable declarations, including ancestor vs leaf flag precedence. Exact diagnostic wording and internal implementation are Specify details; the refusal and no-execution guarantees are binding.
+Use the same registered tree and validation as project mode. No compatibility-first fallback, longest-match guess, or --job-path escape. A valid dual job/group node is not a collision: readiness-based terminal execution supersedes group-first navigation (see §11d). Actual ambiguous or invalid paths refuse rather than silently selecting another definition. Consume only route tokens up to the leaf; pass remaining job arguments and -- separator unchanged. A missing group, missing leaf, obsolete grouped shorthand, or unsupported dotted route refuses with canonical guidance and executes nothing. File selection cannot hide strict class collision or collapse duplicate claimants before resolution. Preserve PEP entry-point argument boundary and public helper contract. GroupOptions semantics match project mode for applicable declarations, including ancestor vs leaf flag precedence. Exact diagnostic wording and internal implementation are Specify details; the refusal and no-execution guarantees are binding.
 
 ## 5. Architecture and identity
 
@@ -227,7 +227,7 @@ File is a target-selection scope, **not an isolation sandbox**: MCH-332 keeps su
 | External file, parent/subdir/unrelated cwd, symlink and .. | Existing context/site identity rules; only named file selects |
 | Same leaf in different groups | Full registered path disambiguates; shorthand refuses |
 | Different-file collision | Parent qualification and strict collision policies; no cross-file secret or execution |
-| Root/group duality and positional args | Project-equivalent group navigation on the selected tree; no legacy fallback, no ambiguous execution |
+| Root/group duality and positional args | Selected tree uses readiness and explicit child navigation (§11d); no legacy fallback, no ambiguous execution |
 | Listing, help, completion | File-owned registered tree, canonical paths only |
 | Group options and leaf options | Same recognized ancestor options, precedence and argument boundary |
 | PEP 723 entry point and reexec | Existing fixed entry point, argv and exit contract |
@@ -308,7 +308,9 @@ Each cell below requires four actual execution observations: project cold (PC), 
 
 18 semantic cells × 2 doors × 2 cache states = 72 required observations (IDs here are local grouping obligations, not historical G8 C-01 IDs). Independently authored expectations come from §1 grouping tables, not resolver output. For each verify canonical identity, complete command tokens, source/owner marker, actual result, resolved config identity and value, run status; representative actual env/vault values including class group, group options and function job. Check no decorator/bare decorator/explicit None equivalence separately; method group conflict, invalid/empty groups, same-leaf across groups, file-owned selection vs peer, normalized names, class collision, root/group conflict, rejected retired selectors, discovery marker/filter parity, cache invalidation after group/override changes, and warm lazy materialization. No fake internal resolver or executor. Preserve old G8 historical evidence but require new canonical-path witnesses and refusals for retired spellings; retain unrelated PEP, programmatic and collision contracts. Bind each obligation to real test IDs and measured results; reuse existing tests only if they prove the same behavior at the combined head. §11a remains mandatory for sparse cross-surface interactions, not a Cartesian multiplication of all 72 observations by all adapters.
 
-## 11c. Nested group/job duality and configuration ownership (revision 5)
+## 11c. Nested group/job duality and configuration ownership (revision 5 baseline)
+
+**Revision 6 overrides the historical group-first and flag-shadowing outcomes below.** The registry/configuration examples remain useful; current baseline behavior is not the target. Use §11d for normative routing, uniqueness, placement and acceptance; N01/N03/N04/N08 must apply the revised rules.
 
 A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision. The registry contains three distinct jobs, plus two GroupOptions declarations in this example. Default filesystem discovery supports this structure today. The current project CLI gives navigation precedence at dual nodes (ADR-004, tests/cli/test_group_dispatch_trie.py::test_a_duality_node_lists_rather_than_runs); do not silently change it in this child. The trie unit resolver can return a payload at a dual node, but the actual CLI chooses group listing. Making dual nodes directly executable using a new CLI syntax is a separate product decision, not implicit in canonical-only selection.
 
@@ -475,10 +477,105 @@ The three Steps deliberately execute three jobs, not namespace navigation; FromS
 
 Reuse §11a fixtures and boot cycles where possible, do not multiply all 72 observations by every adapter. A real failed advertised behavior must be reported, not silently hidden; newly required success within file selector scope needs a fix; broader pre-existing divergence requires explicit change-control disposition. Provenance: docs/guides/group-options.md, docs/guides/job-classes.md, docs/cli/modes.md, contributor/architecture/group-trie.md, _cli/main.py:1093, _cli/dispatch.py, tests/cli/test_group_dispatch_trie.py, tests/cli/test_vault_commands.py, pinned c75009a5; member review 2026-12-07. No new runtime results claimed.
 
+## 11d. Approved readiness routing, unique input ownership and flexible flags (revision 6)
+
+Member decision 2026-12-07 supersedes revision 5's group-first delivery policy and the earlier position-based group/job flag clash and nested-group shadowing policy. This is a deliberate 0.5.0 breaking UX change; include migration/changelog, release examples and executable contracts. Preserve historical tests as baseline evidence, not as contradictory new success requirements. No new escape aliases. The implementation must reuse a common input contract rather than build another CLI-only resolver.
+
+### Effective Input Contract (conceptual internal name, not a new public API)
+
+Build one catalog-derived contract per selected job from its descriptor, existing ParameterContract/FieldDescriptor, own config/signature (including class fields and class storage scope), applicable path groups, actually injected GroupOptions models, capabilities and references. A field has a canonical wire key, owner (job or declaring group), config/vault address, CLI aliases and arity, constraints, required/default metadata, source/site and secret marker. Keep CLI flag ownership distinct from configuration storage: class config can be job-facing arguments stored at class group scope. Preserve opt-in GroupOptions consumption, including existing explicitly injected off-path group models for config resolution; their CLI placement/exposure requires disposition in Specify (see open decisions). Cache only stable metadata, invalidate on declarations, filters/provider/catalog generation changes; do not cache live values or secrets as schema.
+
+Registration rules accumulate independent typed findings before admitting an affected executable contract: one canonical wire key and normalized flag spelling/short alias/boolean positive-negative alias per effective path; refuse group-vs-job and ancestor-vs-descendant overlap, including aliases and normalized collisions, regardless of precedence. Unrelated jobs/sibling groups may reuse names. Group-only navigation and unrelated valid jobs remain available; no ambiguous executable schema or silent winner. Retain existing one GroupOptions declaration per path rule. Report owners, declaration sites and key, redact values. Preserve separate vault scopes as storage capability; historical same-text job/group entries may exist but the same exposed key cannot be admitted twice in one effective command. No new global prohibition or TOML namespace.
+
+### Command path and placement
+
+First resolve the selected command path, respecting option arity (value token is not child token), then bind known options using its effective contract. Once a group has been reached, its options can appear there, at any deeper node, or after the selected job, in any order; own job flags only after its selected job token. No flags before declaring group, no sibling group leakage. A supplied group option must be consumed by the selected job's declared parameter(s), otherwise structured unused_group_option refusal; same behavior for explicit HTTP/MCP/Invoke overrides. Do not infer implicit execution of namespace payloads. Preserve repeatable collections, bool positive/negative and aliases from ParameterContract; exact duplicate scalar policy and positional child ambiguity are open below, not guessed by implementation. Root global options remain in their existing placement.
+
+```python
+class DeployOptions(GroupOptions, group="deploy"):
+    target: str = "staging"
+
+class AppOptions(GroupOptions, group="deploy.app"):
+    revision: str
+
+class WebConfig(BaseModel):
+    image: str = "nginx"
+
+@job(group="deploy.app")
+def web(config: WebConfig, deployment: DeployOptions, application: AppOptions):
+    return (deployment.target, application.revision, config.image)
+```
+
+| Flag | after deploy | after app | after web |
+| --- | --- | --- | --- |
+| --target | yes | yes | yes |
+| --revision | no | yes | yes |
+| --image | no | no | yes |
+
+```console
+func deploy --target prod app --revision 0.5 web
+func deploy app --target prod --revision 0.5 web
+func deploy app web --target prod --revision 0.5
+func deploy --target prod app web --revision 0.5
+func deploy app web --revision 0.5 --image nginx --target prod
+```
+
+Equivalent resolved values (image default nginx); repeat with optional file scope. The first four need not carry image in explicit kwargs; compare resolved input, not raw explicitness. Group options flatten only because owners are unique; both HTTP/Lambda envelope and generic MCP have arguments + group_option_values, per-job MCP tool has flat arguments split using contract, Invoke and RunRequest name the two maps. Step receives no implicit caller group override.
+
+### Readiness routing and combined help
+
+| Node / intent | Outcome |
+| --- | --- |
+| Explicit --help or discovery/completion | help/projection only, never run; dual help includes own job, group configuration, children |
+| Group only, no child selected | group listing |
+| Explicit child path | select child regardless of readiness of ancestor payload |
+| Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
+| Dual, missing/invalid required inputs | input diagnostic + same combined help; nonzero, no job execution |
+| Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
+| Exact-name API | selected job or structured validation failure, never namespace listing |
+
+Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. For job-only input validation preserve established prompt/exit policies unless explicit change control; dual missing-input path must not prompt merely to decide navigation. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+
+### Additive implementation requirement
+
+Use existing ParameterContract, descriptors, GroupTrie, ResolvedField/resolve_job_fields and actual config/model resolver. An immutable selected-input contract + invocation context feeds a small ordered set of typed rule functions returning findings; aggregate all independently evaluable errors, defer checks whose prerequisites failed. No generic rules engine or new public plugin SPI. One resolution/validation pass per submission where feasible, shared model/provenance/owner information; no repeated secret fetch or model construction per rule. Preparation must not run jobs, guards, dependencies, remote synchronization, LLM, or effecting capability factories just to render help/readiness. Explicit execution revalidates stale context or consumes the prepared inputs with correct generation; never treat an advisory TUI preview as authorization. Live resolution failure distinct from missing and invalid; mask secrets in all diagnostics. Runtime guard/freshness Preflight remains separate.
+
+```python
+# conceptual internal architecture; not API
+RULES = (KnownArguments(), ConsumedGroupOptions(), RequiredInputs(),
+         ValidatedInputs(), AvailableSecrets(), AvailableCapabilities())
+
+def evaluate_readiness(context):
+    findings = tuple(f for rule in RULES for f in rule.evaluate(context))
+    return ReadinessReport(findings=findings)
+```
+
+Catalog registration validation uses a separate rule set; consumers use shared structured findings (code, owner, scope, field, source, redacted message, severity), not independently re-derived logic. CLI standardized help: job config, declaring/inherited group config, subcommands, required/default/owner and input diagnostic preamble. TUI SmartBar, CLI, app CLI, HTTP/Lambda/MCP/Invoke and Step use the same contract and equivalent validation; exact API surfaces keep their own response/status envelopes. Prefer smallest cohesive refactor satisfying these guarantees in 0.5.0; defer broader catalog architecture overhaul to separate roadmap work.
+
+### Required tests (additional to §11a–c, superseding conflicting outcomes)
+
+| ID | Evidence |
+| --- | --- |
+| D01–D04 | job/group/dual at root/nested; selected child unaffected by ancestor job readiness; no/default/explicit/env/file/vault inputs; all placements, both doors and cache states |
+| D05–D08 | invalid/missing/secret unavailable/capability; unique canonical key, long/short/bool aliases; ancestor overlap refusal, sibling reuse; supplied but unconsumed option refusal; positional/arity boundary |
+| D09–D12 | explicit help/list/completion no execution; combined help correct; cold/warm, project/file and app CLI/TUI parity; cache change invalidation |
+| D13–D17 | exact-name HTTP/MCP per-job/generic/async/Lambda/Invoke/RunRequest/Step; runtime Gate blocks and guards skip normally; aggregated findings and no readiness side effects; structured errors/exit semantics |
+| D18 | independent positive/negative matrix across placements (declaring/deeper/end, before-owner, wrong sibling, unused, aliases, bool, collection); equal resolved input values, status and site; no repeated dependency/model/secret reads by rules |
+| D19 | mutation/red-restore proof: duplicate admitted, ignored input, wrong scope, stale cache, readiness causing execution on help, silently executing ancestor, dropped diagnostic, falsey values treated missing |
+
+Keep historical group-first tests and old MCP shadow behavior as retrospective baseline; replace those expectations in final tests with approved outcomes. Document migration and exact supported/refused forms. No claims of runtime implementation or passing tests.
+
+### Remaining precise product decisions, not silent assumptions
+
+1. Positional value identical to child command: recommendation child navigation wins, standard -- terminates path/options to pass a literal positional to current payload. Verify parser feasibility and semantics of -- after group-only, flags and PEP. User did not explicitly settle this.
+2. Repeated scalar flags across placements: recommend reject conflicting repeated values (including aliases), allow identical repeats or choose strict refusal; existing repeatable collection semantics remain. Exact behavior requires decision.
+3. Existing off-path GroupOptions injection (documented): recommend preserve read via config/env/vault/default, expose explicit override by exact-name API and, if desired, only after selected job token (no fictitious declaration node). Need decision on CLI/MCP exposure and overlap with path group keys. No silently removing the existing capability.
+4. Existing interactive missing-input prompting: dual bare incomplete must show error+help, no prompt. Whether explicitly selected incomplete job (dual or leaf) retains existing prompts or always emits findings is not yet decided beyond retaining existing behavior by default. Determine explicit invocation versus preview and --help guarantees; do not broaden change without approval.
+
 ## 12. Reporter review
 
-The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Reporter reviews this exact committed revision before Specify/Plan; unresolved implementation details are not a reason to re-ask settled product choices.
+The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Member explicitly approved revision 6 design recommendations and requested shape/book update. Record exact SHA approval in Multica; §11d lists remaining narrow product decisions for reporter, resolve before affected implementation. Do not re-ask settled grouping/ownership/readiness choices.
 
 ## 13. Outcome
 
-Draft revision 5; member authorizes approval of this revised shape, with exact approval recorded in Multica. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+Revision 6; member authorizes approval of the revised shape, with exact approval recorded in Multica and open decisions explicitly tracked. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
