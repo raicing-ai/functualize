@@ -331,3 +331,10 @@ Gitignored: `STATE.md` (per-session; if absent, treat as no work in flight),
 Plugin-specific tests live in each plugin's own `tests/` directory (e.g. `plugins/adapters/functualize-inline/tests/`).
 Run them directly with `pytest plugins/<name>/tests/`; they are not collected
 by the root `pytest` invocation.
+
+## Product alignment
+
+For new or materially revised public behavior, perform the product alignment
+preflight in `.claude/rules/spec-workflow.md` before proposing the shape or
+specification. Use maintainer-designated authorities in authorized context;
+keep private source references outside public Git history.
