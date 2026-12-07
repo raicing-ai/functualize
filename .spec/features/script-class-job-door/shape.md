@@ -3,14 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Document type | Shape Intent |
-| Status | Exploring — revision 7 |
+| Status | Exploring — revision 8 |
 | Authority | Proposed; reporter approval of the final committed revision required |
 | Owner | Functualize maintainer |
 | Product | Functualize |
 | Last reviewed | 2026-12-07 |
 | Carried by | MCH-343; integrates into MCH-332 before master merge |
 | Base | MCH-332 implementation `c75009a5e644d44666f257e6e0cffce2ad7124bd` |
-| Previous draft | `8667e8312d5df5c6561e9a912288ff42c737f95b` |
+| Previous draft | `18f384a21c0bdc70f3584487c311802ff872b1d5` |
 | Related | Parent approved shape `f2155c0010861ac7cfb9c80721e8bb9584f60b26`; parent spec alignment addendum on this child branch |
 
 **Review orientation.** Member selected registered job semantics (Option A) and requested analysis of grouped and nested module functions and alignment with MCH-332. This revision generalizes the new selector to all file-owned registered job kinds rather than adding a class-only special case. The member subsequently directed removal of inconsistent legacy file selectors by 0.5.0 (MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af). This revision preserves identity, replaces selector compatibility with canonical-only routing, and incorporates the full grouping precedence review. This is a draft, not a graph or Execute approval.
@@ -530,11 +530,11 @@ Equivalent resolved values (image default nginx); repeat with optional file scop
 | Group only, no child selected | group listing |
 | Explicit child path | select child regardless of readiness of ancestor payload |
 | Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
-| Dual, missing/invalid required inputs | non-interactive input diagnostic + same combined help; nonzero, no job execution; interactive prompting policy remains open |
+| Dual, missing/invalid required inputs | input diagnostic + combined help unless every missing input is prompt-enabled and the execution context authorizes collection (§11e) |
 | Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
 | Exact-name API | selected job or structured validation failure, never namespace listing |
 
-Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. Interactive missing-input prompting policy remains open for reporter (see below); non-interactive incomplete dual gives error and combined help, and previews/help never prompt. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. Approved §11e controls collection for both dual and leaf; non-interactive incomplete dual gives error and combined help, and previews/help never prompt. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
 
 ### Additive implementation requirement
 
@@ -596,14 +596,201 @@ func jobs/monitor.py monitoring check --target prod
 | D21 | Same/conflicting scalar repetitions, mixed placements and aliases, typed equality, boolean negation, preserved repeatable collection ordering, rejected conflicts never execute |
 | D22 | Off-path consumed field accepted after job, before-job and unused refused; unique ownership vs path/own/other injected models; actual config/env/vault and all exact-name/per-job schema paths; cold/warm and file/project parity |
 
-### Remaining product decision — interactive prompting (open)
+## 11e. Approved input collection policy (revision 8, 2026-12-07)
 
-Member deliberately left this decision unapproved. Existing interactive missing-input prompting versus incomplete readiness is unresolved: whether a bare incomplete dual node always reports error+combined help without prompting, and whether an explicitly invoked incomplete dual or leaf job retains prompting, requires reporter direction. Readiness preview, explicit --help, listing and completion never prompt or execute (binding). A non-interactive request lacking required inputs must fail structurally; a runtime workflow Gate is separate. Do not infer permission to remove existing interactive prompting or to auto-prompt on a bare dual node. Specify/Plan can proceed on settled scope, characterize existing prompting by surface and propose a precise interaction contract; affected implementation/acceptance requires explicit disposition. The earlier §11d missing-input no-prompt language and examples express the recommended non-interactive behavior, not a settled interactive policy.
+The member approved the recommendations in the interactive-prompting and structured input/workflow discussion, including the complete combination tables. This supersedes implicit T45 missing-config prompting. `PromptIfMissing()` is the proposed public spelling used by this shape; native Specify pins import path, constructor and wire metadata. It is a collection policy, not a CLI marker, data source, default, authorization, or Gate. 0.5.0 target; existing behavior at c75009a5 is evidence, not implementation of this target. No remaining prompting product question.
+
+### Baseline and scope
+
+Current _engine/executor.py:_resolve_with_prompt tries the whole config resolver, catches top-level missing errors, uses _is_promptable (str/int/float/bool/Path/Decimal, Literal/Enum, Secret, nullable wrapper), then asks through active collector, masked for secret, revalidates once; config and consumed GroupOptions share it. It can ask for missing fields despite other invalid fields, and processes models sequentially. Missing nested/collection fields excluded because resolve_missing_value returns str, not a structured value. Current ParameterContract has a separate admission limit: list/variadic homogeneous tuple supported as CLI/config/API; set/dict with string keys/fixed tuple are invocation-only, refused as config fields; nested containers and arbitrary nested models are not general caller input shapes. Direct arguments bind via existing TypeAdapter; Click may reject required Arg/Option before engine, bare direct bool defaults false. Config fields are flags (Option supported), not positional or stdin. Secret[str] supported only in config. Stdin streaming has its own explicit contract. Current active collector can fall back to process TTY, not sufficient authorization. Existing explicit Prompt, sudo fallback and Gate strategies remain distinct; do not accidentally remove them.
+
+### Orthogonal dimensions and compatibility
+
+One underlying admitted type, one CLI representation (implicit or exactly one Arg/Option/Stdin), zero or one Field metadata declaration for constraints, zero or one PromptIfMissing policy; valid defaults satisfy the field. Dataflow (FromJob/FromStep) and provider injection (Provide/capability/config-model receiver) are not caller-input collection. Use PromptIfMissing on the fields of an injected config/group/class model, not on the injected model receiver. Field metadata on injected/dataflow parameters is outside the caller-input contract; do not claim support or add a new refusal to unrelated existing annotations. Diagonal means one occurrence, not duplicate markers.
+
+| Pairwise caller-input matrix | Arg | Option | Stdin | Field | PromptIfMissing | Secret[str] | FromJob | FromStep | Provide |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Arg | ✓ | × | × | ✓ | ✓ | × | × | × | × |
+| Option | × | ✓ | × | ✓ | ✓ | ✓¹ | × | × | × |
+| Stdin | × | × | ✓ | ✓ | ✓² | × | × | × | × |
+| Field | ✓ | ✓ | ✓ | ✓ | ✓ | ✓¹ | — | — | — |
+| PromptIfMissing | ✓ | ✓ | ✓² | ✓ | ✓ | ✓¹ | × | × | × |
+| Secret[str] | × | ✓¹ | × | ✓¹ | ✓¹ | ✓¹ | — | — | — |
+| FromJob | × | × | × | — | × | — | ✓ | × | × |
+| FromStep | × | × | × | — | × | — | × | ✓ | × |
+| Provide | × | × | × | — | × | — | × | × | ✓ |
+
+✓ allowed subject to site/type; × invalid combination in the proposed collection contract; — outside caller-input contract (not a promise about arbitrary injected-value validation). ¹ Secret[str] config/group/class fields only; ² non-streaming Stdin only. Combinations are closed under the rules, not merely pairwise: validate site and admitted shape, at most one CLI marker, source role, prompt support, aliases and required/default semantics. No widening of model-field positional/stdin or secret parameter support.
+
+| Site | implicit | Arg | Option | Stdin | Field | PromptIfMissing | Secret[str] |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Function / class method caller parameter | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | × |
+| Job config BaseModel field | ✓ | × | ✓ | × | ✓ | ✓ | ✓ |
+| Class job instance field | ✓ | × | ✓ | × | ✓ | ✓ | ✓ |
+| Consumed path/off-path GroupOptions field | ✓ | × | ✓ | × | ✓ | ✓ | ✓ |
+| Injected model receiver/capability/dataflow | — | × | × | × | — | × | — |
+| Gate awaits model field | ✓ | — | — | — | ✓ | ×³ | scoped |
+| AgentStep node | — | — | — | — | — | × | — |
+
+³ Gate input collection is governed by its declared strategy and model; do not interpret PromptIfMissing as a Gate strategy. No new secret Gate schema semantics implied.
+
+### Complete constructive combinations for caller inputs
+
+The following 16 cells enumerate the four representation choices crossed with Field and PromptIfMissing present/absent (type/site qualifiers apply). In the table A = Arg(), O = Option("-v"), S = Stdin(), F = Field(min_length=1), P = PromptIfMissing(). Each row is a valid function parameter declaration for a non-streaming supported str, using Annotated[str, ...] when metadata is nonempty; no default is shown. For config/class/group fields only implicit and O rows apply. With a valid default or resolved source P never asks.
+
+| CLI representation | Neither F nor P | F only | P only | F + P |
+| --- | --- | --- | --- | --- |
+| implicit | v: str | v: Annotated[str,F] | v: Annotated[str,P] | v: Annotated[str,F,P] |
+| Arg | Annotated[str,A] | Annotated[str,A,F] | Annotated[str,A,P] | Annotated[str,A,F,P] |
+| Option | Annotated[str,O] | Annotated[str,O,F] | Annotated[str,O,P] | Annotated[str,O,F,P] |
+| Stdin | Annotated[str,S] | Annotated[str,S,F] | Annotated[str,S,P] | Annotated[str,S,F,P] |
+
+```python
+from typing import Annotated
+from pydantic import BaseModel, Field
+from functualize.job import Arg, Option, Stdin, GroupOptions, PromptIfMissing
+
+def deploy(version: Annotated[str, Arg(), PromptIfMissing()]):
+    return version
+
+def scale(replicas: Annotated[int, Option("-r"), Field(gt=0), PromptIfMissing()]):
+    return replicas
+
+class DeployOptions(GroupOptions, group="deploy"):
+    target: Annotated[str, Option("-t"), Field(min_length=1), PromptIfMissing()]
+
+class WebConfig(BaseModel):
+    image: Annotated[str, Field(min_length=1), PromptIfMissing()] = "nginx"
+```
+
+CLI explicit value wins, missing eligible value prompts on authorized submission, default suppresses prompting. Group fields follow R7 placement; no unconsumed option or ambiguous ownership. Both direct Arg and Option missing must reach shared preparation rather than Click refusing prematurely. Parser omission must remain distinguishable from falsey values and default, including existing bare direct bool false default (document preserve; explicitly opt-in required bool semantics need precise Specify handling). Use one metadata normalization path for all descriptors/codecs/cache, do not append PromptIfMissing to the mutually exclusive CLI marker list. Ensure PEP 563, metadata order, aliases, model Field constraints and live TypeAdapter parity. No duplicate prompt policy. Prompt message/description/owner/type/help exposed without secret values.
+
+### Type and collection contract
+
+| Declared shape | Current CLI/config | Current exact API | Approved prompt target | Input presentation |
+| --- | --- | --- | --- | --- |
+| str, int, float, Decimal, Path, UUID, date/time/datetime/timedelta (admitted scalars) | yes | yes | yes | validated text/typed control |
+| bool | yes | yes | yes | explicit true/false, no implied approval |
+| admitted Literal/Enum | yes | yes | yes | typed choice (integer or string) |
+| Secret[str] | config only | config only | yes, config only | masked |
+| list[T] | yes | yes | yes | JSON array / repeatable or multiselect |
+| tuple[T,...] | yes | yes | yes | ordered JSON array |
+| tuple[T,U,...] fixed | no / refused | yes | yes on explicitly prompt-enabled direct input | fixed typed positions / JSON array |
+| dict[str,T] | no / refused | yes | yes on explicitly prompt-enabled direct input | JSON object / key-value |
+| set[T], frozenset[T] | no / refused | yes | JSON array codec candidate; no new CLI admission required in 0.5.0 | unordered collection |
+| nested containers, arbitrary nested model caller field | refused | refused as general caller input | no widening | declaration finding |
+| streaming Stdin | specialized | specialized | no | stream, never prompt on exhaustion |
+
+The explicitly discussed dict/fixed tuple examples are a targeted extension: allow interactive terminal collection for an invocation-only direct input declaring P, do not imply an Arg/Option spelling, TOML/model support or a new wire protocol. Set/frozenset prompt admission beyond existing invocation-only support may be evaluated separately; no unapproved general expansion. Noninteractive exact-name APIs supply typed JSON values as before. Use one codec derived from ValueShape and live annotation: decode JSON array/object, validate typed Python value via existing TypeAdapter/model constraints, normalize tuple type, preserve list order; never eval Python or ambiguous split. UI richer controls optional, JSON fallback normative. For plain str keep raw text, masked for secrets; distinguish no answer/cancel from false, 0, empty string/collection and null when valid. Present explicit choice for bool/enum; validate once, invalid answers fail without interrogation. Required nullable no default is missing until supplied (including explicit null if valid), nullable default None is ready; verify existing resolver explicit-None handling. Default factory only for accepted invocation, never arbitrary effects for preview.
+
+### Declaration and source outcomes
+
+| Declaration/state | Required? | Interactive auto-prompt? |
+| --- | --- | --- |
+| str (no default) | yes | no |
+| str = "default" | no | no |
+| str or None, no default | yes | no |
+| str or None = None | no | no |
+| Annotated[str,P] | yes | yes if absent and authorized |
+| Annotated[str,P] = "default" | no | no |
+| Annotated[int,P] | yes | yes if absent and authorized |
+| secret without P | yes if required | no |
+| secret with P | yes if required | yes masked |
+| unsupported shape with P | declaration invalid | no |
+| explicit / env / file / vault / default valid | satisfied | no |
+| explicit invalid / source unavailable / other hard blocker | not ready | no |
+| missing nonpromptable sibling field | not ready | no prompts even for eligible fields |
+| prompt response invalid or cancelled | not ready | structured failure/cancel, no execution |
+| no collector or permission | not ready | structured failure |
+
+### Invocation/surface/lifecycle matrix
+
+| Selected invocation | Condition | Behavior |
+| --- | --- | --- |
+| group-only or child navigation | any ancestor payload inputs | listing/select child, never collect ancestor job inputs |
+| bare or explicit dual/job leaf | ready | normal run |
+| bare or explicit dual/job leaf | all blockers missing P-marked fields, interactive authorized | collect then revalidate |
+| bare or explicit dual/job leaf | missing unmarked/invalid/unavailable input | all findings + applicable help, no prompts |
+| --help, completion, listing, TUI typing | any | no prompt/execution |
+| project/file/embedded interactive CLI, TUI submit | authorized collector | eligible collection |
+| CI/piped/headless CLI, HTTP/MCP/Lambda | any | no terminal collection by default, structured failure |
+| app.execute | explicit interactive context only | eligible collection |
+| Invoke/Deps/Step | propagated authorized interactive context only | eligible collection at reached child, own input values |
+| AgentStep/tool call | no inherited arbitrary human authority | structured failure by default |
+| parallel jobs | no coordinated collector | refuse automatic collection, no competing terminal reads |
+
+Authorization belongs to the request/child context, not incidental server TTY. Do not piggyback on prompt_gates; separate Gate resolution policy. Readiness states distinguish ready, needs_input, incomplete, invalid/unavailable; names conceptual, preserve existing result/error envelopes where possible. Aggregate independent findings across all job/group inputs and constraints first, derive collection plan only if no hard blockers; collect once with owner/job/step context then validate shared prepared values, never run job/deps/guards or effecting providers to preview. No implicit config/vault writes or remote sync; redact secret answers/provenance and use structured cancellation. Preserve separate runtime Prompt and Gate APIs.
+
+### Workflow and agent interaction
+
+| Mechanism | Trigger | Durable pending input | Headless |
+| --- | --- | --- | --- |
+| PromptIfMissing | preparation of selected/reached job, missing marked field | no | structured failure |
+| explicit Prompt capability | job body | no by default | existing default/InputNotAvailable |
+| Gate | graph reaches declared node | yes | strategy resolves or blocks; answer then resume |
+
+Prepare graph-independent workflow entry/epilogue inputs before graph execution (current prelude walks before config resolution). Defer only actual graph-dependent FromStep/FromJob reads and binding until produced; do not collect inputs from every possible branch. At each reached Step, prepare its own inputs, including authorized collection, before body/deps/effect-attempt record. Current effecting recovery boundary must move as needed so missing/cancelled input never fabricates an in-doubt external effect. No new implicit Gate or automatic graph insertion; a missing field in headless Step yields structured failure under existing workflow failure/routing semantics, not BLOCKED. Use declared Gate(awaits=Model) and FromStep for deferred input, approval and durable multi-actor resume. Gate strategy/preset, answer and resume, existing effect recovery and agent capability requirements unchanged. AgentStepContext.inputs/tool_calls are transitional at baseline; no new typed agent flow claim.
+
+| Workflow state | Prompt behavior |
+| --- | --- |
+| new workflow invocation | entry independent inputs before walk |
+| reached Step with eligible missing input | collect only with authorized context |
+| reached Step with missing unmarked/invalid input | fail preparation |
+| skipped conditional branch | no prompt |
+| completed Step replay | no prompt or rerun |
+| failed Step retry / new Step on resume | prepare unresolved inputs under new caller context |
+| nested workflow | independent child scope and same preparation phases |
+| resumed via HTTP/MCP | no terminal collection |
+| Gate answer | validate and record; no automatic job prompt |
+| Gate resume | advance; new reached jobs follow policy |
+| effecting Step missing input | no attempting record, no false recovery Gate |
+| effecting Step interrupted after attempt | existing in-doubt Gate |
+| AgentStep | registered executor; no implicit prompt authority |
+| previously supplied secret | secure resolution, never reconstruct redacted logs |
+
+Record redacted resolved-input/provenance metadata, not automatic persistent config. Reuse valid prepared inputs for an invocation, revalidate stale context; completed steps replay without preparation; unresolved inputs needed by a new/retried step/epilogue may need resolution on resume, no promise to persist raw secrets or reconstruct from logs. An approved Gate response remains recorded and is not replaced by prompting. Step currently accepts only a job reference; to pass explicit group overrides use Invoke wrapper, not implicit propagation. Example:
+
+```python
+class DeploymentInput(BaseModel):
+    version: str
+    replicas: int
+
+def publish(settings: Annotated[DeploymentInput, FromStep("deployment-input")]):
+    return f"Published {settings.version} with {settings.replicas} replicas"
+
+@workflow(steps=[Gate("deployment-input", awaits=DeploymentInput), Step(publish)],
+          edges=[Edge("deployment-input", "publish"), Edge("publish", END)])
+def release(result: Annotated[str, FromStep("publish")]):
+    return result
+```
+
+```console
+func release
+func builtin workflow answer <scope-id> deployment-input --input '{"version":"0.5.0","replicas":3}'
+func builtin workflow resume <scope-id>
+```
+
+### Conformance additions (D23–D32)
+
+| ID | Required executable evidence |
+| --- | --- |
+| D23 | 16 marker/Field/P combinations; site-specific positive/negative; all incompatible pairs; default/nullable/falsey, order and cache codecs |
+| D24 | scalar supported types, constraints, typed bool/enum, secret masking, no prompt when resolved via explicit/config/env/vault/default |
+| D25 | list, variadic/fixed tuple, dict structured JSON and typed validation; invalid shape/unsupported admission, empty valid collections, invalid/cancel response, no eval |
+| D26 | group/path/off-path/class/own scope, consumed options, all legal placements and dual/leaf/child/help/project/file cold/warm; one shared collection plan |
+| D27 | ordinary Arg/Option/Stdin omitted vs present, parser does not short-circuit eligible missing; streams never prompt at exhaustion; no competing stdin consumption |
+| D28 | real interactive PTY/inline/fullscreen/embedded; headless pipe/HTTP/MCP/Lambda/Invoke, explicit collector propagation, no incidental server TTY, no hidden prompt in preview |
+| D29 | multiple missing vs mixed invalid/unavailable across models; aggregate findings before prompt; cancel/one invalid retry ends; no effects or secret leakage |
+| D30 | workflow entry before walk, reached vs skipped Step, FromStep/Gate explicit input, nested scope, replay/resume and failed retry, AgentStep authority, parallel refusal/coordinated collector |
+| D31 | effecting Step input failure/cancel no attempting record; actual interruption still in-doubt; Gate answer vs resume unchanged; no raw secret persistence |
+| D32 | mutation red/restore: implicit unmarked prompt, parser early refusal, missing -> implicit Gate, wrong type coercion, dropped blockers, repeated replay prompt, server TTY prompt, premature effect attempt |
+
+Factored local combinations plus real end-to-end witnesses across surfaces; no exhaustive multiplication of all orthogonal axes. Keep old T45 tests as baseline and replace conflicting success expectations under the approved change, changelog migration to explicit P. Test baseline commit and final integrated exact head. No runtime proof yet. Source: _types/parameter_contract.py, _primitives/parameter_contract.py and argument_binding.py, _engine/executor.py:179–228,2618–2745, _engine/missing_value.py, _engine/surface_routing.py, _types/interactivity.py, _engine/workflow_orchestrator.py, _engine/workflow_walker.py, _types/run_request.py:nested_request, tests/config/test_missing_config_prompt.py, tests/group_options/test_group_options_missing_prompt.py (pinned c75009a5). 
 
 ## 12. Reporter review
 
-The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Member explicitly approved revision 6 recommendations and revision 7 R7-A, R7-B, R7-C; interactive prompting alone remains open. Record exact SHA approval in Multica; resolve remaining prompting policy before affected implementation. Do not re-ask settled grouping/ownership/readiness choices.
+The member has selected canonical-only registered routes and confirmed default grouping precedence. No compatibility-first Q1 or escape syntax remains. File/group/leaf listing, help, completion and reachable GroupOptions follow the project grammar. Member explicitly approved revision 6 recommendations, revision 7 R7-A/R7-B/R7-C and revision 8 §11e collection policy. All product decisions settled; native Specify/Plan pins details and test obligations. Record exact SHA approval in Multica. Do not re-ask settled grouping/ownership/readiness choices.
 
 ## 13. Outcome
 
-Revision 7; member authorizes approval of the three refinements, with exact approval recorded in Multica and interactive prompting explicitly open. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+Revision 8; member authorizes approval of the input-collection policy and complete interaction tables. Exact SHA approval must be recorded in Multica; no product decision remains open. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
