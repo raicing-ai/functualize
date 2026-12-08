@@ -85,6 +85,28 @@ def test_replace_returns_a_new_request() -> None:
     assert moved.job_name == request.job_name
 
 
+def test_collector_is_ephemeral_and_same_run_replace_is_explicit() -> None:
+    class Collector:
+        def collect(self, request: object) -> object:
+            return request
+
+        def __repr__(self) -> str:
+            return "SECRET_COLLECTOR"
+
+    collector = Collector()
+    request = RunRequest(
+        job_name="build", surface="app.execute", input_collector=collector
+    )
+    bare = RunRequest(job_name="build", surface="app.execute")
+    assert request.input_collector is collector
+    assert request == bare
+    assert hash(request) == hash(bare)
+    assert "SECRET_COLLECTOR" not in repr(request)
+    assert request.replace(force=True).input_collector is collector
+    assert request.replace(input_collector=None).input_collector is None
+    assert dataclasses.fields(request)[-1].metadata["persist"] is False
+
+
 def test_module_imports_nothing_from_functualize() -> None:
     """The layer rule, enforced by reading the source.
 
@@ -240,6 +262,11 @@ class TestOneWireContract:
         for door in ("http", "lambda"):
             request = request_from_envelope({}, job_name="d", surface=door)  # type: ignore[arg-type]
             assert request.surface == door
+
+    def test_wire_cannot_grant_a_collector(self) -> None:
+        request = self._parse(arguments={}, input_collector={"secret": "wire"})
+        assert request.input_collector is None
+        assert request.kwargs == {}
 
     def test_a_wrong_type_is_reported_by_field_name(self) -> None:
         """ "Invalid payload" sends a caller hunting through a body they believe

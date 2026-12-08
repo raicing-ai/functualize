@@ -161,3 +161,46 @@ Each criterion is a gate. Its **Today** column was observed at `6699d442` with t
 - No pytest command may be expected to exceed the 600 s tool-call cap (test-tiers). The subprocess half of AC-11 is split across files, or marked for the full leg. No cell is dropped (shape R4).
 - Every subprocess sets `HOME` and every `XDG_*` root (AGENTS.md).
 - No new public API surface beyond what `contracts.md` names.
+
+
+## Change-control addendum — file-scoped registered job paths (proposed, 2026-12-06)
+
+The maintainer requires MCH-343 to integrate into this feature before master merge, and requested the shape account for grouped and nested module functions. The parent completed implementation at `c75009a5e644d44666f257e6e0cffce2ad7124bd` is a historical checkpoint, not final combined acceptance. The child shape at `.spec/features/script-class-job-door/shape.md` revision 2 defines the proposed additional behavior. This addendum records the proposed delta; it does not authorize production edits, reopen completed tasks or change the original baseline.
+
+| Parent contract | Combined-branch disposition after child approval |
+| --- | --- |
+| B1–B3/B5–B7, site identity, canonical/qualified names, peers, cold/warm, CWD project context | Preserved. File scope restricts selection, not project registry or config. Apply owner_class site identity and normal class materialization. |
+| B4 spelling | Replace inconsistent file-only shorthand/dotted/raw-Python aliases with the same canonical registered path grammar as project mode; root jobs, PEP fixed-entry argv and programmatic references remain. No project dotted-name acceptance change. |
+| Scope exclusion: class method script route | Superseded only by approved child scope; grouped/nested module and class navigation are child-owned. |
+| B8 and AC14 file listing byte-identical | Superseded for file listing/help/completion and retired selector behavior: canonical hierarchy, actionable refusal, no execution. Preserve unrelated project dotted/bare refusals, collision and PEP behavior. |
+| AC11 G8 C-01 strict xfail | Keep historical baseline. Child must promote explicit file + pg + start-up to green, retain bare-method refusal as a named test, and extend grouped/nested paths; preserve old evidence but replace retired successful selector obligations with canonical success and refusal witnesses. |
+| AC11 expanded oracle | Add sparse child-owned witnesses for mixed/class/nested cases, collision, argv precedence, group options, help/list/completion, actual config/env/vault values, cold/warm and source ownership. Baseline new cases separately against pinned parent checkpoint; combined results recorded separately. |
+| AC13 Bitwarden | Re-run disposable integration with combined core and current plugin branch; plugin owner removes its strict xfail only after proof. |
+| G9 and seven import contracts | Remain binding; no CLI-to-internal imports or accidental public API changes. |
+
+The child native Specify/Plan must establish an authorized graph and precise affected file scopes, including any compatibility escape syntax, before Execute. No parent graph/checkbox edits are authorized by this draft. Previous parent sabotage evidence remains historical and affected sabotage/quality gates must be refreshed at the combined head. Independent review and QA, exact-head merge approval, full combined CI and the two-push durable migration/artifact cleanup sequence remain mandatory. Do not merge the parent or trigger downstream completion until this child is integrated and the combined gates pass.
+
+
+### Cross-surface acceptance delta (proposed; child shape revision 3)
+
+G8's existing axis witnesses establish marginal coverage, not grouped/class interactions across distinct resolver families. Preserve the c75009a5 checkpoint and existing evidence; combined acceptance requires the interaction obligations in child shape §11a (commit 115618306b591fc9b266ce55bd3e9d6ddb714793). In particular, the parent D-01–13 controls predominantly execute the ungrouped deploy job, and C-01/C-02 cover only class CLI access. Probe grouped callable serialization via _ref_name (Deps/call, Step, FromJob, FromStep), live/wrapped/lazy Invoke, class materialization, adapters and project/file composition on exact combined head. Distinguish actual execution from registry metadata and SmartBar candidate visibility; verify child lineage, all parallel results and terminal adapter statuses. Map existing feature-specific tests to the obligations when they suffice. Add only missing sparse witnesses, with isolated retrospective baseline, concrete unsupported reasons and reporter review for genuine out-of-scope defects. No new file selector in non-CLI APIs and no claim of unsupported JobStep syntax. Native child Specify/Plan must define exact task scope and graph before execution. No changes to parent historical tasks, baseline or production code are authorized by this draft.
+
+
+### Revision 4 alignment — canonical-only and grouping precedence (proposed combined change control)
+
+Member decision MCH-343 comment 01a24c20-6c4f-75ac-859b-d42738fd98af removes inconsistent legacy file selectors by 0.5.0. See [child shape revision 4](https://github.com/raicing-ai/functualize/blob/21cd992f74dca1df50b2c08f560696900b6dee11/.spec/features/script-class-job-door/shape.md), §1 and §11b. The module JOB_GROUP is a default namespace; explicit decorator group is an absolute override, bare class contributes its normalized class segment, conflicting method group refuses. All 18 function/class grouping combinations require project/file × cold/warm (72 actual execution observations) with independent identity/path/source/owner/result/config/status expectations, plus representative env/vault evidence and negative tests. Preserve custom providers/transforms, class-config and GroupOptions address semantics and §11a sparse composition/adapter obligations. No legacy fallback or escape syntax. Preserve historical parent evidence and approval until formal combined change control; no production or task execution authorized.
+
+
+### Revision 5 alignment — nested group/job duality
+
+[Child shape §11c](https://github.com/raicing-ai/functualize/blob/b77f51ad400e08631020d1fe4c7dbbea207e82f2/.spec/features/script-class-job-door/shape.md) adds the deploy / deploy.app / deploy.app.web full surface fixture and N01–N08 obligations. Valid dual nodes are not duplicate-job collisions: preserve existing project group-navigation priority; file-scoped navigation uses file-owned tree, exact registered-name execution APIs retain all payloads. Job and group may share the textual TOML section but env and vault scopes distinguish them; separate group/leaf options and no implicit propagation. Preserve historic evidence and unrelated behavior. Record current embedded/TUI divergence rather than inventing support. Formal revised child approval does not approve Specify/Plan or Execute.
+
+
+### Revision 6 alignment — readiness and effective input contract
+
+[Child shape §11d](https://github.com/raicing-ai/functualize/blob/8667e8312d5df5c6561e9a912288ff42c737f95b/.spec/features/script-class-job-door/shape.md) supersedes revision 5's group-first UX and flag shadowing. Canonical selected path, unique owners including aliases, consumed group flags anywhere after declaration through end, terminal dual job executes when ready, incomplete dual reports error+combined help, explicit help never runs, children independent of ancestor payload inputs. Preserve explicit exact-name adapters and request semantics, additive shared preparation findings separate from runtime preflight. D01–D19 obligations and changelog/migration apply; §11d remaining narrow decisions require resolution before affected implementation. Historical evidence retained; no Execute/merge approval.
+
+
+### Revision 7 alignment — approved refinements
+
+[Child shape revision 7](https://github.com/raicing-ai/functualize/blob/18f384a21c0bdc70f3584487c311802ff872b1d5/.spec/features/script-class-job-door/shape.md) binds R7-A positional child precedence and literal -- boundary, R7-B identical typed scalar repeats accepted/conflicting repeats refused, R7-C consumed off-path GroupOptions accepted after the selected job, unique input ownership and original scope preserved. D20–D22 mandatory. Interactive missing-input prompting alone remains open; do not infer approval. Non-interactive failures and side-effect-free help/readiness remain binding. Historical evidence retained; no Execute/merge approval.

@@ -23,12 +23,15 @@ from types import MappingProxyType
 
 import pytest
 
+from functualize._app.state import AppState
 from functualize._types.run_request import (
     EmissionRecord,
     RunRequest,
     nested_request,
     request_from_envelope,
 )
+from functualize.app import FunctualizeApp
+from functualize.job import RunStatus
 
 
 def _parent(**kw: object) -> RunRequest:
@@ -95,6 +98,26 @@ class TestEverythingElseResets:
 
         assert child.capture is None
 
+    def test_collector_resets_until_child_is_explicitly_granted(self) -> None:
+        class Collector:
+            def collect(self, request: object) -> object:
+                return request
+
+        collector = Collector()
+        parent = _parent(input_collector=collector)
+        child = nested_request(parent, job_name="child", surface="invoke")
+        assert child.input_collector is None
+        grandchild = nested_request(child, job_name="grandchild", surface="invoke")
+        assert grandchild.input_collector is None
+        granted = nested_request(
+            parent, job_name="granted", surface="invoke", input_collector=collector
+        )
+        assert granted.input_collector is collector
+        assert (
+            nested_request(granted, job_name="next", surface="invoke").input_collector
+            is None
+        )
+
     def test_a_site_that_states_capture_keeps_it(self) -> None:
         """The invoke wiring hands the child its own record, and says so."""
         record = EmissionRecord()
@@ -128,6 +151,52 @@ class TestNoParent:
         assert child.prompt_gates is False
         assert child.output_format == "auto"
         assert child.force is False
+
+
+def test_direct_app_execution_keeps_legacy_route_without_collecting(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request survives the real app seam while this wave stays contract-only."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".functualize").mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for key, suffix in (
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(key, str(home / suffix))
+    monkeypatch.setattr(type(tmp_path), "home", lambda: home)
+
+    class Collector:
+        calls = 0
+
+        def collect(self, request: object) -> object:
+            self.calls += 1
+            raise AssertionError("collector must remain inert in this wave")
+
+        def __repr__(self) -> str:
+            return "SECRET_COLLECTOR"
+
+    AppState.reset()
+    collector = Collector()
+    app = FunctualizeApp(name="contract-only")
+    app.register_dynamic_job("ping", lambda: "pong")
+    try:
+        result = app.execute(
+            RunRequest(
+                job_name="ping", surface="app.execute", input_collector=collector
+            )
+        )
+        assert result.status is RunStatus.SUCCESS
+        assert result.return_value == "pong"
+        assert collector.calls == 0
+        assert "SECRET_COLLECTOR" not in repr(result)
+    finally:
+        AppState.reset()
 
 
 class TestRunTagsTravelDown:
