@@ -116,6 +116,12 @@ Unscoped was 49 s / 128 MB. Free either way — the embedding model runs locally
 Budget a minute-plus, not twenty seconds, and start it in the background while
 doing the `rg` half of the same pass.
 
+Prefer `python3 scripts/index-finalize.py . --targets zvec` (or `index-session.py
+. --mode ensure`) for this checkout's own index: it runs the same build and then
+writes `.zvec-grep/freshness.json`, the content stamp preflight reads. A raw
+`zg index` leaves no stamp, so preflight can only fall back to mtimes and
+reports the index `stale` even when its content matches.
+
 `.zvec-grep/` is gitignored (`.gitignore:139`), so a per-worktree index costs
 nothing but local disk.
 
@@ -152,11 +158,14 @@ Repo config already in place:
 - `mise.toml` sets `GRAPHIFY_VIZ_NODE_LIMIT=12000` and `PYTHONHASHSEED=0`.
 - `.graphifyrc` carries the same viz limit for the git hook.
 
-**Adoption gap.** The preflight/finalize freshness contract
-(`scripts/index-preflight.py` / `scripts/index-finalize.py`) is enforced by CI
-but is **not wired into any installed worker hooks or SFL process**. Agent
-sessions and local development rely on manual invocation; no hook or SFL
-artefact calls these scripts automatically.
+**Session wiring.** Freshness is checked and repaired by one entrypoint,
+`python3 scripts/index-session.py . --mode report|ensure`, and the `.claude/`
+`SessionStart` hook runs it (report synchronously, ensure detached). `ensure`
+takes the checkout's lease, so parallel sessions coalesce into one rebuild
+instead of racing over `.zvec-grep/`; `INDEX_SESSION_ENSURE=0` skips the
+repair. Build indexes through that path or `scripts/index-finalize.py`: a raw
+`zg index` writes no `.zvec-grep/freshness.json`, and preflight then reports
+the index `stale` on the legacy mtime signal. No model is called by any of it.
 
 ## Gotchas, all measured in this repo
 
