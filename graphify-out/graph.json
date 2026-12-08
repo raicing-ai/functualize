@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "e8f630711111bad4207a43125a4dd2ebeaab982526ff3413bce043e51d4ff233",
+  "source_fingerprint": "bcc325c9f4c29e87c826d6e8e743d9cba0b5a77b83ca26b402928006415b8644",
   
   "directed": false,
   "multigraph": false,
@@ -186648,7 +186648,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L825",
+      "source_location": "L823",
       "weight": 1.0
     },
     {
@@ -519486,5 +519486,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "b4f3d425599ade70cf1fc7993f682c3665ff3cb8"
+  "built_at_commit": "23443b4fadcdb27bf7456d53bb6a0a9cd267b847"
 }
