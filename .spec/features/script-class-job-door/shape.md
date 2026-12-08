@@ -808,3 +808,33 @@ $ func deploy --dry_run web run
 Error: unknown option '--dry_run' for group deploy. Use '--dry-run'.   # wording illustrative
 $ func deploy --dry-run web run                                        # accepted
 ```
+
+## 15. Amendment for confirmation — consolidation clarifications (2026-12-08)
+
+Proposed with Specification revision 4. **No product behavior changes**: every clause restates an
+already-approved decision or removes an ambiguity that let two implementations disagree. This section
+becomes binding only when the reporter confirms it; until then §14 remains the shape authority for
+B13.
+
+1. **The grammar is complete, not illustrative.** Interleaved route tokens, group and job options,
+   option values, positional values, repeated occurrences and the literal `--` boundary are all read
+   by the one grammar. A route token wins over a positional; an option's declared arity consumes its
+   value before any child or positional reading.
+2. **Approved representations are preserved exactly.** `Arg` is positional-only; `Option` grants its
+   declared spellings; a **stdin-only** input has no spelling; a **granted stdin flag** is a value
+   spelling naming the stream. Neither stdin form is a boolean or an invented alias.
+3. **Non-value parameters never touch negation.** Only admitted **value** inputs of the same
+   declaration decide whether `--no-<name>` exists. An injected non-value parameter named `no_cache`
+   neither suppresses `cache`'s negative nor creates `--no-no-cache`; an equal spelling across owners
+   is a conflict, not a precedence contest.
+4. **Metadata begins after discovery.** Cold discovery may import job modules to build catalog
+   metadata. Once it exists, projection, preview, help, completion and schema materialize no job,
+   evaluate no default factory, read no configuration or secret, collect no input and construct no
+   delivery-framework command object for Functualize-owned commands.
+5. **Presence survives.** Omission, explicit `None`, `False`, `0`, `""`, `[]` and `{}` stay distinct
+   from parsing to shared preparation; readiness, collection, source precedence, workflow and effect
+   semantics are those approved in revisions 7–8, unchanged.
+
+Evidence behind this amendment (not new policy): the code at `8a304f48` still accepts an undeclared
+underscore spelling for mid-path group flags and renders the injected-`no_cache` case differently cold
+and warm, so the approved clauses above are correct and the implementation is behind them.

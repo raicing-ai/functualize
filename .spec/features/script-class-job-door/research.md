@@ -112,3 +112,44 @@ Verified from `tasks.md` `[F]` sets at `6c7c4563`: tasks 5.1–5.5 share no file
 - Per surface: `func` project door, file door, embedded application eager and warm, TUI bar raw/strict, completion, help, published schema.
 - Red/restore (A14): add a spelling at one surface; restore last-wins; inject a default before preparation; render a marked bool optional; let a positional consume a child; let the framework refuse an eligible omission; build a framework object during completion.
 - Performance: cold `func --version`, warm `func <group> <job> --help`, completion latency and an in-process `app.execute` measured before and after the grammar task; a regression needs a disclosed number and a decision.
+
+### 8. Verification pass at `8a304f48` (2026-12-08)
+
+Source read at `8a304f48`; probes executed against a `git archive` copy of `src` at that SHA with the
+repository environment. No checkout, no repository modification. Five of the six G1 items are symptoms
+of duplication rather than isolated defects; two stated mechanisms are wrong at this SHA.
+
+- **R1 — duplication real, mechanism stale.** `_primitives` is forbidden from importing
+  `app.adapters` (`tests/primitives/test_effective_inputs.py:505`), so `_spellings`
+  (`_primitives/effective_inputs.py:286-315`) hand-copies `render_click_params:223-243` instead of
+  importing it. Only `negative_flag_for` is shared. The mention-count test cannot see a copy. The
+  repair is to move the whole derivation into the shared rule and delete the copy, not to edit the
+  test.
+- **R4 — live.** `flag_aliases` (`_types/flag_grammar.py:128`) and `negative_aliases` (`:141`) still
+  emit the raw underscore form (`:132-133`, `:167-169`); `render_click_params` does not. Probe:
+  `match_group_flag('--dry_run')` matches, help renders only `--dry-run`. Two tests pin opposite
+  rules — `tests/group_options/test_group_options_dispatch.py:127` accepts the invented spelling,
+  `tests/primitives/test_effective_inputs.py:722` denies it ownership. **G-1 is unimplemented.**
+- **R5 — repaired at the reachable site, rule survives.** The name-derived rule that produced the
+  cited defect still exists in `flag_aliases`, so a future caller can reintroduce it; consolidate
+  rather than rely on the repair.
+- **R6 — confirmed, but a boundary defect, not a duplication.** A required prompt-enabled boolean is
+  rendered by Click as optional with default `False`; the behavior is deliberately pinned as deferred
+  (`test_marked_bool_click_rendering_is_unchanged`). The scanner must not apply the default and the
+  shell must not render it; that is 5.3/6.4 work.
+- **Injected `no_cache` — confirmed, with a new parity loss.** Cold rendering suppresses `--no-cache`
+  on `cache` while warm rendering emits it (the effective contract agrees with warm). The same probe
+  found that warm `build_click_params_from_descriptor:124` drops class-method parameters when the
+  class has a config model. No test compares cold against warm rendering. Tracked as D-NEG and D-WARM
+  (`plan.md` Revision 4, tasks 2.0 and 5.7, acceptance A15).
+- **Surface risk.** `app/commands.py::ClickCommandNode.params` (`:348`) and the plugin node build
+  `FieldDescriptor`/`ParameterContract` from live Click objects; TUI preflight, builtin completion and
+  the builtin info schema read them. The bridge must be replaced by catalog metadata inside 5.3, not
+  deleted first.
+
+**F1RB alignment (revision 12, blob `d8350a15`):** classification **DERIVED** — the book already
+makes the catalog the owner of identity and grammar (`reference-v12.html:3046,3059,3069`), gives Click
+only token parsing/help/exit formatting (`:4530-4532`) and requires required inputs to reach shared
+preparation (`:2429`). Two documentation drifts are reported, not edited: the Chapter 10 "Owns" cell
+should say tokenization consumes the catalog projection, and native Specify/Plan for the canonical
+grammar is still listed as pending.

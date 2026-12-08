@@ -1,6 +1,6 @@
 ## Spec — registered job paths through a file selector
 
-**Phase:** Specify, revision 3a (command grammar consolidation; member decisions G-1 retire invented underscore aliases, G-2 native scan B′, G-3 usage wording may change, applied) confirmed by the reporter at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` together with shape revision 9 (§14). Shape authority for B13 is shape §14. Revision 2 was confirmed at `10613cf75acc935044e06595d63b543a563dbd46`; this revision adds B13/A13–A14 and sharpens B1, B5, B7 and B8 so that one Functualize-owned, catalog-derived command grammar is the semantic authority and Click is a delivery adapter. Behavior approved in revision 2 is unchanged except where a decision below is marked open. **Shape authority:** `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 approved at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval and issue shape state. **Integration base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd`; target branch `sdd/single-file-job-identity`. Wave 0 and Wave 1 work on this branch (through `6c7c45637bed8f17fa81e9585df4b125350f8903`) is preserved; this revision neither reopens nor accepts it. This document states intended behavior, not an Execute authorization. The private alignment worksheet pins the live reference edition, delivery decisions and related issue states. The architecture assessment behind this revision is `research.md` (findings; not a gate).
+**Phase:** Specify, revision 4 (command grammar consolidation; CG-01–CG-08 and the reporter's consistency clarifications applied). Revision 3a (G-1 retire invented underscore aliases, G-2 native scan B′, G-3 usage wording may change) was confirmed by the reporter at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` together with shape revision 9 (§14); this revision changes no approved product behavior and adds no product decision — it records the approved architecture in Specify terms, corrects the grammar clauses, and fixes statements that the code at `8a304f48` contradicts. **Revision 4 is proposed, not confirmed; it authorizes no Execute work.** Shape authority for B13 is shape §14. Revision 2 was confirmed at `10613cf75acc935044e06595d63b543a563dbd46`; this revision adds B13/A13–A14 and sharpens B1, B5, B7 and B8 so that one Functualize-owned, catalog-derived command grammar is the semantic authority and Click is a delivery adapter. Behavior approved in revision 2 is unchanged except where a decision below is marked open. **Shape authority:** `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 approved at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval and issue shape state. **Integration base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd`; target branch `sdd/single-file-job-identity`. Wave 0 and Wave 1 work on this branch (through `6c7c45637bed8f17fa81e9585df4b125350f8903`) is preserved; this revision neither reopens nor accepts it. This document states intended behavior, not an Execute authorization. The private alignment worksheet pins the live reference edition, delivery decisions and related issue states. The architecture assessment behind this revision is `research.md` (findings; not a gate).
 
 ### Problem and evidence
 
@@ -98,3 +98,84 @@ The host-routing integration can land before or after this child. If it lands fi
 - **G-3 (approved):** usage-refusal message bodies may change; exit codes, finding semantics, `Error:` framing, usage guidance, stream separation, machine-output integrity, redaction and no-execution are preserved; migration documented.
 
 Shape revision 9 and this Specify revision were approved and confirmed at `62d15088c9c981b4ffc3317f0704b6b2e2855db0`; the next native phase is the Plan revision.
+
+## Revision 4 — consolidation requirements and verified corrections
+
+Proposed 2026-12-08. No product behavior changes; every clause below either restates an approved
+product decision in implementable terms or corrects a statement the code contradicts.
+
+### CG mapping (reporter's architectural requirements → this specification)
+
+| Requirement | Where it is bound here |
+| --- | --- |
+| CG-01 one Functualize-owned, catalog-derived grammar; Click consumes it | B13; C9; A13/A14 |
+| CG-02 lossless input representation (omission vs null/false/zero/empty, repeated scalars, collection order, arity, `--`, child navigation, dual readiness) | B1, B6–B8; C9 "Lossless parse"; A13 |
+| CG-03 one resolution path across native, file and embedded CLI; reuse `GroupTrie`, `ParameterContract`, Effective Input Contract, `FieldDescriptor`, `CommandNode`, `RunRequest`, binder, resolver | B5, B13; C9; C10; A13/A14 |
+| CG-04 metadata-driven projections (help, completion, TUI/SmartBar, schema, manifest consumers) with no live config/secrets/defaults/collection | B5, B8; C9 "Projections"; C10; A14 |
+| CG-05 no new framework-specific semantic models; consolidate or delete; isolate adaptation at the delivery boundary | C9, C10; Plan Requirements 1–6 |
+| CG-06 reassess the task graph | Plan Requirement 7; `tasks.md` Waves 2–6 |
+| CG-07 preserve public embedded Click integration, external groups, builtins/plugins, exit codes, streams, host behaviour; no wholesale removal | C10; Plan Requirement 1 |
+| CG-08 independent conformance authority; expected outcomes from F1RB, shape and contracts, not current output | A13/A14; Plan Requirement 3's independent tables |
+
+### Consistency clarifications applied (reporter, 2026-12-08)
+
+1. **Complete grammar.** C9 now states the whole approved syntax: interleaved route tokens, group and
+   job options, option values, positional values, repeated occurrences and the literal `--` boundary —
+   as a production, not prose.
+2. **Representations preserved.** `Arg`, `Option` and `Stdin` keep their approved meanings; a
+   **stdin-only** input has no spelling, a **granted stdin flag** is a value spelling that names the
+   source. Neither is a boolean negative and neither is an invented alias.
+3. **Non-value parameters cannot affect negation.** Only admitted **value** inputs of the same
+   declaration participate in the negative rule. An injected non-value parameter named `no_cache`
+   neither suppresses `--no-cache` on `cache` nor creates `--no-no-cache`. The proof set is fixed:
+   injected `no_cache`, renamed long, own-field `cache`/`no_cache` siblings, and a cross-owner equal
+   spelling (which refuses under B6).
+4. **Metadata versus discovery.** Cold discovery may import job modules to build catalog metadata; the
+   requirement begins **once that metadata exists**: projection, preview, help, completion and schema
+   must then materialize no job, evaluate no default factory, read no configuration or secret, collect
+   no input, and construct no delivery-framework command object for Functualize-owned commands.
+5. **Presence and lifecycle unchanged.** Omission, explicit `None`, `False`, `0`, `""`, `[]` and `{}`
+   remain distinct through parsing into shared preparation; readiness, collection, source precedence,
+   workflow and effect semantics are exactly those approved in B8–B12.
+
+### Verified corrections at `8a304f48` (source read; probes executed)
+
+- **G-1 is not yet implemented.** `_types/flag_grammar.py:128` `flag_aliases` still returns both
+  `--dry-run` and `--dry_run` (`:132-133`), and `negative_aliases:167-169` does the same for the
+  negative. `render_click_params:223` renders only the declared long, and the effective contract
+  (`_primitives/effective_inputs.py:286`) mirrors the renderer. Two tests pin opposite rules:
+  `tests/group_options/test_group_options_dispatch.py:127` accepts `--dry_run`; 
+  `tests/primitives/test_effective_inputs.py:722` asserts no owner for it. B13 and G-1 already forbid
+  this; the code has not caught up.
+- **R1's described mechanism is stale.** `_primitives` may not import `app.adapters`
+  (`tests/primitives/test_effective_inputs.py:505`), which is why `_spellings` is a hand copy of
+  `render_click_params`, not an import of it. The duplication is real; the stated enforcement is not.
+- **Cold/warm parity loss beyond the known divergence.** With an injected non-value parameter named
+  `no_cache`, cold rendering suppresses `--no-cache` on `cache` while warm rendering emits it (the
+  effective contract agrees with warm). Separately, warm
+  `build_click_params_from_descriptor:124` drops class-method parameters when the class has a config
+  model. No test compares cold against warm rendering. A13 therefore gains a cold/warm equality
+  obligation for these two fixtures, and the warm defect is a named repair, not an accepted gap.
+- **The Click reflection seam is the sharpest surface risk.**
+  `app/commands.py::ClickCommandNode.params` (`:348`) and the plugin node build
+  `FieldDescriptor`/`ParameterContract` from live Click objects; TUI preflight, builtin completion and
+  the builtin info schema all read it. Deleting that bridge without a metadata substitute would remove
+  builtin and plugin metadata from schema and TUI at once.
+
+### Added acceptance rows
+
+| ID | Observable pass condition |
+| --- | --- |
+| A15 | Cold and warm grammar projections are **equal** for the same declaration: an injected non-value `no_cache` parameter, a renamed long, own-field `cache`/`no_cache` siblings and a cross-owner equal spelling produce the same accepted spellings, the same owner map and the same refusals, read from an independent expectation table — and the warm class-method-plus-config-model fixture lists the class parameters. |
+| A16 | For every supported delivery surface, `--dry_run`, `--no_dry_run` and any other undeclared underscore spelling refuse with guidance naming the declared spelling, while the declared hyphenated form still runs; the two tests that currently disagree are reconciled to one rule (red/restore: re-add the alias, a named test turns red). |
+| A17 | A baseline invocation with no repeated option, no `--` and no group option produces byte-identical stdout, exit code and status before and after grammar consolidation; only usage-refusal wording differs (G-3), evidenced by before/after transcripts. |
+
+### Alignment
+
+F1RB is pinned at `book_revision 12`, `reference-v12.html`, blob
+`d8350a15aa4f3340a410942b2e419d0c9157691a`, reading-edition commit `d4239f9c3cae95ea08d30d0eef04457171920d85`.
+The change is classified **DERIVED**: the book already makes the catalog/grammar the owner and Click a
+delivery mechanism (`:4530-4532`, `:3069`, `:2116`, `:2429`), so this is a consequence, not new
+policy. Two documentation drifts are reported for the book maintainer, not edited here: the Chapter 10
+surface row still reads "Token parsing" as Click's own activity, and native Specify/Plan for the
+canonical grammar is still listed as pending. Neither is a behavior conflict.
