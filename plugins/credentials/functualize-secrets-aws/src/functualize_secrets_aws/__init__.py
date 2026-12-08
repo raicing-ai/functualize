@@ -11,57 +11,67 @@ group, which is what ``remote_first()`` refuses to boot without. They are
 consulted by ``func builtin vault sync``, not during job execution: a run reads
 the project's encrypted local vault and never touches the network (ADR-016).
 
-`is_ready` and the protocol's 12-factor clause
-----------------------------------------------
+Readiness, and where failures are reported
+-------------------------------------------
 
-``RemoteProvider.is_ready``'s docstring says credentials "MUST be resolved from
-environment variables only". This plugin does not honour that, deliberately and
-on the maintainer's instruction: a single config file may need different
-accounts, roles or profiles for different values, which is exactly what
-environment variables cannot express. ``is_ready`` therefore reports whether
-boto3 can find credentials *at all*, by any means in its chain. The divergence
-is recorded here rather than left to be discovered in the diff.
+One config file may need different accounts, roles or profiles for different
+values, so credentials are resolved per value, from the reference's own
+``profile``/``role``/``region`` or else the ambient boto3 chain. Whether a
+value's credentials work is therefore only knowable per value, at fetch time.
+``is_ready`` answers the one thing it can know without a reference: whether the
+AWS SDK is installed, so a fetch can be attempted at all. Every credential
+problem then surfaces from ``fetch`` as its own named exception
+(``CredentialsNotFoundError``, ``SsoSessionExpiredError``, …), which is what
+``vault sync`` shows the user. A ``False`` here would instead collapse them all
+into core's single "not ready" reason, and would wrongly skip a value whose own
+``?profile=`` has credentials while the ambient chain has none.
 """
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
+from functualize_secrets_aws._errors import (
+    AccessDeniedError,
+    AccountMismatchError,
+    BinarySecretError,
+    CredentialsNotFoundError,
+    EndpointUnreachableError,
+    InvalidReferenceError,
+    RegionNotSetError,
+    SecretNotFoundError,
+    SsoSessionExpiredError,
+    UnknownOverrideError,
+    translate,
+)
 from functualize_secrets_aws._reference import (
     HONOURED_KEYS,
     AwsReference,
-    InvalidReferenceError,
     parse_reference,
 )
-from functualize_secrets_aws._session import (
-    AccountMismatchError,
-    clear_credential_cache,
-    client_for,
-)
+from functualize_secrets_aws._session import SessionResolver
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 __all__ = [
     "HONOURED_KEYS",
+    "AccessDeniedError",
     "AccountMismatchError",
     "AwsReference",
+    "BinarySecretError",
+    "CredentialsNotFoundError",
+    "EndpointUnreachableError",
     "InvalidReferenceError",
     "ParameterStoreProvider",
+    "RegionNotSetError",
     "SecretNotFoundError",
     "SecretsManagerProvider",
-    "clear_credential_cache",
+    "SsoSessionExpiredError",
+    "UnknownOverrideError",
     "parse_reference",
 ]
-
-
-class SecretNotFoundError(KeyError):
-    """The reference parsed and the call succeeded, but nothing is there.
-
-    Distinct from :class:`InvalidReferenceError` (the annotation is wrong) and
-    from a connection failure (AWS could not be reached): this one means the
-    annotation is right and the secret has not been created.
-    """
 
 
 class _AwsProvider:
@@ -75,23 +85,27 @@ class _AwsProvider:
     def identifier(self) -> str:
         return self._identifier
 
-    def is_ready(self) -> bool:
-        """Whether boto3 can find any credentials.
-
-        Cached per instance: the answer involves the shared config files and,
-        as a last resort, instance metadata, and `sync` asks once per value.
-        """
-        if self._ready is None:
-            try:
-                import boto3
-
-                self._ready = boto3.Session().get_credentials() is not None
-            except Exception:
-                self._ready = False
-        return self._ready
-
     def __init__(self) -> None:
-        self._ready: bool | None = None
+        self._resolver = SessionResolver()
+
+    def is_ready(self) -> bool:
+        """Whether a fetch can be attempted: the AWS SDK is installed.
+
+        Looks the package up without importing it, so asking costs nothing on
+        boot. Credentials are judged per value by :meth:`fetch` (see the module
+        docstring).
+        """
+        return find_spec("boto3") is not None
+
+    def clear_credential_cache(self) -> None:
+        """Drop this provider's cached role assumptions.
+
+        For a long-lived process whose person behind a profile changed (for
+        example ``aws sso login`` as someone else): the cache is keyed by
+        ``(profile, role, region)``, which that does not change. Other
+        providers, and other apps' providers, keep theirs.
+        """
+        self._resolver.clear()
 
     def fetch(self, reference: str) -> str:
         """Resolve one reference to its value.
@@ -104,14 +118,26 @@ class _AwsProvider:
             The value, as a string.
 
         Raises:
-            InvalidReferenceError: The reference is malformed or names an
-                unknown override key.
+            InvalidReferenceError: The reference is malformed;
+                ``UnknownOverrideError`` when it names an unknown override key.
             AccountMismatchError: ``account`` was asserted and does not match.
             SecretNotFoundError: The reference is valid and nothing is stored
                 under it.
+            BinarySecretError: The secret holds binary data.
+            CredentialsNotFoundError, SsoSessionExpiredError,
+            RegionNotSetError, EndpointUnreachableError, AccessDeniedError:
+                The AWS SDK failed in that way; the original is chained.
+
+            Any other AWS failure is raised as botocore's own exception.
         """
         ref = parse_reference(reference)
-        return self._read(client_for(ref, self._service), ref)
+        try:
+            return self._read(self._resolver.client(ref, self._service), ref)
+        except Exception as exc:
+            named = translate(exc, ref)
+            if named is None:
+                raise
+            raise named from exc
 
     def _read(self, client: Any, ref: AwsReference) -> str:
         raise NotImplementedError
@@ -145,7 +171,7 @@ def _guard_missing(
     )
     try:
         return call()
-    except known as exc:  # type: ignore[misc]
+    except known as exc:
         raise _not_found(ref, what) from exc
 
 
@@ -167,7 +193,7 @@ class SecretsManagerProvider(_AwsProvider):
             return str(response["SecretString"])
         # A binary secret has no faithful string form, and guessing an encoding
         # would hand a job silently-wrong bytes.
-        raise InvalidReferenceError(
+        raise BinarySecretError(
             f"Secret {ref.name!r} holds binary data, which has no string form "
             f"a config value can carry."
         )

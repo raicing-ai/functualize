@@ -55,6 +55,8 @@ class DeployOptions(GroupOptions, group="deploy"):
 
 
 class _Collector:
+    needs_terminal = False
+
     def __init__(self, answer: str) -> None:
         self.answer = answer
         self.requests: list[PromptRequest] = []
@@ -112,6 +114,17 @@ def test_with_nothing_to_ask_the_validation_error_is_preserved() -> None:
 
     assert result.status is RunStatus.FAILURE
     assert isinstance(result.exception, ValidationError)
+
+
+def test_unflagged_collector_cannot_answer_off_terminal(monkeypatch) -> None:
+    monkeypatch.delattr(_Collector, "needs_terminal")
+    collector = _Collector("t0ken")
+
+    result = _app(collector).execute(request_for("run"))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, ValidationError)
+    assert collector.requests == []
 
 
 def test_a_group_option_the_chain_supplied_is_not_asked_for(tmp_path: Path) -> None:

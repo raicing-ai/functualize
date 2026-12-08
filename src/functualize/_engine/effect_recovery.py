@@ -96,6 +96,7 @@ class EffectRecovery:
                 ladder=["prompt"] if walker._prompt_gates else None,
                 supersedes=supersedes,
             ),
+            request=walker._request,
         )
         if isinstance(answer, WalkReport):
             reason = (

@@ -96,7 +96,9 @@ class NeedsOptionalCity(BaseModel):
 
 
 class _Collector:
-    """An interactive surface that answers, recording what it was asked."""
+    """A scripted headless surface that records what it was asked."""
+
+    needs_terminal = False
 
     def __init__(self, *answers: str) -> None:
         self._answers = list(answers)
@@ -134,6 +136,16 @@ class TestNoSurfaceToAsk:
 
         assert result.status is RunStatus.FAILURE
         assert isinstance(result.exception, ValidationError)
+
+    def test_unflagged_collector_cannot_answer_off_terminal(self, monkeypatch) -> None:
+        monkeypatch.delattr(_Collector, "needs_terminal")
+        collector = _Collector("Kyoto")
+
+        result = _app(collector=collector).execute(request_for("report"))
+
+        assert result.status is RunStatus.FAILURE
+        assert isinstance(result.exception, ValidationError)
+        assert collector.requests == []
 
     def test_it_fails_rather_than_waiting_for_an_answer(self) -> None:
         """Stated directly: with nothing able to collect, the run *ends*.
@@ -311,3 +323,51 @@ class TestDeclining:
 
         assert result.status is RunStatus.FAILURE
         assert len(collector.requests) == 1
+
+
+class TestTheRunsRequestDecidesWhoIsAsked:
+    """Missing-config prompting routes with the asking run's own request (T7.2)."""
+
+    @pytest.fixture
+    def attach_terminal(self, monkeypatch):
+        import os
+        import sys
+
+        if os.name != "posix":
+            pytest.skip("pty-driven")
+        master, slave = os.openpty()
+        reader = os.fdopen(os.dup(slave), "r")
+        writer = os.fdopen(os.dup(slave), "w")
+
+        def attach() -> None:
+            monkeypatch.setattr(sys, "stdin", reader)
+            monkeypatch.setattr(sys, "stdout", writer)
+
+        yield attach
+        reader.close()
+        writer.close()
+        os.close(master)
+        os.close(slave)
+
+    @pytest.mark.parametrize(
+        ("surface", "asked"), [("func.job", True), ("http", False), ("lambda", False)]
+    )
+    def test_a_terminal_collector_is_asked_only_for_a_terminal_door(
+        self, attach_terminal, surface: str, asked: bool
+    ) -> None:
+        from functualize.types import RunRequest
+
+        collector = _Collector("Kyoto")
+        collector.needs_terminal = True  # type: ignore[misc]
+        app = _app(collector=collector)
+        attach_terminal()
+
+        result = app.execute(RunRequest(job_name="report", surface=surface))  # type: ignore[arg-type]
+
+        if asked:
+            assert result.status is RunStatus.SUCCESS
+            assert len(collector.requests) == 1
+        else:
+            assert result.status is RunStatus.FAILURE
+            assert isinstance(result.exception, ValidationError)
+            assert collector.requests == []

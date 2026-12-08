@@ -269,6 +269,31 @@ asserts a plaintext. The stored identity, the candidate order and the three
 error classes are in
 [configuration.md](../../../docs/guides/configuration.md#reading-a-groups-secret-from-a-job).
 
+## 7. Test what your project does in each keyring state
+
+On a workstation the vault key usually lives in the OS keyring, and a keyring
+is sometimes locked, empty, or missing. Each is a different answer from a run —
+and a test must never produce them by locking or prompting on the machine's
+real keyring. `functualize.testing.FakeKeyring` is a stand-in Linux keyring
+that a test sets by state, with functualize's real keyring code running on top:
+
+```python
+from functualize.testing import FakeKeyring
+
+keyring = FakeKeyring(tmp_path / "keyring", state="locked", key=vault_key_hex)
+
+with keyring.activate():                      # this process: an embedding app
+    app.execute(request_for("report"))        # raises VaultEntryUnreadableError
+
+subprocess.run(["func", "report"], env={**os.environ, **keyring.env()})  # a child
+
+assert "unlock" not in keyring.calls()        # a run never asked to unlock
+```
+
+`tests/test_keyring_states.py` runs all three: unlocked delivers the secret,
+locked and absent refuse with the way out, and none of them prompts. Linux
+only, and it needs the `keychain` extra.
+
 ## Tests
 
 ```bash

@@ -1,45 +1,51 @@
-"""A fake `secretstorage` for `func` subprocesses: a Secret Service with no D-Bus.
+"""A stand-in for the ``secretstorage`` package: a Secret Service with no D-Bus.
 
-The end-to-end tests run the real ``func`` console script with stdout piped,
-and select ``keyring``'s real Secret Service backend
-(``PYTHON_KEYRING_BACKEND=keyring.backends.SecretService.Keyring``). That backend
-— and functualize's own Linux keyring adapter — import ``secretstorage``; the
-test puts a two-line ``secretstorage`` package that re-exports this module ahead
-of the real one on the child's ``PYTHONPATH``. So the *real* provider and adapter
-run end to end, against a keyring the test controls:
+Not imported by anything in functualize itself. :class:`FakeKeyring` makes a
+process load it **as** ``secretstorage`` — through a two-line shim package on a
+child's ``PYTHONPATH``, or by swapping ``sys.modules`` in the current process —
+so ``keyring``'s real Secret Service backend and functualize's real Secret
+Service adapter run end to end against a keyring the test controls.
 
-``FAKE_KEYRING_MODE``
-    The keyring's starting state: ``unlocked`` (the key is stored, readable),
-    ``locked`` (stored, behind the lock), ``empty`` (unlocked, nothing stored),
-    ``absent`` (no Secret Service on the bus), or ``raises`` (fails the run on
-    any use — for runs that must not touch the keyring).
-``FAKE_KEYRING_UNLOCK``
-    What the person does when asked to unlock: ``accept`` (default) or
-    ``cancel``.
-``FAKE_KEYRING_STATE``
-    A file holding the keyring's state between processes, so a
-    ``vault unlock`` in one process is what a later run finds.
-``FAKE_KEYRING_CALLS``
-    A file that receives one line per touch — ``import``, ``dbus_init``,
-    ``get_secret``, and ``unlock`` (an unlock prompt was requested).
-``FAKE_KEYRING_KEY``
-    The stored vault key, hex.
+Its whole configuration is the environment, because a ``func`` child process
+must read it at import:
+
+``FUNCTUALIZE_FAKE_KEYRING_MODE``
+    ``unlocked``, ``locked``, ``empty`` (unlocked, nothing stored), ``absent``
+    (no Secret Service on the bus) or ``raises`` (any touch fails the run).
+``FUNCTUALIZE_FAKE_KEYRING_UNLOCK``
+    The answer to an unlock prompt: ``accept`` (default) or ``cancel``.
+``FUNCTUALIZE_FAKE_KEYRING_STATE``
+    A JSON file holding ``{"locked": bool, "secret": str | null}``, shared by
+    every process of one test, so an unlock in one is what the next one finds.
+``FUNCTUALIZE_FAKE_KEYRING_CALLS``
+    A file receiving one line per touch: ``import``, ``dbus_init``,
+    ``get_secret``, ``unlock``.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import types
 from pathlib import Path
 from typing import Any
 
+__all__: list[str] = []  # nothing here is public API; FakeKeyring is
+
+MODE_VAR = "FUNCTUALIZE_FAKE_KEYRING_MODE"
+UNLOCK_VAR = "FUNCTUALIZE_FAKE_KEYRING_UNLOCK"
+STATE_VAR = "FUNCTUALIZE_FAKE_KEYRING_STATE"
+CALLS_VAR = "FUNCTUALIZE_FAKE_KEYRING_CALLS"
+
+#: ``keyring``'s Secret Service backend refuses a ``secretstorage`` older than
+#: 3.2; this is the version the stand-in claims to be.
 __version_tuple__ = (3, 5, 0)
 
 _DEFAULT = "/org/freedesktop/secrets/aliases/default"
 
 
 def _record(what: str) -> None:
-    path = os.environ.get("FAKE_KEYRING_CALLS")
+    path = os.environ.get(CALLS_VAR)
     if path:
         with Path(path).open("a", encoding="utf-8") as calls:
             calls.write(f"{what}\n")
@@ -49,36 +55,42 @@ _record("import")
 
 
 class SecretStorageException(Exception):  # noqa: N818 - mirrors secretstorage
-    pass
+    """Base of every error the real package raises."""
 
 
 class ItemNotFoundException(SecretStorageException):  # noqa: N818 - mirrors secretstorage
-    pass
+    """No such collection or item."""
 
 
 class LockedException(SecretStorageException):  # noqa: N818 - mirrors secretstorage
-    pass
+    """The collection is locked."""
 
 
 class SecretServiceNotAvailableException(SecretStorageException):  # noqa: N818 - mirrors secretstorage
-    pass
+    """No Secret Service is running on the session bus."""
+
+
+#: ``secretstorage.exceptions``, which the real package exposes as a submodule.
+exceptions = types.ModuleType("secretstorage.exceptions")
+for _name in (
+    "SecretStorageException",
+    "ItemNotFoundException",
+    "LockedException",
+    "SecretServiceNotAvailableException",
+):
+    setattr(exceptions, _name, globals()[_name])
 
 
 def _mode() -> str:
-    return os.environ.get("FAKE_KEYRING_MODE", "unlocked")
+    return os.environ.get(MODE_VAR, "unlocked")
 
 
 def _load() -> dict[str, Any]:
-    path = Path(os.environ["FAKE_KEYRING_STATE"])
-    if path.exists():
-        return dict(json.loads(path.read_text()))
-    mode = _mode()
-    secret = None if mode == "empty" else os.environ.get("FAKE_KEYRING_KEY")
-    return {"locked": mode == "locked", "secret": secret}
+    return dict(json.loads(Path(os.environ[STATE_VAR]).read_text(encoding="utf-8")))
 
 
 def _save(state: dict[str, Any]) -> None:
-    Path(os.environ["FAKE_KEYRING_STATE"]).write_text(json.dumps(state))
+    Path(os.environ[STATE_VAR]).write_text(json.dumps(state), encoding="utf-8")
 
 
 class _Connection:
@@ -135,9 +147,9 @@ class Collection:
             yield _Item()
 
     def unlock(self) -> bool:
-        """Returns whether the prompt was dismissed, as `secretstorage` does."""
+        """Return whether the prompt was dismissed, as ``secretstorage`` does."""
         _record("unlock")
-        if os.environ.get("FAKE_KEYRING_UNLOCK", "accept") == "cancel":
+        if os.environ.get(UNLOCK_VAR, "accept") == "cancel":
             return True
         state = _load()
         state["locked"] = False
@@ -147,12 +159,3 @@ class Collection:
 
 def get_default_collection(connection: object, session: object = None) -> Collection:
     return Collection(connection)
-
-
-#: What the shim's ``secretstorage.exceptions`` re-exports.
-EXCEPTIONS = (
-    "SecretStorageException",
-    "ItemNotFoundException",
-    "LockedException",
-    "SecretServiceNotAvailableException",
-)

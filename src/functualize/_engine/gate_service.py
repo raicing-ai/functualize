@@ -126,12 +126,16 @@ class GateService:
         *,
         ledger: _Ledger,
         ask: GateAsk = GateAsk(),  # noqa: B008 — frozen, so one shared default is safe
+        request: Any = None,
     ) -> _NodeRun | WalkReport:
         """Answer a gate node for the walk: run, replay, or block it.
 
         Returns the node's run when the gate produced (or had) an answer,
         or the BLOCKED report when the walk stops here — the walker's loop
         treats the two exactly as it treats any other handler's.
+
+        ``request`` is the walk's own ``RunRequest``, handed to the ladder so
+        a strategy that asks a person routes with this run's grant.
         """
         from functualize._engine.workflow_walker import (
             WalkOutcome,
@@ -168,6 +172,7 @@ class GateService:
                 gate_name=node.name,
                 workflow_context=dict(ledger.results),
                 decision=node.decide,
+                run_request=request,
             )
             if resolution is not None:
                 request_id = resolution.request.request_id

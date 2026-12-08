@@ -346,6 +346,10 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
     "functualize.testing": {
         "AutoPrompt",
         "CapturingLog",
+        # A Secret Service stand-in, so a project can test each keyring state
+        # without touching the machine's real keyring.
+        "FakeKeyring",
+        "FakeKeyringState",
         "FakeShell",
         "FakeShellCall",
         "FakeStdout",
@@ -577,3 +581,35 @@ class TestCrossPackageConsistency:
 
         with pytest.raises(ImportError):
             from functualize.app import SessionOverlaySource  # noqa: F401
+
+
+#: `FakeKeyring`'s members are public API: a project's test calls them. Pinned
+#: by name so an addition or a removal is a deliberate change to this set.
+FAKE_KEYRING_MEMBERS: set[str] = {
+    "activate",
+    "calls",
+    "env",
+    "locked",
+    "stored_key",
+}
+
+
+class TestFakeKeyringSurface:
+    """`functualize.testing.FakeKeyring`'s members are the documented API."""
+
+    def test_members_match_expected(self) -> None:
+        """Public members of FakeKeyring must be exactly the documented set."""
+        keyring_cls = _import_module("functualize.testing").FakeKeyring
+        actual = {name for name in dir(keyring_cls) if not name.startswith("_")}
+        assert actual == FAKE_KEYRING_MEMBERS, (
+            f"functualize.testing.FakeKeyring's public members changed: "
+            f"added {sorted(actual - FAKE_KEYRING_MEMBERS)}, "
+            f"removed {sorted(FAKE_KEYRING_MEMBERS - actual)}. "
+            f"Update FAKE_KEYRING_MEMBERS and docs/api/testing.md together."
+        )
+
+    def test_the_stored_key_is_a_read_only_observation(self) -> None:
+        """`stored_key` reads the key; there is no setter a test can write through."""
+        keyring_cls = _import_module("functualize.testing").FakeKeyring
+        assert isinstance(keyring_cls.stored_key, property)
+        assert keyring_cls.stored_key.fset is None

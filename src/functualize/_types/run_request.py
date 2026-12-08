@@ -13,7 +13,9 @@ source, so a violation fails even when the linter is not run.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from pathlib import Path
@@ -50,6 +52,15 @@ RunSurface = Literal[
 ]
 
 RUN_SURFACES: Final[frozenset[str]] = frozenset(get_args(RunSurface))
+
+PromptAuthority = Literal["terminal", "headless", "inherit"]
+"""Who decides whether a run at this door may collect from a terminal.
+
+``terminal``: a root door a person may be sitting at. ``headless``: a root door
+whose caller is out of process, so an incidental server TTY grants nothing.
+``inherit``: a nested door, whose authority is its parent run's, carried on the
+request.
+"""
 
 """Every legal value of :attr:`RunRequest.surface`.
 
@@ -108,16 +119,35 @@ class SurfacePolicy:
     not.
     """
 
+    prompt_authority: PromptAuthority
+    """Where a run at this door gets its terminal prompt eligibility.
+
+    Read only by :func:`resolve_interaction`. No default, like the other two
+    fields: a door nobody classified fails at construction rather than quietly
+    taking the majority answer. ``inherit`` takes the parent's grant from the
+    request, and a nested request with none is not eligible.
+    """
+
 
 SURFACE_POLICY: Final[Mapping[RunSurface, SurfacePolicy]] = MappingProxyType(
     {
         # The four console doors: a person at a terminal, with a pipe.
-        "func.job": SurfacePolicy(owns_stdin=True, records_batch_items=False),
-        "func.group": SurfacePolicy(owns_stdin=True, records_batch_items=False),
-        "func.single-file": SurfacePolicy(owns_stdin=True, records_batch_items=False),
-        "app.cli": SurfacePolicy(owns_stdin=True, records_batch_items=False),
+        "func.job": SurfacePolicy(
+            owns_stdin=True, records_batch_items=False, prompt_authority="terminal"
+        ),
+        "func.group": SurfacePolicy(
+            owns_stdin=True, records_batch_items=False, prompt_authority="terminal"
+        ),
+        "func.single-file": SurfacePolicy(
+            owns_stdin=True, records_batch_items=False, prompt_authority="terminal"
+        ),
+        "app.cli": SurfacePolicy(
+            owns_stdin=True, records_batch_items=False, prompt_authority="terminal"
+        ),
         # Programmatic and embedded entry: no pipe of its own.
-        "app.execute": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "app.execute": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="terminal"
+        ),
         # `func builtin ...` — a control verb rather than a job invocation.
         #
         # Deleted on 2026-09-10 as "a label nothing can produce", with the
@@ -131,24 +161,52 @@ SURFACE_POLICY: Final[Mapping[RunSurface, SurfacePolicy]] = MappingProxyType(
         # It does **not** own stdin, unlike the three `func.*` job doors: the
         # user is naming a control verb, not piping data into a job body, and
         # resolving `Stdin` markers here would read the terminal on a resume.
-        "func.builtin": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "func.builtin": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="terminal"
+        ),
         # The TUIs own a live terminal; reading it steals keystrokes.
-        "tui.inline": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "tui.shell": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "tui.inline": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="terminal"
+        ),
+        "tui.shell": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="terminal"
+        ),
         # Out-of-process callers. Their stdin is the server's, usually /dev/null.
-        "mcp.tool": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "mcp.run-job": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "mcp.async": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "http": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "lambda": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "mcp.tool": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
+        "mcp.run-job": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
+        "mcp.async": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
+        "http": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
+        "lambda": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
         # Nested work, deliberately out of the history ring.
-        "invoke": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "invoke.parallel": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "invoke": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="inherit"
+        ),
+        "invoke.parallel": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="inherit"
+        ),
         # The one door whose *items* are what the user launched.
-        "app.parallel": SurfacePolicy(owns_stdin=False, records_batch_items=True),
-        "event.job-submit": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "engine.step": SurfacePolicy(owns_stdin=False, records_batch_items=False),
-        "engine.dependency": SurfacePolicy(owns_stdin=False, records_batch_items=False),
+        "app.parallel": SurfacePolicy(
+            owns_stdin=False, records_batch_items=True, prompt_authority="inherit"
+        ),
+        "event.job-submit": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="headless"
+        ),
+        "engine.step": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="inherit"
+        ),
+        "engine.dependency": SurfacePolicy(
+            owns_stdin=False, records_batch_items=False, prompt_authority="inherit"
+        ),
     }
 )
 """Every door's policy, one entry per :data:`RunSurface` member.
@@ -180,6 +238,72 @@ forget a door.
 """
 
 _EMPTY: Final[Mapping[str, Any]] = MappingProxyType({})
+
+_MACHINE_FORMATS: Final[frozenset[str]] = frozenset({"json", "ndjson"})
+
+
+def is_machine_format(output_format: str) -> bool:
+    """Whether a run's stdout is reserved for a machine document.
+
+    Under ``json``/``ndjson`` the run's terminal pair is stdin + **stderr**:
+    prompts, the live zone and scrollback lines never touch stdout.
+    """
+    return output_format in _MACHINE_FORMATS
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class InteractionGrant:
+    """A run's authority to collect from a terminal, and whose run it is.
+
+    ``terminal`` is *eligibility*: may this run ever ask at a terminal. It is not
+    ownership; the app's terminal owner decides who is asking right now.
+
+    ``lineage`` is an opaque identity minted once at a root door and shared by
+    every run nested under it. Surfaces pushed for a run's window are bound to it,
+    so a run of another lineage never answers through them or draws into them. It
+    is deliberately not the run id: an unrecorded run still has a lineage.
+
+    Identity equality (``eq=False``): two grants are the same only when they are
+    the same object, which is what "the same lineage" means. Never serialized and
+    never parsed from a wire payload.
+    """
+
+    terminal: bool
+    lineage: object = field(repr=False)
+
+
+def _fresh_lineage() -> object:
+    return object()
+
+
+_AMBIENT: ContextVar[InteractionGrant | None] = ContextVar(
+    "functualize_interaction", default=None
+)
+
+
+@contextmanager
+def interaction_scope(grant: InteractionGrant | None) -> Iterator[None]:
+    """Make ``grant`` the ambient interaction for the duration of a run.
+
+    Set and reset by token, so nested scopes restore in LIFO order and an
+    exception restores the previous value. A ``ContextVar`` is per thread and
+    per asyncio task; ``asyncio.to_thread`` copies it, a ``ThreadPoolExecutor``
+    worker does not, and there the explicit request is the carrier.
+    """
+    token = _AMBIENT.set(grant)
+    try:
+        yield
+    finally:
+        _AMBIENT.reset(token)
+
+
+def current_interaction() -> InteractionGrant | None:
+    """The grant of the run active in this execution context, if any.
+
+    Consulted only by :func:`resolve_interaction` for root doors, and only to
+    narrow. It never grants anything a door policy does not.
+    """
+    return _AMBIENT.get()
 
 
 @dataclass
@@ -255,6 +379,15 @@ class RunRequest:
     #: explicit allowlist. No production request serializer calls ``asdict``.
     input_collector: InputCollectorPort | None = field(
         default=None, compare=False, repr=False, metadata={"persist": False}
+    )
+
+    #: The run's interaction grant (terminal eligibility + lineage), resolved by
+    #: :func:`resolve_interaction` at the door and again at ``engine.run``.
+    #: Internal: outside equality, the hash and ``repr``; never set by
+    #: :func:`request_from_envelope`; copied to children by
+    #: :func:`nested_request`, which is how nested doors inherit it.
+    interaction: InteractionGrant | None = field(
+        default=None, compare=False, repr=False
     )
 
     def __post_init__(self) -> None:
@@ -418,10 +551,64 @@ def nested_request(parent: RunRequest | None, **changes: Any) -> RunRequest:
     return parent.replace(**fields)
 
 
+def resolve_interaction(
+    request: RunRequest, *, ambient: InteractionGrant | None = None
+) -> RunRequest:
+    """Return ``request`` carrying its resolved interaction grant.
+
+    Trusted, pure and idempotent; the engine re-applies it at ``engine.run`` so
+    a door that resolved early and the engine agree. Every rule only lowers:
+
+    - **root door** (``terminal``/``headless`` policy): eligibility is the door
+      policy, intersected with a grant the request already carries and with the
+      ``ambient`` grant of a run active in this context (re-entry). The lineage is
+      the carried one, else the ambient one, else fresh;
+    - **nested door** (``inherit``): the grant on the request, copied by
+      :func:`nested_request`. ``ambient`` is never read. No grant → not eligible;
+    - anything unresolvable is not eligible.
+
+    So no nested or re-entrant run holds more eligibility than its parent, and
+    an incidental process TTY grants nothing.
+    """
+    policy = SURFACE_POLICY.get(request.surface)
+    supplied = request.interaction
+    authority = policy.prompt_authority if policy is not None else None
+    if authority in ("terminal", "headless"):
+        terminal = authority == "terminal"
+        if supplied is not None:
+            terminal = terminal and supplied.terminal
+        if ambient is not None:
+            terminal = terminal and ambient.terminal
+        if supplied is not None:
+            lineage = supplied.lineage
+        elif ambient is not None:
+            lineage = ambient.lineage
+        else:
+            lineage = _fresh_lineage()
+    elif authority == "inherit" and supplied is not None:
+        terminal, lineage = supplied.terminal, supplied.lineage
+    else:
+        terminal = False
+        lineage = supplied.lineage if supplied is not None else _fresh_lineage()
+    if (
+        supplied is not None
+        and supplied.terminal == terminal
+        and supplied.lineage is lineage
+    ):
+        return request
+    return request.replace(interaction=InteractionGrant(terminal, lineage))
+
+
 __all__ = [
     "CONSOLE_SURFACES",
     "RUN_SURFACES",
+    "InteractionGrant",
+    "PromptAuthority",
     "RunRequest",
     "RunSurface",
+    "current_interaction",
+    "interaction_scope",
+    "is_machine_format",
     "nested_request",
+    "resolve_interaction",
 ]

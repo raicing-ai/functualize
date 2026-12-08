@@ -201,6 +201,18 @@ architecture gate runs *before* any approach exists to blast-radius.
   in [`.claude/skills/code-intel/SKILL.md`](../skills/code-intel/SKILL.md) →
   *zvec-grep*. Start it in the background and run the `rg` half of the same pass
   while it builds.
+- **A committed index is verified, not assumed.** `graphify-out/graph.json` is
+  tracked and goes stale between rebuilds, and a stale one cites structures
+  that no longer exist. Before trusting it — and before handing a branch off —
+  run `python3 scripts/index-preflight.py . --checks graph --mode gate`: it
+  exits non-zero unless the artifact's recorded `source_fingerprint` matches
+  the live source (falling back to a names-only comparison against
+  `built_at_commit` for artifacts finalized before that contract). Rebuild and
+  publish with `python3 scripts/index-finalize.py . --targets graph --commit`,
+  which stamps the fingerprint and commits exactly `graph.json` and
+  `GRAPH_REPORT.md` — the only two portable artifacts; the zvec and serena
+  caches are machine-local and never travel. CI runs the same gate on every
+  PR (`index-freshness` in `.github/workflows/ci.yml`).
 - **A count about syntax is an AST question, not a regex question.** Annotation,
   signature and arity censuses taken with `rg` silently count docstrings and
   comments: the `app: Any` census for `plugin-host-protocol` read 42 from `rg`
@@ -381,3 +393,30 @@ notice.
 - **Disclose transitional states**, never disguise them.
 - **`.spec/STATE.md` is updated after each task.** It is gitignored and may be
   absent; if so, treat as: no work in flight.
+
+## Product alignment before design and specification
+
+Before drafting or materially revising a user-visible design, and again before
+approval, Specify, Plan and Verify, retrieve the maintainer-designated product
+reference, accepted decisions/shapes, relevant repository specs/ADRs and current
+source/evidence in the authorized planning context. Pin the reference edition and
+immutable revision, actual sections read, source revisions and affected adjacent
+surfaces. A search hit, link or summary is not a read. Where an interaction is
+material, record the proposed behavior, authority, evidence, invariant/delta,
+valid and invalid combinations, and decision disposition in the alignment record.
+
+Distinguish aligned/necessarily derived behavior, extensions, intent gaps, design
+conflicts, documentation drift, implementation gaps, reasoned exclusions, and
+unverified authorities. Escalate material extensions/gaps/conflicts for maintainer
+review; never infer binding behavior from silence or illustrative examples. Hold
+affected approval for unresolved material conflicts or inaccessible required
+sources. Preserve earlier accepted decisions, existing approval procedures and
+release gates. Recheck alignment when the base changes; Verify covers retained as
+well as new interactions, and closeout records the reference update or reasoned
+no-impact disposition. Existing accepted shapes remain valid until materially
+revised. Context-blind discovery evaluation remains intentionally blind.
+
+Keep confidential source references, internal issue IDs and evidence in an
+approved private context/sidecar, not public repository history. This introduces
+no runtime dependency on a planning system or other repository. Follow all
+existing spec and review gates; no approval or release waiver is implied.

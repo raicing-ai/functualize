@@ -207,6 +207,7 @@ class WorkflowRunner:
             workflow_name=job_name,
             gate_registry=self._gate_registry,
             prompt_gates=self._prompt_gates,
+            request=self._request,
             emit=self._emit,
             notifiers=self._notifiers,
             # The scope object steps share with this run: the walk passes its

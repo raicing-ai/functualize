@@ -318,7 +318,7 @@ def support():
   only when its probability reaches `accept_at` *and* leads the runner-up by
   at least `min_margin`. The provider's own confidence score is recorded and
   never consulted. The strategy is registered by the `functualize-decision-jev`
-  plugin (experimental; it needs `OPENCODE_API_KEY`); without it the gate
+  plugin (Tier 1; configure the secret `[jev] api_key` or `JEV_API_KEY`); without it the gate
   records the rung `unavailable` and blocks.
 - **Anything short of acceptance blocks for a person** — unless the decision
   declares a fallback (below). A weak proposal, a

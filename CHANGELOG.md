@@ -20,6 +20,71 @@ a project, grouped jobs also take their canonical name: `provision_db` becomes
 identity. Values under old vault names are not migrated; re-sync the affected
 secrets with `func builtin vault sync`.
 
+### Fixed — terminal prompts answer by intent, once, for the run that asked
+
+A `live: Live` job run as `func <job>` asked every prompt through one generic
+line and handed the job the raw text: a select answered `2` returned `"2"`, a
+multi-select one string, a secret was echoed, and Ctrl-D returned the default
+labelled `cancelled`. The stdout surface and the kernel's stdin fallback now
+answer from one shared table — a select returns the chosen choice's value,
+unknown and disabled numbers are asked again, `rc.prompts.ask` returns the
+table's response unchanged, and a secret is hidden before the question is
+written and on every exit. See `docs/guides/interactivity.md` → *What an answer
+means*.
+
+Deliberate behaviour changes:
+
+- On a multi-select, Enter accepts a declared default (`"default"`); `-` selects
+  none.
+- A select default that is not an enabled choice, or a multi-select default with
+  any such item, raises `ValueError` before anything is shown.
+- The stdin fallback no longer labels an empty confirm `user`, no longer returns
+  the default for an invalid or disabled number, and a destructive confirm accepts
+  `y e s`.
+- The refusal when nothing may answer names the job, the question and the reason
+  (`no terminal owner`, `terminal busy with another prompt`, or that the terminal
+  cannot hide secret input), and never the default.
+- Under `--emit-format json|ndjson` prompts and the live zone are on stderr and
+  stdout carries only the document — including the live zone, which no longer
+  captures the job's emitted document.
+- Prompt authority belongs to the run: HTTP, MCP, Lambda and event-submitted runs
+  never ask, even with a terminal in the process, and nothing nested under them
+  gains it. A surface a run opens serves that run only.
+- A second simultaneous terminal prompt resolves as busy instead of reading. On
+  POSIX this also serializes prompts of separate processes on one terminal; on
+  Windows the supported boundary is one application per process prompting at a
+  time.
+- `stdout_live_session` takes the run's request (`request=`) instead of choosing
+  a stream itself.
+
+### Added — `FakeKeyring.stored_key`
+
+`functualize.testing.FakeKeyring` publishes the key it holds as a read-only
+`stored_key` property — the hex key, or `None` when the keyring holds nothing.
+It reads the state every process of a test shares, so a test can assert what a
+run left behind after a `func` child or an in-process `activate()`, instead of
+reading the fake's own files. It adds no writer: the fake still serves the key
+it was built with and never accepts a new one. See `docs/api/testing.md` and
+ADR-047.
+
+### Changed — Jev decision provider becomes Tier 1
+
+`functualize-decision-jev` now ships package-local tests, licence files, and a
+runnable routing example. It proposes a declared choice; the gate still applies
+its own thresholds and fallback. The provider reads the secret `[jev] api_key`
+setting through the configuration chain (`JEV_API_KEY` in the environment),
+instead of reading `OPENCODE_API_KEY` directly. Its default endpoint now targets
+the System One service itself. Upgrading from `0.1.0` with an opencode key
+requires setting `JEV_API_KEY` to that key and setting `JEV_ENDPOINT` to the
+opencode endpoint. The package remains in the `all` extra and standalone binary.
+
+### Fixed — redirected streams cannot answer terminal prompts
+
+Terminal-dependent prompt collectors now refuse a required answer when either
+standard input or standard output is redirected, including a terminal command
+whose output is piped. Declared defaults still apply without reading input, and
+collectors explicitly marked headless may still answer.
+
 ### Fixed — AI configuration examples name the files their readers use
 
 The AI and domain SDK guides and the Pydantic AI plugin README now place
@@ -78,6 +143,20 @@ project, and through a `FunctualizeApp`, on cold and warm boots.
   `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
   documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
 
+### Changed — `functualize-secrets-aws` is Tier 1
+
+The AWS plugin is now held to the plugin test standard's first tier. Its
+tests and examples run in CI on Python 3.11, 3.12 and 3.13 against a local AWS
+emulator pinned by digest, with no real account and no skipped test.
+
+- **Examples.** `examples/vault_sync_journey` (sync a Secrets Manager secret
+  and a `SecureString` parameter, then run offline) and
+  `examples/check_references` (check a reference and its overrides before
+  syncing).
+- **A mistyped override is refused.** An unknown query key such as
+  `?porfile=` raises `UnknownOverrideError` naming the closest known key,
+  instead of being ignored.
+
 ### Fixed — `functualize-secrets-aws` ships its type information
 
 The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`
@@ -86,6 +165,38 @@ used to skip the installed package (mypy: `import-untyped`) and treat
 `SecretsManagerProvider`, `ParameterStoreProvider` and the rest of its API as
 `Any`; they now check code against its annotations, so a project that imports
 it may see type errors that were hidden before.
+
+### Changed — `functualize-secrets-aws` costs nothing until it syncs, and names every failure
+
+- **No boot cost.** Installed but unused, the plugin used to import boto3 on
+  every `func` command, `func --help` included, because core loads remote
+  providers at boot: about 170-250 ms. boto3 is now imported only when
+  `func builtin vault sync` fetches a value, and loading the plugin takes about
+  10 ms.
+- **A failed sync says what failed.** `vault sync` shows only the exception
+  class of a failed entry, so each failure now has its own:
+  `CredentialsNotFoundError`, `SsoSessionExpiredError`, `RegionNotSetError`,
+  `EndpointUnreachableError`, `AccessDeniedError`, `UnknownOverrideError` and
+  `BinarySecretError`, beside `InvalidReferenceError`, `AccountMismatchError`
+  and `SecretNotFoundError`. The README's failure table gives each one's cause
+  and fix. **Breaking:** a binary secret now raises `BinarySecretError`, which
+  is not an `InvalidReferenceError`.
+- **A value's own `?profile=` is honoured with no default credentials.** Such a
+  value used to be skipped as "not ready — its credentials are not present in
+  the environment", and an expired SSO login was reported the same way.
+  `is_ready()` now only asks whether boto3 is installed; credential problems
+  are reported per value. The `RemoteProvider` protocol's docstring now allows
+  this: where a provider's credentials come from is the provider's business.
+- **Assumed-role credentials are cached per provider, not per process.**
+  **Breaking:** the module function `clear_credential_cache()` is now a method,
+  `SecretsManagerProvider().clear_credential_cache()` and the same on
+  `ParameterStoreProvider`; two apps in one process no longer share a cache.
+- **Debugging.** `func --log-level DEBUG builtin vault sync` prints botocore's
+  wire log, which includes secret values and the access key id. This is
+  unchanged and now documented in the plugin's README.
+- **Published-plugin bar.** A new README, two runnable examples
+  (`vault_sync_journey`, `check_references`), and tests that run against a
+  pinned local AWS emulator and fail rather than skip in CI.
 
 ### Fixed — Bitwarden package typing marker
 

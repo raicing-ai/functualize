@@ -1128,7 +1128,7 @@ def _make_shell(ctx: Any) -> WiredShell:
         # For the sudo-password fallback only (T-S6b-4). Built on the same
         # active collector every other prompt resolves through, so an
         # interactive surface can answer and a piped one refuses.
-        prompt=engine._resolve_prompt_capability(),
+        prompt=engine._resolve_prompt_capability(ctx.context.request),
     )
 
 

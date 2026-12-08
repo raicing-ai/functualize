@@ -2,6 +2,343 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## functualize-secrets-aws Tier 1 contracts
+
+**Clause inventory.** The archived `contracts.md` (revision 2) carries nine
+clauses, and every one is carried here without narrowing: C1 the public Python
+surface of `functualize_secrets_aws`; C2 the `aws-sm://` / `aws-ssm://` reference
+grammar the user's config speaks; C3 the entry points and package metadata; C4
+what `func builtin vault` shows, observed and owned by core; C4b core's
+`RemoteProvider` protocol text; C5 the environment variables the plugin and its
+tests read; C6 the published example commands; C7 the scenario manifest; C8 the
+CI job row. The binding surface is the approved `shape.md` at
+`9f74b81df432ea3dd552dc73e6803c3247a8838e`.
+
+**C1 — Public Python surface contract.** Kept names (member decision D4), every
+one with a caller under `examples/`, are `HONOURED_KEYS` (tuple of `"account"`,
+`"profile"`, `"region"`, `"role"`), `AccountMismatchError` (a `RuntimeError`
+subclass), `AwsReference` (frozen dataclass: name, profile, region, role,
+account; `.identity_key`), `InvalidReferenceError` (a `ValueError` subclass),
+`ParameterStoreProvider` (a `RemoteProvider` whose `identifier()` is
+`"aws-ssm"`), `SecretNotFoundError` (a `KeyError` subclass),
+`SecretsManagerProvider` (a `RemoteProvider` whose `identifier()` is
+`"aws-sm"`), and `parse_reference((reference: str) -> AwsReference)`.
+Removed (D4b): the module function `clear_credential_cache()`, which emptied a
+module-level cache (a forbidden pattern) and had no caller outside the package.
+Provider members are `__init__(self) -> None` with no arguments (core
+instantiates the entry point), `identifier(self) -> str`, `is_ready(self) -> bool`
+(meaning tightened by spec B4), `fetch(self, reference: str) -> str`, and
+`clear_credential_cache(self) -> None`, which drops this provider's cached role
+assumptions only. Reaching that method from an app in a long-lived process is
+`app.config_registry.list_remote_providers()["aws-sm"].clear_credential_cache()`;
+the same method exists on the `aws-ssm` provider, and it does not erase the
+local vault, change a profile, revoke AWS credentials, or clear another
+provider's or app's cache, the cache key being `(profile, role, region)`.
+Importing the package and instantiating either provider does not import
+`boto3` or `botocore` (spec B10), and `boto3` is imported on the first `fetch`.
+Names added by this feature, binding under the approved shape, are
+`UnknownOverrideError(InvalidReferenceError)` for an unknown override key,
+`BinarySecretError(ValueError)` for an SM secret holding `SecretBinary`,
+`CredentialsNotFoundError` for no credentials in any chain,
+`SsoSessionExpiredError` for an SSO token expired and not refreshable,
+`RegionNotSetError` for no region from reference, profile or env,
+`EndpointUnreachableError` for a failed connection to the AWS endpoint, and
+`AccessDeniedError` for AWS refusing the call (`AccessDenied*`). Each is in
+`__all__`, in the README's failure table with cause and remedy, and has an
+example caller; existing classes keep their names and bases;
+`BinarySecretError` identifies a valid reference whose stored value is binary
+and is not an `InvalidReferenceError`; and messages name the entry and the
+remedy and never contain a value or a credential.
+
+**C2 — Reference grammar contract.** The user's config surface is one
+`[[vault_secret]]` table with `job = "<job>"` and/or `group = "<group>"`,
+`field = "<secret-marked field>"`, and
+`source = "aws-sm://<secret-id>[?<key>=<value>[&...]]"`,
+`source = "aws-ssm://<parameter-name>[?<key>=<value>[&...]]"`, or the pipe form
+`"<source> | <source> ..."` (core's fallback chain, up to 5).
+
+| Key | Value shape | Meaning |
+|---|---|---|
+| `profile` | non-empty | named profile from the shared AWS config; replaces the ambient chain for this value |
+| `role` | `arn:aws[-partition]:iam::<12 digits>:role/<name>` | role assumed from the profile or ambient identity |
+| `region` | region-shaped (`us-east-1`, `us-gov-west-1`, …) | client region |
+| `account` | 12 digits | assertion against the resolved identity; never a selector |
+
+The optional `?` is present only when at least one complete `key=value` entry
+follows it; refused before any AWS call are an empty name, a trailing `?`, an
+empty entry (`&&` or trailing `&`), an empty key or value, a repeated key, a
+missing `=`, an unknown key, and a malformed `account`/`region`/`role`. `+` is
+literal and `%XX` decodes. The README's tables and examples use only this form;
+the inline `field = "aws-sm://…"` form is not published anywhere in the package.
+
+**C3 — Entry points and package metadata contract.** The entry points are
+`aws-sm = "functualize_secrets_aws:SecretsManagerProvider"` and
+`aws-ssm = "functualize_secrets_aws:ParameterStoreProvider"` in the
+`functualize.remote_providers` group. `dependencies` carries
+`functualize>=0.5.0,<0.6.0` as released in 0.5.0, set in the release PR beside
+the version bump (D3c), so on this branch it stays
+`functualize>=0.1.0,<1.0.0`, and `boto3>=1.34.0`, tested at that floor.
+Classifiers are `Development Status :: 3 - Alpha` (unchanged), Python 3, 3.11,
+3.12, 3.13, and `Typing :: Typed`; `license = "Apache-2.0"` with no
+`License ::` classifier. The wheel contains
+`functualize_secrets_aws/py.typed` and the licence files. The distribution
+name, import name and entry-point names are unchanged, and the package is not
+in `[all]` and not in the standalone binary.
+
+**C4 — `func builtin vault` contract (observed, owned by core).** The plugin
+does not render these surfaces; it must make them true: `vault status` lists
+`aws-sm` and `aws-ssm` under `Providers:` when installed; `vault sync` prints
+one line per failed entry naming the provider identifier and the failure and
+exits `ExitCode.REFUSED` when anything did not land
+(`src/functualize/app/utils.py:2121` today prints
+`<provider>: <ExceptionClass> during fetch`), and this feature leaves that
+rendering alone while making `<ExceptionClass>` one of C1's names for every
+failure `spec.md` B8 lists; `vault status`, `vault list` and `vault inspect`
+omit synced values and credentials in both plain and `--json` output, the same
+holding for stdout, stderr, log records and exception text at default and INFO
+logging; and at DEBUG `vault sync` passes botocore request headers and response
+bodies through unchanged, which may contain values and an access-key ID — the
+approved exception, not a clean-DEBUG guarantee.
+
+**C4b — Core's `RemoteProvider` protocol text contract (D8).** The signature is
+unchanged (`identifier`, `is_ready`, `fetch`), and the docstrings say that
+where credentials come from is each provider's business (environment, a
+per-value override in the reference, a local CLI session) and that whatever the
+source, a provider never writes a credential to disk or into the vault and
+never puts one in an exception message; `is_ready()` answers, cheaply and
+without network calls, whether the provider can attempt a fetch at all,
+returning `False` only when no fetch could succeed and, when readiness depends
+on the reference, returning `True` and letting `fetch()` raise a specifically
+named exception, because `vault sync` reports a failure by exception class name
+only.
+
+**C5 — Environment variables contract.** The plugin and its tests read exactly
+these: `AWS_ENDPOINT_URL`, read by botocore (not the plugin), pointing every
+client at an emulator; the standard AWS chain (`AWS_PROFILE`,
+`AWS_ACCESS_KEY_ID`, …, shared config files, SSO cache), read by botocore, as
+the ambient identity when a reference names no `profile`; and
+`FUNCTUALIZE_REQUIRE_EMULATOR`, read by the plugin's test fixtures only, where
+`1` turns "no emulator reachable" from a skip into a failure (shared with the
+bitwarden feature, D1).
+
+**C6 — Published example commands contract.** `examples/vault_sync_journey/`
+publishes the README's steps — export a vault key, `func builtin vault sync`,
+then the job command — and needs the emulator (`AWS_ENDPOINT_URL`) or real
+AWS; `examples/check_references/` publishes one command that checks a config
+file's `aws-sm`/`aws-ssm` sources offline and prints one line per problem, and
+needs nothing, no network; `examples/README.md` names both and gives each
+command.
+
+**C7 — Scenario manifest contract.** One file in the plugin package, in the
+format of `examples/docs/scenarios/*.toml` (`[scenario]`, `[source]`,
+`[[steps]]` with `engine`, `command`, `expected`), lists every command
+published by the README, `examples/` and the docs sections that name this
+plugin; each step is either run in CI or names its owning developer-run tier
+(`credential-live` for separately authorized real AWS), and an unrun live step
+is recorded as not run and does not fail the PR or tag gate.
+
+**C8 — CI job row contract (shared shape, D1).** The row is
+`plugin-credentials`, marked `TRANSITIONAL(plugin-suites matrix)`, with
+`needs: spec-only-change`, the name
+`plugin-credentials (${{ matrix.plugin }}, ${{ matrix.python }})`, and
+`strategy.fail-fast: false` over `matrix.python` `["3.11", "3.12", "3.13"]` and
+`matrix.plugin` including `functualize-secrets-aws`, whose `include` entry pins
+the emulator `floci/floci@sha256:<pinned>` with a readiness check and
+`AWS_ENDPOINT_URL`; the row sets `FUNCTUALIZE_REQUIRE_EMULATOR: "1"`; every
+row's steps are identical — plugin tests, examples, `mypy <pkg>/src`, and
+`build` → `twine check --strict` → fresh-venv wheel install with entry-point
+load and `pip check` — with the emulator start the only row-gated step
+(`if: matrix.plugin == ...`); and no repository secret and no real AWS
+credential is referenced.
+
+The feature artifacts are recoverable from the parent of the pull request's
+final cleanup commit with
+`git fetch origin refs/pull/155/head && git show FETCH_HEAD^:.spec/features/secrets-aws-tier-1/contracts.md`.
+
+## Terminal eligibility for prompt collectors
+
+**Collector contract.** The host routes prompt requests through
+`FunctualizeApp.collector()` to `_engine/surface_routing.py:active_collector()`.
+A human terminal is available only when both stdin and stdout are TTYs; an
+`isatty` probe that raises counts as unavailable. A controlling terminal behind
+a redirected standard stream does not make the run interactive. The router
+applies that condition to both pushed and registered collectors. A collector
+can declare `needs_terminal = False` to remain eligible off-terminal; an absent
+attribute means `True`. This optional declaration does not become a required
+`PromptCollector` protocol member. Among eligible collectors, the existing
+topmost-pushed, then first-registered, then stdin-fallback priority remains.
+Event fan-out is unchanged.
+
+**Job-author contract.** The existing `Prompt.ask(PromptRequest)`,
+`Prompt.text`, `Prompt.confirm`, `Prompt.choice`, and `RunContext` prompt
+signatures and `PromptRequest` fields remain. With no eligible collector, a
+required prompt without a default raises `InputNotAvailable` and a job-body
+failure exits 1. A declared default yields
+`PromptResponse(value=<default>, source="default")`. EOF, an empty string, or
+pipe bytes never become an inferred answer. The rule covers destructive and
+neutral confirmation, text and secret input, selection, multi-selection, and
+acknowledgement. No ineligible path calls `input`, `getpass`, or a console read,
+consumes or closes stdin, or emits a password echo warning. A job may read all
+of its piped stdin after a defaulted prompt. A collector explicitly declared
+headless may answer under its own contract.
+
+**Existing refusal contracts.** A required Pydantic config field absent from
+all sources retains its original field-level validation panel, config-source
+hint, and exit 2 on every route; the job body never starts. This is the
+approved D1=A behavior. A missing shell sudo password retains
+`MissingValueError` and exit 2. With both streams on a TTY, a typed response
+remains effective, a secret remains masked, and typed destructive confirmation
+can succeed. Redirecting stdout from an otherwise terminal-run command now
+causes terminal-dependent prompts to refuse.
+
+*Superseded in part by* **Typed prompt answers and run-scoped prompt
+authority** *below: the terminal pair is now the run's own (stdin with stdout, or
+with stderr under machine formats), authority comes from the run's grant, and
+the stdout surface answers by intent.*
+
+**Boundary.** This change is the eligibility decision in `active_collector`,
+scripted test collectors that declare headless operation, and its public-route
+matrix. It does not change `StdoutSurface` intent semantics on a terminal,
+consult `/dev/tty`, edit the inline plugin, add MCP or HTTP headless collectors,
+or change existing message wording. It introduces no CLI flag, environment
+variable, public exception, event payload, API response type, or schema. The
+only production dependency remains `_engine` → `_types` and `_engine` →
+`_engine`; `executor.py` is unchanged.
+
+**Evidence.** `tests/execution/test_surface_routing.py` covers stream probes,
+default-terminal declarations, explicit headless opt-out, and stack/registry
+priority. `tests/integration/test_noninteractive_prompt_refusal.py` runs
+core-only and inline-plugin `func` processes with isolated HOME and XDG roots,
+a disabled keyring, and bounded stream probes. Its off-terminal matrix spans
+data-pipe, closed, and TTY stdin against piped or TTY stdout, seven intents,
+and absent or declared defaults. Separate sharp cells prove missing-secret
+validation, no destructive pipe confirmation, no password fallback, intact
+stdin after a default, live-job refusal, sudo refusal, and masked interactive
+secret plus typed confirmation on tty/tty. The tty/tty coordinate is excluded
+from the off-terminal matrix because it is interactive and is exercised by
+those separate tests. The feature artifacts are recoverable from the parent
+of the pull request's final cleanup commit.
+
+## Typed prompt answers and run-scoped prompt authority
+
+Decision record: `contributor/adr/048-a-run-owns-its-prompts.md`. This section
+carries the durable half of the feature's spec, contracts and acceptance
+evidence; it supersedes, in part, *Terminal eligibility for prompt collectors*
+above (the pair is now the run's own, and the stdout surface's intent semantics
+did change).
+
+**Answer contract (job-facing).** `rc.prompts.ask/confirm/choice/text`
+signatures are unchanged, and `PromptRequest`, `PromptResponse`,
+`PromptIntent`, `PromptChoice` and `InputNotAvailable` are unchanged
+(`_types/interactivity.py` has no diff). On every terminal route — the stdout
+surface of a `live: Live` job (cold and warm), the TUI's stdout handoff, and the
+stdin fallback — the response comes from `_primitives/prompt_answers.py`:
+
+| Intent | Typed | Empty (Enter) |
+|---|---|---|
+| neutral / proceed confirm | `y`/`yes` → `True`; else `False` (`user`) | declared default (`default`); `True` (`user`) with none |
+| destructive confirm | `yes`, any case or spacing → `True`; else, incl. `y` → `False` | `False` (`user`) |
+| select | an enabled choice's number → its `value` (`user`); unknown/disabled → asked again under one deadline | declared default (`default`); none → asked again |
+| multi-select | numbers → enabled values in choice order (`user`); select-none → `[]` (`user`), overriding any default | declared default (`default`); `[]` (`user`) with none |
+| text / secret | the text (`user`) | declared default (`default`); `""` (`user`) |
+| acknowledge | `True` | `True` |
+
+Cancel/EOF → `(None, "cancelled")` even with a default; elapsed `timeout` →
+`(default, "timeout")`. The plain presentation spells select-none `-`; that
+spelling is not product grammar. A `SELECT` default must be an enabled choice
+and every `MULTI_SELECT` default item too, else `ValueError` naming job,
+question, default and enabled values, raised by `validate_request` before
+anything is drawn, paused or read, on every path. A secret has echo turned off
+before the question is written and restored on every exit; a terminal that
+cannot hide input is never read (`no_owner` with the secret reason). On Windows
+`getpass` is used only when `sys.stdin is sys.__stdin__`, it is a console, and it
+is this run's stdin, with `GetPassWarning` escalated to a refusal. The refusal
+text is `Job '<job>' cannot ask '<question>': <reason>. Pass default= …` with
+reason `no terminal owner`, `terminal busy with another prompt`, or the secret
+reason; it never carries the default. An explicit in-job required prompt refused
+off a terminal fails the job (exit 1, as before); the missing-config refusal
+keeps exit 2.
+
+**Authority contract (internal, delivery-facing).** `RunRequest.interaction`
+(`InteractionGrant(terminal, lineage)`) is resolved by
+`resolve_interaction(request, *, ambient=None)` from each door's
+`SurfacePolicy.prompt_authority` — `terminal`: `func.*`, `app.cli`,
+`app.execute`, `func.builtin`, `tui.*`; `headless`: `mcp.*`, `http`, `lambda`,
+`event.job-submit`; `inherit`: `invoke`, `invoke.parallel`, `engine.step`,
+`engine.dependency`, `app.parallel`. It only lowers; it is outside equality,
+hash, `repr` and every wire payload; `nested_request` copies it;
+`interaction_scope`/`current_interaction` are the `ContextVar` re-entry scope set
+by `engine.run`. `app.execute_parallel` gives its batch one grant (the caller's,
+or a fresh `app.execute` grant outside any run). Public reach:
+`functualize.app.utils.with_interaction(request)`. Host protocol:
+`collector(request)`, `live_zone(request)`, `push_surface(surface, *, lineage)`;
+`None` means headless only. `stdout_live_session(app, descriptor=None, *,
+request)` takes its stream from `request.output_format` and binds to its
+lineage. A terminal collector eligible under `json`/`ndjson` exposes
+`prompt_output` on stderr; the legacy inline plugin does not and keeps only
+normal-format eligibility.
+
+**Ownership contract.** One `TerminalOwner` per app (`_primitives/terminal_owner.py`):
+an in-app single flight plus a POSIX non-blocking `flock` on a fresh open of the
+terminal device; `claim()` yields `acquired`/`busy`/`unavailable` and releases
+only what it acquired. The router wraps every terminal-dependent selection in
+it. A second simultaneous terminal prompt — same app, another app, another
+process on the same terminal — resolves busy without drawing or reading.
+Windows: one application per process prompting at a time. On the stdout surface
+one prompt owns the presentation window; event lines and writes are held and
+written once each in order afterwards, with one final live frame; producers never
+wait.
+
+**Streams.** Under `--emit-format json|ndjson` the live zone, scrollback lines
+and every prompt are on stderr and stdout carries only the document, with stdout
+redirected or on a terminal. The stdout surface's Rich `Live` redirects stdout
+only when it draws on stdout. Restriction: a process emitting a machine document
+must not run concurrent normal-format runs that write stdout themselves.
+
+**Acceptance evidence** (all in the tree): answer table and validation —
+`tests/primitives/test_prompt_answers.py`, `test_prompt_request_validation.py`,
+`test_plain_prompt.py`, `test_plain_prompt_secret.py`; collectors —
+`tests/engine/test_stdin_collector_shared.py`, `tests/ui/test_stdout_surface_ownership.py`;
+grant and engine — `tests/types/test_interaction_grant.py`,
+`tests/engine/test_interaction_resolution.py`, `tests/app/test_with_interaction.py`,
+`tests/app/test_execute_parallel_authority.py`; routing and ownership —
+`tests/primitives/test_terminal_owner.py`, `tests/app/test_app_terminal_owner.py`,
+`tests/execution/test_prompt_eligibility.py`,
+`tests/execution/test_routing_authority_integration.py`,
+`tests/execution/test_tty_live_lineage.py`, `tests/execution/test_prompt_paths.py`,
+`tests/execution/test_prompt_authority_concurrency.py`; end to end through real
+`func` processes, cold and warm (`slow`) — `tests/e2e/test_stdout_prompt_intent_pty.py`,
+`test_machine_format_prompt_streams.py`, `test_handoff_prompt_pty.py`,
+`test_prompt_eligibility_plugin.py`, `test_secret_prompt_pty.py`,
+`test_run_scoped_ownership.py`, `test_machine_purity_concurrency.py`,
+`tests/integration/test_stdout_prompt_redirect.py`. The harness
+`tests/e2e/_prompt_e2e.py` honours `PROMPT_E2E_MODULE=1` (run `func` on the
+current interpreter), which is how the Textual floor 8.0.0 and latest 8.2.8 were
+each run green over the interactive selection. Twelve sabotages (raw stdout
+answer; surface opened on stdout under json, cold door and warm door; pair TTY
+check dropped; fallback off the presenter; owner released before collecting;
+`no_owner` without validation; fallback stream fixed per process; stream check
+skipped; grant ignored; lineage ignored; supplied grant not intersected;
+fallback unwrapped) each turned named tests red and were restored. The feature
+artifacts are recoverable from the parent of the pull request's final cleanup
+commit.
+
+**Open, carried.**
+
+- *Windows console witness* for secret prompts (no echo, restore) on a real
+  console: owner-deferred and non-blocking; CI's `keyring-platforms` Windows leg
+  runs the substituted-console units and a ConPTY attempt that reports only.
+- *Spec wording*: the acceptance text said a refused required in-job prompt exits
+  2; it exits 1 as before (exit 2 is the missing-config path's). Under `func`,
+  cold and warm runs both reach the eager door (`click_params`); `lazy_command`
+  serves an embedded app's own CLI for deferred-import jobs.
+- *Measurement convention*: the `FunctualizeApp` budget is the executable-line
+  count of `tests/test_facade_loc_limits.py` (316 of 320 before and after this
+  change), not a plain line count of the class.
+- Two pre-existing timing tests (`test_invoke_capture`'s timed-out child,
+  `test_walk_claims_through_the_port`'s slow claim) failed once each under
+  `-n auto` load and pass alone.
+
 ## Selected domain providers are activated at boot
 
 **The job-author contract.** A job declares `ai: AI` (from `functualize_ai`) or
@@ -1144,14 +1481,15 @@ The maintainer approved D-1 through D-5 as Option A:
 
 The enduring transition-ownership decision is [ADR-029](../contributor/adr/029-gate-resolution-is-recorded-not-recomputed.md), under ADR-025's engine/storage boundary.
 
-### Decision gates — delivered, provider experimental
+### Decision gates — delivered, provider originally experimental
 
 `Gate(decide=ChoiceDecision(...))` is delivered on `sdd/decision-provider-seam`:
 a provider-neutral `DecisionProvider` seam in core, the `decision` gate strategy
 (`DecisionGateResolver`) applying the workflow's `accept_at`/`min_margin` to the
 proposal's distribution, the rule in the graph digest, and a first provider,
-the **experimental** `functualize-decision-jev` plugin (needs
-`OPENCODE_API_KEY`). The public names are **provisional**. The decision and its
+the originally **experimental** `functualize-decision-jev` plugin (then needing
+`OPENCODE_API_KEY`). Its current Tier 1 contract is recorded below. The public
+names were **provisional** at this seam's delivery. The decision and its
 rejected alternatives are [ADR-030](../contributor/adr/030-decisions-are-candidates-not-authority.md);
 the behaviour is documented in `docs/guides/workflows.md` → *Decision gates*.
 
@@ -1164,13 +1502,136 @@ Still open, and deliberately not part of this delivery:
 - **Margin comparison is exact.** Probabilities arrive with two decimals, so a
   lead printed as `0.10` can fail `min_margin=0.10`. Rounding before comparing
   would change the rule and needs a maintainer decision.
-- **The live provider test has not run against the service** in CI; it skips
-  without `OPENCODE_API_KEY`.
-- **Release hygiene for the new plugin** — it is `0.1.0` while every other
-  package shares one release version, ships no `LICENSE`/`NOTICE`, and is baked
-  into every standalone binary through `[all]`. Of the eight new public names,
+- **The live provider test was not run against the service** in CI at this
+  delivery; the current release-time interface is recorded below.
+- **Release hygiene at the original delivery** — the plugin was `0.1.0` while
+  every other package shared one release version, had no `LICENSE`/`NOTICE`, and
+  was baked into every standalone binary through `[all]`. The Tier 1 branch
+  fixes the package contents; its version joins the release train. Of the eight new public names,
   the hermetic router example now calls seven; `ChoiceRequest` still has no
   `examples/` caller.
+
+### Jev decision provider — Tier 1 contract on the implementation branch
+
+`functualize-decision-jev` is promoted to Tier 1, **Published**, while remaining
+in core's `[all]` extra and the standalone binary. The package now carries a
+Tier 1 README, sibling-identical `LICENSE` and `NOTICE`, a runnable parcel-route
+example and package-local config, provider, wire, boot and live tests. The old
+root `tests/plugins/test_jev_*.py` copies are removed rather than mirrored.
+The README has the Installation, Quick Start, Features, API Reference and
+Development headings, a parseable public-API Python example, a configuration
+section, the opencode System One and 0.1.0 upgrade instructions, and the
+documented example command. `plugins/PUBLISHING.md` lists Jev as `1 — Ready`;
+the package description, plugin catalog, workflow guide, architecture overview
+and `[Unreleased]` changelog reflect its new status and credential. The
+package's version and classifiers are unchanged by this feature branch: the
+release train moves it from `0.1.0` to `0.5.0`.
+
+**Public Python and configuration contract (C1–C2).** The package root exports
+exactly `JevConfig` and `JevPlugin`. `JevConfig` is a frozen Pydantic model that
+ignores unknown keys. Its `[jev]` fields, defaults and chain environment names
+are `endpoint: str = "https://api.typesafe.ai/v1/systemone"`
+(`JEV_ENDPOINT`), `model: str = "jev-1.13-free"` (`JEV_MODEL`),
+`timeout_seconds: float = 30.0` (`JEV_TIMEOUT_SECONDS`) and
+`api_key: Secret[str] | None = Field(default=None,
+json_schema_extra={"secret": True})` (`JEV_API_KEY`). The secret type is
+`functualize.types.Secret`; the explicit field marker makes
+`functualize.app.utils.is_secret_field(JevConfig.model_fields["api_key"])`
+true even though the annotation is optional. Its representation and JSON dump
+mask the value (`api_key=Secret('•••')`). Keyword construction and existing
+attribute access remain available. `JevPlugin.name` is `jev`; its version is
+unchanged here, its description no longer says “Experimental,” and its
+`__call__(app: PluginHost)` registers the `decision` strategy at `APP_READY`.
+`JevDecisionProvider`, `JevTransport`, `UrllibTransport` and `WireResponse`
+remain private. The provider keeps a keyword-only `credential` supplier as a
+test seam; by default it reads `config.api_key`.
+
+The plugin resolves only those four declared fields once at `APP_READY`, after
+plugins load. `[jev]` lives in project `config.base.toml`, can be overridden
+in `config.<env>.toml`, and follows the configuration chain through environment,
+vault and CLI. `credential_env` and `JEV_CREDENTIAL_ENV` do not exist. Every
+other key supplied by a file or `JEV_*` variable, including a typo, is ignored
+silently, does not
+discard declared values and does not trigger a fallback. An invalid
+`timeout_seconds` logs one boot `WARNING` on
+`functualize_decision_jev._plugin` and resets the **whole** section to its
+defaults, including a resolved key; the warning names `[jev]` and the invalid
+field locations, never an input value. The app still boots and registers the
+strategy. A literal `api_key` in a config file is accepted by the chain, but
+the README directs users to an environment variable, uncommitted `.env` or
+configured vault and never to commit a key. This feature does not promise a
+`vault put` command that provisions plugin-section credentials.
+
+**Refusal and wire contract (C3–C4).** With no or an empty key,
+`choose` sends nothing and raises
+`DecisionUnavailableError(kind=DecisionFailure.NOT_CONFIGURED,
+provider="jev", detail="JEV_API_KEY is not set", status=None)`; its text is
+`jev not_configured: JEV_API_KEY is not set`. The gate records that failed
+rung and takes its declared fallback, or blocks for a person when no fallback
+was declared. With a key, there is one `POST` to the configured endpoint per
+`choose`, carrying `Authorization: Bearer <api_key>`, JSON content type,
+`User-Agent: functualize-decision-jev/<installed version>`, and a body shaped
+as `{"model": <request.model or [jev] model>, "state": <text>,
+"questions": {"decision": {"type": "choice", "instructions": <str>,
+"criteria": {<option>: <meaning>}}}}`. A `200` choice union yields a
+candidate; `429` yields `rate_limited` with `Retry-After`; other HTTP statuses
+yield `refused`; non-JSON or off-shape `200` yields `malformed`; no response
+yields `unreachable`. Response-derived details are redacted. The existing
+choice/noul/score wire union, `User-Agent`, gate thresholds, margin and
+fallback semantics are unchanged. Jev proposes a declared option; the gate,
+not the provider, decides whether it passes.
+
+**Package, example and live interfaces (C5–C7).** The package layout keeps
+`src/functualize_decision_jev/` with `py.typed` and adds `_config.py`,
+`LICENSE`, `NOTICE`, `examples/README.md`,
+`examples/parcel_route/{parcel_route.py,test_parcel_route.py}` and `tests/`
+with `conftest.py`. The `functualize.plugins` entry point remains
+`jev = "functualize_decision_jev:JevPlugin"`. The example uses public imports,
+a real workflow gate, the installed entry point, provider, wire and HTTP
+transport against a loopback server serving recorded Jev bodies. It covers an
+accepted proposal, threshold fallback and no key without an external host.
+Its output reports `route=<declared option>  decided_by=<decision|fallback>`;
+only the no-key case adds `detail=jev not_configured: JEV_API_KEY is not set`.
+Removing the installed entry point makes all three tests fail. The package
+suite passes without a credential and skips its one live test with a reason
+that names `JEV_API_KEY`; its autouse fixture removes `JEV_*` and
+`OPENCODE_API_KEY`. Real-boot tests cover the bearer key and endpoint,
+no-key detail, secret redaction, silent unknown keys and invalid-timeout
+warning. The live test is a **release-time operator-host** check, not a PR
+secret or scheduled CI job: `JEV_API_KEY` supplies the key, `JEV_ENDPOINT`
+defaults to the typesafe URL, and `JEV_MODEL` defaults to `jev-1.13-free`.
+The opencode form sets the endpoint to
+`https://opencode.ai/zen/v1/systemone`; the test checks answer shape rather
+than a winning option, skips on `429`, and never prints the key. A default-host
+live run remains not run until a host-issued key exists.
+
+**Documentation and CI surfaces (C8).** The contract appears in
+`plugins/PUBLISHING.md`, `src/functualize/_cli/data/plugin_catalog.toml`,
+`docs/guides/workflows.md`,
+`contributor/architecture/codemaps/overview.md`, the package README and
+`CHANGELOG.md` `[Unreleased]`. The `OPENCODE_API_KEY` migration is explicit:
+the old variable and host are no longer an implicit fallback; an existing
+0.1.0 user exports the key as `JEV_API_KEY` and sets the opencode endpoint to
+keep the old service. A single hand-written `plugin-decision-jev` CI job runs
+the package tests and examples with no secret until the shared generated
+plugin-suite matrix replaces it; it carries a `TRANSITIONAL` marker.
+
+**Boundaries and release evidence.** Core gate semantics, the Jev wire, a
+second provider, the generated plugin-suite matrix, the credential value and
+vault provisioning for plugin sections are outside this change. Core's
+declared-field resolution and unknown-key inspection are separate work. The wider
+plugin test standard, including recorded-wire fixtures for every response
+class, a scenario manifest and every-example uninstall sabotage, remains
+post-release work. AC-11 is release-time, not a PR gate. **AC-5's PyPI row is
+open, pending the release:** core and `functualize-decision-jev` ship in the
+same `0.5.0` release with no guaranteed upload order. The release branch sets
+the plugin's core dependency to `functualize>=0.5.0,<0.6.0`; this feature
+branch makes no dependency-range change. AC-5 is not passed until a clean,
+PyPI-only install of `functualize-decision-jev==0.5.0` resolves core
+`functualize==0.5.0` and loads the Jev entry point. If only part of the
+release reaches PyPI, retry missing uploads from the same verified tag run;
+a partial upload is not a pass. Preserving this contract does not itself close
+the independent verification task.
 
 **Hermetic router — delivered** on `sdd/hermetic-router`. A decision may
 declare `ChoiceDecision(fallback=...)`, one of its options, taken when no
@@ -5036,3 +5497,36 @@ default substrate writes `.functualize/tasks.json` (and its
 
 Full feature record (spec, contracts, plan, tasks) archived in the maintainers' wiki
 before this clearing (PR #147).
+
+## flow-viz-enabled-switch — implementation branch 2026-12-02
+
+The installed flow visualization entry point registers its ambient construct at
+`APP_READY`, after the app's resolution chain is built. Its plugin-local
+`FlowVizConfig` reads `[flow-viz] enabled: bool` from the project
+`config.base.toml`, a `config.<env>.toml` environment overlay, or the
+unprefixed `FLOW_VIZ_ENABLED` variable in the process environment. The default
+is `true`; the unprefixed environment spelling is `FLOW_VIZ_ENABLED`. A
+resolution error logs a warning and keeps the default-on behavior. Registration
+uses the public hook, configuration, and extensions facades; no new public API
+and no framework setting is added.
+
+The real-boot plugin tests isolate the project and user roots, discover the
+installed entry point, disable the other installed plugins, and inspect
+`app.extensions.resolve_ambient_constructs(descriptor)` for a workflow with
+child steps. They cover default, explicit file false and true, environment
+false, environment overriding file true, and invalid-value fallback. The
+plugin suite passed with 22 tests before commit.
+
+An adjacent plugin predicate defect became visible through the real descriptor:
+`JobDescriptor` has neither `uses_invoke` nor `workflow_steps`. The predicate
+now uses its recorded `workflow.nodes` for branched workflows, which works on
+cold and cached discovery. A plain `rc.invoke()` call is not recorded on the
+descriptor, so the existing ambient eligibility limitation for ordinary jobs
+remains; addressing that needs a separate metadata decision.
+
+Four post-commit sabotages went red: forcing `_enabled` true broke file false
+(`True is False`); changing the resolved section so its env name would be
+`FUNCTUALIZE_FLOW_VIZ_ENABLED` broke the `FLOW_VIZ_ENABLED=false` case (one
+unexpected construct); reading `app.settings` broke file false (`True is
+False`); and removing the ready-hook registration broke default-on (`False is
+True`). The plugin file was restored to the committed version after each.

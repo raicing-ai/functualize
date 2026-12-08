@@ -127,11 +127,13 @@ class Live:
 def _make_live(ctx: Any) -> Live:
     """Bind to the active live-capable surface.
 
-    The CLI's StdoutSurface, or a job app's own live zone. None → a degrading
-    no-op Live.
+    The CLI's StdoutSurface, or a job app's own live zone — of this run's
+    lineage only, so a run never draws into another run's zone. None → a
+    degrading no-op Live.
     """
     host = ctx.engine.host
-    return Live(_zone=host.live_zone() if host is not None else None)
+    request = getattr(ctx.context, "request", None)
+    return Live(_zone=host.live_zone(request) if host is not None else None)
 
 
 CAPABILITY = CapabilitySpec(

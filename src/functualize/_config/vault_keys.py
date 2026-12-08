@@ -16,9 +16,7 @@ Two ship here.
 
 ``env`` — needs no terminal
     Reads a hex key from ``FUNCTUALIZE_VAULT_KEY``. It is the only source that
-    works identically on a laptop, in CI, in a container and in Lambda, and it
-    matches the mandate ``RemoteProvider`` already states: *"Credentials MUST be
-    resolved from environment variables only."*
+    works identically on a laptop, in CI, in a container and in Lambda.
 
 ``keychain`` — silent, not terminal-gated
     Reads from the OS keyring. Better on a developer machine, where the key
