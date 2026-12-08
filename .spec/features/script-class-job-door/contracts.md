@@ -1,6 +1,6 @@
 ## External contracts — file-scoped registered paths
 
-**Status:** Specify revision 3a, confirmed at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (member decisions G-1/G-2/G-3 applied; command grammar consolidation) for member confirmation; C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
+**Status:** Specify revision 3a, confirmed at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (member decisions G-1/G-2/G-3 applied; command grammar consolidation); C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
 
 ### C1. CLI grammar and route resolution
 
