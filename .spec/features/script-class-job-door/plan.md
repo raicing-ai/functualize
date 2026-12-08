@@ -1,12 +1,198 @@
 ## Plan — one registered file door and one input preparation lifecycle
 
-**Phase:** native Plan, proposed for member review. **Base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd` on `sdd/single-file-job-identity`; this branch is the child head, not the merge target. No Execute approval is inferred. `tasks.md` is the proposed graph. The private alignment worksheet pins the current product reference and accepted delivery evidence; this public file contains no private tracker URL or identifier.
+**Phase:** native Plan revision 3 (command grammar, B′), proposed for member review. Built from approved shape revision 9 and confirmed Specify revision 3a at `62d15088c9c981b4ffc3317f0704b6b2e2855db0`. Supersedes Plan `4d6ca7b64805f4225256324e9588ed23e82c7dc2` for every task re-scoped below; tasks 0.1–1.3 and their evidence are unchanged. **Base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd` on `sdd/single-file-job-identity`; this branch is the child head, not the merge target. No Execute approval is inferred. The private alignment worksheet pins the current product reference and accepted delivery evidence; this public file contains no private tracker URL or identifier.
 
 ## Alignment
 
+Revision 3: shape revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (§14 command grammar clarification) and Specify revision 3a at the same SHA, both approved by the reporter; in scope in the shape's words: "one Functualize-owned grammar", "Click remains the delivery and compatibility shell", "No underscore alias is invented". Out of scope: framework removal, a replacement front end, a project manifest. Earlier approvals below remain the authority for everything this revision does not change.
+
 Approved `shape.md` at `21e570c4f37d91585ac871334f38a5683bc6c47e` and reporter approval comment `01a24e54-7dbf-77c2-9ffe-99ec0581ec3f`; confirmed `spec.md` and `contracts.md` at `10613cf75acc935044e06595d63b543a563dbd46`, reporter confirmation comment `01a24ec2-3b1d-7d7e-9b8b-a7902d7d673b`. In scope, using the shape's terms: “file-scoped registered job paths,” “File/group listing, help, completion and ancestor GroupOptions,” “Class configuration and vault,” and “Approved input collection policy” including reached workflow Steps and cross-surface coverage. Out of scope in the shape's terms: “No file argument in HTTP/MCP/Lambda/TUI/programmatic APIs,” “no new wire protocol,” no “--job-path escape,” and no unrelated project routing changes. The Plan keeps those boundaries.
 
-### Architecture decision before file allocation
+## Revision 3 — command grammar architecture (B′)
+
+Approved inputs: shape revision 9 (§14) and Specify revision 3a (B13, A13–A14, C9–C10) at `62d15088c9c981b4ffc3317f0704b6b2e2855db0`; member decisions G-1 (no invented underscore aliases), G-2 (B′: Functualize-owned grammar and native scanner, Click as a thin shell) and G-3 (usage wording may change). This section governs every grammar-related task; the input-preparation architecture above is unchanged except where this section re-scopes a task. Waves 0–1, their repair commits, the historical baselines and the outstanding G1 independent review/QA are preserved; nothing here reopens them.
+
+### G-BEFORE — measured at `62d15088` (source unchanged since `6c7c4563`)
+
+```text
+_cli/main.py ──► _cli/dispatch.py::walk_group_path ──► app/utils (re-export) ──► _types/flag_grammar.py
+   │               (route + group flags; flat dict;          flag_aliases (+ --under_score)
+   │                last occurrence wins)                    negative_aliases / match_group_flag
+   └──► app/adapters/click_params.py::create_job_click_command ──► Click parser (job flags: defaults,
+            render_click_params (sibling set = all contract names)     required checks, last wins)
+app/adapters/cli.py::CliAdapter ──► nested click.Group + group-param callback (ADR-009 §11) ──► Click parser
+app/adapters/lazy_command.py ──► build_click_params_from_descriptor (sibling set = config_fields)
+_cli/tui/cli_arg_parser.py::parse_job_args ──► new click.Command per parse (strict / raw retry loop)
+_cli/completions/data.py, _cli/tui/{bar,smart_bar_autocomplete}.py, _cli/main.py:903,
+_cli/dispatch.py:731, app/adapters/cli.py:445 ──► build_click_params_from_fields (Click objects for metadata)
+_primitives/effective_inputs.py::_spellings ── mirrors render_click_params (no production caller)
+```
+
+Smells in G-BEFORE, by catalogue name: **Duplicated Code / Divergent Change** (three spelling derivations: `flag_aliases`+`negative_aliases`, `render_click_params`, `_spellings`); **Shotgun Surgery** (a spelling rule change touches seven framework-rendering call sites); **Alternative Classes with Different Interfaces** (four argv readers for one command tree: walker, Click job parse, Click nested groups, TUI Click parse); **Inappropriate Intimacy** (`effective_inputs` must mirror framework rendering, policed by the R1 tripwire); **Temporary Field / Primitive Obsession** (`GroupWalk.options` flat dict loses owner, order and repetition).
+
+### G-AFTER — modules, layers and directions
+
+```text
+FOUNDATION _types (no internal imports)
+  _types/flag_grammar.py      accepted_spellings(): the ONE spelling rule (declared long/short,
+                              granted negative from same-declaration VALUE inputs, stdin flag)
+  _types/invocation.py  NEW   Occurrence, ParsedInvocation (frozen records only)
+  _types/naming.py            GroupTrie / TrieNode (unchanged)
+  _types/effective_inputs.py  EffectiveContract / EffectiveInput / InputFinding (unchanged)
+        ▲
+FOUNDATION _primitives (imports _types only)
+  _primitives/effective_inputs.py    spellings via accepted_spellings (mirror deleted)
+  _primitives/command_scan.py  NEW   scan(trie, contracts_for, argv, *, start, partial) -> ParsedInvocation
+  _primitives/occurrence_reduction.py NEW  reduce(parsed, contract) -> (kwargs, group_option_values,
+                                     literal_tail, findings); typed repeat compare via ParameterContract
+        ▲                                   ▲
+PUBLIC app (may use internals)              │
+  app/utils.py              exports scan/reduce/grammar_help_rows for _cli (replaces the
+                            flag_aliases/negative_aliases/match_group_flag exports it carries today)
+  app/adapters/_request_builder.py  build_request(... from reduced occurrences) — the one request seam
+  app/adapters/click_params.py      GrammarCommand / GrammarGroup: thin click.Command/Group shells
+  app/adapters/{cli,lazy_command}.py mount shells; Click-authored builtins/plugins composed beside
+        ▲
+PUBLIC _cli (public API only)
+  _cli/{main,dispatch}.py  pre-boot global flags (unchanged) → app.utils.scan → build_request
+  _cli/tui/*, _cli/completions/*   scan(partial=True) + grammar metadata; no Click objects
+```
+
+Every arrow above points to a layer the seven import-linter contracts already allow: `_types` imports stdlib only; `_primitives` imports `_types` (and pydantic, as `parameter_contract.py` already does); `app` may use internals; `_cli` reaches the scanner only through the existing `app/utils.py` export surface. No contract changes. The scanner is pure: it reads metadata, never imports a job module, resolves configuration, evaluates a default factory or collects input.
+
+### Requirement 1 — embedded Click boundary
+
+- **Shell classes** (in `app/adapters/click_params.py`, replacing `create_job_click_command`'s parameter rendering and `make_duality_group`): `GrammarCommand(click.Command)` and `GrammarGroup(click.Group)` carry `params=[]` and `context_settings={"ignore_unknown_options": True, "allow_extra_args": True, "allow_interspersed_args": False, "help_option_names": []}`. Their `parse_args(ctx, args)` stores the untouched argv in `ctx.args` and returns it, so Click applies no default, required check, `multiple` accumulation, type conversion or option consumption. `invoke(ctx)` calls one shared run step: `scan(trie, ..., argv, start=<this node>)` → `reduce` → `build_request` → engine. `get_help`/`format_help` render `grammar_help_rows` through `click.HelpFormatter`; `shell_complete` answers from the scanner's partial mode.
+- **Externally owned groups.** A caller's `click.Group` parses its own options and runs its own callback before Click resolves the mounted Functualize subtree name, exactly as today (Click's `Group.invoke` order). From that token onward the shell holds the remaining argv verbatim. Ownership is the trie's: a token naming a Functualize child is a route, never re-resolved by Click. The caller's group, callbacks and `app.cli_command`/`CliAdapter(..., cli_group=...)` signatures are unchanged.
+- **Builtins and plugin commands.** At a node whose child is a Click-authored command (the reserved `builtin` subtree, plugin commands, `ClickCommandProvider`), `GrammarGroup.resolve_command` returns that Click command and Click parses it as today. Their grammar is theirs.
+- **ADR-009 §11 group-param deposit** (group options as real Click params plus a callback writing into a shared dict) is retired: group options are occurrences from the scan. The ADR planned in task 7.1 records the supersession.
+- **Witness (task 5.3):** an external `click.Group` with its own `--profile` option and callback mounts the app; `ext --profile p lab deploy --target prod app web --target prod v1` runs once with the external callback observed, `target` from one owner, both occurrences seen by reduction, and an independent expectation table; the same argv with `--target staging` refuses with `input_repeat_conflict` and the external callback still ran, matching current Click ordering.
+
+### Requirement 2 — one occurrence representation
+
+```python
+# _types/invocation.py (frozen, slots; no behavior)
+class OccurrenceKind(Enum): ROUTE, OPTION, POSITIONAL, LITERAL
+@dataclass(frozen=True, slots=True)
+class Occurrence:
+    kind: OccurrenceKind
+    index: int                     # argv position
+    token: str                     # as typed
+    node: tuple[str, ...]          # command path where it occurred
+    key: str | None = None         # EffectiveInput.key (OPTION / POSITIONAL)
+    owner: InputOwner | None = None
+    value: str | None = None       # raw value; None for a presence flag
+    negated: bool = False
+@dataclass(frozen=True, slots=True)
+class ParsedInvocation:
+    path: tuple[str, ...]          # selected node
+    payload: str | None            # selected job name, None at a group-only node
+    occurrences: tuple[Occurrence, ...]
+    findings: tuple[InputFinding, ...]   # C6/C9 codes, existing type
+    help_requested: bool
+    pending: PendingToken | None   # partial mode only: what the last token still needs
+```
+
+`InputOwner`, `InputFinding` and `EffectiveInput` are reused; no parallel owner or finding type. `RunRequest` is not duplicated: `reduce` turns occurrences into the existing `kwargs` and `group_option_values` maps at the one request seam, keeping **presence** (an omitted input is an absent key; `False`/`0`/`""` are present values) and refusing unequal typed repeats before the request exists. Order is kept for collections. Grammar findings and declaration findings travel in the one `InputFinding` list and are rendered by the existing C6 envelope (decision PD-1 below on live-source findings).
+
+### Requirement 3 — existing syntax compatibility (measured BEFORE, `func` door, probe project)
+
+| Form | Example | BEFORE outcome | AFTER |
+| --- | --- | --- | --- |
+| Short presence cluster | `-vq` | both true | preserve |
+| Short with attached value | `-nfoo` | `name="foo"` | preserve |
+| Short with `=` | `-n=foo` | `name="=foo"` (POSIX) | preserve |
+| Long inline value | `--label=foo` | `foo` | preserve |
+| Value-required consumes next token, even a negative number or flag-shaped token | `--count -5`, `--label --verbose` | `-5`; `"--verbose"` | preserve |
+| Negative number as positional without `--` | `ship -5` | `No such option '-5'` | preserve (use `--`) |
+| Options after positionals | `ship z --count 4` | accepted | preserve (job-own options after the job token) |
+| `--` literal tail | `ship -v z -- -q` | items `["z","-q"]` | preserve |
+| Collection repeat | `--tags a --tags b` | `["a","b"]` | preserve, order kept |
+| Scalar repeat, equal typed | `--count 2 --count 02` | `2` | preserve (equal typed values collapse) |
+| Scalar repeat, unequal | `--count 2 --count 3`; group `--target prod --target staging` | last wins (`3`; `staging`) | **change, approved R7-B**: `input_repeat_conflict` |
+| Group flag after the job token | `deploy ship --target prod` | `No such option '--target'` | **change, approved R7-C/B7**: accepted |
+| Underscore group flag | `deploy --dry_run ship` | accepted | **change, approved G-1**: refused, names `--dry-run` |
+| Presence flag with inline value | `--dry-run=false` | refused with `--no-dry-run` hint | preserve |
+| Stdin-only input, piped | `echo hello \| func calc` | `data="hello\n"` | preserve |
+| Variadic `Arg` tuple **with a declared default** | `items: Annotated[tuple[str, ...], Arg()] = ()`, `func deploy ship` | `Missing argument 'ITEMS...'` (renderer forces `required` for every variadic, `click_params.py` `_make_argument` call) | **material — decision PD-3** |
+
+Not changed without a decision: long-option abbreviation is not supported today and is not added; option clusters mixing a value-taking short in the middle (`-vnfoo`) follow POSIX (value consumes the rest), as Click does today — to be witnessed in 5.2 before relying on it.
+
+### Requirement 4 — TUI partial parsing
+
+`scan(..., partial=True)` is the same function with one switch: it never raises, stops at the first token it cannot place and reports `pending` (`expects_value_for=<key>`, `expects_child_or_option`, `in_literal_tail`, `unknown_prefix=<text>`). It performs no readiness, source resolution, default evaluation or collection — those live only in preparation. `parse_job_args(raw=True)` (today: strip trailing tokens until Click stops refusing) and its Click construction are replaced by mapping partial occurrences to the bar's provided-value view; completion candidates are the spellings/children the scanner reports as legal at `pending`. Strict TUI submission uses `partial=False` and the same `reduce`/`build_request` as the CLI. There is one parser; partial mode is a parameter, not a second implementation.
+
+### Requirement 5 — boundaries and size limits
+
+- Scanner core ≤ 250 lines in `_primitives/command_scan.py`, structured as a token loop delegating to small functions (`_read_option`, `_read_route`, `_read_positional`, `_finish`); no function over 40 lines; no class beyond the frozen records. `occurrence_reduction.py` ≤ 150 lines. A review gate rejects growth beyond these bounds (God Object / Long Method guard).
+- `app/utils.py` exports three names (`scan`, `reduce`, `grammar_help_rows`) and removes three grammar exports; net zero corridor growth (see surviving smell).
+- No general-purpose parsing framework: no grammar DSL, no pluggable token rules, no user-extensible option types beyond the existing `ParameterContract` shapes.
+
+### Requirement 6 — retirement checkpoints
+
+| Checkpoint | After | Retired (must be absent: `rg` count 0 in `src/`) | Transitional allowed until |
+| --- | --- | --- | --- |
+| K1 spelling | 2.0 | `_spellings`; underscore alias generation in `flag_aliases`; `effective_inputs` import of `click_params` rule | — |
+| K2 func doors | 5.2 | job-own Click parsing on `func` doors (`invoke_command_capturing` for Functualize jobs); `GroupWalk.options` flat dict | `walk_group_path` kept as a `TRANSITIONAL(5.6)` projection **over `scan`** for TUI/embedded callers (no independent parsing) |
+| K3 embedded | 5.3 | `make_duality_group`, `_explicit_multiple`, group-param deposit callback, `build_click_params_from_descriptor` | — |
+| K4 TUI | 5.4 | `parse_job_args` Click construction, `_raw_param`, `_renderable`; `bar.py`/`smart_bar_autocomplete.py` Click rendering | — |
+| K5 completion | 5.5 | `completions/data.py` Click rendering | — |
+| K6 sweep | 5.6 | `walk_group_path` shim, `GroupWalk`, `render_click_params`, `build_click_params*`, `_make_argument`, `_shape_click_type` (if no remaining consumer), legacy grammar exports per decision PD-2; dead-code delta `NEW_DEAD: 0` | default-fill step in `reduce` marked `TRANSITIONAL(6.4)` |
+| K7 cutover | 6.4 | `reduce` default-fill (shared preparation owns defaults/requiredness) | — |
+
+Between K2 and K3 the embedded app still parses with Click; that is the one bounded overlap, inside one wave, marked `TRANSITIONAL(5.3)`, and both readers are measured against the same A13 expectation table.
+
+### Requirement 7 — dependency graph (verified dependencies, not only disjoint files)
+
+| Edge kept or removed | Evidence |
+| --- | --- |
+| **2.0 → 2.3, 2.4, 5.2** kept | 2.3 schema/2.4 cache rows and the scanner all read `accepted_spellings` (API dependency). |
+| **6.1 moved to Wave 2** (deps 1.1, G1) | Its `[F]` (`_engine/workflow_validation.py`, `_primitives/parameter_contract.py`) and data (marker classification from 1.1) need neither grammar nor preparation; its witness drives workflow admission only. Shares `parameter_contract.py` with no Wave-2 task. |
+| **5.3, 5.4, 5.5 depend on 5.2 only** (chain 5.3→5.4→5.5 removed) | Each consumes the frozen `scan`/`reduce`/`grammar_help_rows` API fixed at checkpoint K2; `[F]` sets pairwise disjoint (`cli.py`/`click_params.py`/`lazy_command.py` vs `tui/{bar,smart_bar_autocomplete,cli_arg_parser,app}.py` vs `completions/{data,flag_filtering}.py`); no one reads another's output. Integration risk: all three remove `walk_group_path` callers, so the shim is deleted only in 5.6 after all three. |
+| **6.2 → 6.3 run beside Wave 5** (deps 3.3, 4.4; 6.3 dep 6.2) | Engine-only `[F]`; they consume the preparation service (3.2/3.3) and child authorization (4.4), not CLI grammar. The CLI→engine contract (`RunRequest`) is unchanged by Wave 5. `executor.py` is shared with 3.3 (earlier wave) and 6.4 (later), never concurrently. |
+| **5.2 → 4.2/4.6** kept | 5.2 edits `_request_builder.py` and `_cli/main.py`, both edited by 4.2; serial. 4.2 is re-scoped to attach the collector in `build_request` and the host call, not inside the Click callback that 5.3 replaces (avoids building then discarding). |
+| **6.4 cutover deps: 4.6, 5.6, 6.3** | Single production preparation switch after host, grammar-consumer and workflow/effect checkpoints; removes `reduce` default-fill (K7). |
+| PR159 | No edge. See merge-order comparison. |
+
+Concurrency practice: parallel tasks run in separate worktrees on the same branch, each pushes after rebase, each with its own test files; a push conflict returns the task to its checkpoint, never resolved by editing another task's file.
+
+### Requirement 8 — measurable simplification (BEFORE measured, AFTER targets)
+
+| Measure | BEFORE (measured at `62d15088`) | AFTER target / gate |
+| --- | --- | --- |
+| Independent spelling derivations | 3 (`flag_grammar.flag_aliases/negative_aliases`, `render_click_params`, `effective_inputs._spellings`) | 1 (`accepted_spellings`) — K1 |
+| Argv readers for Functualize-owned commands | 4 (walker, Click job parse, Click nested groups, TUI Click parse) | 1 scanner — K6 |
+| Call sites building Click objects only to read metadata | 7 (`completions/data.py:77,102`, `tui/bar.py:227`, `tui/smart_bar_autocomplete.py:318,783`, `_cli/main.py:903`, `_cli/dispatch.py:731`) + `app/adapters/cli.py:445` group params | 0 — K5/K6 |
+| Production lines in the retirement set (AST spans of 19 functions/classes listed in K1–K6) | 644 | removed; introduced ≤ 250 scan + ≤ 150 reduce + ≤ 80 records + ≤ 150 Click shell = ≤ 630, net ≤ 0 with four argv readers collapsed to one |
+| Cold `func deploy ship --help` / warm | 1836 ms / 2018 ms median (n=7; all plugins installed; boot-dominated) | no regression beyond noise (≤ +5 % median, same host, same plugin set) |
+| Warm `func deploy ship z` / with group flag | 1907 ms / 2044 ms | ≤ +5 % |
+| `func --version` | 577 ms | unchanged (pre-boot path untouched) |
+| TUI strict parse `['-v','--count','2','z']` | 363 µs median (p95 762) | ≤ 363 µs |
+| TUI raw/partial parse `['-v','--cou']` | 462 µs median (p95 851) | ≤ 462 µs |
+| Completion/hint metadata rendering (6 fields) | 92 µs median | ≤ 92 µs, and zero Click objects |
+| In-process `app.execute` overhead | not measured in this run (does not pass through the grammar) | measured before and after in 5.2 preflight and 8.1; gate: no change beyond noise |
+| Remaining task count / reviews | 21 unchecked tasks, 5→ chain-serialized grammar consumers, 6.1–6.3 behind Wave 5 | 23 unchecked tasks (adds 2.0, 5.6); longest chain shortened by four task slots (5.3/5.4/5.5 parallel; 6.1 to Wave 2; 6.2/6.3 beside Wave 5) |
+
+Measurement commands (reproducible; scripts are kept with the private worksheet, not in the repository): process timings by `subprocess` median of 7 runs with isolated `HOME`/`XDG_CACHE_HOME` cleared for cold; in-process timings by `time.perf_counter_ns` median of 2000 calls after 50 warm-ups. Effort estimate: 5.2 is the one large task (scanner + reduce + two doors); 5.3–5.5 each smaller than their current Click-based scope because they delete rendering instead of adding callbacks.
+
+### Merge order with the terminal-host branch (planning input)
+
+Measured: the terminal-host branch head `523ecaced25b4d445424d75f0c7c0ec337ce05ee` changes 27 `src/` files (+1645/−492). Its overlap with this Plan's edit set is: `app/adapters/click_params.py` (14 changed lines, one expression: the callback's host choice becomes `terminal_host(app_ref, descriptor, uses_live=..., output_format=...)`), `app/adapters/lazy_command.py` (30 changed lines, same expression on the warm path) and `_cli/tui/job_execution.py` (83 changed lines; task 4.3 file). It does not touch the scanner, the request builder or any `_types`/`_primitives` file this Plan adds.
+
+| Order | Cost and risk | Decision rule |
+| --- | --- | --- |
+| Terminal-host first (preferred if it closes economically) | Its `terminal_host` call moves with the callback body into the shell's shared run step in 5.3 (one expression); 4.2/4.3 attach the collector through its `PromptDock`/`inline_prompt_session`/`prompt_answers` seam directly, avoiding a host adapter built and discarded. Needs its bounded rebase, conflict review, fresh CI, independent QA and exact-head approval. | Take this order if that branch reaches exact-head approval before task 4.2 starts. |
+| This child first (fallback, always valid) | 4.2/4.3 bind the collector to today's host; the terminal-host branch then rebases onto the shell's run step and keeps the explicit `RunRequest` capability. | Default when the condition above is not met. No hard dependency; no 0.5.0 scope added. |
+
+Either order: collection is never inferred from an ambient `active_collector` or a non-`None` STDOUT host off-TTY; host windows stay tied to the actual submission; explicit `Prompt`/Gate behavior is preserved; the combined host/collector PTY matrix runs on whichever integration lands second; typed-choice stdout xfails remain separate work.
+
+### Plan decisions for the member (PD-1 … PD-3)
+
+- **PD-1 — live-source findings after a grammar refusal.** Recommended: a grammar refusal (unknown/misplaced option, repeat conflict, surplus argument) ends the invocation with all grammar and declaration findings in one C6 list, without resolving configuration, env or vault; source findings (missing/invalid/unavailable) are reported once the grammar accepts. Alternative: also resolve sources and merge, which adds an internal request attachment to carry ingress findings into the engine.
+- **PD-2 — the public `functualize.types` grammar helpers** (`flag_aliases`, `negative_aliases`, `match_group_flag`, `negative_flag_for`; documented at `docs/api/types.md:185`). Recommended: keep `negative_flag_for`; keep the other three as thin public functions over `accepted_spellings` for 0.5.0 (behavior follows G-1: no underscore form), deprecate in the changelog. Alternative: remove them in 0.5.0 as a documented breaking change.
+- **PD-3 — variadic `Arg` with a declared default.** Measured: `func deploy ship` refuses `Missing argument 'ITEMS...'` although the declaration has `= ()`. Recommended: follow the declaration (omitted → absent → default `()`), as B13 and "omitted input is absent" imply; this makes such commands runnable without arguments. Alternative: keep the forced requirement as a compatibility rule.
+
+### Architecture decision before file allocation (input preparation, unchanged)
 
 Keep the current layer graph. A metadata contract is a frozen projection of an admitted descriptor and its consumed group declarations. One engine-owned input preparation service uses that contract, the existing `ArgumentBinder`, the configured model resolver and a field-provenance callback supplied at boot. It returns independently accumulated findings and an ephemeral prepared value set. Delivery chooses a registered target and renders the contract or result; it never implements its own readiness rules. This is a bounded vertical slice, not a new catalog/runtime package migration or a generic rule-plugin framework.
 
@@ -175,6 +361,9 @@ Consulted `.agents/skills/python-design-patterns/SKILL.md` (single responsibilit
 
 ## Surviving smells
 
+- **Middle Man risk (revised)**, `app/utils.py`: the corridor gains three grammar names (`scan`, `reduce`, `grammar_help_rows`) and loses three (`flag_aliases`, `negative_aliases`, `match_group_flag` move to thin public wrappers only if PD-2 keeps them). Maintainer review **required**: net corridor growth must be zero.
+- **Temporary parallel reader**, `app/adapters/cli.py` between K2 and K3: the embedded app keeps Click parsing until task 5.3, inside one wave, measured against the same A13 table. Maintainer review **not required**; it is removed at K3, and K6 proves absence.
+- **Transitional default fill**, `_primitives/occurrence_reduction.py`: reproduces today's framework defaults for the legacy engine path until the 6.4 cutover (K7). Maintainer review **not required**; marked `TRANSITIONAL(6.4)`.
 - **Middle Man risk**, `app/utils.py`: one public metadata query forwards to the pure contract builder because `_cli` cannot import internal modules. Maintainer review **required** before Execute; if the corridor grows beyond one query, revise the architecture instead of accepting forwarding wrappers.
 - **Long Method**, `_cli/main.py::_handle_single_file`: selector extraction removes the new decision, while existing boot and legacy compatibility orchestration remain. Maintainer review **not required** if the route tests prove the extracted path and no new branch is added to the old method.
 - **Long Method**, `_engine/executor.py::_execute_lifecycle`: preparation extraction leaves existing lifecycle orchestration in place. Maintainer review **not required** if the new path is reached by actual submissions and old lifecycle tests remain green.
@@ -187,10 +376,10 @@ The terminal-host branch is open and independent of the 0.5.0 feature. If it lan
 
 | Host/input combination | Mandatory on this 0.5.0 child at current base | Later combined 0.6.0 proof when integrated |
 | --- | --- | --- |
-| Direct interactive CLI PTY | Marked omitted scalar/secret/choice collects once on stderr; invalid answer ends submission; explicit false is ready; unmarked missing refuses; existing stdout behavior preserved. | Repeat through `terminal_host` inline and STDOUT-zone routes, including typed-choice intent correction from MCH-309 if it has landed. |
+| Direct interactive CLI PTY | Marked omitted scalar/secret/choice collects once on stderr; invalid answer ends submission; explicit false is ready; unmarked missing refuses; existing stdout behavior preserved. | Repeat through `terminal_host` inline and STDOUT-zone routes, including the separate typed-choice intent correction if it has landed. |
 | Piped/CI/machine JSON and NDJSON | No stdin/getpass/TTY inference, structured unavailable/missing result, machine stdout parseable and any authorized prompt on stderr. | Same through host selection, without machine-output contamination. |
-| Inline TUI, PANEL and handoff | Current inline TUI and worker bind endpoint to submitting run; previews never collect; cancellation and single-flight contention preserve results. PANEL/handoff rows are mandatory only where present at this base. | `PromptDock`, `inline_prompt_session`, PANEL/handoff/Textual routes and host-switch pending prompt (MCH-312) after that code exists. |
-| App/API, HTTP/Lambda/MCP, sequential/parallel children | Explicit programmatic capability only; wire has none; same-authorized sequential child grant, parallel collection refusal without coordinator; independent HTTP concurrency. | Repeat with concurrent terminals/session host ownership (MCH-317) once implemented; no cross-run answer. |
+| Inline TUI, PANEL and handoff | Current inline TUI and worker bind endpoint to submitting run; previews never collect; cancellation and single-flight contention preserve results. PANEL/handoff rows are mandatory only where present at this base. | `PromptDock`, `inline_prompt_session`, PANEL/handoff/Textual routes and host-switch pending prompt (future host switch work) after that code exists. |
+| App/API, HTTP/Lambda/MCP, sequential/parallel children | Explicit programmatic capability only; wire has none; same-authorized sequential child grant, parallel collection refusal without coordinator; independent HTTP concurrency. | Repeat with concurrent terminals/session host ownership (session concurrency work) once implemented; no cross-run answer. |
 | Workflow Step and effect recovery | Reached Step only, replay/skip none, cancellation before attempt, document+SQLite recovery Gate unchanged. | Repeat with host switch during pending Step and concurrent run isolation where supported. |
 
 The user independently checked the ChatGPT Library copy of F1RB v11 pp. 51–55, which reinforces the single-use ownership and invalid-answer stop rules above. That copy is **v11**, and the user could not find v12 in the Library; it is not evidence that v12 lacks these rules. The repository manifest pins **v12** (`reference-v12.html` blob `d8350a15aa4f3340a410942b2e419d0c9157691a`), whose ch03 effective contract/F1–F8, ch05 preparation seam, ch08 workflow/child constraints and ch10 host overlap were read for this Plan. The version difference is an availability difference between the Library copy and the repository's newer edition; no conflicting behavior was identified. The private worksheet records both provenances separately and does not substitute one for the other.
@@ -199,4 +388,4 @@ The parent branch's historical G8 C-01 strict xfail and AC14 listing/refusal evi
 
 Each task names its own file set, gate and production path. Test subprocesses set `HOME` and all three XDG roots; run bounded Step/Wave tests and never launch a local pytest command expected to exceed 600 seconds. Full tip CI is dispatched and reported, not polled. Execute must run Ruff check, Ruff format check, mypy, lint-imports, relevant tests, dead-code delta and the repository's two-push artifact cleanup gate before a future merge. A public marker/request field needs a durable ADR and example caller. Every wire or route change gets a red/restore sabotage after a committed implementation, with the exact failing test and restored green test recorded. `tasks.md` maps D01–D32 and A1–A12 to those witnesses.
 
-**Next gate:** member reviews this Plan, task graph and surviving smells. No Execute, production edit or merge is authorized by this document.
+**Next gate:** member reviews this Plan revision, PD-1 to PD-3, the task graph and surviving smells. No Execute, production edit or merge is authorized by this document.
