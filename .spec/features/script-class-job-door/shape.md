@@ -794,3 +794,17 @@ The member has selected canonical-only registered routes and confirmed default g
 ## 13. Outcome
 
 Revision 8; member authorizes approval of the input-collection policy and complete interaction tables. Exact SHA approval must be recorded in Multica; no product decision remains open. No production code or Execute approval. Reporter must review final permalink, set Shape state approved, and comment matching exact SHA under native rules. Parent holds master merge pending child integration. Child artifacts and parent addendum are proposed together; existing parent approval/history remains untouched until combined change-control is accepted.
+
+## 14. Revision 9 — command grammar clarification (member decisions G-1, G-2, G-3)
+
+This revision changes no behavior approved in revisions 1–8 except the spelling rule below. It records the grammar authority that §3, R7-A and R7-B already presume.
+
+- **One grammar.** Functualize-owned commands (`func` project and file doors, an embedded application's job and group commands, the TUI command bar) read argv with one Functualize-owned grammar derived from catalog metadata. Click remains the delivery and compatibility shell (help rendering, usage framing, exit codes, caller-owned groups, builtins, plugin commands); it is not the semantic parser for those commands.
+- **G-1 — spellings.** An input accepts its declared long spelling (default: `--` plus the field name with `_` replaced by `-`), its declared short spelling, and for a single boolean the granted `--no-` negative. Explicitly declared valid spellings are kept. No underscore alias is invented: `func deploy --dry_run web run` is refused where it was accepted before, with guidance naming `--dry-run`. The migration is documented.
+- **G-3 — messages.** The body of a usage refusal may change. Exit codes, finding codes, the `Error:` framing, usage guidance, stdout/stderr separation, machine-output integrity, secret redaction and the no-execution guarantee are unchanged.
+
+```console
+$ func deploy --dry_run web run
+Error: unknown option '--dry_run' for group deploy. Use '--dry-run'.   # wording illustrative
+$ func deploy --dry-run web run                                        # accepted
+```

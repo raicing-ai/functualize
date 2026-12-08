@@ -1,6 +1,6 @@
 ## External contracts — file-scoped registered paths
 
-**Status:** Revised Specify proposal (revision 3, command grammar consolidation) for member confirmation; C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` at `21e570c4f37d91585ac871334f38a5683bc6c47e`, with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
+**Status:** Revised Specify proposal (revision 3a, member decisions G-1/G-2/G-3 applied; command grammar consolidation) for member confirmation; C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` at `21e570c4f37d91585ac871334f38a5683bc6c47e`, with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
 
 ### C1. CLI grammar and route resolution
 
@@ -108,17 +108,23 @@ An interactive prompt carries selected job, optional workflow step, field owner,
 
 ### C9. Command grammar (Functualize-owned)
 
-One grammar reads argv for every Functualize-owned command — `func` project and file doors, an embedded application's job and group commands (eager and warm), and the TUI command bar. It is derived from catalog metadata only: registered command paths, each selected job's Effective Input Contract (C5) and the global flag vocabulary. It never imports a job module, constructs a delivery-framework command object, evaluates a default factory, reads configuration or collects input.
+One grammar reads argv for every Functualize-owned command — `func` project and file doors, an embedded application's job and group commands (eager and warm), and the TUI command bar. It is derived from catalog metadata only: registered command paths, each selected job's Effective Input Contract (C5) and the global flag vocabulary. Cold discovery may import job modules to build that metadata, as today; once the metadata exists (cold after discovery, or warm from the cache), grammar inspection, help, completion and preview neither materialize a job nor construct a delivery-framework command object, evaluate a default factory, read configuration or collect input.
 
 ```text
-argv      := global* route-segment* [ "--" literal* ]
-route     := token that names a registered child of the current node
-option    := spelling [ value ]            # arity from the declaration: presence flag or value-required
-spelling  := declared long | declared short | granted boolean negative
-literal   := positional value of the selected payload (after "--" or after the leaf)
+invocation := global* [file.py] node-item* [ "--" literal* ]
+node-item  := route-token                 # registered child of the current node; wins over a positional
+            | option                      # group option (path or consumed off-path) or the selected job's own option
+            | positional                  # value for the selected payload, only after its job token
+option     := spelling                    # presence flag (bool): no value, inline value refused
+            | spelling value              # value-required: consumes the next token, even one that names a child
+            | spelling "=" value
+spelling   := declared-long | declared-short | granted-negative | granted-stdin-flag
+literal    := any token                   # positional of the selected payload; never a route or option
 ```
 
-- **Spellings.** An input's accepted spellings are its declared long (default: `--` plus the field name with `_` replaced by `-`), its declared short, and for a single boolean its negative `--no-<name>` unless another admitted value input of the same declaration is named `no_<name>`. Nothing else: no `--<field_name>` underscore alias (subject to decision G-1), no spelling for a positional, stdin-only, invocation-only (fixed tuple, `dict[str, T]`) or contractless input. A value-required option never takes `--x=v` and `--x v` differently. A presence flag refuses an inline value and names its negative form.
+Route tokens, group options, job options and positionals interleave as B7 permits: `func deploy --target prod app web --target prod v1.2` reads `deploy`, `--target prod` (group `deploy`), `app`, `web`, `--target prod` (a second occurrence of the same group input), positional `v1.2`. Every occurrence is kept. Representations approved earlier are unchanged: `Arg` is positional only; `Option` grants its declared long/short; an implicit scalar is an option; a **stdin-only** input (`Stdin` with no flag) has no spelling and is read from the stream; a **granted stdin flag** (`Stdin` declaring a flag) is a value spelling that names the source and is distinct from stdin-only.
+
+- **Spellings.** An input's accepted spellings are its declared long (default: `--` plus the field name with `_` replaced by `-`), its declared short, and for a single boolean its negative `--no-<name>` unless another admitted **value** input of the same declaration is named `no_<name>`. Non-value parameters (injected capabilities, model receivers, dataflow references, an injected parameter named `no_cache`) never suppress or create a spelling, and an input of another owner never suppresses one: a cross-owner equal spelling is an `input_name_conflict`. Nothing else: no `--<field_name>` underscore alias (subject to decision G-1), no spelling for a positional, stdin-only, invocation-only (fixed tuple, `dict[str, T]`) or contractless input. A value-required option never takes `--x=v` and `--x v` differently. A presence flag refuses an inline value and names its negative form.
 - **Placement.** A path GroupOptions spelling is accepted after its declaring group token, at a deeper node or after the selected job; an off-path injected spelling only after the job token; a job's own spelling only after its job token (B7). A spelling elsewhere refuses with `option_misplaced`, naming its owner and the canonical position.
 - **Children, positionals and `--`.** At each node a registered child token navigates before it can be read as a positional value; an option value is consumed by arity first, so `--target app` gives `app` to `--target`. `--` ends routing and option reading; the rest is literal positional input of the selected payload; at a group-only node it refuses. `--help`/`-h` before `--` requests help and executes nothing.
 - **Lossless parse.** The parse result carries, per input key, every occurrence in order as `(spelling, owner, raw value | presence, negated, node, position)`, and the literal tail. No default, requirement or type validation is applied in the parse; an omitted input is absent. Shared preparation (C5/C6) validates occurrences once: equal typed scalar repeats collapse, unequal ones refuse with `input_repeat_conflict` (values redacted for secrets), collections accumulate in order.
