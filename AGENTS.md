@@ -108,7 +108,35 @@ Message Convention, Pull Request Guidelines.
 ### Agent index lifecycle
 
 `graphify-out/graph.json` is a committed artifact and goes stale between
-rebuilds. Before relying on retrieval — and before handing a branch off — run
+rebuilds. One entrypoint answers both questions:
+
+- `python3 scripts/index-session.py . --mode report` prints one line per index
+  (graph, zvec, serena) and exits 0. It takes no lease and writes no file, so
+  it is safe beside a running rebuild.
+- `python3 scripts/index-session.py . --mode ensure` reports, then repairs only
+  the targets that are not fresh. It takes this checkout's lease, so two
+  sessions in one worktree coalesce into one rebuild and the second prints
+  `queued` instead of racing over `.zvec-grep/`.
+
+The `SessionStart` hook (`.claude/hooks/index_session.py`) runs `report`
+synchronously — 1.7 s measured — and spawns `ensure` detached;
+`INDEX_SESSION_ENSURE=0` turns the repair off. Neither calls a model, so the
+hook adds no tokens. The hook's report skips the serena probe
+(`INDEX_PREFLIGHT_SERENA_PROBE=0`) and reads the cache as `unproven`: proving
+it costs a language-server start, measured 10–20 s, which is too long to hold
+session start. The detached `ensure` pays it and is the pass that repairs the
+cache; a direct `--mode report` probes and gives the real verdict.
+
+Freshness is content-defined, not mtime-defined: zvec carries
+`.zvec-grep/freshness.json` (written by finalize, absent ⇒ `stale` with a
+legacy signal named), serena is proved by an LSP probe of the symbol declared
+in `index-contract.json` (absent ⇒ `unproven`, never `fresh`), and the graph
+carries `source_fingerprint`. Build indexes through finalize or the session
+entrypoint: a raw `zg index` writes no stamp, and preflight will call that
+index stale.
+
+Both scripts stay usable directly. Before relying on retrieval — and before
+handing a branch off — run
 `python3 scripts/index-preflight.py . --checks graph --mode gate`; it exits
 non-zero unless the artifact's recorded `source_fingerprint` matches the live
 source. Rebuild and publish the portable artifacts with
@@ -116,12 +144,6 @@ source. Rebuild and publish the portable artifacts with
 same gate on every PR (`index-freshness`). Full contract:
 `.claude/rules/spec-workflow.md` § *A committed index is verified, not
 assumed*.
-
-**Adoption gaps.** The preflight/finalize contract is not yet wired into any
-installed worker hooks or SFL process. CI enforces the graph freshness gate,
-but local development and agent sessions run it only when a human or agent
-remembers to. Neither `.claude/agents/` nor any SFL artefact invokes these
-scripts automatically.
 
 ### Mandatory reading by task
 

@@ -213,6 +213,22 @@ architecture gate runs *before* any approach exists to blast-radius.
   `GRAPH_REPORT.md` — the only two portable artifacts; the zvec and serena
   caches are machine-local and never travel. CI runs the same gate on every
   PR (`index-freshness` in `.github/workflows/ci.yml`).
+- **Freshness is content-defined, and one entrypoint owns it.** Run
+  `python3 scripts/index-session.py . --mode report` to see all three indexes
+  (it writes nothing), or `--mode ensure` to repair what is not fresh. The
+  session hook runs the first and spawns the second; neither calls a model.
+  The hook's report leaves serena `unproven` rather than pay a 10–20 s
+  language-server start, so ask `--mode report` directly — or `--mode ensure`,
+  which is the pass that probes and repairs — when serena's verdict matters.
+  `ensure` takes the checkout's lease, so parallel sessions coalesce into one
+  rebuild and the loser prints `queued`. zvec is judged by the
+  `.zvec-grep/freshness.json` content stamp finalize writes (absent ⇒ `stale`
+  on the legacy mtime signal), serena by an LSP probe of the symbol declared in
+  `index-contract.json` (absent ⇒ `unproven`, never `fresh`), and a graph whose
+  rebuild was interrupted by an in-progress marker reads `corrupt` rather than
+  passing for fresh. Building an index by hand with `zg index` or
+  `serena project index` leaves no proof and will be reported stale — build
+  through `ensure` or finalize.
 - **A count about syntax is an AST question, not a regex question.** Annotation,
   signature and arity censuses taken with `rg` silently count docstrings and
   comments: the `app: Any` census for `plugin-host-protocol` read 42 from `rg`
