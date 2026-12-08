@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "bcc325c9f4c29e87c826d6e8e743d9cba0b5a77b83ca26b402928006415b8644",
+  "source_fingerprint": "bf63541515bf61f8ebc6b301e16ac60d4dad370d871a069e16c41dea40dd80f6",
   
   "directed": false,
   "multigraph": false,
@@ -10715,7 +10715,7 @@
       "file_type": "code",
       "norm_label": "_probeerror",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L446"
+      "source_location": "L450"
     },
     {
       "id": "scripts_index_preflight_unusableerror",
@@ -10728,7 +10728,7 @@
       "file_type": "code",
       "norm_label": "unusableerror",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L174"
+      "source_location": "L178"
     },
     {
       "id": "src_functualize_engine_capabilities_stdout_wiredstdout",
@@ -64470,7 +64470,7 @@
       "file_type": "code",
       "norm_label": "_changed_paths()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L357"
+      "source_location": "L361"
     },
     {
       "id": "scripts_index_preflight_check_graph",
@@ -64482,7 +64482,7 @@
       "file_type": "code",
       "norm_label": "check_graph()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L698"
+      "source_location": "L710"
     },
     {
       "id": "scripts_index_preflight_check_serena",
@@ -64494,7 +64494,7 @@
       "file_type": "code",
       "norm_label": "check_serena()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L655"
+      "source_location": "L667"
     },
     {
       "id": "scripts_index_preflight_check_zvec",
@@ -64506,7 +64506,7 @@
       "file_type": "code",
       "norm_label": "check_zvec()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L368"
+      "source_location": "L372"
     },
     {
       "id": "scripts_index_preflight_digest",
@@ -64518,7 +64518,7 @@
       "file_type": "code",
       "norm_label": "_digest()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L273"
+      "source_location": "L277"
     },
     {
       "id": "scripts_index_preflight_eligible_files",
@@ -64530,7 +64530,7 @@
       "file_type": "code",
       "norm_label": "eligible_files()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L240"
+      "source_location": "L244"
     },
     {
       "id": "scripts_index_preflight_excluded",
@@ -64542,7 +64542,7 @@
       "file_type": "code",
       "norm_label": "_excluded()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L219"
+      "source_location": "L223"
     },
     {
       "id": "scripts_index_preflight_exclusions",
@@ -64554,7 +64554,7 @@
       "file_type": "code",
       "norm_label": "_exclusions()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L206"
+      "source_location": "L210"
     },
     {
       "id": "scripts_index_preflight_expected_embedding",
@@ -64566,7 +64566,7 @@
       "file_type": "code",
       "norm_label": "_expected_embedding()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L178"
+      "source_location": "L182"
     },
     {
       "id": "scripts_index_preflight_fingerprint",
@@ -64578,7 +64578,7 @@
       "file_type": "code",
       "norm_label": "fingerprint()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L294"
+      "source_location": "L298"
     },
     {
       "id": "scripts_index_preflight_git",
@@ -64590,7 +64590,7 @@
       "file_type": "code",
       "norm_label": "_git()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L189"
+      "source_location": "L193"
     },
     {
       "id": "scripts_index_preflight_graph_integrity",
@@ -64602,7 +64602,7 @@
       "file_type": "code",
       "norm_label": "_graph_integrity()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L670"
+      "source_location": "L682"
     },
     {
       "id": "scripts_index_preflight_main",
@@ -64614,7 +64614,7 @@
       "file_type": "code",
       "norm_label": "main()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L805"
+      "source_location": "L817"
     },
     {
       "id": "scripts_index_preflight_mcp_session",
@@ -64626,7 +64626,7 @@
       "file_type": "code",
       "norm_label": "_mcp_session()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L513"
+      "source_location": "L517"
     },
     {
       "id": "scripts_index_preflight_mcp_session_pump",
@@ -64638,7 +64638,7 @@
       "file_type": "code",
       "norm_label": "_pump()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L532"
+      "source_location": "L536"
     },
     {
       "id": "scripts_index_preflight_parser",
@@ -64650,7 +64650,7 @@
       "file_type": "code",
       "norm_label": "_parser()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L784"
+      "source_location": "L796"
     },
     {
       "id": "scripts_index_preflight_probe_await",
@@ -64662,7 +64662,7 @@
       "file_type": "code",
       "norm_label": "_probe_await()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L471"
+      "source_location": "L475"
     },
     {
       "id": "scripts_index_preflight_probe_resolution",
@@ -64674,7 +64674,7 @@
       "file_type": "code",
       "norm_label": "_probe_resolution()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L591"
+      "source_location": "L595"
     },
     {
       "id": "scripts_index_preflight_probe_send",
@@ -64686,7 +64686,7 @@
       "file_type": "code",
       "norm_label": "_probe_send()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L462"
+      "source_location": "L466"
     },
     {
       "id": "scripts_index_preflight_probe_text",
@@ -64698,7 +64698,7 @@
       "file_type": "code",
       "norm_label": "_probe_text()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L581"
+      "source_location": "L585"
     },
     {
       "id": "scripts_index_preflight_run_checks",
@@ -64710,7 +64710,7 @@
       "file_type": "code",
       "norm_label": "run_checks()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L774"
+      "source_location": "L786"
     },
     {
       "id": "scripts_index_preflight_serena_probe",
@@ -64722,7 +64722,7 @@
       "file_type": "code",
       "norm_label": "_serena_probe()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L615"
+      "source_location": "L619"
     },
     {
       "id": "scripts_index_preflight_serena_probe_symbol",
@@ -64734,7 +64734,7 @@
       "file_type": "code",
       "norm_label": "_serena_probe_symbol()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L432"
+      "source_location": "L436"
     },
     {
       "id": "scripts_index_preflight_serena_timeout",
@@ -64746,7 +64746,7 @@
       "file_type": "code",
       "norm_label": "_serena_timeout()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L450"
+      "source_location": "L454"
     },
     {
       "id": "scripts_index_preflight_source_at_commit",
@@ -64758,7 +64758,7 @@
       "file_type": "code",
       "norm_label": "_source_at_commit()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L678"
+      "source_location": "L690"
     },
     {
       "id": "scripts_index_preflight_zvec_covers",
@@ -64770,7 +64770,7 @@
       "file_type": "code",
       "norm_label": "_zvec_covers()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L315"
+      "source_location": "L319"
     },
     {
       "id": "scripts_index_preflight_zvec_manifest",
@@ -64782,7 +64782,7 @@
       "file_type": "code",
       "norm_label": "_zvec_manifest()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L304"
+      "source_location": "L308"
     },
     {
       "id": "scripts_index_preflight_zvec_stamp",
@@ -64794,7 +64794,7 @@
       "file_type": "code",
       "norm_label": "_zvec_stamp()",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L345"
+      "source_location": "L349"
     },
     {
       "id": "src_functualize_engine_capabilities_stdout_make_stdout",
@@ -90298,7 +90298,7 @@
       "node_kind": "heading",
       "norm_label": "architecture",
       "source_file": "AGENTS.md",
-      "source_location": "L206"
+      "source_location": "L211"
     },
     {
       "id": "agents_boot_sequence_fixed_order",
@@ -90310,7 +90310,7 @@
       "node_kind": "heading",
       "norm_label": "boot sequence (fixed order)",
       "source_file": "AGENTS.md",
-      "source_location": "L254"
+      "source_location": "L259"
     },
     {
       "id": "agents_command_discipline",
@@ -90346,7 +90346,7 @@
       "node_kind": "heading",
       "norm_label": "config system",
       "source_file": "AGENTS.md",
-      "source_location": "L282"
+      "source_location": "L287"
     },
     {
       "id": "agents_di_model",
@@ -90358,7 +90358,7 @@
       "node_kind": "heading",
       "norm_label": "di model",
       "source_file": "AGENTS.md",
-      "source_location": "L272"
+      "source_location": "L277"
     },
     {
       "id": "agents_event_model_non_overlapping",
@@ -90370,7 +90370,7 @@
       "node_kind": "heading",
       "norm_label": "event model (non-overlapping)",
       "source_file": "AGENTS.md",
-      "source_location": "L295"
+      "source_location": "L300"
     },
     {
       "id": "agents_execution",
@@ -90382,7 +90382,7 @@
       "node_kind": "heading",
       "norm_label": "execution",
       "source_file": "AGENTS.md",
-      "source_location": "L268"
+      "source_location": "L273"
     },
     {
       "id": "agents_git_discipline",
@@ -90406,7 +90406,7 @@
       "node_kind": "heading",
       "norm_label": "job grouping",
       "source_file": "AGENTS.md",
-      "source_location": "L236"
+      "source_location": "L241"
     },
     {
       "id": "agents_key_constraints",
@@ -90418,7 +90418,7 @@
       "node_kind": "heading",
       "norm_label": "key constraints",
       "source_file": "AGENTS.md",
-      "source_location": "L301"
+      "source_location": "L306"
     },
     {
       "id": "agents_mandatory_reading_by_task",
@@ -90430,7 +90430,7 @@
       "node_kind": "heading",
       "norm_label": "mandatory reading by task",
       "source_file": "AGENTS.md",
-      "source_location": "L143"
+      "source_location": "L148"
     },
     {
       "id": "agents_package_structure_audience_separated",
@@ -90442,7 +90442,7 @@
       "node_kind": "heading",
       "norm_label": "package structure (audience-separated)",
       "source_file": "AGENTS.md",
-      "source_location": "L210"
+      "source_location": "L215"
     },
     {
       "id": "agents_plan_mode_in_vs_code",
@@ -90454,7 +90454,7 @@
       "node_kind": "heading",
       "norm_label": "plan mode in vs code",
       "source_file": "AGENTS.md",
-      "source_location": "L326"
+      "source_location": "L331"
     },
     {
       "id": "agents_plugin_system",
@@ -90466,7 +90466,7 @@
       "node_kind": "heading",
       "norm_label": "plugin system",
       "source_file": "AGENTS.md",
-      "source_location": "L288"
+      "source_location": "L293"
     },
     {
       "id": "agents_plugin_tests",
@@ -90478,7 +90478,7 @@
       "node_kind": "heading",
       "norm_label": "plugin tests",
       "source_file": "AGENTS.md",
-      "source_location": "L364"
+      "source_location": "L369"
     },
     {
       "id": "agents_product_alignment",
@@ -90490,7 +90490,7 @@
       "node_kind": "heading",
       "norm_label": "product alignment",
       "source_file": "AGENTS.md",
-      "source_location": "L370"
+      "source_location": "L375"
     },
     {
       "id": "agents_spec_directory",
@@ -90502,7 +90502,7 @@
       "node_kind": "heading",
       "norm_label": ".spec/ directory",
       "source_file": "AGENTS.md",
-      "source_location": "L342"
+      "source_location": "L347"
     },
     {
       "id": "agents_two_entry_points_aliased",
@@ -90514,7 +90514,7 @@
       "node_kind": "heading",
       "norm_label": "two entry points (aliased)",
       "source_file": "AGENTS.md",
-      "source_location": "L250"
+      "source_location": "L255"
     },
     {
       "id": "agents_two_skill_directories_one_rule",
@@ -90526,7 +90526,7 @@
       "node_kind": "heading",
       "norm_label": "two skill directories, one rule",
       "source_file": "AGENTS.md",
-      "source_location": "L168"
+      "source_location": "L173"
     },
     {
       "id": "agents_workflow",
@@ -90538,7 +90538,7 @@
       "node_kind": "heading",
       "norm_label": "workflow",
       "source_file": "AGENTS.md",
-      "source_location": "L316"
+      "source_location": "L321"
     },
     {
       "id": "claude",
@@ -166353,7 +166353,7 @@
       "source_location": ""
     },
     {
-      "id": "scripts_index_preflight_rationale_175",
+      "id": "scripts_index_preflight_rationale_179",
       "label": "The tree or the arguments cannot decide anything. Exit 2.",
       "_origin": "ast",
       "community": 70,
@@ -166361,10 +166361,10 @@
       "file_type": "rationale",
       "norm_label": "the tree or the arguments cannot decide anything. exit 2.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L175"
+      "source_location": "L179"
     },
     {
-      "id": "scripts_index_preflight_rationale_179",
+      "id": "scripts_index_preflight_rationale_183",
       "label": "The embedding this contract pins, from env or the default. ``index-\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166372,10 +166372,10 @@
       "file_type": "rationale",
       "norm_label": "the embedding this contract pins, from env or the default. ``index-...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L179"
+      "source_location": "L183"
     },
     {
-      "id": "scripts_index_preflight_rationale_190",
+      "id": "scripts_index_preflight_rationale_194",
       "label": "Return stdout lines from ``git -C root`` or raise UnusableError.",
       "_origin": "ast",
       "community": 70,
@@ -166383,7 +166383,7 @@
       "file_type": "rationale",
       "norm_label": "return stdout lines from ``git -c root`` or raise unusableerror.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L190"
+      "source_location": "L194"
     },
     {
       "id": "scripts_index_preflight_rationale_2",
@@ -166397,7 +166397,7 @@
       "source_location": "L2"
     },
     {
-      "id": "scripts_index_preflight_rationale_207",
+      "id": "scripts_index_preflight_rationale_211",
       "label": "The exclude patterns ``.graphifyignore`` declares, or empty.",
       "_origin": "ast",
       "community": 70,
@@ -166405,10 +166405,10 @@
       "file_type": "rationale",
       "norm_label": "the exclude patterns ``.graphifyignore`` declares, or empty.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L207"
+      "source_location": "L211"
     },
     {
-      "id": "scripts_index_preflight_rationale_220",
+      "id": "scripts_index_preflight_rationale_224",
       "label": "Is ``rel`` excluded by one of ``patterns``? The file is written for graphify's\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166416,10 +166416,10 @@
       "file_type": "rationale",
       "norm_label": "is ``rel`` excluded by one of ``patterns``? the file is written for graphify's...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L220"
+      "source_location": "L224"
     },
     {
-      "id": "scripts_index_preflight_rationale_241",
+      "id": "scripts_index_preflight_rationale_245",
       "label": "Map eligible relative path -> sha256 of its content. Every path git knows about\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166427,10 +166427,10 @@
       "file_type": "rationale",
       "norm_label": "map eligible relative path -> sha256 of its content. every path git knows about...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L241"
+      "source_location": "L245"
     },
     {
-      "id": "scripts_index_preflight_rationale_274",
+      "id": "scripts_index_preflight_rationale_278",
       "label": "The fingerprint of an already-hashed eligible set. Split from\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166438,10 +166438,10 @@
       "file_type": "rationale",
       "norm_label": "the fingerprint of an already-hashed eligible set. split from...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L274"
+      "source_location": "L278"
     },
     {
-      "id": "scripts_index_preflight_rationale_295",
+      "id": "scripts_index_preflight_rationale_299",
       "label": "The content fingerprint: eligible hashes, sorted, plus integrity.\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166449,10 +166449,10 @@
       "file_type": "rationale",
       "norm_label": "the content fingerprint: eligible hashes, sorted, plus integrity....",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L295"
+      "source_location": "L299"
     },
     {
-      "id": "scripts_index_preflight_rationale_316",
+      "id": "scripts_index_preflight_rationale_320",
       "label": "Every eligible file the index must hold is accounted for. ``zg status`` reports\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166460,10 +166460,10 @@
       "file_type": "rationale",
       "norm_label": "every eligible file the index must hold is accounted for. ``zg status`` reports...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L316"
+      "source_location": "L320"
     },
     {
-      "id": "scripts_index_preflight_rationale_346",
+      "id": "scripts_index_preflight_rationale_350",
       "label": "The content stamp ``index-finalize.py`` wrote, or empty when absent.",
       "_origin": "ast",
       "community": 70,
@@ -166471,10 +166471,10 @@
       "file_type": "rationale",
       "norm_label": "the content stamp ``index-finalize.py`` wrote, or empty when absent.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L346"
+      "source_location": "L350"
     },
     {
-      "id": "scripts_index_preflight_rationale_358",
+      "id": "scripts_index_preflight_rationale_362",
       "label": "How many eligible paths the index no longer matches: added, removed or\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166482,10 +166482,10 @@
       "file_type": "rationale",
       "norm_label": "how many eligible paths the index no longer matches: added, removed or...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L358"
+      "source_location": "L362"
     },
     {
-      "id": "scripts_index_preflight_rationale_433",
+      "id": "scripts_index_preflight_rationale_437",
       "label": "The committed probe symbol, or ``None`` when the contract declares none.",
       "_origin": "ast",
       "community": 70,
@@ -166493,10 +166493,10 @@
       "file_type": "rationale",
       "norm_label": "the committed probe symbol, or ``none`` when the contract declares none.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L433"
+      "source_location": "L437"
     },
     {
-      "id": "scripts_index_preflight_rationale_447",
+      "id": "scripts_index_preflight_rationale_451",
       "label": "The probe produced no answer; the message is the verdict's detail.",
       "_origin": "ast",
       "community": 70,
@@ -166504,10 +166504,10 @@
       "file_type": "rationale",
       "norm_label": "the probe produced no answer; the message is the verdict's detail.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L447"
+      "source_location": "L451"
     },
     {
-      "id": "scripts_index_preflight_rationale_478",
+      "id": "scripts_index_preflight_rationale_482",
       "label": "The JSON-RPC response to ``wanted``, or a failure. Everything the server writes\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166515,10 +166515,10 @@
       "file_type": "rationale",
       "norm_label": "the json-rpc response to ``wanted``, or a failure. everything the server writes...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L478"
+      "source_location": "L482"
     },
     {
-      "id": "scripts_index_preflight_rationale_516",
+      "id": "scripts_index_preflight_rationale_520",
       "label": "Run one MCP session: initialize, then ask the tool for ``symbol``.",
       "_origin": "ast",
       "community": 70,
@@ -166526,10 +166526,10 @@
       "file_type": "rationale",
       "norm_label": "run one mcp session: initialize, then ask the tool for ``symbol``.",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L516"
+      "source_location": "L520"
     },
     {
-      "id": "scripts_index_preflight_rationale_592",
+      "id": "scripts_index_preflight_rationale_596",
       "label": "The file the tool resolved ``symbol`` to, when it resolved it in this tree. A\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166537,10 +166537,10 @@
       "file_type": "rationale",
       "norm_label": "the file the tool resolved ``symbol`` to, when it resolved it in this tree. a...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L592"
+      "source_location": "L596"
     },
     {
-      "id": "scripts_index_preflight_rationale_616",
+      "id": "scripts_index_preflight_rationale_620",
       "label": "Ask the project's language server to resolve the committed probe symbol. A\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166548,10 +166548,10 @@
       "file_type": "rationale",
       "norm_label": "ask the project's language server to resolve the committed probe symbol. a...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L616"
+      "source_location": "L620"
     },
     {
-      "id": "scripts_index_preflight_rationale_679",
+      "id": "scripts_index_preflight_rationale_691",
       "label": "Eligible file hashes as of ``commit``, from git's object store. Deletions\u2026",
       "_origin": "ast",
       "community": 70,
@@ -166559,7 +166559,7 @@
       "file_type": "rationale",
       "norm_label": "eligible file hashes as of ``commit``, from git's object store. deletions...",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L679"
+      "source_location": "L691"
     },
     {
       "id": "src_functualize_engine_capabilities_stdout",
@@ -186360,7 +186360,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L732",
+      "source_location": "L744",
       "weight": 1.0
     },
     {
@@ -186372,7 +186372,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L732",
+      "source_location": "L744",
       "weight": 1.0
     },
     {
@@ -186384,7 +186384,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L752",
+      "source_location": "L764",
       "weight": 1.0
     },
     {
@@ -186396,7 +186396,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L755",
+      "source_location": "L767",
       "weight": 1.0
     },
     {
@@ -186408,7 +186408,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L760",
+      "source_location": "L772",
       "weight": 1.0
     },
     {
@@ -186420,7 +186420,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L666",
+      "source_location": "L678",
       "weight": 1.0
     },
     {
@@ -186432,7 +186432,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L369",
+      "source_location": "L373",
       "weight": 1.0
     },
     {
@@ -186444,7 +186444,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L392",
+      "source_location": "L396",
       "weight": 1.0
     },
     {
@@ -186456,7 +186456,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L398",
+      "source_location": "L402",
       "weight": 1.0
     },
     {
@@ -186468,7 +186468,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L407",
+      "source_location": "L411",
       "weight": 1.0
     },
     {
@@ -186480,7 +186480,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L408",
+      "source_location": "L412",
       "weight": 1.0
     },
     {
@@ -186492,7 +186492,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L413",
+      "source_location": "L417",
       "weight": 1.0
     },
     {
@@ -186504,36 +186504,12 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L421",
+      "source_location": "L425",
       "weight": 1.0
     },
     {
       "source": "scripts_index_preflight_eligible_files",
       "target": "scripts_index_preflight_exclusions",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/index-preflight.py",
-      "source_location": "L250",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_index_preflight_eligible_files",
-      "target": "scripts_index_preflight_git",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/index-preflight.py",
-      "source_location": "L251",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_index_preflight_eligible_files",
-      "target": "scripts_index_preflight_py_path",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -186545,6 +186521,30 @@
     },
     {
       "source": "scripts_index_preflight_eligible_files",
+      "target": "scripts_index_preflight_git",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "scripts/index-preflight.py",
+      "source_location": "L255",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_index_preflight_eligible_files",
+      "target": "scripts_index_preflight_py_path",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "scripts/index-preflight.py",
+      "source_location": "L258",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_index_preflight_eligible_files",
       "target": "scripts_index_preflight_excluded",
       "relation": "calls",
       "_origin": "ast",
@@ -186552,7 +186552,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L259",
+      "source_location": "L263",
       "weight": 1.0
     },
     {
@@ -186564,7 +186564,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L233",
+      "source_location": "L237",
       "weight": 1.0
     },
     {
@@ -186576,7 +186576,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L301",
+      "source_location": "L305",
       "weight": 1.0
     },
     {
@@ -186588,7 +186588,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L301",
+      "source_location": "L305",
       "weight": 1.0
     },
     {
@@ -186600,7 +186600,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L200",
+      "source_location": "L204",
       "weight": 1.0
     },
     {
@@ -186612,24 +186612,12 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L806",
+      "source_location": "L818",
       "weight": 1.0
     },
     {
       "source": "scripts_index_preflight_main",
       "target": "scripts_index_preflight_py_path",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/index-preflight.py",
-      "source_location": "L807",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_index_preflight_main",
-      "target": "scripts_index_preflight_run_checks",
       "relation": "calls",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -186641,6 +186629,18 @@
     },
     {
       "source": "scripts_index_preflight_main",
+      "target": "scripts_index_preflight_run_checks",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "scripts/index-preflight.py",
+      "source_location": "L831",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_index_preflight_main",
       "target": "scripts_index_preflight_fingerprint",
       "relation": "calls",
       "_origin": "ast",
@@ -186648,7 +186648,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L823",
+      "source_location": "L835",
       "weight": 1.0
     },
     {
@@ -186660,7 +186660,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L529",
+      "source_location": "L533",
       "weight": 1.0
     },
     {
@@ -186672,7 +186672,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L542",
+      "source_location": "L546",
       "weight": 1.0
     },
     {
@@ -186684,7 +186684,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L555",
+      "source_location": "L559",
       "weight": 1.0
     },
     {
@@ -186696,7 +186696,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L489",
+      "source_location": "L493",
       "weight": 1.0
     },
     {
@@ -186708,7 +186708,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L468",
+      "source_location": "L472",
       "weight": 1.0
     },
     {
@@ -186720,7 +186720,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L623",
+      "source_location": "L627",
       "weight": 1.0
     },
     {
@@ -186732,7 +186732,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L631",
+      "source_location": "L643",
       "weight": 1.0
     },
     {
@@ -186744,7 +186744,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L633",
+      "source_location": "L645",
       "weight": 1.0
     },
     {
@@ -186756,7 +186756,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L637",
+      "source_location": "L649",
       "weight": 1.0
     },
     {
@@ -186768,7 +186768,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L646",
+      "source_location": "L658",
       "weight": 1.0
     },
     {
@@ -186780,7 +186780,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L457",
+      "source_location": "L461",
       "weight": 1.0
     },
     {
@@ -186792,7 +186792,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L685",
+      "source_location": "L697",
       "weight": 1.0
     },
     {
@@ -186804,7 +186804,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L686",
+      "source_location": "L698",
       "weight": 1.0
     },
     {
@@ -186816,7 +186816,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L689",
+      "source_location": "L701",
       "weight": 1.0
     },
     {
@@ -186828,7 +186828,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L692",
+      "source_location": "L704",
       "weight": 1.0
     },
     {
@@ -186840,7 +186840,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L336",
+      "source_location": "L340",
       "weight": 1.0
     },
     {
@@ -265116,7 +265116,7 @@
       "confidence_score": 1.0,
       "context": "import",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L105",
+      "source_location": "L109",
       "weight": 1.0
     },
     {
@@ -314364,7 +314364,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L698",
+      "source_location": "L710",
       "weight": 1.0
     },
     {
@@ -314376,7 +314376,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L655",
+      "source_location": "L667",
       "weight": 1.0
     },
     {
@@ -314388,7 +314388,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L368",
+      "source_location": "L372",
       "weight": 1.0
     },
     {
@@ -314400,7 +314400,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L206",
+      "source_location": "L210",
       "weight": 1.0
     },
     {
@@ -314412,7 +314412,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L294",
+      "source_location": "L298",
       "weight": 1.0
     },
     {
@@ -314424,7 +314424,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L189",
+      "source_location": "L193",
       "weight": 1.0
     },
     {
@@ -314436,7 +314436,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L513",
+      "source_location": "L517",
       "weight": 1.0
     },
     {
@@ -314448,7 +314448,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L471",
+      "source_location": "L475",
       "weight": 1.0
     },
     {
@@ -314460,7 +314460,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L471",
+      "source_location": "L475",
       "weight": 1.0
     },
     {
@@ -314472,7 +314472,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L591",
+      "source_location": "L595",
       "weight": 1.0
     },
     {
@@ -314484,7 +314484,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L462",
+      "source_location": "L466",
       "weight": 1.0
     },
     {
@@ -314496,7 +314496,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L774",
+      "source_location": "L786",
       "weight": 1.0
     },
     {
@@ -314508,7 +314508,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L615",
+      "source_location": "L619",
       "weight": 1.0
     },
     {
@@ -314520,7 +314520,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L432",
+      "source_location": "L436",
       "weight": 1.0
     },
     {
@@ -314532,7 +314532,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L315",
+      "source_location": "L319",
       "weight": 1.0
     },
     {
@@ -314544,7 +314544,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L304",
+      "source_location": "L308",
       "weight": 1.0
     },
     {
@@ -314556,7 +314556,7 @@
       "confidence_score": 1.0,
       "context": "parameter_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L345",
+      "source_location": "L349",
       "weight": 1.0
     },
     {
@@ -335496,7 +335496,7 @@
       "confidence_score": 1.0,
       "context": "return_type",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L784",
+      "source_location": "L796",
       "weight": 1.0
     },
     {
@@ -341050,7 +341050,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L206",
+      "source_location": "L211",
       "weight": 1.0
     },
     {
@@ -341061,7 +341061,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L301",
+      "source_location": "L306",
       "weight": 1.0
     },
     {
@@ -341072,7 +341072,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L316",
+      "source_location": "L321",
       "weight": 1.0
     },
     {
@@ -341083,7 +341083,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L364",
+      "source_location": "L369",
       "weight": 1.0
     },
     {
@@ -341094,7 +341094,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L370",
+      "source_location": "L375",
       "weight": 1.0
     },
     {
@@ -341116,7 +341116,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L210",
+      "source_location": "L215",
       "weight": 1.0
     },
     {
@@ -341127,7 +341127,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L236",
+      "source_location": "L241",
       "weight": 1.0
     },
     {
@@ -341138,7 +341138,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L250",
+      "source_location": "L255",
       "weight": 1.0
     },
     {
@@ -341149,7 +341149,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L254",
+      "source_location": "L259",
       "weight": 1.0
     },
     {
@@ -341160,7 +341160,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L268",
+      "source_location": "L273",
       "weight": 1.0
     },
     {
@@ -341171,7 +341171,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L272",
+      "source_location": "L277",
       "weight": 1.0
     },
     {
@@ -341182,7 +341182,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L282",
+      "source_location": "L287",
       "weight": 1.0
     },
     {
@@ -341193,7 +341193,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L288",
+      "source_location": "L293",
       "weight": 1.0
     },
     {
@@ -341204,7 +341204,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L295",
+      "source_location": "L300",
       "weight": 1.0
     },
     {
@@ -341226,7 +341226,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L143",
+      "source_location": "L148",
       "weight": 1.0
     },
     {
@@ -341237,7 +341237,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L168",
+      "source_location": "L173",
       "weight": 1.0
     },
     {
@@ -341270,7 +341270,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L326",
+      "source_location": "L331",
       "weight": 1.0
     },
     {
@@ -341281,7 +341281,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "AGENTS.md",
-      "source_location": "L342",
+      "source_location": "L347",
       "weight": 1.0
     },
     {
@@ -373434,7 +373434,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L174",
+      "source_location": "L178",
       "weight": 1.0
     },
     {
@@ -373445,7 +373445,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L178",
+      "source_location": "L182",
       "weight": 1.0
     },
     {
@@ -373456,7 +373456,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L189",
+      "source_location": "L193",
       "weight": 1.0
     },
     {
@@ -373467,7 +373467,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L206",
+      "source_location": "L210",
       "weight": 1.0
     },
     {
@@ -373478,7 +373478,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L219",
+      "source_location": "L223",
       "weight": 1.0
     },
     {
@@ -373489,7 +373489,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L240",
+      "source_location": "L244",
       "weight": 1.0
     },
     {
@@ -373500,7 +373500,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L273",
+      "source_location": "L277",
       "weight": 1.0
     },
     {
@@ -373511,7 +373511,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L294",
+      "source_location": "L298",
       "weight": 1.0
     },
     {
@@ -373522,7 +373522,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L304",
+      "source_location": "L308",
       "weight": 1.0
     },
     {
@@ -373533,7 +373533,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L315",
+      "source_location": "L319",
       "weight": 1.0
     },
     {
@@ -373544,7 +373544,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L345",
+      "source_location": "L349",
       "weight": 1.0
     },
     {
@@ -373555,7 +373555,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L357",
+      "source_location": "L361",
       "weight": 1.0
     },
     {
@@ -373566,7 +373566,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L432",
+      "source_location": "L436",
       "weight": 1.0
     },
     {
@@ -373577,7 +373577,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L446",
+      "source_location": "L450",
       "weight": 1.0
     },
     {
@@ -373588,7 +373588,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L450",
+      "source_location": "L454",
       "weight": 1.0
     },
     {
@@ -373599,7 +373599,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L462",
+      "source_location": "L466",
       "weight": 1.0
     },
     {
@@ -373610,7 +373610,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L471",
+      "source_location": "L475",
       "weight": 1.0
     },
     {
@@ -373621,7 +373621,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L513",
+      "source_location": "L517",
       "weight": 1.0
     },
     {
@@ -373632,7 +373632,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L581",
+      "source_location": "L585",
       "weight": 1.0
     },
     {
@@ -373643,7 +373643,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L591",
+      "source_location": "L595",
       "weight": 1.0
     },
     {
@@ -373654,7 +373654,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L615",
+      "source_location": "L619",
       "weight": 1.0
     },
     {
@@ -373665,7 +373665,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L670",
+      "source_location": "L682",
       "weight": 1.0
     },
     {
@@ -373676,7 +373676,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L678",
+      "source_location": "L690",
       "weight": 1.0
     },
     {
@@ -373687,7 +373687,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L774",
+      "source_location": "L786",
       "weight": 1.0
     },
     {
@@ -373698,7 +373698,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L784",
+      "source_location": "L796",
       "weight": 1.0
     },
     {
@@ -373709,7 +373709,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L805",
+      "source_location": "L817",
       "weight": 1.0
     },
     {
@@ -399812,7 +399812,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L446",
+      "source_location": "L450",
       "weight": 1.0
     },
     {
@@ -399823,7 +399823,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L174",
+      "source_location": "L178",
       "weight": 1.0
     },
     {
@@ -444872,19 +444872,8 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_175",
-      "target": "scripts_index_preflight_unusableerror",
-      "relation": "rationale_for",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/index-preflight.py",
-      "source_location": "L175",
-      "weight": 1.0
-    },
-    {
       "source": "scripts_index_preflight_rationale_179",
-      "target": "scripts_index_preflight_expected_embedding",
+      "target": "scripts_index_preflight_unusableerror",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -444894,14 +444883,25 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_190",
+      "source": "scripts_index_preflight_rationale_183",
+      "target": "scripts_index_preflight_expected_embedding",
+      "relation": "rationale_for",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/index-preflight.py",
+      "source_location": "L183",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_index_preflight_rationale_194",
       "target": "scripts_index_preflight_git",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L190",
+      "source_location": "L194",
       "weight": 1.0
     },
     {
@@ -444916,168 +444916,168 @@
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_207",
+      "source": "scripts_index_preflight_rationale_211",
       "target": "scripts_index_preflight_exclusions",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L207",
+      "source_location": "L211",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_220",
+      "source": "scripts_index_preflight_rationale_224",
       "target": "scripts_index_preflight_excluded",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L220",
+      "source_location": "L224",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_241",
+      "source": "scripts_index_preflight_rationale_245",
       "target": "scripts_index_preflight_eligible_files",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L241",
+      "source_location": "L245",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_274",
+      "source": "scripts_index_preflight_rationale_278",
       "target": "scripts_index_preflight_digest",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L274",
+      "source_location": "L278",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_295",
+      "source": "scripts_index_preflight_rationale_299",
       "target": "scripts_index_preflight_fingerprint",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L295",
+      "source_location": "L299",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_316",
+      "source": "scripts_index_preflight_rationale_320",
       "target": "scripts_index_preflight_zvec_covers",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L316",
+      "source_location": "L320",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_346",
+      "source": "scripts_index_preflight_rationale_350",
       "target": "scripts_index_preflight_zvec_stamp",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L346",
+      "source_location": "L350",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_358",
+      "source": "scripts_index_preflight_rationale_362",
       "target": "scripts_index_preflight_changed_paths",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L358",
+      "source_location": "L362",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_433",
+      "source": "scripts_index_preflight_rationale_437",
       "target": "scripts_index_preflight_serena_probe_symbol",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L433",
+      "source_location": "L437",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_447",
+      "source": "scripts_index_preflight_rationale_451",
       "target": "scripts_index_preflight_probeerror",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L447",
+      "source_location": "L451",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_478",
+      "source": "scripts_index_preflight_rationale_482",
       "target": "scripts_index_preflight_probe_await",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L478",
+      "source_location": "L482",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_516",
+      "source": "scripts_index_preflight_rationale_520",
       "target": "scripts_index_preflight_mcp_session",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L516",
+      "source_location": "L520",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_592",
+      "source": "scripts_index_preflight_rationale_596",
       "target": "scripts_index_preflight_probe_resolution",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L592",
+      "source_location": "L596",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_616",
+      "source": "scripts_index_preflight_rationale_620",
       "target": "scripts_index_preflight_serena_probe",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L616",
+      "source_location": "L620",
       "weight": 1.0
     },
     {
-      "source": "scripts_index_preflight_rationale_679",
+      "source": "scripts_index_preflight_rationale_691",
       "target": "scripts_index_preflight_source_at_commit",
       "relation": "rationale_for",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L679",
+      "source_location": "L691",
       "weight": 1.0
     },
     {
@@ -497814,7 +497814,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L540",
+      "source_location": "L544",
       "weight": 1.0
     },
     {
@@ -497826,7 +497826,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L780",
+      "source_location": "L792",
       "weight": 1.0
     },
     {
@@ -501378,7 +501378,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L771",
+      "source_location": "L783",
       "weight": 1.0
     },
     {
@@ -501390,7 +501390,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L771",
+      "source_location": "L783",
       "weight": 1.0
     },
     {
@@ -501402,7 +501402,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/index-preflight.py",
-      "source_location": "L771",
+      "source_location": "L783",
       "weight": 1.0
     },
     {
@@ -519486,5 +519486,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "23443b4fadcdb27bf7456d53bb6a0a9cd267b847"
+  "built_at_commit": "0d21570ee35b7cb20a416c9bb6a97ba9d174ca7e"
 }
