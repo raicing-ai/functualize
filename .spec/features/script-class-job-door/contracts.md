@@ -1,6 +1,6 @@
 ## External contracts — file-scoped registered paths
 
-**Status:** Revised Specify proposal for member confirmation. Binding source: approved `shape.md` at `21e570c4f37d91585ac871334f38a5683bc6c47e`, with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
+**Status:** Revised Specify proposal (revision 3, command grammar consolidation) for member confirmation; C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` at `21e570c4f37d91585ac871334f38a5683bc6c47e`, with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
 
 ### C1. CLI grammar and route resolution
 
@@ -96,7 +96,7 @@ Preparation produces a list of independently evaluable findings before execution
  "source":"declaration","severity":"error","message":"Required input image is missing"}
 ```
 
-Stable codes proposed for 0.5.0: `unknown_job_path`, `obsolete_selector`, `ambiguous_job_path`, `input_name_conflict`, `unused_group_option`, `input_missing`, `input_invalid`, `input_unavailable`, `collection_cancelled`. A CLI refusal starts with `Error:`, names the failing route or field/owner and suggests the canonical command when a retired spelling has one. Unknown and incomplete group paths state the nearest valid canonical route. Secret values are redacted; the finding may identify the secret field and owner. No refusal executes a different job.
+Stable codes proposed for 0.5.0: `unknown_job_path`, `obsolete_selector`, `ambiguous_job_path`, `ambiguous_group_declaration`, `input_name_conflict`, `unused_group_option`, `input_missing`, `input_invalid`, `input_unavailable`, `collection_cancelled`, and the grammar codes of C9: `unknown_option`, `option_misplaced`, `option_value_missing`, `input_repeat_conflict`, `surplus_argument`. A CLI refusal starts with `Error:`, names the failing route or field/owner and suggests the canonical command when a retired spelling has one. Unknown and incomplete group paths state the nearest valid canonical route. Secret values are redacted; the finding may identify the secret field and owner. No refusal executes a different job.
 
 An interactive prompt carries selected job, optional workflow step, field owner, type/constraints, description, secret intent and an explicit cancel outcome. Boolean and enum offer typed choices; list/variadic tuple use validated collection input. A prompt-enabled fixed tuple or `dict[str,T]` uses an invocation-only JSON array/object answer; this grants no CLI spelling or Arg/Option/Stdin/config representation. An unmarked bare direct `bool` retains implicit `False`; marked no-default `bool` is required; explicit `False` is ready. Presence is distinct from explicit `None`, `False`, `0`, empty string, list and dict; `None` is valid only when the field admits null. Cancellation and one invalid answer end the submission. Findings are carried in the existing result/error envelope for each surface: CLI exits nonzero and prints findings plus applicable help; `JobResult` exposes them in redacted result metadata; HTTP/Lambda/MCP keep their existing status/response shape and include the same codes; a missing workflow step fails under existing semantics, not as a Gate. Cancellation before an effect attempt does not accidentally route through `OnFailure`. Exact transport status numbers and renderer wording may follow each adapter's existing conventions, but a missing or invalid input can never appear as success.
 
@@ -106,6 +106,45 @@ An interactive prompt carries selected job, optional workflow step, field owner,
 
 `PromptIfMissing` prepares workflow entry and reached step inputs under the authorized request context. An invalid `FromStep` marker pairing is rejected at declaration or graph admission before reachability skip logic. A reached Step prepares only its own inputs before any attempt; completed/skipped steps and replay do not auto-prompt. A retry or newly reached step may prepare under a fresh authorized context, including a nested scope. Missing or cancellation creates no attempting record; cancellation does not accidentally select `OnFailure`; an actual interrupted attempt retains recovery behavior. The marker neither creates a Gate nor changes `Gate(awaits=...)` answer/resume semantics. Headless AgentStep has no inherited human authority.
 
+### C9. Command grammar (Functualize-owned)
+
+One grammar reads argv for every Functualize-owned command — `func` project and file doors, an embedded application's job and group commands (eager and warm), and the TUI command bar. It is derived from catalog metadata only: registered command paths, each selected job's Effective Input Contract (C5) and the global flag vocabulary. It never imports a job module, constructs a delivery-framework command object, evaluates a default factory, reads configuration or collects input.
+
+```text
+argv      := global* route-segment* [ "--" literal* ]
+route     := token that names a registered child of the current node
+option    := spelling [ value ]            # arity from the declaration: presence flag or value-required
+spelling  := declared long | declared short | granted boolean negative
+literal   := positional value of the selected payload (after "--" or after the leaf)
+```
+
+- **Spellings.** An input's accepted spellings are its declared long (default: `--` plus the field name with `_` replaced by `-`), its declared short, and for a single boolean its negative `--no-<name>` unless another admitted value input of the same declaration is named `no_<name>`. Nothing else: no `--<field_name>` underscore alias (subject to decision G-1), no spelling for a positional, stdin-only, invocation-only (fixed tuple, `dict[str, T]`) or contractless input. A value-required option never takes `--x=v` and `--x v` differently. A presence flag refuses an inline value and names its negative form.
+- **Placement.** A path GroupOptions spelling is accepted after its declaring group token, at a deeper node or after the selected job; an off-path injected spelling only after the job token; a job's own spelling only after its job token (B7). A spelling elsewhere refuses with `option_misplaced`, naming its owner and the canonical position.
+- **Children, positionals and `--`.** At each node a registered child token navigates before it can be read as a positional value; an option value is consumed by arity first, so `--target app` gives `app` to `--target`. `--` ends routing and option reading; the rest is literal positional input of the selected payload; at a group-only node it refuses. `--help`/`-h` before `--` requests help and executes nothing.
+- **Lossless parse.** The parse result carries, per input key, every occurrence in order as `(spelling, owner, raw value | presence, negated, node, position)`, and the literal tail. No default, requirement or type validation is applied in the parse; an omitted input is absent. Shared preparation (C5/C6) validates occurrences once: equal typed scalar repeats collapse, unequal ones refuse with `input_repeat_conflict` (values redacted for secrets), collections accumulate in order.
+- **Refusals.** Unknown spellings (`unknown_option`), a value-required option at end of argv or followed by a known flag (`option_value_missing`), surplus positionals (`surplus_argument`) and the C1/C6 route codes are findings in the same list as input findings. A CLI exits 2 for grammar/usage refusals and keeps the C6 exit codes otherwise; stderr starts with `Error:`; machine formats keep stdout clean.
+- **Projections.** Help (options, placement, required/default display from declared metadata), listing, completion candidates and TUI hints are read from this grammar, so they list exactly the accepted spellings. The published job schema (ADR-010) and per-job MCP arguments use the same owners and keys.
+
+Example — one dual node, one parse on every surface (message wording illustrative):
+
+```console
+$ func deploy --target prod app web --target prod   # accepted, one value
+$ func deploy --target prod app web --target staging
+Error: deploy.app.web: --target was given twice with different values (owner deploy, field target)
+$ func deploy -- app                                 # runs deploy with positional "app"
+$ glab deploy --target prod app web                  # embedded app: same parse, same outcome
+```
+
+### C10. Delivery-framework compatibility boundary
+
+Public compatibility kept for 0.5.0:
+
+- `app.cli_command` still returns a framework group, `app.run()` still runs it, and `CliAdapter()(app, cli_group=<caller group>)` still mounts Functualize commands onto a caller-owned group; the caller's own options and callbacks keep their framework semantics.
+- Builtins and plugin commands authored as framework commands keep their own parsing and help; they are composed into the command tree beside Functualize-owned commands.
+- Exit codes, the `Error:` framing and usage line, stdout/stderr separation, terminal-host routing (C4) and `--version`/global-flag pre-boot behavior are unchanged.
+
+What changes inside that boundary: a Functualize-owned command object exposed through the framework delegates argv reading, help content and completion to C9. Framework defaults, required checks, `multiple` accumulation, flag-value coercion and group-parameter callbacks no longer decide anything for those commands. Internal helpers that render framework parameters for metadata inspection are not public API and may be retired. No framework removal, replacement front end or project manifest is part of 0.5.0.
+
 ### C8. Migration and conformance
 
-CLI modes, discovery/class/group guides, public API documentation, examples and the Unreleased changelog must show canonical file syntax, retired aliases, dual-node readiness, explicit collection and storage ownership. Parent G8 C-01 changes from strict xfail to passing canonical-route proof; bare method is a separate refusal row. The 18-cell grouping table, D01–D32, nested N01–N08, sparse cross-surface obligations and red/restore probes in approved shape §§11a–e remain binding. The parent historical baseline, G9 and the disposable Bitwarden journey are rechecked on the combined head before exact-head review. The later Plan must provide actual module BEFORE/AFTER, module owners, surviving smells, all ingress and child policies, metadata cache boundaries, task DAG, D01–D32 and combined-parent proof; this Specify document itself claims no passing implementation result.
+CLI modes, discovery/class/group guides, public API documentation, examples and the Unreleased changelog must show canonical file syntax, retired aliases, dual-node readiness, explicit collection and storage ownership. C9 and C10 add grammar conformance (spec A13/A14): independently authored expected parses for every Functualize-owned surface, metadata-only projection proof and red/restore probes for grammar bypass. Parent G8 C-01 changes from strict xfail to passing canonical-route proof; bare method is a separate refusal row. The 18-cell grouping table, D01–D32, nested N01–N08, sparse cross-surface obligations and red/restore probes in approved shape §§11a–e remain binding. The parent historical baseline, G9 and the disposable Bitwarden journey are rechecked on the combined head before exact-head review. The later Plan must provide actual module BEFORE/AFTER, module owners, surviving smells, all ingress and child policies, metadata cache boundaries, task DAG, D01–D32 and combined-parent proof; this Specify document itself claims no passing implementation result.
