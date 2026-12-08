@@ -89,10 +89,18 @@ safety. There is no core-vs-plugin rule.
 | Run | Terminal-dependent collector is eligible when |
 |---|---|
 | normal format (`auto`, `raw`, `none`), terminal door | stdin and stdout are TTYs (**unchanged**) |
-| `json` / `ndjson`, terminal door | stdin and stderr are TTYs **and** the router verifies it presents on stderr and reads the run's stdin; otherwise excluded before presentation (**changed**) |
+| `json` / `ndjson`, terminal door | stdin and stderr are TTYs **and** the router verifies the collector's declared prompt output stream is the process's stderr (same file descriptor); otherwise excluded before presentation (**changed**) |
 | wire door (`http`, `mcp.*`, `lambda`, `event.job-submit`), or a nested run of one | never: no terminal pair, whatever the process TTY (**changed**) |
 
 - Headless collectors (`needs_terminal = False`) keep their eligibility (unchanged).
+- **How each condition is established (Plan):** authority comes from the run's `RunRequest`
+  (resolved door authority plus `output_format`). Intent support comes from the
+  `PromptCollector` protocol itself: every collector answers every `PromptIntent`, and no
+  per-intent declaration is added. Availability is `isinstance(c, PromptCollector)` plus, for
+  the fallback, the run's pair being TTYs. Stream compatibility uses one optional collector
+  attribute, `prompt_output` (the text stream the collector writes its questions to), read by
+  duck typing exactly as `needs_terminal` already is. A collector without it cannot show
+  machine-safe output and is excluded under machine formats.
 - In 0.5.0, the run's `StdoutSurface` (on stderr) and the fallback (bound to stdin+stderr)
   qualify under machine formats. The legacy inline plugin cannot show machine-safe streams and
   is excluded there; it keeps normal-format eligibility. A future plugin collector that shows
@@ -112,6 +120,8 @@ for collectors remains `PromptCollector` via `functualize.plugin`.
 
 ### C9 — Not changed by this feature
 
-`RunRequest` and every wire/HTTP/MCP schema; command-line grammar (`--emit-format` stays a
+Every wire/HTTP/MCP schema and `request_from_envelope`; `RunRequest`'s caller-visible inputs
+(its one new field, the engine-resolved prompt authority, is internal: see plan.md P-1);
+command-line grammar (`--emit-format` stays a
 global flag before the job name); configuration keys; run records; the `TextualApp` modal and
 the legacy inline plugin's behavior (R6, R7); `functualize.plugin` exports.

@@ -102,7 +102,7 @@ On R1–R4, every response comes from the shared table (B4, carried
 | `CONFIRM_NEUTRAL`, `CONFIRM_PROCEED` | `y`/`yes` (any case) → `True, user`; anything else → `False, user` | declared default → `bool(default), default`; no default → `True, user` |
 | `CONFIRM_DESTRUCTIVE` | `yes` with any case and any spaces, inside or around (`y e s`) → `True, user`; anything else, including `y` → `False, user` | `False, user` |
 | `SELECT` | the number of an **enabled** choice → that choice's declared `value`, `user` | valid declared default → `default, default`; no default → asked again (S2) |
-| `MULTI_SELECT` | comma-separated numbers → list of the enabled declared values in choice order, `user`; unknown or disabled numbers are dropped | `[], user` |
+| `MULTI_SELECT` | comma-separated numbers → list of the enabled declared values in choice order, `user`; unknown or disabled numbers are dropped | `[], user` whatever the default (B4: an empty selection is a user answer; the default applies only to timeout and no owner, S4) |
 | `TEXT_INPUT` | the text, `user` | declared default → `default, default`; none → `"", user` |
 | `SECRET_INPUT` | the text, `user`, never echoed (S5) | as `TEXT_INPUT` |
 | `ACKNOWLEDGE` | Enter (any text) → `True, user` | `True, user` |
@@ -139,10 +139,19 @@ an input-availability failure, not a cancellation and not an accepted answer.
 - **What:** `SELECT` — a supplied default must be the value of an **effective enabled** choice
   of that request (declared, not disabled, under the request's selection constraints).
   `MULTI_SELECT` — a supplied default must be a list, and **every** item must be such a value.
-- **Absent vs empty:** an absent default (`None`) means "no default" and is valid. An
-  explicitly empty `MULTI_SELECT` default (`[]`) is a valid default selection. The two stay
-  distinct in results: empty-answer, timeout and no-owner return `[]` with `source="default"`
-  for the explicit empty default, and `[]` with `source="user"` for an empty answer with none.
+- **Absent vs empty vs non-empty (`MULTI_SELECT`, reconciled with S1 and B4 in Plan):**
+
+  | Default | Empty answer (Enter) | Timeout | No owner / busy |
+  |---|---|---|---|
+  | absent (`None`) | `([], "user")` | `(None, "timeout")` | required → `InputNotAvailable`; not required → `(None, "default")` |
+  | explicitly empty `[]` | `([], "user")` | `([], "timeout")` | `([], "default")` |
+  | non-empty valid `["eu"]` | `([], "user")` | `(["eu"], "timeout")` | `(["eu"], "default")` |
+  | any invalid item | `ValueError` before anything is shown | `ValueError` | `ValueError` |
+
+  The empty answer is the user choosing nothing (B4, carried table), so it is `user` in every
+  row. The default is consumed only by timeout and no owner, where absent and explicitly empty
+  stay distinct. `rc.prompts.ask` callers see this table unchanged. Values and sources are
+  separate observations.
 - **Error:** `ValueError` (C4), naming the job, the question, the offending default and the
   enabled values.
 - **Same outcome everywhere:** at a terminal, in the TUI, in CI, headless, on timeout, when
@@ -262,7 +271,9 @@ B6).
 #### S9 — Explicit prompts only
 
 This changes how an explicit in-job prompt is presented and answered. It does not collect
-missing inputs, change `RunRequest`, add any command-line grammar, add a Click-specific rule,
+missing inputs, add a caller-visible or wire-visible `RunRequest` input (the one internal
+field Plan adds, the resolved prompt authority, is set by the engine and never parsed from a
+wire payload — see plan.md decision P-1), add any command-line grammar, add a Click-specific rule,
 or touch configuration, wire or HTTP formats, run records or generated files. S2's re-ask
 belongs to explicit prompts. It does not change, and is not changed by, the separate
 submission-level validation of automatic missing-input collection, where one invalid answer
@@ -348,9 +359,9 @@ current output. The names in brackets are the obligations the shape carries forw
   path: a terminal answer that does not use the default, an empty answer, timeout, busy
   second prompt, no owner, normal and machine format, cold and warm. A spy proves that no
   presentation, live-zone pause, stdin read or cancellation handling happened first, and the
-  job receives no value. Positive controls: `default=None` is no default; a `MULTI_SELECT`
-  `default=[]` returns `([], "default")` on empty answer, timeout and no owner, distinct from
-  `([], "user")` with no default. A prompt built from runtime values is validated only at the
+  job receives no value. Positive controls: every row of S4's `MULTI_SELECT` table, asserting
+  value and source separately (absent, explicitly empty and non-empty valid defaults on empty
+  answer, timeout and no owner). A prompt built from runtime values is validated only at the
   call.
 - **AC-8 [secrets].** POSIX PTY: no echo, and terminal attributes are restored after answer,
   cancel, timeout and a raised exception (asserted with `termios.tcgetattr` before and after).
