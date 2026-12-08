@@ -316,7 +316,7 @@ class TestTheGeneratedArtifactsCannotInvalidateTheirOwnStamp:
     ) -> None:
         repo = stubbed
         code, payload = _finalize_run(repo, "--targets", "graph", "--commit")
-        assert code == 0
+        assert code == 0, payload
         assert payload["commit"]["state"] == "committed"
         assert _preflight().check_graph(repo)["state"] == "fresh"
 
@@ -325,7 +325,7 @@ class TestTheGeneratedArtifactsCannotInvalidateTheirOwnStamp:
     ) -> None:
         repo = stubbed
         code, payload = _finalize_run(repo, "--targets", "graph", "--commit")
-        assert code == 0
+        assert code == 0, payload
         sha = payload["commit"]["sha"]
         changed = _git(repo, "show", "--name-only", "--format=", sha).split()
         assert sorted(changed) == sorted([GRAPH, REPORT])
@@ -334,7 +334,7 @@ class TestTheGeneratedArtifactsCannotInvalidateTheirOwnStamp:
         repo = stubbed
         _finalize_run(repo, "--targets", "graph", "--commit")
         code, payload = _finalize_run(repo, "--targets", "graph", "--commit")
-        assert code == 0
+        assert code == 0, payload
         assert payload["commit"]["state"] == "nothing"
 
     def test_only_the_stale_target_is_rebuilt(self, stubbed: Path) -> None:
@@ -346,7 +346,7 @@ class TestTheGeneratedArtifactsCannotInvalidateTheirOwnStamp:
         _commit(repo, "chore: change source")
         before = len(_calls(repo))
         code, payload = _finalize_run(repo, "--commit")
-        assert code == 0
+        assert code == 0, payload
         assert payload["targets"]["graph"]["state"] == "fresh"
         assert payload["targets"]["zvec"]["state"] == "skipped"
         assert payload["targets"]["serena"]["state"] == "skipped"
@@ -388,7 +388,7 @@ class TestTheFinalizeOrchestrationIsObservable:
     def test_read_only_plans_without_writing(self, stubbed: Path) -> None:
         repo = stubbed
         code, payload = _finalize_run(repo, "--read-only", "--json")
-        assert code == 0
+        assert code == 0, payload
         assert all(
             result["state"] == "planned" for result in payload["targets"].values()
         )
@@ -401,7 +401,7 @@ class TestTheFinalizeOrchestrationIsObservable:
         repo = stubbed
         _finalize_run(repo, "--targets", "graph")
         code, payload = _finalize_run(repo, "--targets", "graph", "--json")
-        assert code == 0
+        assert code == 0, payload
         assert payload["targets"]["graph"]["state"] == "skipped"
 
     def test_a_rebuild_that_leaves_the_check_stale_fails(

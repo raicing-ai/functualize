@@ -265,10 +265,17 @@ def _zvec_covers(root: Path, manifest: dict[str, object]) -> bool:
     updated = manifest.get("updatedTime")
     if not isinstance(updated, (int, float)):
         return False
-    cutoff = updated / 1000.0
+    # Compare at the manifest's own resolution: updatedTime is in
+    # milliseconds, so a float-second cutoff would let the truncation
+    # in ``int(time.time() * 1000)`` make a file written just before the
+    # index read as newer than it — st_mtime keeps sub-millisecond
+    # precision while the manifest does not. Rounding the file's mtime
+    # to integer milliseconds matches the recorded resolution and
+    # removes the boundary race.
+    updated_ms = int(updated)
     for rel in eligible_files(root):
         try:
-            if (root / rel).stat().st_mtime > cutoff:
+            if (root / rel).stat().st_mtime_ns // 1_000_000 > updated_ms:
                 return False
         except OSError:
             return False

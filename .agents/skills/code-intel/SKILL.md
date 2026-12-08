@@ -152,6 +152,12 @@ Repo config already in place:
 - `mise.toml` sets `GRAPHIFY_VIZ_NODE_LIMIT=12000` and `PYTHONHASHSEED=0`.
 - `.graphifyrc` carries the same viz limit for the git hook.
 
+**Adoption gap.** The preflight/finalize freshness contract
+(`scripts/index-preflight.py` / `scripts/index-finalize.py`) is enforced by CI
+but is **not wired into any installed worker hooks or SFL process**. Agent
+sessions and local development rely on manual invocation; no hook or SFL
+artefact calls these scripts automatically.
+
 ## Gotchas, all measured in this repo
 
 - **graphify `query_graph` is poor at conceptual questions.** Asked "how does

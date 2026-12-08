@@ -117,6 +117,12 @@ same gate on every PR (`index-freshness`). Full contract:
 `.claude/rules/spec-workflow.md` § *A committed index is verified, not
 assumed*.
 
+**Adoption gaps.** The preflight/finalize contract is not yet wired into any
+installed worker hooks or SFL process. CI enforces the graph freshness gate,
+but local development and agent sessions run it only when a human or agent
+remembers to. Neither `.claude/agents/` nor any SFL artefact invokes these
+scripts automatically.
+
 ### Mandatory reading by task
 
 | When you are... | Read first |
