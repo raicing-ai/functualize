@@ -68,7 +68,7 @@ Dependency direction after: `_types` (grammar vocabulary, parse record) ← `_pr
 | `EffectiveContract`, `may_appear_at`, `owner_of_spelling` (`_primitives/effective_inputs.py`) | Retain; becomes the production spelling/placement source | Ownership and placement already modelled |
 | `flag_grammar` global tables, `negative_flag_for`, `value_required_takes_next` | Retain; host the one spelling rule | Already stdlib-only and importable by every layer |
 | `walk_group_path` (`_cli/dispatch.py:679`) | Consolidate into the grammar scanner (continue past the leaf for job-own options; record occurrences instead of a flat dict) | Already a native arity-aware scanner |
-| `flag_aliases`, `negative_aliases`, `match_group_flag` | Consolidate into one spelling function | Removes the underscore invention (decision G-1) |
+| `flag_aliases`, `negative_aliases`, `match_group_flag` | Consolidate into one spelling function | Removes the underscore invention (decision G-1, approved) |
 | `_spellings` mirror | Retire | Replaced by the shared spelling function |
 | `render_click_params` / `build_click_params*` | Replace for Functualize-owned commands by grammar help rows and a framework shell; retire if no consumer remains | Removes R6 and the three sibling sets |
 | `_explicit_multiple` (`:175`), `make_duality_group` (`:969`) | Retire | Repeat and dual-node semantics move to the grammar |
@@ -93,7 +93,7 @@ New pieces genuinely required: a frozen occurrence/parse record in `_types`; the
 | Effort (estimate) | 5.2–5.5 as planned plus repeated R-class repairs | Similar to B′ plus callback test surface | About the same task count as Wave 5 today; review load drops because 5.3–5.5 become consumers | — |
 | Future (graph queries, grammar validation, shell front ends, manifest, Rust front end) | Grammar lives in framework objects, not serializable | Same | Grammar is data that can be serialized later; nothing beyond 0.5.0 is built | — |
 
-Option C is not recommended for 0.5.0 (public framework compatibility, release scope). B′ is C's mechanism confined to Functualize-owned commands inside B's direction, which is why it needs the reporter's choice (decision G-2).
+Option C is not recommended for 0.5.0 (public framework compatibility, release scope). B′ is C's mechanism confined to Functualize-owned commands inside B's direction, approved by the reporter as decision G-2.
 
 ### 6. Proposed consequences for the Plan (to be authored after Specify confirmation)
 
