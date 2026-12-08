@@ -163,7 +163,10 @@ Repo config already in place:
 `SessionStart` hook runs it (report synchronously, ensure detached). `ensure`
 takes the checkout's lease, so parallel sessions coalesce into one rebuild
 instead of racing over `.zvec-grep/`; `INDEX_SESSION_ENSURE=0` skips the
-repair. Build indexes through that path or `scripts/index-finalize.py`: a raw
+repair. The hook's report is ~1.7 s because it sets
+`INDEX_PREFLIGHT_SERENA_PROBE=0` and reads serena as `unproven` — an LSP probe
+costs a 10–20 s language-server start — so run `--mode report` yourself, or
+`--checks serena`, when you need serena's actual verdict. Build indexes through that path or `scripts/index-finalize.py`: a raw
 `zg index` writes no `.zvec-grep/freshness.json`, and preflight then reports
 the index `stale` on the legacy mtime signal. No model is called by any of it.
 

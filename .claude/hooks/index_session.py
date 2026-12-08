@@ -30,11 +30,21 @@ import sys
 from pathlib import Path
 
 TIMEOUT = 60
+#: Proving the serena cache costs a language-server start — measured 10-20 s on
+#: an 8-core host — and the report runs while the session waits, so it reports
+#: the cache as ``unproven`` and the detached repair probes it. The hook is the
+#: only caller that opts out; a direct `--mode report` pays for the real answer.
+REPORT_ENV = {"INDEX_PREFLIGHT_SERENA_PROBE": "0"}
 
 
 def _installed() -> Path:
     """The checkout this hook is installed in."""
     return Path(__file__).resolve().parents[2]
+
+
+def _ensure_env() -> dict[str, str]:
+    """This process's environment without the report's opt-out."""
+    return {name: value for name, value in os.environ.items() if name not in REPORT_ENV}
 
 
 def _root() -> Path:
@@ -69,6 +79,7 @@ def main() -> int:
             capture_output=True,
             text=True,
             timeout=TIMEOUT,
+            env={**os.environ, **REPORT_ENV},
         )
     except (OSError, subprocess.SubprocessError):
         return 0
@@ -85,6 +96,9 @@ def main() -> int:
                 stderr=subprocess.DEVNULL,
                 cwd=str(root),
                 start_new_session=True,
+                # The repair is where the probe is paid for, so it must not
+                # inherit the report's opt-out.
+                env=_ensure_env(),
             )
         except OSError:
             return 0

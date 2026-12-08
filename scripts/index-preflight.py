@@ -94,6 +94,10 @@ Environment::
     INDEX_PREFLIGHT_SERENA_TIMEOUT
                                  seconds the whole probe session may take
                                  (default 60)
+    INDEX_PREFLIGHT_SERENA_PROBE  set to 0 to skip the probe and report the
+                                 cache as ``unproven``: the session hook does
+                                 this, because a language-server start is far
+                                 too slow to hold session start hostage
 """
 
 from __future__ import annotations
@@ -625,6 +629,14 @@ def _serena_probe(root: Path) -> dict[str, object]:
         return {
             "state": "unproven",
             "detail": f"no serena.probe_symbol in {INDEX_CONTRACT}",
+        }
+    if os.environ.get("INDEX_PREFLIGHT_SERENA_PROBE") == "0":
+        # Unproven, not fresh: skipping the probe proves nothing. A caller that
+        # needs the answer runs again without this, which is what the repair
+        # pass does.
+        return {
+            "state": "unproven",
+            "detail": "probe skipped by INDEX_PREFLIGHT_SERENA_PROBE=0",
         }
     override = os.environ.get("INDEX_PREFLIGHT_SERENA")
     argv = shlex.split(override) if override else shlex.split(SERENA_PROBE)

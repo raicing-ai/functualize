@@ -217,6 +217,9 @@ architecture gate runs *before* any approach exists to blast-radius.
   `python3 scripts/index-session.py . --mode report` to see all three indexes
   (it writes nothing), or `--mode ensure` to repair what is not fresh. The
   session hook runs the first and spawns the second; neither calls a model.
+  The hook's report leaves serena `unproven` rather than pay a 10–20 s
+  language-server start, so ask `--mode report` directly — or `--mode ensure`,
+  which is the pass that probes and repairs — when serena's verdict matters.
   `ensure` takes the checkout's lease, so parallel sessions coalesce into one
   rebuild and the loser prints `queued`. zvec is judged by the
   `.zvec-grep/freshness.json` content stamp finalize writes (absent ⇒ `stale`

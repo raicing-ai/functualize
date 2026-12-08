@@ -873,6 +873,21 @@ class TestASerenaCacheMustAnswer:
         assert verdict["state"] == "unproven"
         assert "probe_symbol" in verdict["detail"]
 
+    def test_a_skipped_probe_is_unproven_and_never_spawns(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Skipping the probe proves nothing, so it can never read as fresh —
+        and the command is never run, which is what makes the skip cheap."""
+        _write_serena(repo)
+        marker = repo.parent / "probe-skipped-marker"
+        probe = _stub_script(repo, "probe-marker.sh", f"touch {marker}\n")
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_PROBE", "0")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "unproven"
+        assert "INDEX_PREFLIGHT_SERENA_PROBE=0" in verdict["detail"]
+        assert not marker.exists()
+
     def test_the_declared_symbol_is_what_the_probe_asks_for(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1532,6 +1547,41 @@ class TestTheSessionEntrypointIsTheOnlyPolicy:
         assert result.returncode == 0, result.stderr
         assert "graph" in result.stdout
         assert _git(repo, "status", "--porcelain") == before
+
+    def test_the_hook_reports_the_cache_unproven_without_probing(
+        self, tmp_path: Path
+    ) -> None:
+        """Session start must not wait for a language server. The hook opts the
+        report out of the probe, so serena reads `unproven` — and the stub that
+        would leave a marker file is never started."""
+        repo = tmp_path / "checkout"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "master")
+        _write(repo, ".graphifyignore", "graphify-out/\n")
+        _write(
+            repo,
+            "index-contract.json",
+            json.dumps({"serena": {"probe_symbol": "FunctualizeApp"}}),
+        )
+        _write_serena(repo)
+        marker = tmp_path / "probe-ran"
+        probe = _stub_script(tmp_path, "probe-marker.sh", f"touch {marker}\n")
+        result = subprocess.run(
+            [sys.executable, str(_HOOK)],
+            input=json.dumps({"cwd": str(repo)}),
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={
+                **os.environ,
+                "INDEX_SESSION_ENSURE": "0",
+                "INDEX_PREFLIGHT_SERENA": str(probe),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        assert "serena" in result.stdout, result.stdout
+        assert "unproven" in result.stdout, result.stdout
+        assert not marker.exists(), "the hook paid for the probe"
 
     def test_a_non_checkout_cwd_falls_back_to_the_installed_checkout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

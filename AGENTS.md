@@ -119,8 +119,13 @@ rebuilds. One entrypoint answers both questions:
   `queued` instead of racing over `.zvec-grep/`.
 
 The `SessionStart` hook (`.claude/hooks/index_session.py`) runs `report`
-synchronously and spawns `ensure` detached; `INDEX_SESSION_ENSURE=0` turns the
-repair off. Neither calls a model, so the hook adds no tokens.
+synchronously — 1.7 s measured — and spawns `ensure` detached;
+`INDEX_SESSION_ENSURE=0` turns the repair off. Neither calls a model, so the
+hook adds no tokens. The hook's report skips the serena probe
+(`INDEX_PREFLIGHT_SERENA_PROBE=0`) and reads the cache as `unproven`: proving
+it costs a language-server start, measured 10–20 s, which is too long to hold
+session start. The detached `ensure` pays it and is the pass that repairs the
+cache; a direct `--mode report` probes and gives the real verdict.
 
 Freshness is content-defined, not mtime-defined: zvec carries
 `.zvec-grep/freshness.json` (written by finalize, absent ⇒ `stale` with a
