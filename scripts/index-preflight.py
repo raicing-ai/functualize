@@ -33,14 +33,25 @@ Checks
 ------
 ``serena``
     ``<root>/.serena/`` exists and holds a non-empty symbol cache for at least
-    one language. The cache is the only part that can be stale-checked without
-    a running server: it is the LSP snapshot a session loads, and a session that
-    finds none rebuilds it lazily on first use.
+    one language, **and the cache answers**. Presence is not freshness: a cache
+    older than the source still parses, and the merged contract used to call
+    that ``fresh`` from a day-old snapshot. The probe asks the LSP to resolve
+    ``serena.probe_symbol`` from ``<root>/index-contract.json`` within a bound
+    (``INDEX_PREFLIGHT_SERENA_TIMEOUT``, default 20 s). A timeout, a non-zero
+    exit or an empty answer is ``stale``; a cache with no probe symbol declared
+    is ``unproven`` — never ``fresh``. An absent cache is still ``missing``, so
+    the probe is never paid for a tree that has nothing to load.
 ``zvec``
     ``<root>/.zvec-grep/`` exists, its manifest names exactly this absolute
     root (a manifest pointing at another checkout silently answers about that
-    checkout), its embedding is the configured model, and the index covers every
-    eligible file the working tree holds.
+    checkout), its embedding is the configured model, and its content stamp
+    matches. ``index-finalize.py`` writes ``<root>/.zvec-grep/freshness.json``
+    with the eligible-file hashes it indexed; an equal fingerprint is ``fresh``,
+    a different one is ``stale`` naming how many paths moved. An index without
+    a stamp — every index built before the contract — falls back to the legacy
+    mtime test and is reported ``stale`` regardless: mtimes are rewritten by
+    every branch switch and rebase, so they can neither prove nor disprove
+    freshness.
 ``graph``
     ``<root>/graphify-out/graph.json`` parses, carries ``built_at_commit``,
     and is fresh by content: when it carries the ``source_fingerprint``
@@ -73,6 +84,10 @@ Environment::
     GRAPH_STALENESS_TOLERANCE    eligible files whose hash may differ before
                                  the graph counts as stale (default 0)
     INDEX_PREFLIGHT_EMBEDDING    overrides ZVEC_GREP_EMBEDDING
+    INDEX_PREFLIGHT_SERENA       command prefix replacing the default
+                                 ``uvx --from git+... serena`` invocation
+    INDEX_PREFLIGHT_SERENA_TIMEOUT
+                                 seconds the probe may take (default 20)
 """
 
 from __future__ import annotations
@@ -81,19 +96,25 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 MANIFEST = "manifest.json"
+FRESHNESS = "freshness.json"
 ZVEC_DIR = ".zvec-grep"
 SERENA_DIR = ".serena"
 GRAPHIFY_DIR = "graphify-out"
 GRAPH = "graph.json"
 GRAPH_REPORT = "GRAPH_REPORT.md"
+INDEX_CONTRACT = "index-contract.json"
+REBUILD_MARKER = ".rebuild-in-progress"
 
 DEFAULT_EMBEDDING = "local/potion-code-16m-v2"
 DEFAULT_TOLERANCE = 0
+DEFAULT_SERENA_TIMEOUT = 20.0
+SERENA_PROBE = "uvx --from git+https://github.com/oraios/serena serena"
 
 #: Scope/config files whose content decides what the graph must contain. A
 #: change to either is a change of scope, so each always enters the
@@ -221,14 +242,14 @@ def eligible_files(root: Path) -> dict[str, str]:
     return out
 
 
-def fingerprint(root: Path, graph_integrity: str = "") -> str:
-    """The content fingerprint: eligible hashes, sorted, plus integrity.
+def _digest(files: dict[str, str], graph_integrity: str = "") -> str:
+    """The fingerprint of an already-hashed eligible set.
 
-    ``graph_integrity`` is folded in so that a corrupt or truncated artifact
-    cannot pass a fingerprint that only saw unchanged source. It is empty for
-    callers that want the raw source digest.
+    Split from :func:`fingerprint` so a caller that also needs the per-path
+    hashes (the zvec content check, to say *how many* paths moved) hashes the
+    tree once. ``graph_integrity`` is folded in so that a corrupt or truncated
+    artifact cannot pass a fingerprint that only saw unchanged source.
     """
-    files = eligible_files(root)
     digest = hashlib.sha256()
     for rel in sorted(files):
         digest.update(rel.encode("utf-8", "surrogateescape"))
@@ -242,14 +263,25 @@ def fingerprint(root: Path, graph_integrity: str = "") -> str:
     return digest.hexdigest()
 
 
+def fingerprint(root: Path, graph_integrity: str = "") -> str:
+    """The content fingerprint: eligible hashes, sorted, plus integrity.
+
+    ``graph_integrity`` is folded in so that a corrupt or truncated artifact
+    cannot pass a fingerprint that only saw unchanged source. It is empty for
+    callers that want the raw source digest.
+    """
+    return _digest(eligible_files(root), graph_integrity)
+
+
 def _zvec_manifest(root: Path) -> dict[str, object]:
     path = root / ZVEC_DIR / MANIFEST
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
+    return manifest if isinstance(manifest, dict) else {}
 
 
 def _zvec_covers(root: Path, manifest: dict[str, object]) -> bool:
@@ -282,6 +314,29 @@ def _zvec_covers(root: Path, manifest: dict[str, object]) -> bool:
     return True
 
 
+def _zvec_stamp(root: Path) -> dict[str, object]:
+    """The content stamp ``index-finalize.py`` wrote, or empty when absent."""
+    path = root / ZVEC_DIR / FRESHNESS
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _changed_paths(recorded: object, live: dict[str, str]) -> int:
+    """How many eligible paths the index no longer matches: added, removed or
+    rewritten. A stamp without the per-path map cannot attribute the change, so
+    every live path counts — never zero."""
+    if not isinstance(recorded, dict):
+        return len(live)
+    return sum(
+        1 for rel in set(recorded) | set(live) if recorded.get(rel) != live.get(rel)
+    )
+
+
 def check_zvec(root: Path) -> dict[str, object]:
     manifest = _zvec_manifest(root)
     if not manifest:
@@ -312,9 +367,101 @@ def check_zvec(root: Path) -> dict[str, object]:
             "state": "stale",
             "detail": f"embedding {actual!r} != expected {expected!r}",
         }
-    if not _zvec_covers(root, manifest):
-        return {"state": "stale", "detail": "eligible source newer than the index"}
-    return {"state": "fresh", "detail": f"embedding {actual}"}
+    stamp = _zvec_stamp(root)
+    stamp_root = stamp.get("root")
+    if stamp and stamp_root is not None and stamp_root != str(root):
+        return {
+            "state": "corrupt",
+            "detail": f"freshness stamp root {stamp_root!r} is not {str(root)!r}",
+        }
+    recorded = stamp.get("fingerprint")
+    if isinstance(recorded, str) and recorded:
+        live = eligible_files(root)
+        if _digest(live) == recorded:
+            return {"state": "fresh", "detail": f"content stamp {recorded[:12]}"}
+        return {
+            "state": "stale",
+            "detail": (
+                f"{_changed_paths(stamp.get('files'), live)} "
+                "eligible file(s) changed since the index was built"
+            ),
+        }
+    # Legacy layer: an index finalized before the content stamp existed. The
+    # mtime test is the only signal it leaves, and mtimes are rewritten by
+    # every branch switch, so neither answer proves content — report the
+    # detail honestly and never `fresh`.
+    if _zvec_covers(root, manifest):
+        return {
+            "state": "stale",
+            "detail": f"no {ZVEC_DIR}/{FRESHNESS} content stamp; mtime signal only",
+        }
+    return {
+        "state": "stale",
+        "detail": "eligible source newer than the index (legacy mtime signal)",
+    }
+
+
+def _serena_probe_symbol(root: Path) -> str | None:
+    """The committed probe symbol, or ``None`` when the contract declares none."""
+    path = root / INDEX_CONTRACT
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    serena = data.get("serena") if isinstance(data, dict) else None
+    symbol = serena.get("probe_symbol") if isinstance(serena, dict) else None
+    if isinstance(symbol, str) and symbol.strip():
+        return symbol.strip()
+    return None
+
+
+def _serena_probe(root: Path) -> dict[str, object]:
+    """Ask the LSP to resolve the committed probe symbol, bounded in time.
+
+    A cache that parses is not evidence the symbol data tracks the source, so
+    the only honest check is the one a session performs: resolve a symbol. Any
+    answer other than a resolved one is ``stale`` — never ``fresh``.
+    """
+    symbol = _serena_probe_symbol(root)
+    if symbol is None:
+        return {
+            "state": "unproven",
+            "detail": f"no serena.probe_symbol in {INDEX_CONTRACT}",
+        }
+    override = os.environ.get("INDEX_PREFLIGHT_SERENA")
+    prefix = shlex.split(override) if override else shlex.split(SERENA_PROBE)
+    argv = [*prefix, "find_symbol", symbol, "--project", root.name]
+    raw_timeout = os.environ.get("INDEX_PREFLIGHT_SERENA_TIMEOUT")
+    try:
+        timeout = float(raw_timeout) if raw_timeout else DEFAULT_SERENA_TIMEOUT
+    except ValueError as error:
+        raise UnusableError(
+            f"INDEX_PREFLIGHT_SERENA_TIMEOUT is not a number ({error})"
+        ) from error
+    try:
+        result = subprocess.run(
+            argv, cwd=root, capture_output=True, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "state": "stale",
+            "detail": f"probe timed out after {timeout:g}s",
+        }
+    except OSError as error:
+        return {"state": "stale", "detail": f"probe could not run ({error})"}
+    if result.returncode != 0:
+        tail = [ln for ln in result.stderr.splitlines() if ln.strip()]
+        suffix = f": {tail[-1]}" if tail else ""
+        return {
+            "state": "stale",
+            "detail": f"probe exited {result.returncode}{suffix}",
+        }
+    if not result.stdout.strip():
+        return {
+            "state": "stale",
+            "detail": f"probe returned no answer for {symbol}",
+        }
+    return {"state": "fresh", "detail": f"probe resolved {symbol}"}
 
 
 def check_serena(root: Path) -> dict[str, object]:
@@ -328,7 +475,7 @@ def check_serena(root: Path) -> dict[str, object]:
             continue
         for path in lang_dir.rglob("*"):
             if path.is_file() and path.stat().st_size > 0:
-                return {"state": "fresh", "detail": f"symbol cache ({lang_dir.name})"}
+                return _serena_probe(root)
     return {"state": "missing", "detail": "symbol cache is empty"}
 
 
@@ -361,6 +508,15 @@ def _source_at_commit(root: Path, commit: str) -> dict[str, str]:
 
 
 def check_graph(root: Path) -> dict[str, object]:
+    # Checked before anything else: an interrupted rebuild may leave the
+    # previous graph.json in place, which would otherwise pass every integrity
+    # test while the extractor was killed mid-write. The marker is the only
+    # witness to that state, and it is cleared only after the new stamp.
+    if (root / GRAPHIFY_DIR / REBUILD_MARKER).exists():
+        return {
+            "state": "corrupt",
+            "detail": f"rebuild interrupted ({REBUILD_MARKER}); rerun finalize",
+        }
     path = root / GRAPHIFY_DIR / GRAPH
     if not path.is_file():
         return {"state": "missing", "detail": f"no {GRAPHIFY_DIR}/{GRAPH}"}
