@@ -10,7 +10,8 @@ registered collectors below the host), B4 (one meaning per intent), B5 (cancel, 
 `--emit-format`), B6 (no owner, busy). They are cited by letter-number below and are not
 re-decided here.
 
-Open decisions for the member are in §8 (D1, D2). Everything else in this file is derived
+The member's decisions D1 and D2 are recorded in §8 and carried into S4, S6, C4, C7 and the
+acceptance criteria. Everything else in this file is derived
 from the shape, the reused decisions and the code at the base.
 
 ### Alignment
@@ -20,9 +21,8 @@ ALIGNED with, or an IMPLEMENTATION-GAP against, recorded intent ("prompt intents
 negative confirmation is False, an EOF/cancel is not an approval, a secret is not echoed";
 the stdout collector uses "shared typed intent semantics, not raw text"; headless never reads
 or echoes). Automatic missing-input collection, command grammar and wire surfaces are
-OUT-OF-SCOPE (§7). Two findings below (D1's carried-test conflict, D2's registered-collector
-regression) are resolved inside this spec only if the member accepts the recommendations; no
-reference-book change is proposed. The sourced matrix is the private sidecar.
+OUT-OF-SCOPE (§7). Two findings (D1's carried-test conflict, D2's registered-collector regression) were put to
+the member and decided (§8); no reference-book change is proposed. The sourced matrix is the private sidecar.
 
 ### 1. Problem
 
@@ -128,17 +128,28 @@ presentation's (`PlainPrompter`), byte-for-byte where it already exists.
   `(no timeout on this platform)`, the docs say so, and the read waits (B5's documented
   limitation, unchanged).
 
-#### S4 — An invalid choice default is an invalid request (pending D1)
+#### S4 — An invalid choice default is an invalid request (D1, decided)
 
-A `SELECT` whose `default` is not the value of an enabled declared choice is an invalid
-request. It is never returned as a value through any route: empty answer, timeout, busy or
-no owner. The check lives once, in the shared module. Under D1's recommendation:
+A prompt request whose default cannot be selected is an **invalid prompt request**. It is not
+an input-availability failure, not a cancellation and not an accepted answer.
 
-- the error is `ValueError`, naming the job, the question, the offending default and the
-  enabled values;
-- it is raised before any live-zone pause, prompt text or input read, on every route
-  including no-owner and busy. A broken request fails the same way at a terminal and in CI;
-- `MULTI_SELECT` follows the same rule: a default must be a list of enabled declared values.
+- **Where:** one shared prompt-request validation boundary, the shared answers module. It runs
+  before presentation, collection, fallback resolution and cancellation handling. No
+  collector, adapter or Click path validates on its own.
+- **What:** `SELECT` — a supplied default must be the value of an **effective enabled** choice
+  of that request (declared, not disabled, under the request's selection constraints).
+  `MULTI_SELECT` — a supplied default must be a list, and **every** item must be such a value.
+- **Absent vs empty:** an absent default (`None`) means "no default" and is valid. An
+  explicitly empty `MULTI_SELECT` default (`[]`) is a valid default selection. The two stay
+  distinct in results: empty-answer, timeout and no-owner return `[]` with `source="default"`
+  for the explicit empty default, and `[]` with `source="user"` for an empty answer with none.
+- **Error:** `ValueError` (C4), naming the job, the question, the offending default and the
+  enabled values.
+- **Same outcome everywhere:** at a terminal, in the TUI, in CI, headless, on timeout, when
+  busy, with no owner — and whether or not the default would have been consumed. The job
+  receives no value. Nothing is drawn, paused or read first.
+- **Runtime only:** prompts are validated when the request is made, from its runtime values.
+  Dynamically constructed prompts are never validated statically, at discovery or import.
 
 #### S5 — Secrets
 
@@ -161,9 +172,14 @@ process-wide or app-wide state:
 - `json` or `ndjson` → stdin and **stderr**;
 - every other format (`auto`, `raw`, `none`) → stdin and stdout.
 
-That resolution is the same one the run's `RunRequest.output_format` receives: the flag
-value, else the embedding root's ambient value. It is decided before any surface is opened,
-on R1, R2 and R3 alike (P5). R3 is always normal format (P6).
+The format is resolved **once**, by the run's request builder (`build_request`), which already
+reads the flag, else the embedding root's ambient value through its app-identity guard
+(`_request_builder.py:126-149`). That guard refuses a `ctx.obj` belonging to another app. The
+run's surface and collectors are opened from that resolved value. No door reads `ctx.obj` or
+the flag a second time to pick a stream: that would duplicate host policy in the Click
+adapters and bypass the guard. **Binding (F3):** the surface is opened from the built
+request's `output_format`. The value is fixed before any surface opens, on R1, R2 and R3
+alike (P5); R3 is always normal format (P6).
 
 - The run's `StdoutSurface` and the `StdinCollector` fallback are eligible only when both
   streams of the selected pair are TTYs. Then they ask (R1–R4).
@@ -174,15 +190,50 @@ on R1, R2 and R3 alike (P5). R3 is always normal format (P6).
   (P12).
 - Collectors explicitly marked headless (`needs_terminal = False`) stay eligible without a TTY
   (unchanged).
-- Registered terminal-dependent collectors: see D2. Under the recommendation they keep
-  today's stdin-and-stdout eligibility in every format.
+- **Eligibility contract (D2, decided).** A collector answers a run only if all of these hold
+  for that run: (1) the run has collection authority; (2) the collector supports the
+  request's intent; (3) its **actual** streams are compatible with the run's format;
+  (4) it is available; (5) terminal and input safety holds (S5, no read of input the run does
+  not own). There is no permanent core-vs-plugin distinction. A plugin is not inherently
+  machine-incompatible, and a core collector is not inherently compatible.
+- **Machine-format stream compatibility.** Under `json`/`ndjson`, stdout isolation is
+  unconditional, **whether stdout is redirected or attached to a terminal**. A
+  terminal-dependent collector is compatible only if the shared routing can verify that it
+  presents on the run's machine-safe stream (stderr) and reads the run's stdin. One that
+  cannot establish this is excluded **before** presentation or collection. The core fallback
+  qualifies by its actual streams for this run, checked by the router, not by its identity.
+- **0.5.0 consequences.** The run's `StdoutSurface` (opened on stderr) and the fallback (bound
+  to stdin+stderr) qualify under machine formats. The legacy inline plugin cannot establish
+  stream compatibility, so it is excluded from machine-format collection. That follows from
+  the contract, not from a name check. It keeps its normal-format stdin+stdout eligibility.
+  A future plugin collector that can show machine-safe streams is eligible under the same
+  rule. This slice builds no capability-negotiation framework and does not migrate the
+  plugin. Enforcement is the shared routing mechanism only: no plugin-name checks, no
+  per-collector exceptions, no Click-side policy, no app-global format state.
+- **Run-specific authority.** Terminal collection authority comes from the run, never from the
+  process. A run whose top-level door is a wire door (`http`, `mcp.*`, `lambda`,
+  `event.job-submit`) is headless: an incidental process TTY gives it no terminal pair. Nested
+  runs (`invoke*`, `engine.*`, `app.parallel`) take their root run's authority. On master a
+  wire-door run in a process with a TTY can reach the fallback. That gap closes here
+  (IMPLEMENTATION-GAP against the recorded headless rule).
+- **No eligible collector** → the shared no-owner result: the default with `source="default"`,
+  or `InputNotAvailable` (B6). Secret safety, cancellation and default semantics are unchanged.
+- The pair is a property of the run, not of the process. Two runs in one process with
+  different formats each use their own pair; neither inherits a stream or a cached collector
+  from the other. The shared fallback instance may be reused, but its streams are chosen per
+  run. **Binding (F1):** the run's pair and authority reach `active_collector` and the
+  fallback through a named per-run carrier. The module-level `get_stdin_collector()` singleton
+  has no run context, so it cannot be that carrier. Plan names it; AC-4's two-runs-one-process
+  witness proves it.
 - No routing change pre-empts the order of ADR-001/B1. A pushed surface wins, then a
   registered collector, then the fallback.
 
 #### S7 — Where output goes
 
 In normal format, the live zone, scrollback event lines and prompt text go to stdout, as
-today. Under `json`/`ndjson`, the run's live zone, its scrollback lines, the stdout surface's
+today. The run's diagnostics (log lines, refusal and warning text) already go to stderr
+whenever `--emit-format` is set (`_cli/main.py:2206-2215`), and stay there; no writer this
+feature adds may use stdout for them. Under `json`/`ndjson`, the run's live zone, its scrollback lines, the stdout surface's
 prompts and the fallback's prompts all go to **stderr**; stdout carries only the machine
 document(s). That holds with stdout redirected to a file and with flow-viz installed. A
 surface may still render a degraded final live frame off a terminal (on stderr under machine
@@ -219,12 +270,21 @@ ends a submission. Terminal ownership grants no collection authority.
 
 #### S10 — Transitional, named
 
+A second terminal predicate survives, and this feature does not claim it away.
+`tty: TTY` admission (`app/utils.terminal_available` → `surface_gate.refuse_without_terminal`)
+still requires stdin **and** stdout. So a `tty: TTY` job under `--emit-format json` with
+redirected stdout is still refused, even though such a run now owns stdin+stderr for prompts.
+This is pre-existing and consistent with R7 being untouched. It is parked with the later
+host-routing work, not a 0.5.0 gate.
+
 R6 and R7 keep their own per-intent implementations: the legacy plugin's widgets and plain
 fallback, and the `TextualApp` modal (`ui/_prompt_modal.py`, `ui/textual_app.py`). This feature
 does not claim them deduplicated. Their removal belongs to the later host-routing work, behind
 a gate: every remaining `PromptCollector` traced to the shared table, cross-host B4/B5
 witnesses and sabotage, and no old semantic handler left. AC-6 proves the plugin cannot
-pre-empt R1/R2 (approved Q-4), so no plugin migration is needed for this feature's claim.
+pre-empt R1/R2 (approved Q-4), and AC-14 proves it is excluded from machine-format
+collection (D2), so no plugin migration is needed for this feature's claim. The retirement
+boundary of the later host-routing work is unchanged.
 
 #### S11 — Integration
 
@@ -271,18 +331,27 @@ current output. The names in brackets are the obligations the shape carries forw
   ANSI sequence or box-drawing glyph. The same with stdout redirected to a file
   (`> out.json`), with flow-viz installed and an eligible job, and for a non-live job on R4.
   With stdin or stderr not a TTY, AC-2's result. One case sets the format only through an
-  embedding root's ambient value and asserts the surface used stderr (P5).
+  embedding root's ambient value and asserts the surface used stderr (P5); one case gives the
+  ambient dict of a *different* app and asserts it is ignored. **Sequential-run witness:** in
+  one process, a `json` run then an `auto` run (and the reverse) each prompt on their own
+  pair's stream; the second never inherits the first's.
 - **AC-5 [handoff] — R3.** A live job handed off from bare `func` answers a select with the
   declared value on stdout, and the TUI returns. There is no machine-format route to test (P6).
 - **AC-6 [legacy plugin cannot pre-empt; approved Q-4].** With `functualize-inline` installed
   and registered, R1 and R2 cold and warm: the run's `StdoutSurface` answers, and a spy on the
-  plugin's `collect` records zero calls. Under D2's recommendation, `func --emit-format json
-  <non-live job> > out.json` at a terminal is answered on stderr by the fallback; the plugin
-  is not called, and `out.json` holds only the document.
-- **AC-7 [invalid choice default] — pending D1.** For `SELECT` (and `MULTI_SELECT` under D1),
-  an unknown and a disabled default each raise D1's error on each path: empty answer at a
-  terminal, timeout, busy second prompt and no owner. The job receives no value. Neither the
-  live zone nor stdin is touched before the raise.
+  plugin's `collect` records zero calls. In normal format, a non-live job on R4 with the
+  plugin installed is still answered by the plugin (its eligibility is unchanged). Machine
+  format is AC-14.
+- **AC-7 [invalid choice default; D1].** For `SELECT` and `MULTI_SELECT`, each of: an unknown
+  default, a disabled default, and (multi-select) a list with one invalid item among valid
+  ones raises `ValueError` with job, question, default and enabled values. This holds on every
+  path: a terminal answer that does not use the default, an empty answer, timeout, busy
+  second prompt, no owner, normal and machine format, cold and warm. A spy proves that no
+  presentation, live-zone pause, stdin read or cancellation handling happened first, and the
+  job receives no value. Positive controls: `default=None` is no default; a `MULTI_SELECT`
+  `default=[]` returns `([], "default")` on empty answer, timeout and no owner, distinct from
+  `([], "user")` with no default. A prompt built from runtime values is validated only at the
+  call.
 - **AC-8 [secrets].** POSIX PTY: no echo, and terminal attributes are restored after answer,
   cancel, timeout and a raised exception (asserted with `termios.tcgetattr` before and after).
   A fake terminal whose echo cannot be disabled is never read from. With a valid default it
@@ -306,19 +375,65 @@ current output. The names in brackets are the obligations the shape carries forw
   (3) a terminal collector is allowed to read while the selected pair is absent (AC-2 red);
   (4) `StdinCollector` stops delegating to the shared presentation (AC-3 red);
   (5) the slot is released before resume (AC-9 red);
-  (6) the invalid-default check is removed from the no-owner path (AC-7 red).
-- **AC-11 [Textual floor/latest].** The interactive selection of AC-1, AC-4, AC-5, AC-6 and
-  AC-9 passes with Textual pinned to the `[cli]` floor (`8.0`) and to the latest release. The
+  (6) the invalid-default check is removed from the no-owner path (AC-7 red);
+  (7) the fallback's stream is fixed at first use for the process instead of chosen per run
+  (AC-4 sequential-run witness red);
+  (8) machine-format eligibility skips the stream-compatibility check, so the legacy plugin is
+  admitted (AC-14 stdout-contamination witness red);
+  (9) a wire-door run is given the process's terminal pair (AC-14 unauthorized-collection
+  witness red).
+- **AC-11 [Textual floor/latest].** The interactive selection of AC-1, AC-4, AC-5, AC-6, AC-9
+  and AC-14 passes with Textual pinned to the `[cli]` floor (`8.0`) and to the latest release. The
   PR names both versions.
 - **AC-12 [carried tests].** The two carried test files pass unchanged at the head, except
   the one fixture D1 names, which is changed in its own commit with the reason in the
   message.
+- **AC-14 [D2 eligibility evidence; cold and warm, legacy plugin installed and active].** Each
+  of the following runs on R1/R2 (live) and R4 (non-live), cold and warm, with
+  `functualize-inline` installed and registered, stdout and stderr captured separately:
+  (a) `--emit-format json` with stdout **redirected to a file**, stdin+stderr TTYs: the
+  question appears on stderr, answered by the authorized surface or the fallback; the file
+  holds only the document; the plugin's `collect` and its `print`/`input` path are never
+  called.
+  (b) The same with stdout **attached to a terminal** (a second PTY for stdout): stdout's
+  transcript holds only the document, with no prompt text from any collector.
+  (c) **Incompatible collector excluded before presentation:** a test collector that cannot
+  show machine-safe streams is registered; under machine format it is never called and
+  writes nothing, and the fallback answers.
+  (d) **Authorized fallback collection:** the fallback's actual output stream for the run is
+  asserted to be stderr, not inferred from its type.
+  (e) **No eligible collector:** stdin or stderr not a TTY → a defaulted prompt returns
+  `(default,"default")` and a required one exits `2` with `InputNotAvailable`; nothing reads
+  stdin.
+  (f) **Run-specific authority:** an `http`-door and an `mcp.tool`-door run in a process
+  whose stdin/stdout are TTYs never prompt; they default or refuse.
+  (g) **Secret under machine format:** a secret prompt answered on stderr never echoes, and
+  terminal attributes are restored (AC-8's assertions).
 - **AC-13 [governance].** The applicable obligations of the reused B1–B6 hold. B1: AC-6 for
   the order, AC-3 for the fallback rung. B4: AC-1, AC-3. B5: AC-1, AC-4. B6: AC-2, AC-9. The
   three reused answers (Q1: registered below the host; Q2: the fallback honours timeouts;
   Q3a–e: the table) are not reopened. Independent review is by an agent family other than
   the author's; QA is separate from both. No gate is satisfied by a comment or by `523ecace`'s
   old checks.
+
+### 6a. Driver-audit findings
+
+**Binding on Plan:**
+
+- **F1:** the per-run carrier of the terminal pair and authority into `active_collector` and
+  the fallback (S6). Witnessed by AC-4's two-runs-one-process case and sabotage (7).
+- **F3:** the format is resolved once, in `build_request`, and the surface opens from the
+  request's `output_format` (S6). AC-4 covers an ambient-only case and a foreign-app ambient
+  case.
+
+**Recorded, non-gating:**
+
+- **F2:** the `tty: TTY` admission predicate stays stdin+stdout (S10). Parked with the later
+  host-routing work.
+- **F4:** the run's diagnostics channel stays on stderr under `--emit-format` (S7); AC-4
+  enforces stdout purity empirically.
+- **F5:** `stdout_live_session` gains a public keyword (C5). Plan chooses an `examples/`
+  caller or a recorded exemption.
 
 ### 7. Out of scope
 
@@ -327,16 +442,24 @@ grammar and Click adaptation; wire, HTTP, MCP and config surfaces; the inline TU
 collector; the job-owned `TextualApp` modal; retiring the legacy inline plugin; host switching
 and the session. None of them changes because of this feature.
 
-### 8. Decisions for the member
+### 8. Member decisions (recorded, binding)
 
-- **D1 — invalid choice default: error type, timing, multi-select, one carried fixture.**
-  Recommended: `ValueError`, raised before anything is drawn or read, on every route.
-  `MULTI_SELECT` follows the same rule. The carried timeout test's `SELECT` fixture gains the
-  `choices` its default needs, in its own commit (P11).
-- **D2 — registered collectors under machine formats.** Shape §9 lets registered
-  terminal-dependent collectors use the run's pair. With the legacy plugin installed, that
-  would let it print into a redirected `out.json` (P9), a regression master does not have.
-  Recommended: only the run's own `StdoutSurface` and the `StdinCollector` fallback use the
-  machine pair. Registered terminal-dependent collectors keep today's stdin-and-stdout
-  eligibility in every format. Left as named transitional: with stdout itself a terminal, a
-  registered plugin can still draw its prompt on stdout, as today, until the plugin retires.
+- **D1 — decided (option A, refined).** An invalid `SELECT`/`MULTI_SELECT` default raises
+  `ValueError` at the shared prompt-request validation boundary, before presentation,
+  collection, fallback resolution or cancellation handling. It is checked against the effective
+  enabled choices, with every `MULTI_SELECT` item validated. Absent and explicitly empty stay
+  distinct. The outcome is identical on every surface and path and whether or not the default
+  would be consumed. There is no per-collector, adapter or Click validation, and no static
+  validation of dynamically constructed prompts. The carried files and fixture land verbatim
+  first; the fixture (P11) is corrected in a separately identifiable commit. Carried in S4,
+  C4, AC-7, AC-12.
+- **D2 — decided (bounded option A, generic eligibility).** Eligibility derives from
+  run-specific authority, supported intents, stream compatibility, availability and
+  terminal/input safety, with no permanent core-vs-plugin distinction. Machine-format stdout
+  isolation is unconditional, including stdout on a terminal. The fallback is verified by its
+  actual streams. The legacy plugin keeps normal-format eligibility and is excluded from
+  machine-format collection through the shared routing mechanism only. There is no
+  negotiation framework and no plugin migration in this slice, and the later retirement
+  boundary is preserved. This supersedes shape §9's "registered collectors use the run's
+  pair" sentence (amended in the same commit). Carried in S6, S10, C7, AC-6, AC-14,
+  AC-10 (8)–(9).
