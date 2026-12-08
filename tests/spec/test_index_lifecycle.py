@@ -190,6 +190,88 @@ def _scratch(repo: Path) -> Path:
     return repo.parent / f"{repo.name}-scratch"
 
 
+_MCP_STUB = """import json, sys, time
+
+mode = sys.argv[1]
+relative = sys.argv[2] if len(sys.argv) > 2 else "src/a.py"
+name = sys.argv[3] if len(sys.argv) > 3 else "functualize/FunctualizeApp"
+
+
+def _content(*, text=None, entries=None):
+    body = text if text is not None else json.dumps(entries, indent=None)
+    return {"content": [{"type": "text", "text": body}]}
+
+
+def answer(request_id):
+    if mode == "ok":
+        return {"content": [{"type": "text", "text": json.dumps(
+            [{"name_path": name, "kind": "Class", "relative_path": relative}])}]}
+    if mode == "collision":
+        return _content(entries=[
+            {"name_path": name + "Factory", "kind": "Class",
+             "relative_path": relative}])
+    if mode == "absent":
+        return _content(entries=[
+            {"name_path": "functualize/SomethingElse", "kind": "Class",
+             "relative_path": relative}])
+    if mode == "foreign":
+        return _content(entries=[
+            {"name_path": name, "kind": "Class", "relative_path": "../x.py"}])
+    if mode == "empty":
+        return _content(text="")
+    if mode == "prose":
+        return _content(text="I could not find that symbol.")
+    if mode == "is-error":
+        return _content(text="symbol not found") | {"isError": True}
+    raise SystemExit(2)
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {},
+                  "serverInfo": {"name": "stub", "version": "0"}}
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        print(json.dumps(reply), flush=True)
+    elif method == "tools/call":
+        if mode == "timeout":
+            time.sleep(30)
+            sys.exit(0)
+        if mode == "exit":
+            sys.exit(7)
+        if mode == "rpc-error":
+            reply = {"jsonrpc": "2.0", "id": message["id"],
+                     "error": {"code": -32601, "message": "unknown tool"}}
+        else:
+            result = answer(message["id"])
+            reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        print(json.dumps(reply), flush=True)
+"""
+
+
+def _mcp_probe(
+    anchor: Path,
+    mode: str = "ok",
+    *,
+    relative: str = "src/a.py",
+    name: str = "functualize/FunctualizeApp",
+) -> str:
+    """A serena stand-in that speaks the MCP handshake the probe performs.
+
+    The probe is a session, not a one-shot command: it initializes and then
+    asks its single ``tools/call``. The stub answers exactly that, and ``mode``
+    chooses the answer, so each test asserts the verdict rather than the wire
+    format. Written in Python because the payload is JSON with nested quotes,
+    and beside the tree because an untracked file inside it is source.
+    """
+    directory = anchor.parent / f"{anchor.name}-stubs"
+    directory.mkdir(exist_ok=True)
+    script = directory / "mcp_stub.py"
+    script.write_text(_MCP_STUB, encoding="utf-8")
+    return f"{sys.executable} {script} {mode} {relative} {name}"
+
+
 def _graphify_stub(repo: Path) -> str:
     """The graphify command the `stubbed` fixture installed."""
     return f"{sys.executable} {_scratch(repo) / 'stub_tool.py'} graphify"
@@ -297,12 +379,7 @@ def stubbed(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The serena check is a probe now, not a presence test: give it a stub that
     # resolves the committed symbol so a populated cache reads fresh without
     # launching the real language server (and without needing the network).
-    probe = scratch / "probe_ok.py"
-    probe.write_text(
-        "import sys\nprint('FunctualizeApp src/functualize/app/core.py')\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", f"{python} {probe}")
+    monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo))
     monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
     monkeypatch.setenv("INDEX_FINALIZE_GRAPHIFY", f"{python} {stub} graphify")
     monkeypatch.setenv("INDEX_FINALIZE_ZG", f"{python} {stub} zg")
@@ -663,69 +740,127 @@ class TestTheZvecCheckReadsItsContentStamp:
 class TestASerenaCacheMustAnswer:
     """A cache directory that parses is not evidence its symbols track source.
 
-    The check asks the LSP to resolve the committed probe symbol, and every
-    answer other than a resolved one is ``stale``: a probe that cannot run,
-    times out, errors out or prints nothing must never read as ``fresh``.
+    The check runs a session against the project's language server and asks its
+    tool layer to resolve the committed probe symbol. Every answer other than a
+    resolution inside this working tree is ``stale``: a session that cannot
+    start, times out, errors, answers in prose, or names a symbol or a file that
+    is not here must never read as ``fresh``.
     """
 
     def test_an_absent_cache_is_missing_without_a_probe(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        probe = _stub_script(repo, "probe-should-not-run.sh", "exit 9\n")
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        # A command that cannot run would report `stale`; `missing` proves the
+        # probe was never paid for a tree with nothing to load.
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", "/nonexistent/serena-probe")
         assert _preflight().check_serena(repo)["state"] == "missing"
 
     def test_an_empty_cache_is_missing(self, repo: Path) -> None:
         (repo / ".serena/cache/python").mkdir(parents=True)
         assert _preflight().check_serena(repo)["state"] == "missing"
 
-    def test_a_cache_answering_the_probe_is_fresh(
+    def test_a_session_resolving_the_symbol_is_fresh(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write_serena(repo)
-        probe = _stub_script(
-            repo, "probe-ok.sh", "echo 'FunctualizeApp src/functualize/app/core.py'\n"
-        )
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo))
         monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
         verdict = _preflight().check_serena(repo)
         assert verdict["state"] == "fresh"
-        assert "probe resolved FunctualizeApp" in verdict["detail"]
+        assert "probe resolved FunctualizeApp in src/a.py" in verdict["detail"]
 
-    def test_a_probe_that_errors_is_stale(
+    def test_a_session_that_cannot_start_is_stale(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write_serena(repo)
-        probe = _stub_script(
-            repo, "probe-bad.sh", "echo 'no such symbol' >&2\nexit 7\n"
-        )
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", "/nonexistent/serena-probe")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "could not run" in verdict["detail"]
+
+    def test_a_session_that_times_out_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "timeout"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "0.5")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "timed out after 0.5s" in verdict["detail"]
+
+    def test_a_session_that_exits_without_answering_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "exit"))
         monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
         verdict = _preflight().check_serena(repo)
         assert verdict["state"] == "stale"
-        assert "exited 7" in verdict["detail"]
+        assert "without answering" in verdict["detail"]
 
-    def test_a_probe_that_times_out_is_stale(
+    def test_a_session_that_returns_a_jsonrpc_error_is_stale(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _write_serena(repo)
-        probe = _stub_script(repo, "probe-slow.sh", "sleep 30\n")
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "0.2")
-        verdict = _preflight().check_serena(repo)
-        assert verdict["state"] == "stale"
-        assert "timed out" in verdict["detail"]
-
-    def test_a_probe_that_answers_nothing_is_stale(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _write_serena(repo)
-        probe = _stub_script(repo, "probe-empty.sh", "exit 0\n")
-        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "rpc-error"))
         monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
         verdict = _preflight().check_serena(repo)
         assert verdict["state"] == "stale"
-        assert "no answer" in verdict["detail"]
+        assert "unknown tool" in verdict["detail"]
+
+    def test_a_tool_error_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "is-error"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "reported an error: symbol not found" in verdict["detail"]
+
+    def test_an_empty_answer_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "empty"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "no answer for FunctualizeApp" in verdict["detail"]
+
+    def test_prose_instead_of_a_symbol_list_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "prose"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
+
+    def test_a_longer_name_is_not_the_symbol(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Substring matches are not the declared symbol: a probe that answers
+        about `FunctualizeAppFactory` proves nothing about `FunctualizeApp`."""
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "collision"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
+
+    def test_a_resolution_outside_the_tree_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cache that still names a deleted or foreign file is answering
+        about a tree that no longer exists."""
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "foreign"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
 
     def test_a_cache_with_no_committed_probe_symbol_is_unproven(
         self, repo: Path
@@ -737,6 +872,26 @@ class TestASerenaCacheMustAnswer:
         verdict = _preflight().check_serena(repo)
         assert verdict["state"] == "unproven"
         assert "probe_symbol" in verdict["detail"]
+
+    def test_the_declared_symbol_is_what_the_probe_asks_for(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The contract file decides the question; a stale cache can only be
+        caught if the stub is asked for the symbol the tree declares."""
+        _write_serena(repo)
+        _write(
+            repo,
+            "index-contract.json",
+            json.dumps({"serena": {"probe_symbol": "SomethingElse"}}),
+        )
+        monkeypatch.setenv(
+            "INDEX_PREFLIGHT_SERENA",
+            _mcp_probe(repo, "ok", name="functualize/SomethingElse"),
+        )
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "fresh"
+        assert "SomethingElse in src/a.py" in verdict["detail"]
 
 
 class TestTheGateSurfacesWhatAShellWouldSee:
@@ -1363,7 +1518,15 @@ class TestTheSessionEntrypointIsTheOnlyPolicy:
         """The session's cwd is where it opened, not where the script lives; a
         subdirectory (or anything without a `.git`) must not be handed to the
         entrypoint as a root, and the hook must not fail over it."""
-        probe = _stub_script(tmp_path, "probe-hook.sh", "echo 'FunctualizeApp x'\n")
+        # The hook falls back to the installed checkout, so the probe stub
+        # resolves a symbol in *that* tree; what is under test is the root the
+        # hook passes, not the verdict.
+        probe = _mcp_probe(
+            tmp_path,
+            "ok",
+            name="core/FunctualizeApp",
+            relative="src/functualize/app/core.py",
+        )
         result = subprocess.run(
             [sys.executable, str(_HOOK)],
             input=json.dumps({"cwd": str(tmp_path)}),
@@ -1373,7 +1536,7 @@ class TestTheSessionEntrypointIsTheOnlyPolicy:
             env={
                 **os.environ,
                 "INDEX_SESSION_ENSURE": "0",
-                "INDEX_PREFLIGHT_SERENA": str(probe),
+                "INDEX_PREFLIGHT_SERENA": probe,
                 "INDEX_PREFLIGHT_SERENA_TIMEOUT": "10",
             },
         )

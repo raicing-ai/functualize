@@ -35,12 +35,16 @@ Checks
     ``<root>/.serena/`` exists and holds a non-empty symbol cache for at least
     one language, **and the cache answers**. Presence is not freshness: a cache
     older than the source still parses, and the merged contract used to call
-    that ``fresh`` from a day-old snapshot. The probe asks the LSP to resolve
+    that ``fresh`` from a day-old snapshot. The probe is an MCP session against
+    the project's own server — the only surface that resolves a symbol; serena's
+    CLI has no such subcommand — and it asks the tool layer to resolve
     ``serena.probe_symbol`` from ``<root>/index-contract.json`` within a bound
-    (``INDEX_PREFLIGHT_SERENA_TIMEOUT``, default 20 s). A timeout, a non-zero
-    exit or an empty answer is ``stale``; a cache with no probe symbol declared
-    is ``unproven`` — never ``fresh``. An absent cache is still ``missing``, so
-    the probe is never paid for a tree that has nothing to load.
+    (``INDEX_PREFLIGHT_SERENA_TIMEOUT``, default 60 s, because the session pays
+    a language-server start and a first-run package resolution). A timeout, an
+    error, an empty answer, or a resolution pointing outside this working tree
+    is ``stale``; a cache with no probe symbol declared is ``unproven`` — never
+    ``fresh``. An absent cache is still ``missing``, so the probe is never paid
+    for a tree that has nothing to load.
 ``zvec``
     ``<root>/.zvec-grep/`` exists, its manifest names exactly this absolute
     root (a manifest pointing at another checkout silently answers about that
@@ -85,9 +89,11 @@ Environment::
                                  the graph counts as stale (default 0)
     INDEX_PREFLIGHT_EMBEDDING    overrides ZVEC_GREP_EMBEDDING
     INDEX_PREFLIGHT_SERENA       command prefix replacing the default
-                                 ``uvx --from git+... serena`` invocation
+                                 ``uvx --from git+... serena start-mcp-server``
+                                 invocation; it must speak MCP on stdio
     INDEX_PREFLIGHT_SERENA_TIMEOUT
-                                 seconds the probe may take (default 20)
+                                 seconds the whole probe session may take
+                                 (default 60)
 """
 
 from __future__ import annotations
@@ -96,9 +102,12 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import shlex
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 MANIFEST = "manifest.json"
@@ -113,8 +122,27 @@ REBUILD_MARKER = ".rebuild-in-progress"
 
 DEFAULT_EMBEDDING = "local/potion-code-16m-v2"
 DEFAULT_TOLERANCE = 0
-DEFAULT_SERENA_TIMEOUT = 20.0
-SERENA_PROBE = "uvx --from git+https://github.com/oraios/serena serena"
+#: The probe starts a language server before it can answer, and pays a `uvx`
+#: package resolution on the first run of a machine: measured 15.3 s warm on
+#: the 8-core host, so a 20 s bound would report a healthy cache ``stale``
+#: whenever the run is cold. The probe is overridable, and this is the one
+#: number whose default is a guess about someone else's machine.
+DEFAULT_SERENA_TIMEOUT = 60.0
+#: The probe is an MCP session, not a one-shot command: serena's CLI exposes
+#: the language server to agents over MCP (``start-mcp-server``) and has no
+#: ``find_symbol`` subcommand, so the only surface that can answer "does this
+#: symbol resolve in this tree" is the project's own tool set. ``--project ->
+#: from-cwd`` binds the session to the checked-out root, the three dashboard
+#: switches keep a probe from opening a browser or a GUI window.
+SERENA_PROBE = (
+    "uvx --from git+https://github.com/oraios/serena serena start-mcp-server "
+    "--transport stdio --project-from-cwd "
+    "--enable-web-dashboard false --enable-gui-log-window false "
+    "--open-web-dashboard false"
+)
+#: The MCP tool the probe calls, and the protocol revision it negotiates.
+PROBE_TOOL = "find_symbol"
+MCP_PROTOCOL = "2024-11-05"
 
 #: Scope/config files whose content decides what the graph must contain. A
 #: change to either is a change of scope, so each always enters the
@@ -415,12 +443,182 @@ def _serena_probe_symbol(root: Path) -> str | None:
     return None
 
 
+class _ProbeError(Exception):
+    """The probe produced no answer; the message is the verdict's detail."""
+
+
+def _serena_timeout() -> float:
+    raw = os.environ.get("INDEX_PREFLIGHT_SERENA_TIMEOUT")
+    if not raw:
+        return DEFAULT_SERENA_TIMEOUT
+    try:
+        return float(raw)
+    except ValueError as error:
+        raise UnusableError(
+            f"INDEX_PREFLIGHT_SERENA_TIMEOUT is not a number ({error})"
+        ) from error
+
+
+def _probe_send(proc: subprocess.Popen[str], message: dict[str, object]) -> None:
+    assert proc.stdin is not None
+    try:
+        proc.stdin.write(json.dumps(message) + "\n")
+        proc.stdin.flush()
+    except (BrokenPipeError, OSError) as error:
+        raise _ProbeError(f"probe stopped accepting input ({error})") from error
+
+
+def _probe_await(
+    proc: subprocess.Popen[str],
+    lines: queue.Queue[str | None],
+    wanted: int,
+    deadline: float,
+    timeout: float,
+) -> dict[str, object]:
+    """The JSON-RPC response to ``wanted``, or a failure.
+
+    Everything the server writes that is not that response — log notifications,
+    progress events — is skipped: each step of the session asks one question and
+    needs the answer carrying its own id. The deadline spans the whole session,
+    so a server that answers ``initialize`` and then stalls still fails inside
+    the timeout the operator configured.
+    """
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _ProbeError(f"probe timed out after {timeout:g}s")
+        try:
+            line = lines.get(timeout=remaining)
+        except queue.Empty as error:
+            raise _ProbeError(f"probe timed out after {timeout:g}s") from error
+        if line is None:
+            code: int | None
+            try:
+                code = proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                code = proc.poll()
+            raise _ProbeError(f"probe exited {code} without answering")
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(message, dict) or message.get("id") != wanted:
+            continue
+        if "error" in message:
+            raise _ProbeError(f"probe error: {message['error']}")
+        result = message.get("result")
+        return result if isinstance(result, dict) else {}
+
+
+def _mcp_session(
+    argv: list[str], root: Path, symbol: str, timeout: float
+) -> dict[str, object]:
+    """Run one MCP session: initialize, then ask the tool for ``symbol``."""
+    deadline = time.monotonic() + timeout
+    try:
+        proc = subprocess.Popen(
+            argv,
+            cwd=root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+    except OSError as error:
+        raise _ProbeError(f"probe could not run ({error})") from error
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def _pump() -> None:
+        assert proc.stdout is not None
+        try:
+            for line in proc.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=_pump, daemon=True).start()
+    try:
+        _probe_send(
+            proc,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": MCP_PROTOCOL,
+                    "capabilities": {},
+                    "clientInfo": {"name": "index-preflight", "version": "1"},
+                },
+            },
+        )
+        _probe_await(proc, lines, 1, deadline, timeout)
+        _probe_send(proc, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        _probe_send(
+            proc,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": PROBE_TOOL,
+                    "arguments": {
+                        "name_path_pattern": symbol,
+                        "substring_matching": True,
+                        "include_body": False,
+                        "depth": 0,
+                    },
+                },
+            },
+        )
+        return _probe_await(proc, lines, 2, deadline, timeout)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+
+
+def _probe_text(result: dict[str, object]) -> str:
+    content = result.get("content")
+    if not isinstance(content, list):
+        return ""
+    for block in content:
+        if isinstance(block, dict) and isinstance(block.get("text"), str):
+            return str(block["text"])
+    return ""
+
+
+def _probe_resolution(text: str, symbol: str, root: Path) -> str | None:
+    """The file the tool resolved ``symbol`` to, when it resolved it in this tree.
+
+    A match is a name whose final component is the symbol and a path that the
+    working tree actually holds. Either alone is not enough: a stale cache
+    answers about files this checkout has deleted, and a substring match on a
+    longer name is not the symbol the contract declared.
+    """
+    try:
+        entries = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name_path")
+        relative = entry.get("relative_path")
+        if not isinstance(name, str) or not isinstance(relative, str):
+            continue
+        if name.rsplit("/", 1)[-1] == symbol and (root / relative).is_file():
+            return relative
+    return None
+
+
 def _serena_probe(root: Path) -> dict[str, object]:
-    """Ask the LSP to resolve the committed probe symbol, bounded in time.
+    """Ask the project's language server to resolve the committed probe symbol.
 
     A cache that parses is not evidence the symbol data tracks the source, so
-    the only honest check is the one a session performs: resolve a symbol. Any
-    answer other than a resolved one is ``stale`` — never ``fresh``.
+    the only honest check is the one a session performs: resolve a symbol
+    through the tool layer the session would use. Any answer other than a
+    resolved one is ``stale`` — never ``fresh``.
     """
     symbol = _serena_probe_symbol(root)
     if symbol is None:
@@ -429,39 +627,29 @@ def _serena_probe(root: Path) -> dict[str, object]:
             "detail": f"no serena.probe_symbol in {INDEX_CONTRACT}",
         }
     override = os.environ.get("INDEX_PREFLIGHT_SERENA")
-    prefix = shlex.split(override) if override else shlex.split(SERENA_PROBE)
-    argv = [*prefix, "find_symbol", symbol, "--project", root.name]
-    raw_timeout = os.environ.get("INDEX_PREFLIGHT_SERENA_TIMEOUT")
+    argv = shlex.split(override) if override else shlex.split(SERENA_PROBE)
+    timeout = _serena_timeout()
     try:
-        timeout = float(raw_timeout) if raw_timeout else DEFAULT_SERENA_TIMEOUT
-    except ValueError as error:
-        raise UnusableError(
-            f"INDEX_PREFLIGHT_SERENA_TIMEOUT is not a number ({error})"
-        ) from error
-    try:
-        result = subprocess.run(
-            argv, cwd=root, capture_output=True, text=True, timeout=timeout
-        )
-    except subprocess.TimeoutExpired:
-        return {
-            "state": "stale",
-            "detail": f"probe timed out after {timeout:g}s",
-        }
-    except OSError as error:
-        return {"state": "stale", "detail": f"probe could not run ({error})"}
-    if result.returncode != 0:
-        tail = [ln for ln in result.stderr.splitlines() if ln.strip()]
-        suffix = f": {tail[-1]}" if tail else ""
-        return {
-            "state": "stale",
-            "detail": f"probe exited {result.returncode}{suffix}",
-        }
-    if not result.stdout.strip():
+        result = _mcp_session(argv, root, symbol, timeout)
+    except _ProbeError as failure:
+        return {"state": "stale", "detail": str(failure)}
+    if result.get("isError"):
+        detail = _probe_text(result).splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        return {"state": "stale", "detail": f"probe reported an error{suffix}"}
+    text = _probe_text(result)
+    if not text.strip():
         return {
             "state": "stale",
             "detail": f"probe returned no answer for {symbol}",
         }
-    return {"state": "fresh", "detail": f"probe resolved {symbol}"}
+    relative = _probe_resolution(text, symbol, root)
+    if relative is None:
+        return {
+            "state": "stale",
+            "detail": f"probe resolved no {symbol} in this tree",
+        }
+    return {"state": "fresh", "detail": f"probe resolved {symbol} in {relative}"}
 
 
 def check_serena(root: Path) -> dict[str, object]:
