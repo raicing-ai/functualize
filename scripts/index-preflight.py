@@ -817,14 +817,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         results = run_checks(root, names)
+        # The fingerprint is part of the report, so a tree it cannot read is
+        # as unusable as one the checks cannot read: both are the caller's
+        # error to see as a message and exit 2, not a traceback.
+        stamp = fingerprint(root)
     except UnusableError as error:
         print(f"index-preflight: {error}", file=sys.stderr)
         return 2
-    payload = {
-        "root": str(root),
-        "fingerprint": fingerprint(root),
-        "checks": results,
-    }
+    payload = {"root": str(root), "fingerprint": stamp, "checks": results}
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:

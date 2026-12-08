@@ -941,6 +941,27 @@ class TestTheGateSurfacesWhatAShellWouldSee:
         code, _ = _run(capsys, _preflight(), str(tmp_path / "absent"), "--json")
         assert code == 2
 
+    def test_a_tree_outside_git_is_rejected_with_a_message(
+        self, tmp_path: Path
+    ) -> None:
+        """The report carries a fingerprint, so a root git cannot list is as
+        unusable as a missing one: a message and exit 2, never a traceback."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(_PREFLIGHT),
+                str(tmp_path),
+                "--checks",
+                "graph",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2
+        assert result.stderr.startswith("index-preflight: git ")
+        assert "Traceback" not in result.stderr
+
 
 class TestCleanupArtifactsDoNotInvalidateTheStamp:
     """Both trees the cleanup lane deletes are outside the graph's input scope,
