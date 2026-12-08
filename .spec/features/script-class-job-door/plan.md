@@ -401,3 +401,103 @@ The parent branch's historical G8 C-01 strict xfail and AC14 listing/refusal evi
 Each task names its own file set, gate and production path. Test subprocesses set `HOME` and all three XDG roots; run bounded Step/Wave tests and never launch a local pytest command expected to exceed 600 seconds. Full tip CI is dispatched and reported, not polled. Execute must run Ruff check, Ruff format check, mypy, lint-imports, relevant tests, dead-code delta and the repository's two-push artifact cleanup gate before a future merge. A public marker/request field needs a durable ADR and example caller. Every wire or route change gets a red/restore sabotage after a committed implementation, with the exact failing test and restored green test recorded. `tasks.md` maps D01–D32 and A1–A12 to those witnesses.
 
 **Next gate:** member reviews this Plan revision, PD-1 to PD-3, the task graph and surviving smells. No Execute, production edit or merge is authorized by this document.
+
+## Revision 4 — F1RB pin, verified defects and task-graph confirmation
+
+Proposed 2026-12-08. Built on Specify revision 4 (proposed) and the confirmed Specify revision 3a at
+`62d15088`. Product behavior and release scope are unchanged; this section records the aligned
+reference edition, the defects proven in code at `8a304f48`, and the consequential task scopes so the
+Plan is executable without re-deriving them.
+
+### Alignment pin
+
+- F1RB `book_revision 12`, `docs/reference/functualize-1.0/reference-v12.html`, blob
+  `d8350a15aa4f3340a410942b2e419d0c9157691a`, reading-edition commit
+  `d4239f9c3cae95ea08d30d0eef04457171920d85`, resolved from `raicing-ai/funccloud` `origin/main`
+  `74d6fd13` (`manifest.toml`).
+- Classification **DERIVED**: the book makes the catalog the owner of identity/grammar/projection
+  (`:3046`, `:3059`, `:3069`), assigns Click only token parsing/help/exit formatting
+  (`:4530-4532`), forbids adapters from creating alternate identity or config rules (`:2116`) and
+  requires required inputs to reach shared preparation rather than be rejected by Click (`:2429`).
+- Two book deltas are reported, not edited: the Chapter 10 "Owns" cell still reads "Token parsing"
+  without saying it consumes the catalog projection, and native Specify/Plan for the canonical
+  grammar is listed as pending (`:6383-6388`). Book maintainer's call; no behavior conflict.
+
+### Defects proven at `8a304f48` (each becomes a named repair)
+
+| # | Defect | Evidence | Task |
+| --- | --- | --- | --- |
+| D-R4 | Undeclared underscore spellings still accepted for mid-path group flags | `flag_grammar.py:128,132-133,167-169`; `tests/group_options/test_group_options_dispatch.py:127` accepts `--dry_run` while `tests/primitives/test_effective_inputs.py:722` denies ownership | 2.0 (K1), acceptance A16 |
+| D-WARM | Warm `build_click_params_from_descriptor:124` drops class-method parameters when the class has a config model | probe at `8a304f48`; no test compares cold and warm | new 5.7, acceptance A15 |
+| D-NEG | Injected non-value `no_cache` suppresses `--no-cache` cold but not warm | probe; effective contract agrees with warm | 2.0 gate fixture, acceptance A15 |
+| D-R1TXT | R1's stated mechanism (internal reader imports the rule) is false at this SHA | `tests/primitives/test_effective_inputs.py:505` forbids the import, so `_spellings:286-315` hand-copies `render_click_params:223-243` | 2.0 deletes the copy; the finding text is corrected in `research.md`, not "repaired" |
+| D-REFLECT | `app/commands.py::ClickCommandNode.params:348` builds contracts from live Click objects; TUI preflight, builtin completion and info schema read it | source read | 5.3 must substitute catalog metadata before the bridge is deleted; otherwise builtin/plugin metadata disappears at once |
+
+R6 (required prompt-enabled bool rendered optional with `False`) is confirmed and stays a
+delivery-boundary defect owned by 5.3/6.4: the scanner must not apply a default, and the Click shell
+must not render one. It is not a spelling duplication.
+
+### Task-graph confirmation (CG-06)
+
+`tasks.md` already encodes the revised graph; this revision confirms the edges are data dependencies,
+not merely disjoint files:
+
+- **2.0 → 2.3, 2.4, 5.2** kept: all three read `accepted_spellings`.
+- **6.1 moved to Wave 2** (deps 1.1, 1.3): workflow admission needs neither grammar nor preparation.
+- **5.3, 5.4, 5.5 depend on 5.2 only** — removed chain. Each consumes the frozen
+  `scan`/`reduce`/`grammar_help_rows` API at checkpoint K2; their `[F]` sets are pairwise disjoint and
+  none reads another's output. The shared integration risk is that all three remove
+  `walk_group_path` callers, so the shim is deleted once in 5.6.
+- **5.7 (new) depends on 5.3**: the warm class-method loss is in the warm adapter path that 5.3
+  rewrites; proving cold/warm parity after the shell exists is cheaper than patching the old builder.
+- **6.2/6.3 run beside Wave 5** (deps 3.3, 4.4): engine-only files, and `RunRequest` is unchanged by
+  the grammar work. `executor.py` is shared with 3.3 and 6.4, never concurrently.
+- **5.2 → 4.2/4.6** kept: both edit `_request_builder.py`/`_cli/main.py`.
+- **6.4** stays the single production cutover, gated by 4.6, 5.6 and 6.3 plus the combined
+  conformance evidence. No second live preparation path at any checkpoint.
+
+### Measurable simplification (baseline confirmed, one addition)
+
+The Requirement 8 numbers were re-read against the inventory: 14 grammar components spread over five
+layers, three live spelling derivations, four argv readers for one command tree, seven call sites that
+build Click objects only to read metadata, 644 production lines in the retirement set. One correction:
+the inventory finds **eleven** token-reading surfaces once pre-boot global scans, walker, Click job
+parse, nested groups, TUI parse, completion cursor parse and introspection are counted separately —
+the Plan's "four argv readers" counts only readers of job argv. Both numbers are recorded; the K6
+gate uses the argv-reader count (four → one), and the wider eleven is reported as context, not as a
+target.
+
+### Scopes added by this revision
+
+- **5.7 (new) Cold/warm parity repair.** [F] `app/adapters/lazy_command.py`,
+  `app/adapters/click_params.py` (warm builder only), `tests/config/test_descriptor_cache_fidelity.py`,
+  `tests/adapters/test_cold_warm_parity.py` (new). Gate: A15 fixtures equal cold/warm; the
+  class-method-plus-config-model fixture lists class parameters; red/restore restores the dropped
+  parameter.
+- **7.3** additionally migrates the underscore refusal (A16) and records the unchanged-baseline
+  transcript obligation (A17).
+- **8.1** additionally records A15–A17 with their red/restore mutations.
+
+All other scopes, gates, checkpoints and the single cutover stand as written in Revision 3. This
+document claims no passing implementation result and authorizes no Execute work.
+
+### Alternative assessment required by the reporter (A / B / C)
+
+| Dimension | A — continue the rev-3 plan untouched | B — surgical consolidation with a thin Click shell (approved) | C — narrow Functualize-native parser, Click only where public compatibility needs it |
+| --- | --- | --- | --- |
+| Necessary complexity | Keeps three spelling derivations and four argv readers | One spelling rule + one scanner + one reduction; Click shell stays | Same scanner, but also replaces Click command objects for projections |
+| Accidental complexity | Highest: every new spelling rule touches seven render sites | Low: shell carries argv verbatim | Medium: rewriting projections duplicates what the shell already does |
+| Code reused | Existing, diverging | `GroupTrie`, `ParameterContract`, effective contract, binder, resolver, `RunRequest` | Same plus more Click replacement |
+| Removed | Nothing | `_spellings`, underscore aliases, `walk_group_path`, `render_click_params`, `build_click_params*`, duality group | As B plus `GrammarCommand.get_help` rewriting |
+| New components | None | `invocation.py`, `command_scan.py`, `occurrence_reduction.py`, `GrammarCommand`/`GrammarGroup` | Same, plus replacement help/completion renderers |
+| Remaining workarounds | All current ones | Two bounded: `walk_group_path` shim until 5.6, default fill until 6.4 | Fewer shims, one more renderer |
+| Cold/warm/in-process perf | Unchanged (and carries the warm defects) | One extra pure scan (~µs) before boot; no regression gate +5 % | Same scan plus rendering cost in help paths |
+| Migration risk | Low today, rises with each added workaround | Medium: public helpers change per PD-2; external groups preserved | Higher: help/completion formatting is user-visible |
+| Effort | Lowest now, highest later | Plan's 23 tasks, 5.2 the one large task | B plus ~2 tasks and a rewrite of help/completion |
+| 0.5.0 critical path | Unchanged, with defects shipping | Shortest of the three: 5.3/5.4/5.5 parallel, 6.1–6.3 beside Wave 5 | Longer than B, no release benefit |
+| Future (graph queries, Funcish, manifest, Rust frontend) | Grammar stays scattered | One grammar to extend | Same as B, but a second renderer to keep in step |
+
+C is rejected on evidence: it strictly contains B's new components and adds a user-visible renderer
+rewrite for no behavioral gain, while B already removes all three duplications. C's only advantage — a
+single code path for help — is achieved in B by rendering grammar rows through the existing Click
+formatter.

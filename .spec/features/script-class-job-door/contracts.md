@@ -1,6 +1,6 @@
 ## External contracts — file-scoped registered paths
 
-**Status:** Specify revision 3a, confirmed at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (member decisions G-1/G-2/G-3 applied; command grammar consolidation); C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10 make the grammar authority explicit. Binding source: approved `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
+**Status:** Specify revision 4 (proposed 2026-12-08; consolidation clarifications). Revision 3a was confirmed at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (member decisions G-1/G-2/G-3 applied; command grammar consolidation); C1–C8 were confirmed at `10613cf75acc935044e06595d63b543a563dbd46` and are unchanged except where C9/C10/C11 make the grammar authority and its compatibility explicit. Binding source: approved `shape.md` revision 9 at `62d15088c9c981b4ffc3317f0704b6b2e2855db0` (revisions 1–8 at `21e570c4f37d91585ac871334f38a5683bc6c47e`), with the matching reporter approval. This file describes caller-visible syntax, imports and responses; a later confirmed Plan will own internal types and files.
 
 ### C1. CLI grammar and route resolution
 
@@ -154,3 +154,40 @@ What changes inside that boundary: a Functualize-owned command object exposed th
 ### C8. Migration and conformance
 
 CLI modes, discovery/class/group guides, public API documentation, examples and the Unreleased changelog must show canonical file syntax, retired aliases, dual-node readiness, explicit collection and storage ownership. C9 and C10 add grammar conformance (spec A13/A14): independently authored expected parses for every Functualize-owned surface, metadata-only projection proof and red/restore probes for grammar bypass. Parent G8 C-01 changes from strict xfail to passing canonical-route proof; bare method is a separate refusal row. The 18-cell grouping table, D01–D32, nested N01–N08, sparse cross-surface obligations and red/restore probes in approved shape §§11a–e remain binding. The parent historical baseline, G9 and the disposable Bitwarden journey are rechecked on the combined head before exact-head review. The later Plan must provide actual module BEFORE/AFTER, module owners, surviving smells, all ingress and child policies, metadata cache boundaries, task DAG, D01–D32 and combined-parent proof; this Specify document itself claims no passing implementation result.
+
+### C11. Existing syntax compatibility and conformance authority
+
+The consolidated grammar must reproduce every syntax form the current implementation supports, with
+the approved changes and no inherited parser limitation. The characterisation below is measured on the
+`func` door at `62d15088` and is a conformance obligation, not an invitation to redesign:
+
+| Form | Example | Required outcome |
+| --- | --- | --- |
+| Short presence cluster | `-vq` | both flags set |
+| Short with attached value | `-nfoo` | `name="foo"` |
+| Short with `=` | `-n=foo` | `name="=foo"` (POSIX reading, unchanged) |
+| Long inline value | `--label=foo` | `label="foo"` |
+| Value-required consumes the next token, even a flag-shaped or negative one | `--count -5`, `--label --verbose` | value `-5`; value `"--verbose"` |
+| Negative number as a positional | `ship -5` | refused as an option; `--` is required |
+| Options after positionals | `ship z --count 4` | accepted for the selected job's own options |
+| Literal tail | `ship -v z -- -q` | positionals `["z","-q"]` |
+| Collection repeat | `--tags a --tags b` | `["a","b"]`, order kept |
+| Equal typed scalar repeat | `--count 2 --count 02` | one value, `2` |
+| Unequal scalar repeat | `--count 2 --count 3` | `input_repeat_conflict` (approved change) |
+| Group flag after the job token | `deploy ship --target prod` | accepted when that job consumes it (approved change) |
+| Undeclared underscore spelling | `deploy --dry_run ship` | refused, guidance names `--dry-run` (G-1) |
+| Presence flag with an inline value | `--dry-run=false` | refused, names the negative form |
+| Stdin-only input | `echo hello \| func calc` | payload read from the stream; no spelling |
+| Granted stdin flag | `func calc --data -` (as declared) | a value spelling naming the stream, distinct from stdin-only |
+| Variadic `Arg` with a declared default | `items: Annotated[tuple[str, ...], Arg()] = ()` | follows the declaration: omitted is absent, default applies |
+
+Long-option abbreviation is not supported today and is not added. A short cluster that mixes a
+value-taking flag in the middle follows POSIX (the value consumes the rest), witnessed before relying
+on it.
+
+**Conformance authority.** Expected parses are authored from B1/B6–B10/B13, this file and the approved
+shape — never from current output. Where the current implementation disagrees with those sources, the
+sources win and the difference is recorded as a defect (the live `--dry_run` acceptance and the
+cold/warm `no_cache` divergence are two such defects, `spec.md` revision 4). A test that asserts
+current behavior against the contract is corrected deliberately, with the reason in the commit.
+
