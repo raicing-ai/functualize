@@ -108,6 +108,15 @@ checkout's index, so you get answers about master while working on a branch.
 missing" and each has a working route; a pass skipped on that basis is a pass
 skipped. `/agentic-plan` step 2 carries the invocations.
 
+**Stale is not fresh.** The committed `graphify-out/graph.json` goes stale
+between rebuilds, and a stale one cites structures that no longer exist. Check
+before relying on it — and before handing a branch off — with
+`python3 scripts/index-preflight.py . --checks graph --mode gate`, which exits
+non-zero unless the artifact's recorded `source_fingerprint` matches the live
+source. Rebuild and publish with `python3 scripts/index-finalize.py . --targets
+graph --commit`. Details: `.claude/rules/spec-workflow.md` § *A committed index
+is verified, not assumed*.
+
 ---
 
 ## Explore Mode
