@@ -184,6 +184,18 @@ Measured: the terminal-host branch head `523ecaced25b4d445424d75f0c7c0ec337ce05e
 | Terminal-host first (preferred if it closes economically) | Its `terminal_host` call moves with the callback body into the shell's shared run step in 5.3 (one expression); 4.2/4.3 attach the collector through its `PromptDock`/`inline_prompt_session`/`prompt_answers` seam directly, avoiding a host adapter built and discarded. Needs its bounded rebase, conflict review, fresh CI, independent QA and exact-head approval. | Take this order if that branch reaches exact-head approval before task 4.2 starts. |
 | This child first (fallback, always valid) | 4.2/4.3 bind the collector to today's host; the terminal-host branch then rebases onto the shell's run step and keeps the explicit `RunRequest` capability. | Default when the condition above is not met. No hard dependency; no 0.5.0 scope added. |
 
+Per-task overlap with that head (measured; base `17e9e61a`, 5 commits behind current `origin/master` `dfc5823d`):
+
+| Task | Files shared with the terminal-host head | Consequence |
+| --- | --- | --- |
+| 4.2 | none in `[F]`; reads `surface_gate.py` (+86 there) | binds the collector at `build_request`; with that branch first it uses `terminal_host` directly |
+| 4.3 | `_cli/tui/job_execution.py` (83 lines), `_cli/inline_tui.py` (22) | the PANEL/handoff and inline routes come from that branch when it is first; otherwise 4.3 binds to today's worker and that branch rebases |
+| 5.2 | none (`_cli/main.py`, `_cli/dispatch.py`, `_request_builder.py`, new `_types`/`_primitives` files untouched by it) | independent of order |
+| 5.3 | `click_params.py` (14), `lazy_command.py` (30): the one `terminal_host(...)` expression | moved unchanged into the shell's shared run step |
+| 6.4 | none in `[F]`; semantic coupling through `_engine/capabilities/prompt.py` (12) and `capabilities/stdin_collector.py` (−158 net), which `_engine/surface_routing.py:93` returns as the process-TTY collector | the cutover removes only *automatic* missing-input collection from that path; explicit `Prompt`/Gate keep whichever routing is merged; the combined PTY matrix re-runs after the second integration |
+
+Typed-choice stdout xfails remain separate work in either order.
+
 Either order: collection is never inferred from an ambient `active_collector` or a non-`None` STDOUT host off-TTY; host windows stay tied to the actual submission; explicit `Prompt`/Gate behavior is preserved; the combined host/collector PTY matrix runs on whichever integration lands second; typed-choice stdout xfails remain separate work.
 
 ### Plan decisions for the member (PD-1 … PD-3)
