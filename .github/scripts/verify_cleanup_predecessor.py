@@ -25,13 +25,6 @@ ARTIFACT_GATES = frozenset(
     }
 )
 
-# The freshness gate is a truthful report, not a validation prerequisite. A
-# feature-bearing commit that also edits an eligible doc leaves the committed
-# graph stale by design, and `index-freshness` says so red — that verdict must
-# not read as "the parent did not validate", or the cleanup lane falls back to
-# full CI for telling the truth.
-NON_VALIDATION_JOBS = frozenset({"index-freshness"})
-
 VALIDATION_JOBS = frozenset(
     {
         "spec-only-change",
@@ -63,7 +56,6 @@ def validation_errors(jobs: list[dict[str, object]]) -> list[str]:
         str(job.get("name"))
         for job in jobs
         if str(job.get("name")) not in ARTIFACT_GATES
-        and str(job.get("name")) not in NON_VALIDATION_JOBS
         and job.get("conclusion") != "success"
         and str(job.get("name")) not in missing_or_red
     )
