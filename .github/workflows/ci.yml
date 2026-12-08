@@ -145,11 +145,14 @@ jobs:
   # Lane: unlike the heavy jobs below, this runs on `no_code` diffs too. Docs
   # and root markdown are graph-eligible source (`.graphifyignore` indexes them
   # deliberately), so a docs-only PR is exactly where the committed graph falls
-  # behind and where a lane exemption would hide it. Only the final-artifact
-  # cleanup class skips, and that gap is accepted: deleting the
-  # `contributor/architecture/research/` and `.spec/features/` trees leaves the
-  # graph stale by construction, and that commit follows a green full run by
-  # workflow rule. Do not narrow this further.
+  # behind and where a lane exemption would hide it. It also runs on the
+  # final-artifact cleanup lane: the graph's eligibility rule is asymmetric.
+  # `.spec/features/**` is outside the extraction scope (`.graphifyignore`
+  # excludes `.spec/`), so a cleanup that clears only that tree cannot change
+  # the fingerprint and leaves the graph fresh — but a deletion under
+  # `contributor/architecture/research/` does stale it (that tree is
+  # graph-eligible), and the next full-lane run reports `stale` and self-heals
+  # via `index-finalize.py`. Reporting that honestly beats exempting the lane.
   #
   # Checkout depth: `fetch-depth: 0` keeps the legacy fallback — the
   # names-vs-built_at_commit comparison in `index-preflight.py` — honest. A
@@ -172,7 +175,7 @@ jobs:
   # ---------------------------------------------------------------------------
   index-freshness:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true'
+    if: (!cancelled())
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

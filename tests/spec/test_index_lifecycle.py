@@ -44,6 +44,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _PREFLIGHT = _ROOT / "scripts" / "index-preflight.py"
 _FINALIZE = _ROOT / "scripts" / "index-finalize.py"
 _CI_WORKFLOW = _ROOT / ".github" / "workflows" / "ci.yml"
+_CLEANUP_PREDECESSOR = _ROOT / ".github" / "scripts" / "verify_cleanup_predecessor.py"
 
 GRAPH = "graphify-out/graph.json"
 REPORT = "graphify-out/GRAPH_REPORT.md"
@@ -72,6 +73,12 @@ def _load(name: str, path: Path) -> Any:
 
 def _preflight() -> Any:
     return _load("_fz_index_preflight", _PREFLIGHT)
+
+
+def _excluded() -> Any:
+    """`_excluded` rebinds `_exclusions` through module globals, so the
+    behavior under test must come from the live module, not a snapshot."""
+    return _preflight()._excluded  # noqa: SLF001 - test-only introspection
 
 
 def _finalize() -> Any:
@@ -538,6 +545,92 @@ class TestTheGateSurfacesWhatAShellWouldSee:
         assert code == 2
 
 
+class TestCleanupArtifactsDoNotInvalidateTheStamp:
+    """`.spec/features/**` is outside the graph's input scope, so clearing it
+    cannot stale the graph. This is the verified behavior behind the CI
+    lane: a cleanup commit that deletes only `.spec/features/**` artifacts
+    leaves freshness unchanged, while eligible source (and the scope config
+    itself) does stale it."""
+
+    def _mirror_real_scope(self, repo: Path) -> None:
+        # The production `.graphifyignore` excludes `.spec/`; the fixture's
+        # minimal config must say the same or the test below would exercise a
+        # scope the real repo does not have.
+        _write(
+            repo,
+            ".graphifyignore",
+            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n",
+        )
+
+    def test_the_spec_tree_is_excluded_at_the_path_level(self) -> None:
+        """The freshness invariants below hold only because the exclusion
+        operates on the path, not on the file's content or suffix. Pin the
+        mechanism directly: a `.spec/` pattern must exclude the whole subtree.
+        """
+        ex = _excluded()
+        assert ex(".spec/features/demo/tasks.md", [".spec/"])
+        assert ex(".spec/STATUS.md", [".spec/"])
+        assert not ex("docs/index.md", [".spec/"])
+        assert not ex("src/a.py", [".spec/"])
+
+    def test_creating_a_feature_artifact_leaves_the_graph_fresh(
+        self, repo: Path
+    ) -> None:
+        self._mirror_real_scope(repo)
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        assert _preflight().check_graph(repo)["state"] == "fresh"
+        _write(repo, ".spec/features/demo/tasks.md", "# Tasks\n")
+        _commit(repo, "spec: add feature artifacts")
+        assert _preflight().check_graph(repo)["state"] == "fresh"
+
+    def test_modifying_a_feature_artifact_leaves_the_graph_fresh(
+        self, repo: Path
+    ) -> None:
+        self._mirror_real_scope(repo)
+        _write(repo, ".spec/features/demo/tasks.md", "# Tasks\n")
+        _commit(repo, "spec: add feature artifacts")
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write(repo, ".spec/features/demo/tasks.md", "# Tasks\n\n- [x] done\n")
+        _commit(repo, "spec: update feature artifacts")
+        assert _preflight().check_graph(repo)["state"] == "fresh"
+
+    def test_committed_cleanup_deletion_leaves_the_graph_fresh(
+        self, repo: Path
+    ) -> None:
+        self._mirror_real_scope(repo)
+        _write(repo, ".spec/features/demo/tasks.md", "# Tasks\n")
+        _commit(repo, "spec: add feature artifacts")
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _git(repo, "rm", "-r", ".spec/features/demo")
+        _commit(repo, "spec: clear feature artifacts")
+        assert _preflight().check_graph(repo)["state"] == "fresh"
+
+    def test_a_source_change_stales_the_graph(self, repo: Path) -> None:
+        self._mirror_real_scope(repo)
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write(repo, "src/a.py", "x = 2\n")
+        _commit(repo, "feat: change source")
+        assert _preflight().check_graph(repo)["state"] == "stale"
+
+    def test_a_docs_change_stales_the_graph(self, repo: Path) -> None:
+        self._mirror_real_scope(repo)
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write(repo, "docs/index.md", "# Docs\n")
+        _commit(repo, "docs: change docs")
+        assert _preflight().check_graph(repo)["state"] == "stale"
+
+    def test_a_graphifyignore_change_stales_the_graph(self, repo: Path) -> None:
+        self._mirror_real_scope(repo)
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write(
+            repo,
+            ".graphifyignore",
+            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n# comment\n",
+        )
+        _commit(repo, "chore: adjust graphify scope")
+        assert _preflight().check_graph(repo)["state"] == "stale"
+
+
 class TestTheFingerprintIsContentOnly:
     """What enters the hash decides whether the contract can ever be green."""
 
@@ -618,11 +711,11 @@ class TestTheWorkflowCannotSilentlyStopChecking:
         assert "index-freshness:" in text
         assert "scripts/index-preflight.py . --checks graph --mode gate" in text
 
-    def test_the_freshness_job_skips_only_the_cleanup_lane(self) -> None:
+    def test_the_freshness_job_runs_on_every_lane(self) -> None:
         text = _CI_WORKFLOW.read_text(encoding="utf-8")
         job = _ci_job(text, "index-freshness")
         assert "needs: spec-only-change" in job
-        assert "outputs.skip != 'true'" in job
+        assert "outputs.skip != 'true'" not in job
         assert "outputs.no_code" not in job
 
     def test_the_freshness_job_has_no_path_filter(self) -> None:
@@ -630,6 +723,40 @@ class TestTheWorkflowCannotSilentlyStopChecking:
         job = _ci_job(text, "index-freshness")
         assert "paths" not in job
         assert "paths-ignore" not in job
+
+    def test_the_cleanup_lane_accepts_a_red_freshness_gate(self) -> None:
+        """A red `index-freshness` is a truthful report, not a failed
+        prerequisite: a cleanup commit whose feature-bearing parent edited an
+        eligible doc leaves the graph stale, and the gate says so. Treating
+        that red as "the parent did not validate" would punish the cleanup
+        lane for the report this change just restored."""
+        vcp = _load("_fz_verify_cleanup_predecessor", _CLEANUP_PREDECESSOR)
+
+        def verdicts(freshness: str) -> list[dict[str, object]]:
+            jobs = {
+                name: {"name": name, "conclusion": "success"}
+                for name in vcp.VALIDATION_JOBS
+            }
+            jobs["spec-artifacts-cleared"] = {
+                "name": "spec-artifacts-cleared",
+                "conclusion": "failure",
+            }
+            jobs["research-artifacts-cleared"] = {
+                "name": "research-artifacts-cleared",
+                "conclusion": "success",
+            }
+            jobs["index-freshness"] = {
+                "name": "index-freshness",
+                "conclusion": freshness,
+            }
+            return list(jobs.values())
+
+        assert vcp.validation_errors(verdicts("failure")) == []
+        assert vcp.validation_errors(verdicts("cancelled")) == []
+        # A red validation job is still red — only the report is exempt.
+        red = verdicts("success")
+        red.append({"name": "test-fast", "conclusion": "failure"})
+        assert "test-fast" in vcp.validation_errors(red)
 
 
 class TestTheOverheadIsSmall:
