@@ -288,6 +288,7 @@ feature's C6 is not confused with that one.
 | **Duplicate code** (transitional) | the legacy inline plugin fallback and the `TextualApp` modal keep their own per-intent logic (S10) | removal belongs to MCH-288's 0.6.0 gate | no, decided (Q-4/D2) |
 | **Large class** (pre-existing) | `JobExecutionEngine`, `executor.py` | not decomposed here; growth capped at **6 net lines** across T5.2 and T7.2 (grant resolution and one `with interaction_scope(...)`, §13.7) | no |
 | **Divergent change** (accepted) | event fan-out stays app-wide while prompts, input and `Live` are lineage-scoped (S10, gap G-05) | events carry no run identity; adding it is operator-model/session work, and doing it here is the broad event refactor the review excludes | no, disclosed |
+| **Duplicate code** (forced by layering; found in review, declared at finalization) | the stack/lineage alignment is written twice: `_app/impl.py` (`_surface_lineages`, `pushed_surfaces`) and `_engine/surface_routing.py` (`_pushed`) | `_engine` may not import `_app` (import-linter "Peer layers are independent"); each copy names the other in its docstring, and each is witnessed (sabotage (10), `test_an_unbound_push_answers_no_run`) | no, declared (ADR-048) |
 
 The earlier S-3 smell ("shared mutable collaborator": an app-wide pushed surface visible to
 unrelated runs) is **removed** by §13.2: selection is lineage-scoped.

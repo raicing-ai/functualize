@@ -220,7 +220,15 @@ def _surface_lineages(app: Any) -> list[object]:
 
 
 def pushed_surfaces(app: Any) -> list[tuple[Any, object]]:
-    """The pushed stack as ``(surface, lineage)`` pairs, bottom first."""
+    """The pushed stack as ``(surface, lineage)`` pairs, bottom first.
+
+    The read side of the bookkeeping this module writes, for tests and
+    diagnostics. The router does **not** call it: ``_engine`` may not import
+    ``_app`` (import-linter, "Peer layers are independent"), so
+    ``_engine/surface_routing._pushed`` reads the same two lists itself with the
+    same pad-then-align rule. That second copy is a declared surviving smell
+    (*duplicate code*, ADR-048); a change to how lineages are stored changes both.
+    """
     stack = list(getattr(app, "_surface_stack", []))
     return list(zip(stack, _surface_lineages(app), strict=False))
 

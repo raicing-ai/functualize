@@ -58,6 +58,13 @@ def _pushed(app: Any, request: RunRequest | None) -> list[Any]:
 
     Only entries bound to the request's lineage, by identity. No request, no
     lineage: nothing pushed is visible.
+
+    Reads ``app._surface_lineages``, which ``_app/impl.push_surface`` keeps
+    beside ``app._surface_stack``, aligning the two the same way
+    ``_app/impl.pushed_surfaces`` does. The alignment is repeated here because
+    ``_engine`` may not import ``_app`` (import-linter, "Peer layers are
+    independent"): a declared surviving smell (*duplicate code*, ADR-048). A
+    change to how lineages are stored changes both.
     """
     stack = list(getattr(app, "_surface_stack", []))
     grant = request.interaction if request is not None else None

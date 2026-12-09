@@ -191,6 +191,11 @@ remains effective, a secret remains masked, and typed destructive confirmation
 can succeed. Redirecting stdout from an otherwise terminal-run command now
 causes terminal-dependent prompts to refuse.
 
+*Superseded in part by* **Typed prompt answers and run-scoped prompt
+authority** *below: the terminal pair is now the run's own (stdin with stdout, or
+with stderr under machine formats), authority comes from the run's grant, and
+the stdout surface answers by intent.*
+
 **Boundary.** This change is the eligibility decision in `active_collector`,
 scripted test collectors that declare headless operation, and its public-route
 matrix. It does not change `StdoutSurface` intent semantics on a terminal,
@@ -213,6 +218,126 @@ secret plus typed confirmation on tty/tty. The tty/tty coordinate is excluded
 from the off-terminal matrix because it is interactive and is exercised by
 those separate tests. The feature artifacts are recoverable from the parent
 of the pull request's final cleanup commit.
+
+## Typed prompt answers and run-scoped prompt authority
+
+Decision record: `contributor/adr/048-a-run-owns-its-prompts.md`. This section
+carries the durable half of the feature's spec, contracts and acceptance
+evidence; it supersedes, in part, *Terminal eligibility for prompt collectors*
+above (the pair is now the run's own, and the stdout surface's intent semantics
+did change).
+
+**Answer contract (job-facing).** `rc.prompts.ask/confirm/choice/text`
+signatures are unchanged, and `PromptRequest`, `PromptResponse`,
+`PromptIntent`, `PromptChoice` and `InputNotAvailable` are unchanged
+(`_types/interactivity.py` has no diff). On every terminal route — the stdout
+surface of a `live: Live` job (cold and warm), the TUI's stdout handoff, and the
+stdin fallback — the response comes from `_primitives/prompt_answers.py`:
+
+| Intent | Typed | Empty (Enter) |
+|---|---|---|
+| neutral / proceed confirm | `y`/`yes` → `True`; else `False` (`user`) | declared default (`default`); `True` (`user`) with none |
+| destructive confirm | `yes`, any case or spacing → `True`; else, incl. `y` → `False` | `False` (`user`) |
+| select | an enabled choice's number → its `value` (`user`); unknown/disabled → asked again under one deadline | declared default (`default`); none → asked again |
+| multi-select | numbers → enabled values in choice order (`user`); select-none → `[]` (`user`), overriding any default | declared default (`default`); `[]` (`user`) with none |
+| text / secret | the text (`user`) | declared default (`default`); `""` (`user`) |
+| acknowledge | `True` | `True` |
+
+Cancel/EOF → `(None, "cancelled")` even with a default; elapsed `timeout` →
+`(default, "timeout")`. The plain presentation spells select-none `-`; that
+spelling is not product grammar. A `SELECT` default must be an enabled choice
+and every `MULTI_SELECT` default item too, else `ValueError` naming job,
+question, default and enabled values, raised by `validate_request` before
+anything is drawn, paused or read, on every path. A secret has echo turned off
+before the question is written and restored on every exit; a terminal that
+cannot hide input is never read (`no_owner` with the secret reason). On Windows
+`getpass` is used only when `sys.stdin is sys.__stdin__`, it is a console, and it
+is this run's stdin, with `GetPassWarning` escalated to a refusal. The refusal
+text is `Job '<job>' cannot ask '<question>': <reason>. Pass default= …` with
+reason `no terminal owner`, `terminal busy with another prompt`, or the secret
+reason; it never carries the default. An explicit in-job required prompt refused
+off a terminal fails the job (exit 1, as before); the missing-config refusal
+keeps exit 2.
+
+**Authority contract (internal, delivery-facing).** `RunRequest.interaction`
+(`InteractionGrant(terminal, lineage)`) is resolved by
+`resolve_interaction(request, *, ambient=None)` from each door's
+`SurfacePolicy.prompt_authority` — `terminal`: `func.*`, `app.cli`,
+`app.execute`, `func.builtin`, `tui.*`; `headless`: `mcp.*`, `http`, `lambda`,
+`event.job-submit`; `inherit`: `invoke`, `invoke.parallel`, `engine.step`,
+`engine.dependency`, `app.parallel`. It only lowers; it is outside equality,
+hash, `repr` and every wire payload; `nested_request` copies it;
+`interaction_scope`/`current_interaction` are the `ContextVar` re-entry scope set
+by `engine.run`. `app.execute_parallel` gives its batch one grant (the caller's,
+or a fresh `app.execute` grant outside any run). Public reach:
+`functualize.app.utils.with_interaction(request)`. Host protocol:
+`collector(request)`, `live_zone(request)`, `push_surface(surface, *, lineage)`;
+`None` means headless only. `stdout_live_session(app, descriptor=None, *,
+request)` takes its stream from `request.output_format` and binds to its
+lineage. A terminal collector eligible under `json`/`ndjson` exposes
+`prompt_output` on stderr; the legacy inline plugin does not and keeps only
+normal-format eligibility.
+
+**Ownership contract.** One `TerminalOwner` per app (`_primitives/terminal_owner.py`):
+an in-app single flight plus a POSIX non-blocking `flock` on a fresh open of the
+terminal device; `claim()` yields `acquired`/`busy`/`unavailable` and releases
+only what it acquired. The router wraps every terminal-dependent selection in
+it. A second simultaneous terminal prompt — same app, another app, another
+process on the same terminal — resolves busy without drawing or reading.
+Windows: one application per process prompting at a time. On the stdout surface
+one prompt owns the presentation window; event lines and writes are held and
+written once each in order afterwards, with one final live frame; producers never
+wait.
+
+**Streams.** Under `--emit-format json|ndjson` the live zone, scrollback lines
+and every prompt are on stderr and stdout carries only the document, with stdout
+redirected or on a terminal. The stdout surface's Rich `Live` redirects stdout
+only when it draws on stdout. Restriction: a process emitting a machine document
+must not run concurrent normal-format runs that write stdout themselves.
+
+**Acceptance evidence** (all in the tree): answer table and validation —
+`tests/primitives/test_prompt_answers.py`, `test_prompt_request_validation.py`,
+`test_plain_prompt.py`, `test_plain_prompt_secret.py`; collectors —
+`tests/engine/test_stdin_collector_shared.py`, `tests/ui/test_stdout_surface_ownership.py`;
+grant and engine — `tests/types/test_interaction_grant.py`,
+`tests/engine/test_interaction_resolution.py`, `tests/app/test_with_interaction.py`,
+`tests/app/test_execute_parallel_authority.py`; routing and ownership —
+`tests/primitives/test_terminal_owner.py`, `tests/app/test_app_terminal_owner.py`,
+`tests/execution/test_prompt_eligibility.py`,
+`tests/execution/test_routing_authority_integration.py`,
+`tests/execution/test_tty_live_lineage.py`, `tests/execution/test_prompt_paths.py`,
+`tests/execution/test_prompt_authority_concurrency.py`; end to end through real
+`func` processes, cold and warm (`slow`) — `tests/e2e/test_stdout_prompt_intent_pty.py`,
+`test_machine_format_prompt_streams.py`, `test_handoff_prompt_pty.py`,
+`test_prompt_eligibility_plugin.py`, `test_secret_prompt_pty.py`,
+`test_run_scoped_ownership.py`, `test_machine_purity_concurrency.py`,
+`tests/integration/test_stdout_prompt_redirect.py`. The harness
+`tests/e2e/_prompt_e2e.py` honours `PROMPT_E2E_MODULE=1` (run `func` on the
+current interpreter), which is how the Textual floor 8.0.0 and latest 8.2.8 were
+each run green over the interactive selection. Twelve sabotages (raw stdout
+answer; surface opened on stdout under json, cold door and warm door; pair TTY
+check dropped; fallback off the presenter; owner released before collecting;
+`no_owner` without validation; fallback stream fixed per process; stream check
+skipped; grant ignored; lineage ignored; supplied grant not intersected;
+fallback unwrapped) each turned named tests red and were restored. The feature
+artifacts are recoverable from the parent of the pull request's final cleanup
+commit.
+
+**Open, carried.**
+
+- *Windows console witness* for secret prompts (no echo, restore) on a real
+  console: owner-deferred and non-blocking; CI's `keyring-platforms` Windows leg
+  runs the substituted-console units and a ConPTY attempt that reports only.
+- *Spec wording*: the acceptance text said a refused required in-job prompt exits
+  2; it exits 1 as before (exit 2 is the missing-config path's). Under `func`,
+  cold and warm runs both reach the eager door (`click_params`); `lazy_command`
+  serves an embedded app's own CLI for deferred-import jobs.
+- *Measurement convention*: the `FunctualizeApp` budget is the executable-line
+  count of `tests/test_facade_loc_limits.py` (316 of 320 before and after this
+  change), not a plain line count of the class.
+- Two pre-existing timing tests (`test_invoke_capture`'s timed-out child,
+  `test_walk_claims_through_the_port`'s slow claim) failed once each under
+  `-n auto` load and pass alone.
 
 ## Selected domain providers are activated at boot
 
