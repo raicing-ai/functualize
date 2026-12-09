@@ -50,7 +50,7 @@ def env_for(root: Path, **probe: str) -> dict[str, str]:
         TERM="xterm",
     )
     env.pop("FUNCTUALIZE_VAULT_KEY", None)
-    for key in ("PROBE_CASE", "PROBE_DEFAULT", "PROBE_TIMEOUT"):
+    for key in ("PROBE_CASE", "PROBE_DEFAULT", "PROBE_TIMEOUT", "PROBE_READ_PIPE"):
         env.pop(key, None)
     env.update({f"PROBE_{k.upper()}": v for k, v in probe.items()})
     return env
@@ -86,3 +86,36 @@ def plain(text: Any) -> str:
     if isinstance(text, bytes):
         text = text.decode(errors="replace")
     return ANSI.sub("", str(text))
+
+
+def run_detached(
+    root: Path,
+    args: list[str],
+    *,
+    stdin_bytes: bytes = b"",
+    timeout: float = 30,
+    **probe: str,
+) -> tuple[int, str, str]:
+    """Run ``func`` with piped stdin/stdout/stderr and no controlling terminal.
+
+    Returns ``(exit status, stdout, stderr)``; a run that outlives ``timeout``
+    fails the test as a block.
+    """
+    import signal
+
+    child = subprocess.Popen(  # noqa: S603
+        [FUNC, *args],
+        cwd=root,
+        env=env_for(root, **probe),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        out, err = child.communicate(input=stdin_bytes, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.communicate(timeout=5)
+        raise AssertionError(f"func {args} blocked with stdin open") from None
+    return child.returncode, out.decode(errors="replace"), err.decode(errors="replace")

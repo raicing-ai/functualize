@@ -72,7 +72,10 @@ def live_ask(rc: RunContext, live: Live) -> None:
     phase = _Phase()
     handle = live.add(phase)
     handle.update()
-    response = rc.prompts.ask(_request())
+    try:
+        response = rc.prompts.ask(_request())
+    finally:
+        _report_pipe()
     phase.phase = "after"
     handle.update()
     print(f"RESULT:{_shown(response.value)}|{response.source}")
@@ -80,8 +83,19 @@ def live_ask(rc: RunContext, live: Live) -> None:
 
 def plain_ask(rc: RunContext) -> None:
     """R4: no live zone, so the stdin fallback asks."""
-    response = rc.prompts.ask(_request())
+    try:
+        response = rc.prompts.ask(_request())
+    finally:
+        _report_pipe()
     print(f"RESULT:{_shown(response.value)}|{response.source}")
+
+
+def _report_pipe() -> None:
+    """With ``PROBE_READ_PIPE=1``, print what is left unread on stdin."""
+    if os.environ.get("PROBE_READ_PIPE") == "1":
+        import sys
+
+        print(f"PIPE:{sys.stdin.buffer.read()!r}", flush=True)
 
 
 def emit_ask(rc: RunContext, live: Live, out: Stdout) -> None:
