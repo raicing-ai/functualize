@@ -8,7 +8,7 @@ copy of these rules and they had drifted: an empty select returned a different
 ``source`` in two places, and one presentation could return a disabled choice.
 Layouts may differ; meanings may not.
 
-The table (spec B4):
+The table (prompt-routing decision B4, as amended for ``MULTI_SELECT``):
 
 =========================  ==================================  =============================
 intent                     an answer (``source="user"``)       an empty answer
@@ -27,7 +27,8 @@ Cancel, Ctrl-C and EOF are :func:`cancelled` — never a guessed default. An ela
 ``request.timeout`` is :func:`timed_out`. A prompt nobody may answer — no terminal
 owner, or a host already showing another prompt — is :func:`no_owner`, which
 returns the default or raises :class:`InputNotAvailable` with a message naming the
-job, the question, the reason and the remedy (spec B6, C6).
+job, the question, the reason and the remedy (prompt-routing decision B6; the
+refusal text this feature's contracts call C3).
 
 :class:`SingleFlight` is the busy rule's lock: one per collector instance, never
 module state, so a collector refuses a second concurrent prompt instead of stacking
@@ -159,7 +160,7 @@ def empty(request: PromptRequest) -> PromptResponse:
 
 
 def answer(request: PromptRequest, raw: Any) -> PromptResponse:
-    """Map a presentation's raw result to the value and source of spec B4.
+    """Map a presentation's raw result to the value and source of decision B4.
 
     Args:
         request: The prompt that was shown.
@@ -220,7 +221,7 @@ def timed_out(request: PromptRequest) -> PromptResponse:
 
 
 def no_owner(request: PromptRequest, reason: str) -> PromptResponse:
-    """Resolve a prompt nobody may answer (spec B1 rung 3, B6).
+    """Resolve a prompt nobody may answer (prompt-routing B1 rung 3, B6).
 
     Returns the request's default with ``source="default"``, or raises
     :class:`InputNotAvailable` when the request is required with no default.
@@ -249,7 +250,7 @@ class SingleFlight:
 
     Non-blocking: :meth:`try_enter` answers at once, so a busy collector resolves
     the second request through :func:`no_owner` with :data:`TERMINAL_BUSY` rather
-    than queueing it behind the first (spec B6). One instance per collector — the
+    than queueing it behind the first (prompt-routing B6). One instance per collector — the
     lock is instance state, never module state.
     """
 
