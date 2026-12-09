@@ -100,7 +100,7 @@ def test_acknowledge_answer() -> None:
         (PI.SELECT, None, (None, "default")),
         (PI.SELECT, "eu", ("eu", "default")),
         (PI.MULTI_SELECT, None, ([], "user")),
-        (PI.MULTI_SELECT, ["eu"], ([], "user")),
+        (PI.MULTI_SELECT, ["eu"], (["eu"], "default")),
         (PI.TEXT_INPUT, None, ("", "user")),
         (PI.TEXT_INPUT, "d", ("d", "default")),  # Q3c
         (PI.SECRET_INPUT, None, ("", "user")),

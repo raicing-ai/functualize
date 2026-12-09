@@ -125,3 +125,76 @@ def test_the_secret_reason_names_cause_and_never_a_default() -> None:
     text = str(exc.value)
     assert "cannot hide secret input" in text
     assert "default=" in text  # the remedy
+
+
+# ── MULTI_SELECT defaults: spec S4's table, row by row (M-1, option b) ──────
+
+_ABSENT = None
+_EMPTY: list[str] = []
+_VALID = ["eu"]
+
+
+@pytest.mark.parametrize(
+    ("default", "value", "source"),
+    [
+        (_ABSENT, [], "user"),
+        (_EMPTY, [], "default"),
+        (_VALID, ["eu"], "default"),
+    ],
+)
+def test_multi_select_enter(default: object, value: object, source: str) -> None:
+    response = pa.empty(req(PI.MULTI_SELECT, default))
+    assert response.value == value
+    assert response.source == source
+    blank = pa.answer(req(PI.MULTI_SELECT, default), "  ")
+    assert blank.value == value
+    assert blank.source == source
+
+
+@pytest.mark.parametrize("default", [_ABSENT, _EMPTY, _VALID])
+def test_multi_select_select_none_overrides_any_default(default: object) -> None:
+    response = pa.answer(req(PI.MULTI_SELECT, default), [])
+    assert response.value == []
+    assert response.source == "user"
+
+
+@pytest.mark.parametrize("default", [_ABSENT, _EMPTY, _VALID])
+def test_multi_select_explicit_choices_are_user(default: object) -> None:
+    response = pa.answer(req(PI.MULTI_SELECT, default), ["ap"])
+    assert response.value == ["ap"]
+    assert response.source == "user"
+
+
+@pytest.mark.parametrize(
+    ("default", "value"), [(_ABSENT, None), (_EMPTY, []), (_VALID, ["eu"])]
+)
+def test_multi_select_timeout(default: object, value: object) -> None:
+    response = pa.timed_out(req(PI.MULTI_SELECT, default))
+    assert response.value == value
+    assert response.source == "timeout"
+
+
+@pytest.mark.parametrize("reason", [pa.NO_TERMINAL_OWNER, pa.TERMINAL_BUSY])
+@pytest.mark.parametrize(("default", "value"), [(_EMPTY, []), (_VALID, ["eu"])])
+def test_multi_select_no_owner_with_a_default(
+    reason: str, default: object, value: object
+) -> None:
+    response = pa.no_owner(req(PI.MULTI_SELECT, default), reason)
+    assert response.value == value
+    assert response.source == "default"
+
+
+@pytest.mark.parametrize("reason", [pa.NO_TERMINAL_OWNER, pa.TERMINAL_BUSY])
+def test_multi_select_no_owner_absent_default(reason: str) -> None:
+    with pytest.raises(InputNotAvailable):
+        pa.no_owner(req(PI.MULTI_SELECT, _ABSENT, required=True), reason)
+    optional = pa.no_owner(req(PI.MULTI_SELECT, _ABSENT, required=False), reason)
+    assert optional.value is None
+    assert optional.source == "default"
+
+
+def test_multi_select_enter_returns_a_copy_of_the_default() -> None:
+    default = ["eu"]
+    response = pa.empty(req(PI.MULTI_SELECT, default))
+    assert response.value == default
+    assert response.value is not default

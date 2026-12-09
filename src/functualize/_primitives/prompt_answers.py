@@ -17,7 +17,8 @@ intent                     an answer (``source="user"``)       an empty answer
 ``CONFIRM_NEUTRAL/PROCEED`` ``True`` for ``y``/``yes``          the default (``"default"``);
                                                                ``True`` with none
 ``SELECT``                 one **enabled** choice value        the default (``"default"``)
-``MULTI_SELECT``           enabled values, in choice order     ``[]``
+``MULTI_SELECT``           enabled values, in choice order     the default (``"default"``);
+                           (``[]`` is select-none)             ``[]`` (``"user"``) with none
 ``TEXT_INPUT``             the text                            the default (``"default"``)
 ``SECRET_INPUT``           the text                            the default (``"default"``)
 ``ACKNOWLEDGE``            ``True``                            ``True``
@@ -148,6 +149,10 @@ def empty(request: PromptRequest) -> PromptResponse:
             return PromptResponse(value=bool(request.default), source="default")
         return PromptResponse(value=True, source="user")
     if intent is PromptIntent.MULTI_SELECT:
+        # Enter accepts a declared default; with none it selects nothing. An
+        # explicit select-none is an answer of ``[]``, never an empty one.
+        if request.default is not None:
+            return PromptResponse(value=list(request.default), source="default")
         return PromptResponse(value=[], source="user")
     if intent is PromptIntent.ACKNOWLEDGE:
         return PromptResponse(value=True, source="user")
@@ -178,7 +183,7 @@ def answer(request: PromptRequest, raw: Any) -> PromptResponse:
     validate_request(request)
     intent = request.intent
     if intent is PromptIntent.MULTI_SELECT:
-        if raw is None:
+        if _is_empty(raw):
             return empty(request)
         if isinstance(raw, str):
             picked = {raw} if raw.strip() else set()
