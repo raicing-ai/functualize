@@ -186,6 +186,10 @@ class StdoutSurface:
                 console=self._console,
                 auto_refresh=False,
                 transient=False,
+                # Rich redirects stdout into the live console by default. On
+                # stderr (a machine-format run) that would carry the job's
+                # document off stdout, so only the drawn stream is redirected.
+                redirect_stdout=not self._console.stderr,
             )
             self._live.start()
 
