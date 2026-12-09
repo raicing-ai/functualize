@@ -139,19 +139,27 @@ an input-availability failure, not a cancellation and not an accepted answer.
 - **What:** `SELECT` — a supplied default must be the value of an **effective enabled** choice
   of that request (declared, not disabled, under the request's selection constraints).
   `MULTI_SELECT` — a supplied default must be a list, and **every** item must be such a value.
-- **Absent vs empty vs non-empty (`MULTI_SELECT`, reconciled with S1 and B4 in Plan):**
+- **Absent vs empty vs non-empty (`MULTI_SELECT`) — empty-answer column pending M-1.**
+  Timeout, no owner and the invalid row are settled. The **empty answer** column conflicts
+  between two approved texts:
+  - `core-terminal-prompt-routing` B4 (approved; the carried `prompt_answers.empty` and the
+    carried test row `(MULTI_SELECT, ["eu"], ([], "user"))`) says an empty multi-select answer
+    is `[]` from the user, whatever the default;
+  - this feature's approved Specify `72055e28` S4 said an explicit `[]` default yields
+    `([], "default")` on an empty answer.
 
-  | Default | Empty answer (Enter) | Timeout | No owner / busy |
-  |---|---|---|---|
-  | absent (`None`) | `([], "user")` | `(None, "timeout")` | required → `InputNotAvailable`; not required → `(None, "default")` |
-  | explicitly empty `[]` | `([], "user")` | `([], "timeout")` | `([], "default")` |
-  | non-empty valid `["eu"]` | `([], "user")` | `(["eu"], "timeout")` | `(["eu"], "default")` |
-  | any invalid item | `ValueError` before anything is shown | `ValueError` | `ValueError` |
+  M-1 (plan §13.6) puts the choice to the member. Option **(a)** keeps B4. Option **(b)**
+  takes the member's preferred rule and adds an explicit "none" entry, so a user can still
+  choose nothing when a non-empty default exists.
 
-  The empty answer is the user choosing nothing (B4, carried table), so it is `user` in every
-  row. The default is consumed only by timeout and no owner, where absent and explicitly empty
-  stay distinct. `rc.prompts.ask` callers see this table unchanged. Values and sources are
-  separate observations.
+  | Default | Empty answer: (a) B4 | Empty answer: (b) proposed | Timeout | No owner / busy |
+  |---|---|---|---|---|
+  | absent (`None`) | `([], "user")` | `([], "user")` | `(None, "timeout")` | required → `InputNotAvailable`; else `(None, "default")` |
+  | explicitly empty `[]` | `([], "user")` | `([], "default")` | `([], "timeout")` | `([], "default")` |
+  | non-empty valid `["eu"]` | `([], "user")` | `(["eu"], "default")` | `(["eu"], "timeout")` | `(["eu"], "default")` |
+  | any invalid item | `ValueError` before anything is shown | same | `ValueError` | `ValueError` |
+
+  Values and sources are separate observations in every case.
 - **Error:** `ValueError` (C4), naming the job, the question, the offending default and the
   enabled values.
 - **Same outcome everywhere:** at a terminal, in the TUI, in CI, headless, on timeout, when
@@ -165,8 +173,12 @@ an input-availability failure, not a cancellation and not an accepted answer.
 The secret is never echoed and never appears in output, event, log, exception text or
 snapshot. When the input is a terminal, echo suppression is established **before** the
 question is written, and the terminal state is restored on every exit: answer, empty,
-cancel, timeout, exception. POSIX uses terminal attributes. A Windows console uses its
-no-echo read, as `getpass` does today (P10), so the fallback does not regress on Windows.
+cancel, timeout, exception. POSIX uses terminal attributes around the carried bounded read.
+A Windows console keeps the standard library's `getpass.getpass` no-echo console read, used
+only when stdin is a console (`os.isatty`), so the fallback does not regress on Windows (P10).
+That read is unbounded, which is B5's documented limitation. `getpass`'s echoing fallback
+(`GetPassWarning`) is never reached, because a non-console input is refused before the
+call.
 When the input is a terminal and suppression cannot be established, nothing is read. A valid
 declared default resolves through the shared no-owner contract (`source="default"`).
 Otherwise the run is refused with `InputNotAvailable`, whose reason says the terminal cannot
@@ -219,12 +231,49 @@ alike (P5); R3 is always normal format (P6).
   rule. This slice builds no capability-negotiation framework and does not migrate the
   plugin. Enforcement is the shared routing mechanism only: no plugin-name checks, no
   per-collector exceptions, no Click-side policy, no app-global format state.
-- **Run-specific authority.** Terminal collection authority comes from the run, never from the
-  process. A run whose top-level door is a wire door (`http`, `mcp.*`, `lambda`,
-  `event.job-submit`) is headless: an incidental process TTY gives it no terminal pair. Nested
-  runs (`invoke*`, `engine.*`, `app.parallel`) take their root run's authority. On master a
-  wire-door run in a process with a TTY can reach the fallback. That gap closes here
-  (IMPLEMENTATION-GAP against the recorded headless rule).
+- **Interaction grant (one carrier, P-1 as amended by S-3).** Every run carries one
+  engine-resolved **interaction grant** with two parts:
+  - *terminal eligibility*: may this run ever collect from a terminal;
+  - *lineage*: an opaque identity shared by the root run and every run nested under it.
+
+  Resolution, done by trusted engine logic (a pure function in `_types`, re-applied
+  idempotently at `engine.run`):
+  - *root door, no inherited grant*: eligibility from the door policy (`func.*`, `app.cli`,
+    `app.execute`, `func.builtin`, `tui.*` → eligible; `http`, `mcp.*`, `lambda`,
+    `event.job-submit` → not eligible), with a fresh lineage;
+  - *nested door* (`invoke`, `invoke.parallel`, `engine.step`, `engine.dependency`,
+    `app.parallel`): the parent's grant, copied by the existing `nested_request`
+    delivery-input rule;
+  - *re-entrant root door* (`app.execute`, `app.execute_parallel` called on a thread that is
+    already executing a run of the same engine): inherits that run's grant instead of minting
+    one;
+  - a supplied grant is intersected with the door policy, so it can lower eligibility and
+    never raise it;
+  - anything unresolvable is not eligible.
+
+  No nested or re-entrant execution can hold more eligibility than its parent. An incidental
+  process TTY grants nothing. Lineage is independent of the run record, so an unrecorded run
+  (`run_id is None`) is still isolated.
+- **Eligibility is not ownership.** Eligibility says a run *may* collect from the terminal.
+  Ownership says it *is* collecting right now. One app-owned terminal-input owner (a single
+  non-blocking flight) is taken around every terminal-dependent collection and released in
+  `finally`. A second terminal-dependent prompt while it is held resolves as busy (B6), on
+  every route: same lineage, unrelated lineage, fresh fallback instances. Nothing ever reads
+  terminal input owned by another prompt. Headless collectors do not take it.
+- **Run-scoped bindings.** A surface pushed for a run's window (the stdout surface, a job-owned
+  `TextualApp`, the TUI panel live zone) is bound to that run's lineage. It answers prompts and
+  hosts `Live` constructs only for runs of the same lineage. Registered collectors stay
+  app-level capabilities, subject to eligibility and the terminal-input owner. The pushed
+  stack stays app-wide in storage; only selection is lineage-scoped. Event fan-out is
+  unchanged (S10).
+- **Mandatory invariant.** A run never consumes terminal input owned by an unrelated execution,
+  never answers through another lineage's pushed collector, and never presents in another
+  lineage's live zone. Concurrent headless execution is unaffected. Simultaneous independent
+  prompts on one physical terminal are **not** supported: the second is busy.
+- **Limit (F1RB gap G-07).** Two `FunctualizeApp` instances in one process each own their own
+  terminal-input owner. A process-wide owner would be global mutable state (forbidden), so
+  cross-app contention is documented rather than prevented. The future in-process session,
+  which owns the attached host, is the single owner by design.
 - **No eligible collector** → the shared no-owner result: the default with `source="default"`,
   or `InputNotAvailable` (B6). Secret safety, cancellation and default semantics are unchanged.
 - The pair is a property of the run, not of the process. Two runs in one process with
@@ -252,8 +301,10 @@ formats), but that never gives it prompt authority.
 
 On the stdout surface, one prompt at a time owns the whole presentation window. It runs from
 before the live zone pauses, through presentation and the read, any answer, cancel, timeout
-or exception, echo restoration and live-zone resume, until the slot is released (`SingleFlight`,
-B6).
+or exception, echo restoration and live-zone resume. The ownership is the app's
+terminal-input owner (S6). There is no second lock: the surface keeps no `SingleFlight` of its
+own. Order: `validate_request` → take the owner, or busy → pause → present and read → restore
+echo → flush held output → one final refresh → release the owner.
 
 - A second prompt that arrives while the slot is held resolves at once through the shared
   no-owner contract with reason `terminal busy with another prompt`. It never pauses, draws,
@@ -267,12 +318,23 @@ B6).
   output.
 - If presentation raises, the slot is released, echo restored, held output flushed in order
   and the zone resumed, and then the exception propagates.
+- **Flush and refresh ordering (R4).** The hold buffer and the "window open" flag change
+  under one per-surface output lock. At window end the surface takes the lock, drains the
+  buffer, clears the flag and performs the final refresh, all under that lock. An event that
+  arrives during the drain waits for the lock and is then written directly after the drained
+  lines, so nothing is lost, duplicated or reordered. A construct update during the final
+  refresh is coalesced into it or applied right after it.
+- **Failure during flush or refresh.** If writing raises, the remaining held lines stay
+  queued, the flag is cleared, and the terminal-input owner is still released in the outer
+  `finally`. Echo was already restored by the presenter before the flush. The exception then
+  propagates. Ownership is never released before echo restoration, and never left held after
+  the window.
 
 #### S9 — Explicit prompts only
 
 This changes how an explicit in-job prompt is presented and answered. It does not collect
 missing inputs, add a caller-visible or wire-visible `RunRequest` input (the one internal
-field Plan adds, the resolved prompt authority, is set by the engine and never parsed from a
+field Plan adds, the engine-resolved interaction grant (C10), is never parsed from a
 wire payload — see plan.md decision P-1), add any command-line grammar, add a Click-specific rule,
 or touch configuration, wire or HTTP formats, run records or generated files. S2's re-ask
 belongs to explicit prompts. It does not change, and is not changed by, the separate
@@ -287,6 +349,12 @@ still requires stdin **and** stdout. So a `tty: TTY` job under `--emit-format js
 redirected stdout is still refused, even though such a run now owns stdin+stderr for prompts.
 This is pre-existing and consistent with R7 being untouched. It is parked with the later
 host-routing work, not a 0.5.0 gate.
+
+Event fan-out (`iter_fanout_surfaces`) stays app-wide. `StructuredEvent` carries no run
+identity (`_events/bus.py`), and giving it one belongs to the operator-model and session
+work. While two lineages run concurrently in one app, one lineage's event lines can still
+appear in the other's scrollback. Prompts, terminal input and `Live` binding are
+lineage-scoped (S6); output attribution is not. This is recorded as F1RB gap G-05.
 
 R6 and R7 keep their own per-intent implementations: the legacy plugin's widgets and plain
 fallback, and the `TextualApp` modal (`ui/_prompt_modal.py`, `ui/textual_app.py`). This feature
@@ -377,7 +445,7 @@ current output. The names in brackets are the obligations the shape carries forw
   prompt produce exactly one resume frame, showing the final state; (d) cancel, timeout and a
   raised presentation exception each release the slot, restore echo, flush held output and
   resume the zone. Producers return within the no-block budget while the prompt is open.
-- **AC-10 [sabotage, independent; committed first, recorded in `tasks.md`].** Each mutation
+- **AC-10 [sabotage, independent; committed first, recorded in `tasks.md`; (1)–(12)].** Each mutation
   turns at least one named test above red and is restored:
   (1) the stdout collector returns the raw typed text instead of the table's response (AC-1,
   AC-3 red for select/secret/multi-select/acknowledge);
@@ -392,7 +460,10 @@ current output. The names in brackets are the obligations the shape carries forw
   (8) machine-format eligibility skips the stream-compatibility check, so the legacy plugin is
   admitted (AC-14 stdout-contamination witness red);
   (9) a wire-door run is given the process's terminal pair (AC-14 unauthorized-collection
-  witness red).
+  witness red);
+  (10) pushed-surface selection ignores lineage (AC-15(f) red);
+  (11) a supplied grant is not intersected with the door policy (T1.2 escalation witness red);
+  (12) the fallback bypasses the terminal-input owner (AC-15(c) red).
 - **AC-11 [Textual floor/latest].** The interactive selection of AC-1, AC-4, AC-5, AC-6, AC-9
   and AC-14 passes with Textual pinned to the `[cli]` floor (`8.0`) and to the latest release. The
   PR names both versions.
@@ -420,6 +491,21 @@ current output. The names in brackets are the obligations the shape carries forw
   whose stdin/stdout are TTYs never prompt; they default or refuse.
   (g) **Secret under machine format:** a secret prompt answered on stderr never echoes, and
   terminal attributes are restored (AC-8's assertions).
+- **AC-15 [run-scoped ownership; S-3, mandatory].** Deterministic witnesses (events and
+  barriers, no sleeps):
+  (a) same-format concurrent terminal runs, two `app.execute` threads: one prompts, the
+  other's simultaneous prompt is busy, and neither reads the other's input;
+  (b) mixed-format concurrent runs: each binds its own stream, and the busy rule still holds;
+  (c) competing fallback collectors (fresh instances): exactly one reads;
+  (d) a headless run concurrent with a terminal run is never eligible and never blocks;
+  (e) nested parallel (`rc.invoke_parallel`, and `app.execute_parallel` called from inside a
+  run): items inherit the parent's grant, a headless parent's items stay headless, and
+  same-lineage items contend through the owner;
+  (f) a run whose lineage differs never answers through, or presents in, a pushed surface of
+  another lineage;
+  (g) the owner is released after cancel, timeout, an exception in presentation and an
+  exception in flush;
+  (h) an unrecorded run (store write fails) keeps its own lineage and isolation.
 - **AC-13 [governance].** The applicable obligations of the reused B1–B6 hold. B1: AC-6 for
   the order, AC-3 for the fallback rung. B4: AC-1, AC-3. B5: AC-1, AC-4. B6: AC-2, AC-9. The
   three reused answers (Q1: registered below the host; Q2: the fallback honours timeouts;
