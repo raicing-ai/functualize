@@ -120,7 +120,7 @@ class TestPromptGateResolverUnresolved:
         """When force_gate=False, only unresolved fields are prompted."""
         provider = RecordingInputProvider({"region": "us-east-1", "replicas": 3})
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=DeployConfig,
             resolved_fields={"environment": "production"},
@@ -141,7 +141,7 @@ class TestPromptGateResolverUnresolved:
         """Prompts are made for exactly the unresolved fields, no more."""
         provider = RecordingInputProvider({"name": "test", "value": 42})
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=SimpleModel,
             resolved_fields={"name": "existing"},
@@ -161,7 +161,7 @@ class TestPromptGateResolverUnresolved:
         """If no unresolved fields and force_gate=False, no prompts are shown."""
         provider = RecordingInputProvider({})
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=DeployConfig,
             resolved_fields={
@@ -194,7 +194,7 @@ class TestPromptGateResolverForceGate:
             {"region": "ap-south-1", "replicas": 5, "environment": "prod"}
         )
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=DeployConfig,
             resolved_fields={"region": "us-east-1", "environment": "staging"},
@@ -214,7 +214,7 @@ class TestPromptGateResolverForceGate:
             {"region": "us-east-1", "replicas": 5, "environment": "staging"}
         )
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=DeployConfig,
             resolved_fields={"region": "us-east-1", "environment": "staging"},
@@ -248,7 +248,7 @@ class TestPromptGateResolverModelConstruction:
         """Resolver returns a properly constructed BaseModel instance."""
         provider = RecordingInputProvider({"name": "hello", "value": 99})
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=SimpleModel,
             resolved_fields={},
@@ -268,7 +268,7 @@ class TestPromptGateResolverModelConstruction:
         # Return a string where int is expected
         provider = RecordingInputProvider({"name": "test", "value": "not_an_int"})
         resolver = PromptGateResolver(app=None)
-        resolver._collector = lambda: provider  # type: ignore[method-assign]
+        resolver._collector = lambda ctx: provider  # type: ignore[method-assign]
         ctx = GateContext(
             model_class=SimpleModel,
             resolved_fields={},

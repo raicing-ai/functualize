@@ -76,7 +76,9 @@ def gated_app(tmp_path, monkeypatch) -> tuple[FunctualizeApp, RecordingSurface]:
     app.register_dynamic_job("plan", plan)
 
     surface = RecordingSurface()
-    app.push_surface(surface)
+    # Registered for the whole app: a pushed surface answers only the run
+    # that pushed it (its lineage).
+    app.extensions.register_surface(surface)
     return app, surface
 
 
@@ -146,3 +148,35 @@ def test_without_the_flag_nothing_is_asked_and_the_walk_blocks(gated_app) -> Non
         f"the gate was prompted for without the flag: {surface.requests}"
     )
     assert result.status is RunStatus.BLOCKED
+
+
+@pytest.mark.parametrize(("surface", "asked"), [("func.job", True), ("http", False)])
+def test_a_gate_asks_a_terminal_surface_only_for_a_terminal_run(
+    gated_app, monkeypatch, surface: str, asked: bool
+) -> None:
+    """The gate ladder routes with the walk's own request (its grant)."""
+    import os
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("pty-driven")
+    app, recorder = gated_app
+    recorder.needs_terminal = True  # type: ignore[misc]
+    master, slave = os.openpty()
+    reader = os.fdopen(os.dup(slave), "r")
+    writer = os.fdopen(os.dup(slave), "w")
+    try:
+        monkeypatch.setattr(sys, "stdin", reader)
+        monkeypatch.setattr(sys, "stdout", writer)
+        result = _run(app, prompt_gates=True, surface=surface)
+    finally:
+        reader.close()
+        writer.close()
+        os.close(master)
+        os.close(slave)
+    if asked:
+        assert result.status is RunStatus.SUCCESS
+        assert recorder.requests
+    else:
+        assert result.status is RunStatus.BLOCKED
+        assert recorder.requests == []
