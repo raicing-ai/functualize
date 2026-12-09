@@ -116,7 +116,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done.** Deviation from [F]: the push/pop bodies live in `_app/impl.py` (beside the existing `pop_surface`) to keep `FunctualizeApp` within its 320-line facade budget. Stack entries keep their lineage in `_surface_lineages` beside `_surface_stack` (`_app/impl.py` `push_surface`/`pop_surface`/`pushed_surfaces`); fan-out reads the stack unchanged. `TerminalOwner` in `_primitives/terminal_owner.py`; `FunctualizeApp.__init__` creates `_terminal_owner` (facade 316/320 lines). `collector(request)`/`live_zone(request)` accept the request; selection stays lineage-blind until T5.1, marked `TRANSITIONAL(T5.1)` in `app/core.py`.
 ### Wave 3 — shared presentation
 
-- [ ] **T3.1 Plain presenter: validate first; echo-first secret; Windows via `getpass` (S5,
+- [x] **T3.1 Plain presenter: validate first; echo-first secret; Windows via `getpass` (S5,
   R5).**
   - **[F]** `src/functualize/_primitives/plain_prompt.py`,
     `tests/primitives/test_plain_prompt_secret.py` (new).
@@ -140,16 +140,18 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - multi-select `-`, Enter with and without a default, and explicit choices;
     - the carried tests are unchanged.
 
+  - **Done (`0a8e61fb`, the separately identified correction commit).** `_echo_suppressed(fd)` is entered before the question is written; the carried non-secret read is unchanged; the unused post-question `_echo_off` helper is removed. Gate in `tests/primitives/test_plain_prompt_secret.py` on a real pty: `tcgetattr` equal before/after on answer, EOF, Ctrl-C, timeout and a raised exception; `tcsetattr` raising → never read, question never written, default → `(default,"default")`, none → `InputNotAvailable` (secret reason); Windows substituted: `getpass` called only for the real console `sys.stdin`; replaced or non-console stdin, or another stream, → refused without a read; `GetPassWarning` → refusal. Multi-select `-`, Enter with/without default, explicit choices. Carried tests unchanged and green.
 ### Wave 4 — the two collectors
 
-- [ ] **T4.1 `StdinCollector` on the presenter; no singleton.**
+- [x] **T4.1 `StdinCollector` on the presenter; no singleton.**
   - **[F]** `src/functualize/_engine/capabilities/stdin_collector.py`,
     `tests/plugins/test_protocols.py`, `tests/engine/test_stdin_collector_shared.py` (new).
   - **Do:** as before; `get_stdin_collector()` builds a fresh instance per call, marked
     `# TRANSITIONAL(T5.1)`.
   - **Gate:** `rg -n "_STDIN_COLLECTOR|getpass" src/functualize/_engine/capabilities/stdin_collector.py`
     returns 0. S1 per intent through the collector.
-- [ ] **T4.2 `StdoutSurface`: window, held output, run-bound session (S7, S8, C5).**
+  - **Done (`7d2c5763`).** `rg -n "_STDIN_COLLECTOR|getpass" …/stdin_collector.py` → 0. `StdinCollector(stdin, out)` delegates to `PlainPrompter`; `prompt_output` exposes its question stream (C7). S1 per intent in `tests/engine/test_stdin_collector_shared.py` (17 rows, EOF/timeout, stream, invalid default, no singleton). `get_stdin_collector()` builds a fresh instance, `# TRANSITIONAL(T5.1)`. Reach: `surface_routing.active_collector` → `get_stdin_collector()` (fallback rung), broken in T5.1's sabotage.
+- [x] **T4.2 `StdoutSurface`: window, held output, run-bound session (S7, S8, C5).**
   - **[F]** `src/functualize/ui/stdout_surface.py`, `tests/ui/test_stdout_surface.py`,
     `tests/ui/test_stdout_surface_ownership.py` (new).
   - **Do:**
@@ -166,6 +168,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     order, a single final frame, each failure path including an exception in flush) using
     `threading.Event`/`Barrier`; producers return within the no-block budget.
 
+  - **Done (`231ad8dc`).** `stdout_live_session(app, descriptor=None, *, request=None)` (`None` → stdout, unbound: `TRANSITIONAL(T9.1)`); `collect` = validate → off-pair refusal (P3) → `with self._presentation_window():` → `PlainPrompter`. `_ask` deleted; no own `SingleFlight`. Hold buffer, window flag and dirty flag under one `RLock`. Gate in `tests/ui/test_stdout_surface_ownership.py`: (a) busy via a stubbed `TerminalOwner` with nothing drawn, (b) held events/writes once each in order, producers < 1 s, (c) one resume frame `count=3` only, (d) cancel/timeout/exception/flush-failure each release the owner, restore `tcgetattr`, clear the window and (except flush failure, which keeps the unwritten lines queued) flush and resume; plus typed answers on a pty, the session's stream per format and lineage-bound push. Added a `stdin=` keyword to `StdoutSurface` for scripted streams (defaults to `sys.stdin`). Reach: the three door calls of `stdout_live_session` (T8.1/T8.2).
 ### Wave 5 — routing and the engine
 
 - [ ] **T5.1 Router: eligibility, lineage selection, arbitrated collection (D2, C7, C11, S6).**
