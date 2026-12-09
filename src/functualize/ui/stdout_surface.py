@@ -13,17 +13,37 @@ refresh and the prompt, so it pauses the refresh while asking. The "raw" fallbac
 is Rich's own degradation: off a TTY, ``rich.live.Live`` prints final state only
 and ``Console`` drops colour — no second renderer.
 
+**Prompts** are answered by the shared plain presenter and answer table
+(:mod:`functualize._primitives.plain_prompt`), so a confirm answered ``n`` is
+``False`` here exactly as in the stdin fallback. One prompt at a time owns the
+whole *presentation window*: the live zone pauses, event lines and scrollback
+writes produced meanwhile are held (never drawn over the input line), construct
+updates are coalesced, and when the window closes the held lines are written once
+each, in order, followed by one final refresh. Producers never wait for the
+answer. Arbitration between prompts is not this surface's: the router takes the
+app's terminal owner around every terminal collection.
+
+**Streams.** The surface draws on its console's stream: stdout in normal output
+formats, **stderr** under ``json``/``ndjson`` so stdout carries only the machine
+document. :func:`stdout_live_session` picks it from the run's request.
+
 Lives in ``functualize.ui`` (the ``[cli]`` extra); imports Rich at load.
 """
 
 from __future__ import annotations
 
 import contextlib
+import sys
+import threading
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from rich.console import Console, Group
 from rich.live import Live
+
+from functualize._primitives import prompt_answers
+from functualize._primitives.plain_prompt import PlainPrompter
+from functualize._types.run_request import is_machine_format
 
 if TYPE_CHECKING:
     from functualize._events.bus import StructuredEvent
@@ -32,13 +52,16 @@ if TYPE_CHECKING:
         PromptRequest,
         PromptResponse,
     )
+    from functualize._types.run_request import RunRequest
 
 __all__ = ["StdoutLiveHandle", "StdoutSurface", "stdout_live_session"]
 
 
 @contextlib.contextmanager
-def stdout_live_session(app: Any, descriptor: Any = None) -> Iterator[StdoutSurface]:
-    """Push a ``StdoutSurface`` as the active surface for a job's duration.
+def stdout_live_session(
+    app: Any, descriptor: Any = None, *, request: RunRequest | None = None
+) -> Iterator[StdoutSurface]:
+    """Push a ``StdoutSurface`` as the active surface for one run's duration.
 
     Pushed onto the surface stack (not merely registered) so it becomes the
     active terminal surface: the ``Live`` capability binds to its live zone,
@@ -50,10 +73,19 @@ def stdout_live_session(app: Any, descriptor: Any = None) -> Iterator[StdoutSurf
         app: The application whose surface stack to push onto.
         descriptor: The job about to run, used to decide which ambient
             constructs to pre-mount. None mounts none.
+        request: The run's request, with its interaction grant resolved. Its
+            ``output_format`` picks the stream (stderr under ``json``/
+            ``ndjson``) and its lineage binds the push, so only that run's
+            prompts and ``Live`` constructs use this surface. One source for
+            both: a door cannot open the surface on one stream and run on
+            another. ``None`` opens on stdout, unbound
+            (``# TRANSITIONAL(T9.1)``: becomes required).
     """
-    surface = StdoutSurface()
+    machine = request is not None and is_machine_format(request.output_format)
+    surface = StdoutSurface(console=Console(stderr=True) if machine else None)
     surface.adopt_ambient(app, descriptor)
-    app.push_surface(surface)
+    grant = request.interaction if request is not None else None
+    app.push_surface(surface, lineage=grant.lineage if grant is not None else None)
     try:
         yield surface
     finally:
@@ -91,13 +123,32 @@ class StdoutSurface:
     name: str = "stdout"
     needs_terminal: bool = True
 
-    def __init__(self, console: Console | None = None) -> None:
+    def __init__(
+        self, console: Console | None = None, *, stdin: IO[str] | None = None
+    ) -> None:
         self._console = console or Console()
+        self._stdin = stdin
         self._constructs: list[LiveConstruct] = []
         self._live: Live | None = None
         # Names of ambient constructs mounted here, so an imperative
         # ``live.suppress(name)`` can find and drop them mid-run.
         self._ambient_names: dict[int, str] = {}
+        # The presentation window (spec S8). The held lines and the "window
+        # open" flag change only under this lock; the prompt itself runs
+        # without it, so producers never wait for an answer.
+        self._output_lock = threading.RLock()
+        self._window_open = False
+        self._held: list[Any] = []
+        self._dirty = False
+
+    @property
+    def prompt_output(self) -> IO[str]:
+        """The stream questions are written to: the console's own stream.
+
+        The router reads it to verify stream compatibility under machine
+        formats (it must be stderr there) instead of trusting the type.
+        """
+        return self._console.file
 
     # ─── Ambient constructs ─────────────────────────────────────────────
 
@@ -140,19 +191,27 @@ class StdoutSurface:
             self._live.start()
 
     def _refresh_live(self) -> None:
-        if not self._constructs:
-            return
-        self._ensure_live()
-        assert self._live is not None
-        self._live.update(self._renderable(), refresh=True)
+        with self._output_lock:
+            if self._window_open:
+                # Coalesced: the window's end draws the final state once.
+                self._dirty = True
+                return
+            if not self._constructs:
+                return
+            self._ensure_live()
+            assert self._live is not None
+            self._live.update(self._renderable(), refresh=True)
 
     def _remove_construct(self, construct: LiveConstruct) -> None:
-        try:
-            self._constructs.remove(construct)
-        except ValueError:
-            return
-        if self._live is not None:
-            self._live.update(self._renderable(), refresh=True)
+        with self._output_lock:
+            try:
+                self._constructs.remove(construct)
+            except ValueError:
+                return
+            if self._window_open:
+                self._dirty = True
+            elif self._live is not None:
+                self._live.update(self._renderable(), refresh=True)
 
     def add(self, construct: LiveConstruct) -> StdoutLiveHandle:
         """Mount a passive construct (a Rich renderable) in the live zone."""
@@ -197,50 +256,74 @@ class StdoutSurface:
         self._print(text)
 
     def _print(self, renderable: Any) -> None:
-        if self._live is not None:
-            self._live.console.print(renderable)
-        else:
-            self._console.print(renderable)
+        with self._output_lock:
+            if self._window_open:
+                self._held.append(renderable)
+                return
+            if self._live is not None:
+                self._live.console.print(renderable)
+            else:
+                self._console.print(renderable)
 
     # ─── PromptCollector ────────────────────────────────────────────────
 
     def collect(self, request: PromptRequest) -> PromptResponse:
-        """Ask the user, pausing the live refresh while the prompt is up."""
+        """Ask ``request`` inside the presentation window; typed per intent.
 
-        was_live = self._live is not None
-        if was_live:
-            assert self._live is not None
-            self._live.stop()
+        Validates first, so an invalid choice default raises before anything
+        pauses, draws or reads. Off a terminal pair (a direct call the router
+        would never make) nothing is read: the request resolves through the
+        shared no-owner contract, so a required prompt is refused rather than
+        defaulted.
+        """
+        prompt_answers.validate_request(request)
+        stdin = self._stdin if self._stdin is not None else sys.stdin
+        if not (_is_tty(stdin) and self._console.is_terminal):
+            return prompt_answers.no_owner(request, prompt_answers.NO_TERMINAL_OWNER)
+        with self._presentation_window():
+            return PlainPrompter(stdin, self.prompt_output).ask(request)
+
+    @contextlib.contextmanager
+    def _presentation_window(self) -> Iterator[None]:
+        """Pause the zone for one prompt; then drain held output and refresh.
+
+        Opens under the output lock: the flag is set and the live zone stopped,
+        so nothing draws over the prompt line. The prompt runs without the
+        lock. On exit, under the lock: held lines are written once each, in
+        production order, the flag is cleared, and the zone resumes with one
+        final frame. If a write raises, the lines not yet written stay queued,
+        the flag is still cleared, and the exception propagates.
+        """
+        with self._output_lock:
+            self._window_open = True
+            self._dirty = False
+            was_live = self._live is not None
+            if self._live is not None:
+                self._live.stop()
         try:
-            answer = self._ask(request)
+            yield
         finally:
-            if was_live and self._constructs:
-                # Resume the live zone for whatever follows.
-                self._live = None
-                self._refresh_live()
-        return answer
-
-    def _ask(self, request: PromptRequest) -> PromptResponse:
-        from functualize._types.interactivity import PromptResponse
-
-        if not self._console.is_terminal:
-            # Non-interactive (piped/CI): honour the default, never block.
-            return PromptResponse(value=request.default, source="default")
-
-        prompt = request.question
-        if request.choices:
-            labels = ", ".join(getattr(c, "value", str(c)) for c in request.choices)
-            prompt = f"{prompt} [{labels}]"
-        try:
-            raw = self._console.input(f"{prompt}: ")
-        except (EOFError, KeyboardInterrupt):
-            return PromptResponse(value=request.default, source="cancelled")
-        if raw == "" and request.default is not None:
-            return PromptResponse(value=request.default, source="default")
-        return PromptResponse(value=raw, source="user")
+            with self._output_lock:
+                try:
+                    while self._held:
+                        self._console.print(self._held[0])
+                        del self._held[0]
+                finally:
+                    self._window_open = False
+                if self._constructs and (was_live or self._dirty):
+                    # Resume with the constructs' final state, once.
+                    self._live = None
+                    self._refresh_live()
 
     def close(self) -> None:
         """Stop the live zone (idempotent)."""
         if self._live is not None:
             self._live.stop()
             self._live = None
+
+
+def _is_tty(stream: IO[str]) -> bool:
+    try:
+        return stream.isatty()
+    except Exception:  # noqa: BLE001 — custom streams may raise any ordinary error
+        return False

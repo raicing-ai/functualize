@@ -28,10 +28,12 @@ questions and renders nothing.
 from __future__ import annotations
 
 import sys
-from typing import IO
+from typing import IO, TYPE_CHECKING
 
 from functualize._primitives.plain_prompt import PlainPrompter
-from functualize._types.interactivity import PromptRequest, PromptResponse
+
+if TYPE_CHECKING:
+    from functualize._types.interactivity import PromptRequest, PromptResponse
 
 __all__ = ["StdinCollector", "get_stdin_collector"]
 
