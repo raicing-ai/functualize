@@ -319,15 +319,36 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`7fd0576c`).** `tests/e2e/test_run_scoped_ownership.py` (6): (j) two `func` processes on one pty — first prompts, second busy → default, no draw; (e) `func builtin parallel` and `rc.invoke_parallel` — one prompts, one busy; cold/warm. `tests/e2e/test_machine_purity_concurrency.py` (4): (k) json `purity` run with a concurrent `auto` `app.execute` event producer — stdout only the document. (a)–(d), (f)–(i) are mapped to their in-process witnesses in the module docstring.
 ### Wave 11 — sabotage, compatibility, platform, docs
 
-- [ ] **T11.1 AC-10 sabotage (1)–(12).** **[F]** `tasks.md` (record).
-- [ ] **T11.2 AC-11 Textual floor and latest.** Record both versions.
-- [ ] **T11.3 Windows evidence (R5).**
+- [x] **T11.1 AC-10 sabotage (1)–(12).** **[F]** `tasks.md` (record).
+  - **Done.** Each mutation applied to the committed tree, the named tests run with `-x`, then `git checkout --` restored it (tree clean after every run). All twelve red:
+
+    | # | Mutation | First red test(s) |
+    |---|---|---|
+    | 1 | `StdoutSurface.collect` returns the raw typed line | `test_prompt_paths.py::test_every_path_answers_from_the_one_table[stdout-surface-*]` (5 red) |
+    | 2 cold | lazy door opens the surface with `output_format="auto"` | `tests/adapters/test_request_builder.py::…::test_one_request_opens_the_surface_and_runs[cold]` |
+    | 2 warm | eager door opens the surface with `output_format="auto"` | `tests/e2e/test_machine_format_prompt_streams.py::…[pipe-json…]` (5 red) |
+    | 3 | router drops the pair TTY checks | `test_prompt_eligibility.py::test_the_fallback_is_built_on_the_runs_own_pair[…-None]` (3 red) |
+    | 4 | `StdinCollector` reads a raw line instead of the presenter | `test_stdin_collector_shared.py` (5 red) |
+    | 5 | `_Arbitrated` releases the owner before collecting | `test_prompt_eligibility.py::test_two_terminal_runs_one_reads_and_the_other_is_busy` |
+    | 6 | `no_owner` skips `validate_request` | `test_prompt_request_validation.py::test_every_resolution_refuses_an_invalid_default_first[no-owner/busy-*]` (6 red) |
+    | 7 | fallback stream fixed at first use | `test_prompt_eligibility.py::test_the_fallback_is_built_on_the_runs_own_pair[*]`, `test_prompt_authority_concurrency.py::test_sequential_runs_each_ask_on_their_own_pair` (4 red) |
+    | 8 | machine-format stream check skipped | `test_prompt_eligibility.py::test_a_terminal_collector_that_cannot_show_stderr_is_excluded` |
+    | 9 | router ignores the grant's terminal eligibility | `test_prompt_eligibility.py::test_a_wire_door_never_gets_a_terminal_collector[http/mcp.tool/lambda]` |
+    | 10 | pushed selection ignores lineage | `test_prompt_eligibility.py::test_another_lineage_never_answers_through_a_pushed_surface[*]`, `test_an_unbound_push_answers_no_run` (4 red) |
+    | 11 | supplied grant not intersected | `test_interaction_grant.py::test_a_supplied_terminal_grant_on_a_wire_door_resolves_non_eligible[*]` |
+    | 12 | fallback returned without the owner | `test_prompt_eligibility.py::test_the_fallback_is_built_on_the_runs_own_pair[auto…/json…]` (2 red) |
+
+    Notes: under `func`, cold and warm runs both reach the eager door (`click_params`); `lazy_command` serves an embedded app's own CLI when its job is a deferred-import stand-in (`app/adapters/cli.py:396-413`), so (2 cold) is witnessed in-process — P4's door attribution is imprecise (returned to the designer). (5) and (12) first hung the busy witness; `50d7772b` bounds it so a bypass is red, not a hang. (12)'s red is structural (the selection is no longer wrapped); the behavioural witness is the same busy test once wrapped.
+- [x] **T11.2 AC-11 Textual floor and latest.** Record both versions.
+  - **Done (`2ee0fbe1`).** `PROMPT_E2E_MODULE=1` makes the harness run `python -m functualize` on the current interpreter, so `uv run --with textual==…` is what the spawned `func` uses (verified: the child imports Textual 8.0.0). The AC-1, AC-4, AC-5, AC-6/AC-14 and AC-9 selection (`test_stdout_prompt_intent_pty`, `test_machine_format_prompt_streams`, `test_handoff_prompt_pty`, `test_prompt_eligibility_plugin`, `test_stdout_surface_ownership`, `test_prompt_authority_concurrency`): **Textual 8.0.0 (the `[cli]` floor) 107 passed; Textual 8.2.8 (latest) 107 passed.** The lock pins 8.2.7.
+- [x] **T11.3 Windows evidence (R5).**
   - **[F]** `.github/workflows/keyring-platforms.yml`.
   - **Do:** a Windows-only step running `tests/primitives/test_plain_prompt_secret.py`;
     attempt a ConPTY witness (`pywinpty`, test-only dependency) and record the result. If the
     runner cannot drive a console, record that limitation and hand QA a manual Windows-host
     witness.
-- [ ] **T11.4 Docs.**
+  - **Done, partly unverified (`47ee359f`).** `keyring-platforms.yml` Windows leg now runs `tests/primitives/test_plain_prompt_secret.py` and `test_plain_prompt.py`, and a `continue-on-error` ConPTY witness (`uv run --with pywinpty`, not locked) asserting the secret is not echoed. Not run here (no Windows runner from this host); the workflow triggers on PRs touching the presenter or that test, or by dispatch. **QA obligation:** a manual witness on a real Windows console — run a job asking `SECRET_INPUT`, type, confirm no echo — whatever the ConPTY step reports.
+- [x] **T11.4 Docs.**
   - **[F]** `docs/guides/interactivity.md`, `CHANGELOG.md`.
   - **Do:** typed answers; machine-format stderr; wire doors; lineage-scoped prompts and the
     busy rule for concurrent prompts; the `prompt_output` attribute; the invalid-default
@@ -336,6 +357,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     processes on one terminal; the Windows single-app boundary; the machine-stdout explicit
     restriction (S10).
 
+  - **Done (`cf8a27cf`, `a27ced4c`).** `docs/guides/interactivity.md` → *What an answer means*, *Machine formats and concurrent prompts* (typed answers, `-` select-none, invalid-default `ValueError`, secrets and the refusal reason, stderr under machine formats, wire doors, run-scoped surfaces, the busy rule, the terminal lock across processes, the Windows boundary, the stdout-purity restriction, `stdout_live_session(request=)` and `prompt_output`). `CHANGELOG.md` Unreleased → *Fixed* with each deliberate behaviour change. F5: `examples/standalone/stdout_session/test_stdout_session.py` is the public caller of `with_interaction` and `stdout_live_session(request=)`.
 ### Wave 12 — checkpoint
 
 - [ ] **T12.1 Full gates and audits.**
