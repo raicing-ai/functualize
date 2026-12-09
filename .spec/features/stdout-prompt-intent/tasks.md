@@ -375,6 +375,18 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 
 - [ ] **T12.2 Independent cross-family review, then separate QA (AC-13).** Not performed by
   the implementer.
+  - **State at finalization (recorded by the implementer, not a verdict).** A medium-tier
+    review stopped at pre-flight and escalated to a heavy tier; a heavy same-family review
+    approved the code and kept the cross-family gate open; the maintainer then waived further
+    cross-family review and routed QA, whose verification report at `f8a6d7ab` is
+    INCONCLUSIVE only on CI at that literal head and the Windows console witness. The
+    maintainer accepted its passing criteria, deferred the Windows witness as non-blocking
+    (NOT_TESTED, to be performed separately), and directed finalization. Finalization
+    addressed the one documentation finding (the stack/lineage alignment duplicated across
+    `_app/impl.py` and `_engine/surface_routing.py`, now declared in plan §11, ADR-048 and
+    both docstrings, no refactor), migrated the durable half to `.spec/STATUS.md` and
+    `contributor/adr/048-a-run-owns-its-prompts.md`, refreshed the graph index, and then
+    clears these artifacts in a deletion-only commit. A bounded delta verification follows.
 
 ## Task Dependency Graph
 
