@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 from types import SimpleNamespace
 
-import pytest
+import pytest  # noqa: TC002 - fixtures annotate with it
 
-from functualize._engine.capabilities import stdin_collector
 from functualize._engine.capabilities.tty import TTY
 from functualize._engine.surface_routing import active_collector, iter_fanout_surfaces
 from functualize.app.core import FunctualizeApp
@@ -64,151 +64,45 @@ def test_fanout_no_exclusive_window_delivers_to_all() -> None:
 
 
 # --- collect resolution -----------------------------------------------------
+#
+# The run-scoped matrix (grant, pair, lineage, owner) is
+# `tests/execution/test_prompt_eligibility.py`. These pin what a caller with
+# no run request gets: headless collectors only.
 
 
-def test_active_collector_prefers_registered_collector(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: True)
-    coll = _Collector("bar")
-    assert active_collector(_app([_Render("panel"), coll], [])) is coll
-
-
-def test_active_collector_top_of_stack_wins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: True)
-    registered = _Collector("registered")
-    stacked = _Collector("stacked")
-    assert active_collector(_app([registered], [stacked])) is stacked
-
-
-@pytest.mark.parametrize(
-    ("stdin_tty", "stdout_tty", "eligible"),
-    [
-        (True, True, True),
-        (False, True, False),
-        (True, False, False),
-        (False, False, False),
-    ],
-)
-def test_terminal_eligibility_checks_both_streams(
-    monkeypatch: pytest.MonkeyPatch, stdin_tty: bool, stdout_tty: bool, eligible: bool
-) -> None:
-    monkeypatch.setattr(
-        stdin_collector.sys, "stdin", SimpleNamespace(isatty=lambda: stdin_tty)
-    )
-    monkeypatch.setattr(
-        stdin_collector.sys, "stdout", SimpleNamespace(isatty=lambda: stdout_tty)
-    )
-    terminal = _Collector("terminal")
-    app = FunctualizeApp(name="routing")
-    app.extensions.register_surface(terminal)
-    if eligible:
-        assert app.collector() is terminal
-    else:
-        assert app.collector() is None
-
-
-def test_terminal_probe_error_refuses_collector(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def broken_probe() -> bool:
-        raise OSError("stream closed")
-
-    monkeypatch.setattr(
-        stdin_collector.sys, "stdin", SimpleNamespace(isatty=broken_probe)
-    )
-    app = FunctualizeApp(name="routing")
-    app.extensions.register_surface(_Collector("terminal"))
-    assert app.collector() is None
-
-
-@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
-def test_unexpected_probe_error_still_routes_headless_only(
-    monkeypatch: pytest.MonkeyPatch, failed_stream: str
-) -> None:
-    def broken_probe() -> bool:
-        raise RuntimeError("embedded stream probe failed")
-
-    good = SimpleNamespace(isatty=lambda: True)
-    broken = SimpleNamespace(isatty=broken_probe)
-    monkeypatch.setattr(
-        stdin_collector,
-        "sys",
-        SimpleNamespace(
-            stdin=broken if failed_stream == "stdin" else good,
-            stdout=broken if failed_stream == "stdout" else good,
-        ),
-    )
-    app = FunctualizeApp(name="routing")
-    app.extensions.register_surface(_Collector("terminal"))
-    assert app.collector() is None
-
-    headless = _Collector("headless", terminal=False)
-    app.extensions.register_surface(headless)
-    assert app.collector() is headless
-
-
-@pytest.mark.parametrize("failed_stream", ["stdin", "stdout"])
-def test_second_probe_error_refuses_stdin_fallback(
-    monkeypatch: pytest.MonkeyPatch, failed_stream: str
-) -> None:
-    probe_calls = 0
-
-    def fails_after_first_probe() -> bool:
-        nonlocal probe_calls
-        probe_calls += 1
-        if probe_calls == 1:
-            return True
-        raise RuntimeError("second stream probe failed")
-
-    good = SimpleNamespace(isatty=lambda: True)
-    failing = SimpleNamespace(isatty=fails_after_first_probe)
-    monkeypatch.setattr(
-        stdin_collector,
-        "sys",
-        SimpleNamespace(
-            stdin=failing if failed_stream == "stdin" else good,
-            stdout=failing if failed_stream == "stdout" else good,
-        ),
-    )
-    app = FunctualizeApp(name="routing")
-    assert app.collector() is None
-    assert probe_calls == 2
-
-
-def test_headless_priority_skips_terminal_collectors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: False)
+def test_no_request_sees_registered_headless_collectors_only() -> None:
     registered_terminal = _Collector("registered-terminal")
     registered_headless = _Collector("registered-headless", terminal=False)
-    stacked_terminal = _Collector("stacked-terminal")
     stacked_headless = _Collector("stacked-headless", terminal=False)
-    assert (
-        active_collector(
-            _app(
-                [registered_terminal, registered_headless],
-                [stacked_headless, stacked_terminal],
-            )
-        )
-        is stacked_headless
-    )
-    assert (
-        active_collector(
-            _app([registered_terminal, registered_headless], [stacked_terminal])
-        )
-        is registered_headless
-    )
+    app = _app([registered_terminal, registered_headless], [stacked_headless])
+    assert active_collector(app, None) is registered_headless
 
 
-def test_unflagged_collector_requires_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stdin_collector.StdinCollector, "is_available", lambda: False)
-
+def test_no_request_never_gets_a_terminal_collector() -> None:
     class Unflagged:
         def collect(self, request: object) -> object:
             return None
 
-    assert active_collector(_app([Unflagged()], [])) is None
+    assert active_collector(_app([Unflagged(), _Collector("t")], []), None) is None
+
+
+def test_the_probe_errors_of_a_custom_stream_refuse_terminal_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from functualize._types.run_request import RunRequest, resolve_interaction
+
+    def broken_probe() -> bool:
+        raise RuntimeError("embedded stream probe failed")
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=broken_probe))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(isatty=lambda: True))
+    app = FunctualizeApp(name="routing")
+    app.extensions.register_surface(_Collector("terminal"))
+    request = resolve_interaction(RunRequest(job_name="j", surface="func.job"))
+    assert app.collector(request) is None
+    headless = _Collector("headless", terminal=False)
+    app.extensions.register_surface(headless)
+    assert app.collector(request) is headless
 
 
 # --- TTY.run pushes the app as the active surface ---------------------------

@@ -51,10 +51,10 @@ def test_two_apps_on_one_pty_the_second_is_busy_until_release(
         assert later == ACQUIRED
 
 
-def test_an_entry_pushed_without_a_lineage_is_recorded_as_none() -> None:
+def test_an_unbound_entry_is_recorded_as_none() -> None:
     app = FunctualizeApp(name="a")
     surface = object()
-    app.push_surface(surface)
+    app.push_surface(surface, lineage=None)
     assert pushed_surfaces(app) == [(surface, None)]
     app.pop_surface(surface)
     assert pushed_surfaces(app) == []

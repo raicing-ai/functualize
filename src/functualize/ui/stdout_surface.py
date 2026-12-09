@@ -59,7 +59,7 @@ __all__ = ["StdoutLiveHandle", "StdoutSurface", "stdout_live_session"]
 
 @contextlib.contextmanager
 def stdout_live_session(
-    app: Any, descriptor: Any = None, *, request: RunRequest | None = None
+    app: Any, descriptor: Any = None, *, request: RunRequest
 ) -> Iterator[StdoutSurface]:
     """Push a ``StdoutSurface`` as the active surface for one run's duration.
 
@@ -78,13 +78,12 @@ def stdout_live_session(
             ``ndjson``) and its lineage binds the push, so only that run's
             prompts and ``Live`` constructs use this surface. One source for
             both: a door cannot open the surface on one stream and run on
-            another. ``None`` opens on stdout, unbound
-            (``# TRANSITIONAL(T9.1)``: becomes required).
+            another.
     """
-    machine = request is not None and is_machine_format(request.output_format)
+    machine = is_machine_format(request.output_format)
     surface = StdoutSurface(console=Console(stderr=True) if machine else None)
     surface.adopt_ambient(app, descriptor)
-    grant = request.interaction if request is not None else None
+    grant = request.interaction
     app.push_surface(surface, lineage=grant.lineage if grant is not None else None)
     try:
         yield surface

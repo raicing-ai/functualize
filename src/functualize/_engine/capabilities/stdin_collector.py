@@ -47,9 +47,9 @@ class StdinCollector:
         out: Stream questions are written to; ``sys.stdout`` at call time when
             None. The router passes ``sys.stderr`` under ``json``/``ndjson``.
 
-    Callers must check eligibility before dispatching to :meth:`collect`;
-    ``collect`` itself does not re-check the TTY, keeping the guard testable in
-    isolation.
+    The router decides eligibility (the run's grant and pair) before it builds
+    one; ``collect`` itself does not re-check the TTY, keeping the guard
+    testable in isolation.
     """
 
     __slots__ = ("_out", "_stdin")
@@ -62,20 +62,6 @@ class StdinCollector:
     def prompt_output(self) -> IO[str]:
         """The stream this collector writes its questions to, for this run."""
         return self._out if self._out is not None else sys.stdout
-
-    @staticmethod
-    def is_available() -> bool:
-        """Return ``True`` only when both stdin and stdout are TTYs.
-
-        The prompt half of the shared rule with ``_engine/stdin_reader``: a run
-        blocks on a human or on data only when the human or the data is
-        actually there. Any failure probing the streams is treated as "not
-        available".
-        """
-        try:
-            return bool(sys.stdin.isatty() and sys.stdout.isatty())
-        except Exception:  # noqa: BLE001 — custom streams may raise any ordinary error
-            return False
 
     # ─── PromptCollector protocol ────────────────────────────────────
     # This class has no handle_event: it is a collector, not a Surface.

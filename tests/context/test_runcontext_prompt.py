@@ -125,9 +125,6 @@ class TestPrompt:
         assert result.source == "default"
 
     def test_unflagged_provider_off_terminal_refuses_or_defaults(self, monkeypatch):
-        from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
         monkeypatch.delattr(FakeInputProvider, "needs_terminal")
         provider = FakeInputProvider()
         rc = _make_rc(input_provider=provider)
@@ -190,43 +187,15 @@ class TestPrompt:
 # --- Tests for the default stdin fallback (no interactivity plugin) ---
 
 
-class TestStdinFallback:
-    """RunContext.prompt() falls back to the kernel stdin collector at a TTY.
+class TestNoRunMeansHeadlessOnly:
+    """A prompt with no run request behind it never reaches a terminal.
 
-    The router builds the fallback ``StdinCollector`` per call; patching its
-    ``collect`` stands in for a typed answer. A non-TTY preserves the
-    historical default / InputNotAvailable behavior.
+    The terminal fallback is built per run, on that run's pair; a context with
+    no request (as here) has no grant, so only headless collectors may answer.
+    The terminal path itself is ``TestPromptAsksWithTheRunsRequest`` below.
     """
 
-    def test_bare_app_at_tty_prompts_instead_of_raising(self, monkeypatch):
-        """Zero surfaces + TTY fallback available → real answer."""
-        from functualize._engine.capabilities import stdin_collector
-
-        monkeypatch.setattr(
-            stdin_collector.StdinCollector,
-            "collect",
-            lambda self, request: PromptResponse(value="typed", source="user"),
-        )
-        monkeypatch.setattr(
-            stdin_collector.StdinCollector, "is_available", lambda: True
-        )
-        rc = _make_rc(input_provider=None)
-
-        # required + no default would have raised before the fallback existed.
-        result = rc.prompts.ask(
-            PromptRequest(question="Name?", required=True, default=None)
-        )
-
-        assert result.value == "typed"
-        assert result.source == "user"
-
-    def test_bare_app_non_tty_still_raises(self, monkeypatch):
-        """Zero surfaces + non-TTY (None) → InputNotAvailable as before."""
-        from functualize._engine.capabilities import stdin_collector
-
-        monkeypatch.setattr(
-            stdin_collector.StdinCollector, "is_available", lambda: False
-        )
+    def test_bare_context_without_a_request_raises(self):
         rc = _make_rc(input_provider=None)
 
         with pytest.raises(InputNotAvailable):

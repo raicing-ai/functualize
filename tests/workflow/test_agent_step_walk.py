@@ -166,9 +166,6 @@ class TestAnAgentStepRuns:
     def test_unflagged_surface_off_terminal_cannot_answer_step(
         self, monkeypatch
     ) -> None:
-        from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
         monkeypatch.delattr(_Surface, "needs_terminal")
         surface = _Surface()
         app = _single_agent_step_app(surface)

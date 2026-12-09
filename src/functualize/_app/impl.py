@@ -189,7 +189,7 @@ def build_cached_provider(
     )
 
 
-def push_surface(app: Any, surface: Any, lineage: object = None) -> None:
+def push_surface(app: Any, surface: Any, lineage: object) -> None:
     """Push ``surface`` onto the app's stack, bound to ``lineage``.
 
     The stack keeps the surfaces (event fan-out reads it unchanged) and a

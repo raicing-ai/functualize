@@ -264,7 +264,7 @@ def test_an_unbound_push_answers_no_run(
     _streams(monkeypatch, pty)
     app = FunctualizeApp(name="a")
     surface = _Zone()
-    app.push_surface(surface)
+    app.push_surface(surface, lineage=None)
     assert _inner(active_collector(app, _request())) is not surface
     assert active_live_zone(app, _request()) is None
 

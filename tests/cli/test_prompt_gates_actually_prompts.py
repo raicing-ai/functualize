@@ -122,9 +122,6 @@ def test_with_the_flag_the_walk_reaches_the_other_side(gated_app) -> None:
 def test_unflagged_surface_off_terminal_cannot_answer_gate(
     gated_app, monkeypatch
 ) -> None:
-    from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-    monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
     monkeypatch.delattr(RecordingSurface, "needs_terminal")
     app, surface = gated_app
 

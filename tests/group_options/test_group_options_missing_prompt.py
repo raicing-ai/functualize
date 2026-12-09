@@ -117,9 +117,6 @@ def test_with_nothing_to_ask_the_validation_error_is_preserved() -> None:
 
 
 def test_unflagged_collector_cannot_answer_off_terminal(monkeypatch) -> None:
-    from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-    monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
     monkeypatch.delattr(_Collector, "needs_terminal")
     collector = _Collector("t0ken")
 

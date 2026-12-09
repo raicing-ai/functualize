@@ -469,27 +469,27 @@ class FunctualizeApp:
             return resolved
         return self._execution_config.max_invoke_depth
 
-    def live_zone(self, request: Any = None) -> Any | None:
+    def live_zone(self, request: Any) -> Any | None:
         """The surface that should host ``Live`` constructs for ``request``.
 
         Top of the pushed stack wins, then the first registered live-capable
         surface. None is the kernel's answer, where ``Live`` no-ops.
 
-        # TRANSITIONAL(T9.1): ``request=None`` keeps the lineage-blind
-        # selection for callers not yet passing their request.
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_live_zone
 
         return active_live_zone(self, request)
 
-    def collector(self, request: Any = None) -> Any | None:
+    def collector(self, request: Any) -> Any | None:
         """The one surface that should answer ``request``'s prompts, or None.
 
         None is not an error: it is what turns a would-be hang into a typed
         ``InputNotAvailable`` at the job's call site.
 
-        # TRANSITIONAL(T9.1): ``request=None`` keeps the lineage-blind
-        # selection for callers not yet passing their request.
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_collector
 
@@ -722,7 +722,7 @@ class FunctualizeApp:
 
     # ─── Plugin Commands ─────────────────────────────────────────────────
 
-    def push_surface(self, surface: Any, *, lineage: object = None) -> None:
+    def push_surface(self, surface: Any, *, lineage: object) -> None:
         """Push a phase-scoped surface onto the surface stack.
 
         Used by ``TTY.run`` and the orchestrator to make a job-owned app the
@@ -734,7 +734,7 @@ class FunctualizeApp:
 
         The entry is bound to ``lineage`` (the run's interaction grant lineage):
         only runs of that lineage select it to answer prompts or host ``Live``.
-        ``None`` records an unbound entry (``# TRANSITIONAL(T9.1)``).
+        ``None`` records an unbound entry that answers no run.
         """
         from functualize._app.impl import push_surface
 

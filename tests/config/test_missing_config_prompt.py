@@ -138,9 +138,6 @@ class TestNoSurfaceToAsk:
         assert isinstance(result.exception, ValidationError)
 
     def test_unflagged_collector_cannot_answer_off_terminal(self, monkeypatch) -> None:
-        from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
         monkeypatch.delattr(_Collector, "needs_terminal")
         collector = _Collector("Kyoto")
 

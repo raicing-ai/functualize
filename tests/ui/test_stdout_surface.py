@@ -118,7 +118,10 @@ def test_stdout_live_session_pushes_and_pops() -> None:
         pop_surface=lambda s=None: stack.pop(),
     )
 
-    with stdout_live_session(app) as surface:
+    from functualize._types.run_request import RunRequest, resolve_interaction
+
+    request = resolve_interaction(RunRequest(job_name="j", surface="func.job"))
+    with stdout_live_session(app, request=request) as surface:
         assert isinstance(surface, StdoutSurface)
         assert surface in stack  # active during the session
     assert stack == []  # popped in finally

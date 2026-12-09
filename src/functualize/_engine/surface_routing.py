@@ -56,13 +56,12 @@ def _is_live_zone(surface: object) -> bool:
 def _pushed(app: Any, request: RunRequest | None) -> list[Any]:
     """Pushed surfaces visible to ``request``, top of the stack first.
 
-    With a request, only entries bound to its lineage (by identity). Without one
-    the selection is lineage-blind (``# TRANSITIONAL(T9.1)``).
+    Only entries bound to the request's lineage, by identity. No request, no
+    lineage: nothing pushed is visible.
     """
     stack = list(getattr(app, "_surface_stack", []))
-    if request is None:
-        return list(reversed(stack))
-    lineage = request.interaction.lineage if request.interaction is not None else None
+    grant = request.interaction if request is not None else None
+    lineage = grant.lineage if grant is not None else None
     lineages = [None] * len(stack) + list(getattr(app, "_surface_lineages", []))
     lineages = lineages[len(lineages) - len(stack) :]
     return [
@@ -72,13 +71,14 @@ def _pushed(app: Any, request: RunRequest | None) -> list[Any]:
     ]
 
 
-def active_live_zone(app: Any, request: RunRequest | None = None) -> Any | None:
+def active_live_zone(app: Any, request: RunRequest | None) -> Any | None:
     """Return the surface that should host ``request``'s ``Live`` constructs.
 
     Top-of-stack among surfaces pushed for the run's lineage wins (a job-owned
     app's own live zone, the run's ``StdoutSurface``), then the first registered
     live-capable surface. None in the kernel — ``Live`` then no-ops. A run never
-    presents in another lineage's live zone.
+    presents in another lineage's live zone; ``request=None`` sees registered
+    zones only.
     """
     for surface in _pushed(app, request):
         if _is_live_zone(surface):
@@ -161,9 +161,7 @@ class _Arbitrated:
             return self.inner.collect(request)
 
 
-def active_collector(
-    app: Any, request: RunRequest | None = None
-) -> PromptCollector | None:
+def active_collector(app: Any, request: RunRequest | None) -> PromptCollector | None:
     """Return the one collector that should answer ``request``'s prompts.
 
     Resolution (contracts C7, ADR-001 order): the topmost eligible surface
@@ -171,16 +169,13 @@ def active_collector(
     else the kernel fallback on the run's terminal pair. None when nothing is
     eligible — the caller resolves the prompt through the no-owner contract.
 
-    ``request=None`` keeps the lineage-blind, stdin+stdout selection
-    (``# TRANSITIONAL(T9.1)``: then it means headless only).
+    ``request=None`` — a caller with no run — means headless only: registered
+    collectors marked ``needs_terminal = False``, nothing pushed, no fallback.
     """
     from functualize._engine.capabilities.stdin_collector import StdinCollector
 
-    if request is None:
-        return _legacy_collector(app)
-
-    grant = request.interaction
-    machine = is_machine_format(request.output_format)
+    grant = request.interaction if request is not None else None
+    machine = request is not None and is_machine_format(request.output_format)
     pair_out = sys.stderr if machine else sys.stdout
     stdin = sys.stdin
     terminal = (
@@ -214,30 +209,4 @@ def active_collector(
             return selected(surface)
     if terminal and owner is not None:
         return _Arbitrated(StdinCollector(stdin, pair_out), owner, stdin)
-    return None
-
-
-def _legacy_collector(app: Any) -> PromptCollector | None:
-    """The selection callers without a request still get, until T9.1.
-
-    # TRANSITIONAL(T9.1): lineage-blind, stdin+stdout TTY probe, unarbitrated.
-    """
-    from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-    try:
-        terminal_available = StdinCollector.is_available()
-    except Exception:  # noqa: BLE001 — custom stream probes may raise anything
-        terminal_available = False
-    for surface in reversed(getattr(app, "_surface_stack", [])):
-        if isinstance(surface, PromptCollector) and (
-            terminal_available or not needs_terminal(surface)
-        ):
-            return surface
-    for surface in getattr(app, "_surfaces", []):
-        if isinstance(surface, PromptCollector) and (
-            terminal_available or not needs_terminal(surface)
-        ):
-            return surface
-    if terminal_available and StdinCollector.is_available():
-        return StdinCollector()
     return None

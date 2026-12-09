@@ -691,7 +691,7 @@ class EngineHost(Protocol):
         """The app's structured event bus, for ``RunContext.emit``/``on_event``."""
         ...
 
-    def live_zone(self, request: Any = None) -> Surface | None:
+    def live_zone(self, request: Any) -> Surface | None:
         """The surface that should host ``Live`` constructs for ``request``.
 
         Top of the pushed stack wins among surfaces bound to the request's
@@ -699,28 +699,28 @@ class EngineHost(Protocol):
         ``Live`` no-ops, which is the correct answer in the kernel and on any
         surface without a live region.
 
-        ``request`` is the run's ``RunRequest``; ``None`` keeps the lineage-blind
-        selection (``# TRANSITIONAL(T9.1)``: becomes required).
+        ``request`` is the run's ``RunRequest``; ``None`` (no run) sees
+        registered zones only.
         """
         ...
 
-    def collector(self, request: Any = None) -> PromptCollector | None:
+    def collector(self, request: Any) -> PromptCollector | None:
         """The one surface that should answer ``request``'s prompts, or None.
 
         None is not an error: it is what turns a would-be hang into a typed
         ``InputNotAvailable`` at the call site. ``request`` is the run's
         ``RunRequest``, whose interaction grant decides eligibility; ``None``
-        keeps the lineage-blind selection (``# TRANSITIONAL(T9.1)``).
+        (no run) means headless collectors only.
         """
         ...
 
-    def push_surface(self, surface: Surface, *, lineage: object = None) -> None:
+    def push_surface(self, surface: Surface, *, lineage: object) -> None:
         """Push a phase-scoped surface onto the stack, bound to a run lineage.
 
         Only runs of ``lineage`` select it to answer prompts or host ``Live``.
         Paired with :meth:`pop_surface` so a crashing phase still unwinds
         before the next one starts. ``lineage=None`` records an unbound entry
-        (``# TRANSITIONAL(T9.1)``: becomes required).
+        that answers no run.
         """
         ...
 
