@@ -38,7 +38,7 @@ ROUTES = [
     ("plain_ask", "cold"),
     ("plain_ask", "warm"),
 ]
-SECRET = "Tr0ub4dor-secret"
+SECRET = "Tr0ub4dor-secret"  # gitleaks:allow - a typed test value, not a credential
 
 
 @pytest.fixture(scope="module")
