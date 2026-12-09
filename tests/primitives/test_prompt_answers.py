@@ -127,7 +127,8 @@ def test_cancelled_never_guesses_a_default() -> None:
 
 
 def test_timeout_returns_the_default_labelled_timeout() -> None:  # Q3e
-    assert pa.timed_out(req(PI.SELECT, default="eu")) == PromptResponse("eu", "timeout")
+    request = req(PI.SELECT, default="eu", choices=CHOICES)
+    assert pa.timed_out(request) == PromptResponse("eu", "timeout")
 
 
 # ── no owner (B6, C6) ────────────────────────────────────────────────────────
