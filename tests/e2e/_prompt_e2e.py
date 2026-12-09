@@ -130,6 +130,9 @@ def run_on_terminal(
     stdout_to: Path | None = None,
     stdin_tty: bool = True,
     stderr_tty: bool = True,
+    stdout_tty: bool = False,
+    command: list[str] | None = None,
+    extra_env: dict[str, str] | None = None,
     timeout: float = 30,
     **probe: str,
 ) -> tuple[int, bytes, bytes]:
@@ -137,7 +140,9 @@ def run_on_terminal(
 
     Types ``answer`` once ``wait_for`` appears on the terminal. ``stdout_to``
     redirects stdout to that file (``> out.json``), else to a pipe. Returns
-    ``(exit status, stdout bytes, terminal transcript)``.
+    ``(exit status, stdout bytes, terminal transcript)``. ``stdout_tty`` puts
+    stdout on a second pty (its transcript is the returned stdout);
+    ``command`` replaces ``[FUNC]`` (a spy wrapper).
     """
     import pty
     import select
@@ -145,12 +150,19 @@ def run_on_terminal(
     import time
 
     master, slave = pty.openpty()
-    sink = open(stdout_to, "wb") if stdout_to is not None else subprocess.PIPE  # noqa: SIM115
+    out_master, out_slave = pty.openpty() if stdout_tty else (-1, -1)
+    sink: Any = subprocess.PIPE
+    if stdout_to is not None:
+        sink = open(stdout_to, "wb")  # noqa: SIM115
+    elif stdout_tty:
+        sink = out_slave
+    env = env_for(root, **probe)
+    env.update(extra_env or {})
     try:
         child = subprocess.Popen(  # noqa: S603
-            [FUNC, *args],
+            [*(command or [FUNC]), *args],
             cwd=root,
-            env=env_for(root, **probe),
+            env=env,
             stdin=slave if stdin_tty else subprocess.PIPE,
             stdout=sink,
             stderr=slave if stderr_tty else subprocess.PIPE,
@@ -158,16 +170,26 @@ def run_on_terminal(
         )
         os.close(slave)
         slave = -1
+        if stdout_tty:
+            os.close(out_slave)
+            out_slave = -1
         shown = b""
+        on_stdout = b""
         deadline = time.monotonic() + timeout
         answered = not stdin_tty or not stderr_tty
+        watched = [master] + ([out_master] if stdout_tty else [])
         while not answered and time.monotonic() < deadline and child.poll() is None:
-            if select.select([master], [], [], 0.2)[0]:
+            for fd in select.select(watched, [], [], 0.2)[0]:
                 try:
-                    shown += os.read(master, 65536)
+                    chunk = os.read(fd, 65536)
                 except OSError:
-                    break
-            if wait_for in shown:
+                    continue
+                if fd == master:
+                    shown += chunk
+                else:
+                    on_stdout += chunk
+            # Normal-format questions are on stdout, machine-format on stderr.
+            if wait_for in shown or wait_for in on_stdout:
                 os.write(master, answer)
                 answered = True
         try:
@@ -185,10 +207,47 @@ def run_on_terminal(
                 break
         if stdout_to is not None:
             out = stdout_to.read_bytes()
+        if stdout_tty:
+            out = on_stdout
+            while select.select([out_master], [], [], 0.2)[0]:
+                try:
+                    out += os.read(out_master, 65536)
+                except OSError:
+                    break
         return child.returncode, out or b"", shown + (err or b"")
     finally:
         if slave >= 0:
             os.close(slave)
         os.close(master)
+        if stdout_tty:
+            if out_slave >= 0:
+                os.close(out_slave)
+            os.close(out_master)
         if stdout_to is not None:
-            sink.close()  # type: ignore[union-attr]
+            sink.close()
+
+
+SPY_WRAPPER = """
+import os, sys
+from functualize_inline import plugin as inline_plugin
+from functualize.plugin import PromptResponse
+
+def spied(self, request):
+    with open(os.environ["SPY_FILE"], "a") as fh:
+        fh.write(request.question + "\\n")
+    return PromptResponse(value="from-plugin", source="user")
+
+inline_plugin.InlinePlugin.collect = spied
+from functualize._cli.main import main
+sys.argv = [os.path.join(os.path.dirname(sys.executable), "func"), *sys.argv[1:]]
+main()
+"""
+"""Runs ``func`` with the inline plugin's ``collect`` replaced by a recorder.
+
+The recorder appends each question to ``$SPY_FILE`` and answers
+``from-plugin``, so a test can tell whether the plugin was the collector.
+"""
+
+
+def spy_command() -> list[str]:
+    return [sys.executable, "-c", SPY_WRAPPER]
