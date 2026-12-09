@@ -1145,11 +1145,16 @@ def test_identity_matrix_agrees(
                 )
             continue
         if cell.id == "O-02":
+            # Off a terminal a missing value surfaces the field validation
+            # panel (redirected streams never select a prompt collector), so
+            # O-02 asserts C2's panel-title and env-hint rows verbatim. The
+            # concrete variable that resolves, PUSH_RELEASE_API_KEY, is
+            # witnessed by O-01's resolved value, not by this hint.
             panel = measured["stdout"] + measured["stderr"]
             if (
                 measured["code"] != 2
-                or "push-release: api_key:" not in panel
-                or "PUSH_RELEASE_API_KEY" not in panel
+                or "Validation failed for push-release" not in panel
+                or "PUSH_RELEASE_<FIELD>" not in panel
             ):
                 failures.append(f"{cell.id} ({cell.note}): {measured!r}")
             continue
