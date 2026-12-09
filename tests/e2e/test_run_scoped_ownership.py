@@ -30,7 +30,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e._prompt_e2e import FUNC, RESULT, env_for, make_project, plain, set_boot
+from tests.e2e._prompt_e2e import (
+    FUNC_ARGV,
+    RESULT,
+    env_for,
+    make_project,
+    plain,
+    set_boot,
+)
 
 pytestmark = [
     pytest.mark.slow,
@@ -62,7 +69,7 @@ def _spawn_on(
     slave: int, root: Path, args: list[str], **probe: str
 ) -> subprocess.Popen:
     return subprocess.Popen(  # noqa: S603
-        [FUNC, *args],
+        [*FUNC_ARGV, *args],
         cwd=root,
         env=env_for(root, **probe),
         stdin=slave,

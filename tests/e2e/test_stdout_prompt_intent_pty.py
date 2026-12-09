@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e._prompt_e2e import (
-    FUNC,
+    FUNC_ARGV,
     env_for,
     make_project,
     plain,
@@ -61,8 +61,8 @@ CASES = [
 
 def _spawn(root: Path, job: str, **probe: str) -> object:
     return pexpect.spawn(
-        FUNC,
-        [job],
+        FUNC_ARGV[0],
+        [*FUNC_ARGV[1:], job],
         cwd=str(root),
         env=env_for(root, **probe),
         timeout=30,

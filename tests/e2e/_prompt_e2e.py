@@ -18,6 +18,15 @@ from typing import Any
 
 FIXTURE = Path(__file__).parent / "fixtures" / "stdout_prompt_intent" / "jobs.py"
 FUNC = str(Path(sys.executable).with_name("func"))
+#: The argv that starts ``func``. ``PROMPT_E2E_MODULE=1`` runs it as
+#: ``python -m functualize`` on this interpreter instead of the venv script, so
+#: a ``uv run --with textual==…`` overlay (the AC-11 floor/latest check) is the
+#: environment the spawned process actually uses.
+FUNC_ARGV = (
+    [sys.executable, "-m", "functualize"]
+    if os.environ.get("PROMPT_E2E_MODULE") == "1"
+    else [FUNC]
+)
 RESULT = re.compile(r"RESULT:(.*?)\|(user|default|timeout|cancelled)")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -64,7 +73,7 @@ def set_boot(root: Path, boot: str) -> None:
         return
     if not cache.exists():
         subprocess.run(  # noqa: S603
-            [FUNC, "--help"],
+            [*FUNC_ARGV, "--help"],
             cwd=root,
             env=env_for(root),
             capture_output=True,
@@ -104,7 +113,7 @@ def run_detached(
     import signal
 
     child = subprocess.Popen(  # noqa: S603
-        [FUNC, *args],
+        [*FUNC_ARGV, *args],
         cwd=root,
         env=env_for(root, **probe),
         stdin=subprocess.PIPE,
@@ -142,7 +151,7 @@ def run_on_terminal(
     redirects stdout to that file (``> out.json``), else to a pipe. Returns
     ``(exit status, stdout bytes, terminal transcript)``. ``stdout_tty`` puts
     stdout on a second pty (its transcript is the returned stdout);
-    ``command`` replaces ``[FUNC]`` (a spy wrapper).
+    ``command`` replaces ``FUNC_ARGV`` (a spy wrapper).
     """
     import pty
     import select
@@ -160,7 +169,7 @@ def run_on_terminal(
     env.update(extra_env or {})
     try:
         child = subprocess.Popen(  # noqa: S603
-            [*(command or [FUNC]), *args],
+            [*(command or FUNC_ARGV), *args],
             cwd=root,
             env=env,
             stdin=slave if stdin_tty else subprocess.PIPE,

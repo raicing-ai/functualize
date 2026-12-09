@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e._prompt_e2e import (
-    FUNC,
+    FUNC_ARGV,
     env_for,
     make_project,
     plain,
@@ -64,7 +64,11 @@ def test_the_secret_is_hidden_and_the_terminal_restored(
     if ending == "timeout":
         probe["timeout"] = "0.5"
     child = pexpect.spawn(
-        FUNC, [job], cwd=str(project), env=env_for(project, **probe), timeout=30
+        FUNC_ARGV[0],
+        [*FUNC_ARGV[1:], job],
+        cwd=str(project),
+        env=env_for(project, **probe),
+        timeout=30,
     )
     before = termios.tcgetattr(child.child_fd)
     child.expect("Q-secret")

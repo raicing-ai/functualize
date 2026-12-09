@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e._prompt_e2e import FUNC, env_for, make_project
+from tests.e2e._prompt_e2e import FUNC_ARGV, env_for, make_project
 
 pexpect = pytest.importorskip("pexpect")
 
@@ -31,7 +31,12 @@ def test_a_handed_off_live_job_answers_a_select_and_the_tui_returns(
     env = env_for(root, case="select")
     env["FUNCTUALIZE_TUI_DEFAULT_SURFACE"] = "stdout"
     child = pexpect.spawn(
-        FUNC, [], cwd=str(root), env=env, timeout=30, dimensions=(40, 120)
+        FUNC_ARGV[0],
+        FUNC_ARGV[1:],
+        cwd=str(root),
+        env=env,
+        timeout=30,
+        dimensions=(40, 120),
     )
     try:
         child.expect("\u2581".encode())  # the shell's input box is drawn
