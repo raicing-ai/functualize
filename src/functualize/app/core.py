@@ -475,12 +475,12 @@ class FunctualizeApp:
         Top of the pushed stack wins, then the first registered live-capable
         surface. None is the kernel's answer, where ``Live`` no-ops.
 
-        # TRANSITIONAL(T5.1): ``request`` is accepted but selection is still
-        # lineage-blind until the router takes it; ``None`` goes in T9.1.
+        # TRANSITIONAL(T9.1): ``request=None`` keeps the lineage-blind
+        # selection for callers not yet passing their request.
         """
         from functualize._engine.surface_routing import active_live_zone
 
-        return active_live_zone(self)
+        return active_live_zone(self, request)
 
     def collector(self, request: Any = None) -> Any | None:
         """The one surface that should answer ``request``'s prompts, or None.
@@ -488,12 +488,12 @@ class FunctualizeApp:
         None is not an error: it is what turns a would-be hang into a typed
         ``InputNotAvailable`` at the job's call site.
 
-        # TRANSITIONAL(T5.1): ``request`` is accepted but selection is still
-        # lineage-blind until the router takes it; ``None`` goes in T9.1.
+        # TRANSITIONAL(T9.1): ``request=None`` keeps the lineage-blind
+        # selection for callers not yet passing their request.
         """
         from functualize._engine.surface_routing import active_collector
 
-        return active_collector(self)
+        return active_collector(self, request)
 
     @property
     def domain_registry(self) -> Any:

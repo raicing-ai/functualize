@@ -35,7 +35,7 @@ from functualize._primitives.plain_prompt import PlainPrompter
 if TYPE_CHECKING:
     from functualize._types.interactivity import PromptRequest, PromptResponse
 
-__all__ = ["StdinCollector", "get_stdin_collector"]
+__all__ = ["StdinCollector"]
 
 
 class StdinCollector:
@@ -94,16 +94,3 @@ class StdinCollector:
                 it.
         """
         return PlainPrompter(self._stdin, self.prompt_output).ask(request)
-
-
-def get_stdin_collector() -> StdinCollector | None:
-    """Return a fresh :class:`StdinCollector` on stdin/stdout, or ``None``.
-
-    # TRANSITIONAL(T5.1): the router builds the fallback itself on the run's
-    # terminal pair and this helper is deleted. Until then it keeps today's
-    # stdin+stdout gate. A fresh instance per call: there is no process-wide
-    # collector to inherit a stream from.
-    """
-    if not StdinCollector.is_available():
-        return None
-    return StdinCollector()

@@ -148,10 +148,6 @@ def test_is_a_collector_and_not_a_surface() -> None:
     assert not isinstance(collector, Surface)
 
 
-def test_no_process_wide_collector_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(StdinCollector, "is_available", staticmethod(lambda: True))
-    first = stdin_collector.get_stdin_collector()
-    second = stdin_collector.get_stdin_collector()
-    assert first is not None and second is not None
-    assert first is not second
+def test_no_process_wide_collector_is_kept() -> None:
     assert not hasattr(stdin_collector, "_STDIN_COLLECTOR")
+    assert not hasattr(stdin_collector, "get_stdin_collector")

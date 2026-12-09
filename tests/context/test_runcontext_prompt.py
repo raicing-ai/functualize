@@ -193,10 +193,9 @@ class TestPrompt:
 class TestStdinFallback:
     """RunContext.prompt() falls back to the kernel stdin collector at a TTY.
 
-    _get_input_provider() imports get_stdin_collector lazily from
-    functualize._engine.capabilities.stdin_collector, so patching it there
-    patches the call site. A non-TTY (returns None) preserves the historical
-    default / InputNotAvailable behavior.
+    The router builds the fallback ``StdinCollector`` per call; patching its
+    ``collect`` stands in for a typed answer. A non-TTY preserves the
+    historical default / InputNotAvailable behavior.
     """
 
     def test_bare_app_at_tty_prompts_instead_of_raising(self, monkeypatch):
@@ -204,9 +203,9 @@ class TestStdinFallback:
         from functualize._engine.capabilities import stdin_collector
 
         monkeypatch.setattr(
-            stdin_collector,
-            "get_stdin_collector",
-            lambda: FakeInputProvider(PromptResponse(value="typed", source="user")),
+            stdin_collector.StdinCollector,
+            "collect",
+            lambda self, request: PromptResponse(value="typed", source="user"),
         )
         monkeypatch.setattr(
             stdin_collector.StdinCollector, "is_available", lambda: True
@@ -225,7 +224,9 @@ class TestStdinFallback:
         """Zero surfaces + non-TTY (None) → InputNotAvailable as before."""
         from functualize._engine.capabilities import stdin_collector
 
-        monkeypatch.setattr(stdin_collector, "get_stdin_collector", lambda: None)
+        monkeypatch.setattr(
+            stdin_collector.StdinCollector, "is_available", lambda: False
+        )
         rc = _make_rc(input_provider=None)
 
         with pytest.raises(InputNotAvailable):
