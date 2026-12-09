@@ -7,15 +7,28 @@ wording and layout are the ones ``StdinCollector`` always printed; the *values*
 come from :mod:`functualize._primitives.prompt_answers`, so this presentation and
 the Textual ones cannot disagree about what an answer means.
 
-**A bounded read (spec B5, Q2 → b).** ``input()`` cannot honour
+**A bounded read (prompt-routing B5, Q2 → b).** ``input()`` cannot honour
 ``request.timeout``: it blocks until a line arrives. On POSIX this reads the
 stream's file descriptor one byte at a time behind ``select``, so an elapsed
 budget returns :func:`~functualize._primitives.prompt_answers.timed_out` instead of
 waiting for ever, and never consumes bytes past the newline that a later prompt
-would need. ``SECRET_INPUT`` turns terminal echo off with ``termios`` around the
-same read. Where the descriptor cannot be selected on (Windows consoles, a stream
-with no ``fileno``), the read is unbounded and a timed prompt says
+would need. Where the descriptor cannot be selected on (Windows consoles, a
+stream with no ``fileno``), the read is unbounded and a timed prompt says
 ``(no timeout on this platform)`` on its prompt line.
+
+**Secrets are never echoed.** On a POSIX terminal echo is turned off with
+``termios`` *before* the question is written and restored on every exit; if it
+cannot be turned off, nothing is written or read and the prompt resolves through
+the no-owner contract with :data:`~functualize._primitives.prompt_answers.SECRET_ECHO_UNAVAILABLE`.
+On Windows the console's own no-echo read (``getpass.getpass``) is used, and only
+when ``sys.stdin`` is the real console stdin, since ``getpass`` silently falls
+back to an *echoing* read otherwise; its ``GetPassWarning`` is escalated to an
+error so no echoing path can be reached. A non-terminal stream has no echo to
+suppress.
+
+Every request is validated first
+(:func:`~functualize._primitives.prompt_answers.validate_request`): an invalid
+choice default raises before anything is written or read.
 
 Ctrl-C and EOF while a prompt is open are a cancel, never a guessed default.
 
@@ -27,20 +40,29 @@ from __future__ import annotations
 import os
 import sys
 import time
+import warnings
+from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Final
 
 from functualize._primitives import prompt_answers
 from functualize._types.interactivity import PromptIntent
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from functualize._types.interactivity import PromptRequest, PromptResponse
 
-__all__ = ["NO_TIMEOUT_NOTE", "PlainPrompter"]
+__all__ = ["NO_TIMEOUT_NOTE", "SELECT_NONE", "PlainPrompter"]
 
 NO_TIMEOUT_NOTE: Final = "(no timeout on this platform)"
 """Appended to a timed prompt's line where the read cannot be bounded."""
+
+SELECT_NONE: Final = "-"
+"""This presentation's multi-select *select-none* action (decision M-1).
+
+A convention of the plain presentation only, not product grammar: other
+presentations offer their own equivalent action.
+"""
 
 
 class _TimedOutError(Exception):
@@ -82,11 +104,17 @@ class PlainPrompter:
     # ── public ───────────────────────────────────────────────────────────
 
     def ask(self, request: PromptRequest) -> PromptResponse:
-        """Ask ``request`` and return the answer per spec B4–B5.
+        """Ask ``request`` and return the answer per prompt-routing B4–B5.
 
         Never raises for Ctrl-C, EOF or a timeout: those are ``cancelled`` and
         ``timeout`` responses.
+
+        Raises:
+            ValueError: the request is invalid; nothing was written or read.
+            InputNotAvailable: a required secret at a terminal that cannot hide
+                it; nothing was written or read.
         """
+        prompt_answers.validate_request(request)
         stdin = self._stdin if self._stdin is not None else sys.stdin
         out = self._stdout if self._stdout is not None else sys.stdout
         fd = _selectable_fd(stdin)
@@ -124,20 +152,65 @@ class PlainPrompter:
             return self._select(request, reader, out, note)
         if intent is PromptIntent.MULTI_SELECT:
             self._list_choices(request, out)
-            raw = reader.ask(f"Select (comma-separated numbers){note}: ")
+            raw = reader.ask(
+                f"Select (comma-separated numbers, {SELECT_NONE} for none){note}: "
+            ).strip()
+            if raw == SELECT_NONE:
+                return prompt_answers.answer(request, [])
+            if raw == "":
+                return prompt_answers.empty(request)
             return prompt_answers.answer(request, self._numbers_to_values(request, raw))
         if intent is PromptIntent.ACKNOWLEDGE:
             reader.ask(f"{request.question} [Press Enter to continue]{note}: ")
             return prompt_answers.answer(request, True)
-        default_hint = (
-            f" [{request.default}]"
-            if request.default is not None and intent is PromptIntent.TEXT_INPUT
-            else ""
-        )
-        raw = reader.ask(
-            f"{request.question}{default_hint}{note}: ",
-            secret=intent is PromptIntent.SECRET_INPUT,
-        )
+        if intent is PromptIntent.SECRET_INPUT:
+            return self._secret(request, reader, out, note)
+        default_hint = f" [{request.default}]" if request.default is not None else ""
+        raw = reader.ask(f"{request.question}{default_hint}{note}: ")
+        return prompt_answers.answer(request, raw)
+
+    def _secret(
+        self, request: PromptRequest, reader: _LineReader, out: IO[str], note: str
+    ) -> PromptResponse:
+        """Read a secret with echo already off, or refuse without reading."""
+        question = f"{request.question}{note}: "
+        if os.name != "posix":
+            return self._windows_secret(request, question)
+        with _echo_suppressed(reader.tty_fd) as suppressed:
+            if not suppressed:
+                return prompt_answers.no_owner(
+                    request, prompt_answers.SECRET_ECHO_UNAVAILABLE
+                )
+            raw = reader.ask(question)
+            if reader.tty_fd is not None:
+                # Enter was not echoed; end the prompt line ourselves.
+                out.write("\n")
+                out.flush()
+        return prompt_answers.answer(request, raw)
+
+    def _windows_secret(self, request: PromptRequest, question: str) -> PromptResponse:
+        """The console's no-echo read, only when it cannot fall back to echoing.
+
+        ``getpass.win_getpass`` switches to the echoing ``fallback_getpass`` when
+        ``sys.stdin is not sys.__stdin__``, so that identity, a console stdin
+        and this prompter reading that very stdin are all required first.
+        """
+        import getpass
+
+        stdin = self._stdin if self._stdin is not None else sys.stdin
+        owned = stdin is sys.stdin and sys.stdin is sys.__stdin__ and _is_console(stdin)
+        if not owned:
+            return prompt_answers.no_owner(
+                request, prompt_answers.SECRET_ECHO_UNAVAILABLE
+            )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                raw = getpass.getpass(question)
+            except getpass.GetPassWarning:
+                return prompt_answers.no_owner(
+                    request, prompt_answers.SECRET_ECHO_UNAVAILABLE
+                )
         return prompt_answers.answer(request, raw)
 
     def _select(
@@ -185,6 +258,43 @@ class PlainPrompter:
         return values
 
 
+def _is_console(stream: IO[str]) -> bool:
+    try:
+        return os.isatty(stream.fileno())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+@contextmanager
+def _echo_suppressed(fd: int | None) -> Iterator[bool]:
+    """Turn terminal echo off on ``fd`` for the block; yield whether it holds.
+
+    ``None`` (not a terminal) has no echo to suppress and yields ``True``. If
+    echo cannot be turned off it yields ``False`` and changes nothing. The saved
+    attributes are restored in ``finally`` on every exit.
+    """
+    if fd is None:
+        yield True
+        return
+    try:
+        import termios
+    except ImportError:  # pragma: no cover - POSIX always has termios
+        yield False
+        return
+    try:
+        saved = termios.tcgetattr(fd)
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSADRAIN, quiet)
+    except (OSError, termios.error):
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
 class _LineReader:
     """One prompt's reads, sharing the request's deadline across re-asks."""
 
@@ -202,7 +312,14 @@ class _LineReader:
         self._deadline = deadline
         self._clock = clock
 
-    def ask(self, prompt: str, *, secret: bool = False) -> str:
+    @property
+    def tty_fd(self) -> int | None:
+        """The input descriptor when it is a terminal, else None."""
+        if self._fd is None or not os.isatty(self._fd):
+            return None
+        return self._fd
+
+    def ask(self, prompt: str) -> str:
         """Write ``prompt`` and return one line without its terminator.
 
         Raises:
@@ -211,15 +328,7 @@ class _LineReader:
         """
         self._out.write(prompt)
         self._out.flush()
-        restore = self._echo_off() if secret else None
-        try:
-            line = self._read_line()
-        finally:
-            if restore is not None:
-                restore()
-                self._out.write("\n")
-                self._out.flush()
-        return line.rstrip("\r\n")
+        return self._read_line().rstrip("\r\n")
 
     def _read_line(self) -> str:
         if self._fd is None:
@@ -247,22 +356,3 @@ class _LineReader:
             buf += chunk
             if chunk == b"\n":
                 return buf.decode("utf-8", "replace")
-
-    def _echo_off(self) -> Callable[[], None] | None:
-        """Turn terminal echo off; return the restore callable, or None."""
-        if self._fd is None or not os.isatty(self._fd):
-            return None
-        try:
-            import termios
-        except ImportError:  # pragma: no cover - POSIX always has termios
-            return None
-        fd = self._fd
-        saved = termios.tcgetattr(fd)
-        quiet = termios.tcgetattr(fd)
-        quiet[3] &= ~termios.ECHO
-        termios.tcsetattr(fd, termios.TCSADRAIN, quiet)
-
-        def restore() -> None:
-            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-
-        return restore
