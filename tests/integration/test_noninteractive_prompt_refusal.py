@@ -87,7 +87,14 @@ def matrix(rc: RunContext) -> None:
                 question="Matrix?", intent=intent,
                 choices=[PromptChoice(value="one"), PromptChoice(value="two")]
                     if intent in (PromptIntent.SELECT, PromptIntent.MULTI_SELECT) else None,
-                default="declared" if with_default else None,
+                # A choice default must be an enabled choice (an invalid
+                # one is a ValueError before anything is asked).
+                default=(
+                    None if not with_default
+                    else "one" if intent is PromptIntent.SELECT
+                    else ["one"] if intent is PromptIntent.MULTI_SELECT
+                    else "declared"
+                ),
                 required=True,
             )
             try:
@@ -106,6 +113,7 @@ import sys
 from types import SimpleNamespace
 
 from functualize._cli.main import main
+from functualize._engine import surface_routing
 from functualize._engine.capabilities import stdin_collector
 
 probe_calls = 0
@@ -119,10 +127,14 @@ def broken_isatty():
 good = SimpleNamespace(isatty=lambda: True)
 broken = SimpleNamespace(isatty=broken_isatty)
 failed = os.environ["PROBE_FAILED_STREAM"]
-stdin_collector.sys = SimpleNamespace(
+# The router probes the run's pair; the legacy probe stays patched too.
+streams = SimpleNamespace(
     stdin=broken if failed == "stdin" else good,
     stdout=broken if failed == "stdout" else good,
+    stderr=good,
 )
+stdin_collector.sys = streams
+surface_routing.sys = streams
 sys.argv = [os.path.join(os.path.dirname(sys.executable), "func"), "deploy"]
 code = 0
 try:
@@ -253,11 +265,11 @@ def test_off_terminal_intent_default_matrix(
     )
     coordinate = f"inline={inline}, stdin={stdin_mode}, stdout={stdout_mode}"
     assert code == 0, f"{coordinate}: {output}"
+    declared = {"select": "'one'", "multi_select": "['one']"}
     for intent in _INTENTS:
         assert f"CASE:{intent}:0:REFUSED" in output, f"{coordinate}: {output}"
-        assert f"CASE:{intent}:1:default:'declared'" in output, (
-            f"{coordinate}: {output}"
-        )
+        default = declared.get(intent, "'declared'")
+        assert f"CASE:{intent}:1:default:{default}" in output, f"{coordinate}: {output}"
     if stdin_mode == "pipe":
         assert f"PIPE:{_PIPE!r}" in output, f"{coordinate}: {output}"
     assert "GetPassWarning" not in output
@@ -318,7 +330,12 @@ def test_unexpected_isatty_error_preserves_validation_and_pipe(
 def test_second_isatty_error_preserves_validation_and_pipe(
     project: Path, failed_stream: str
 ) -> None:
-    """The stdin fallback's later probe must refuse without reading the pipe."""
+    """A stream that passed the probe but then fails is refused unread.
+
+    The router probes the run's pair once; the stream it selected must then
+    be claimable as a terminal by the app's owner, and a stream that cannot
+    be claimed is refused rather than read.
+    """
     _configure(project, inline=False)
     env = _env(project)
     env["PROBE_FAILED_STREAM"] = failed_stream
@@ -334,10 +351,14 @@ def test_second_isatty_error_preserves_validation_and_pipe(
         check=False,
     )
     output = (result.stdout + result.stderr).decode(errors="replace")
-    assert "PROBE_CALLS:2" in output, output
+    calls = int(output.split("PROBE_CALLS:")[1].split()[0])
+    assert calls >= 1, output
     assert result.returncode == 2, output
-    assert "token  Field required" in output, output
-    assert "DEPLOY_<FIELD>" in output, output
+    # Selected, then refused by the terminal owner (the stream cannot be
+    # claimed as a terminal): the missing value is reported by name and env
+    # var instead of being asked; nothing is read.
+    assert "Missing required value 'token'" in output, output
+    assert "DEPLOY_TOKEN" in output, output
     assert f"REMAINING:{_PIPE!r}" in output, output
     assert "GetPassWarning" not in output, output
     assert "Password input may be echoed" not in output, output
