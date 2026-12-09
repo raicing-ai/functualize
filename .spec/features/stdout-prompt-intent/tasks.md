@@ -204,28 +204,32 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`6276ae4b`).** `git diff --numstat` on `executor.py`: +27/−24 (net **+3**; the import became `from functualize._types import run_request as _rr`). Gate: `tests/engine/test_interaction_resolution.py` (7): `http` → `rc.invoke` → `rc.invoke_parallel` non-eligible with one lineage; workflow step and dependency share the root's lineage; scope reset after the run; `_open_run_record` → `None` keeps lineage and a new root mints its own; from `http` and `func.job` roots, `app.execute`, `appB.execute` and `asyncio.to_thread(app.execute)` keep exactly the parent's eligibility and lineage; a pool worker gets its grant from the request. Sabotage: deleting the resolve line → 6 red; scoping `None` → 3 red (both re-entry cases and the wire tree); restored. Reach: `JobExecutionEngine.run` is the single entry every door reaches.
 ### Wave 6 — integrated gate
 
-- [ ] **T6.1 T5.1 + T5.2 integrated acceptance (R6).**
+- [x] **T6.1 T5.1 + T5.2 integrated acceptance (R6).**
   - **[F]** `tests/execution/test_routing_authority_integration.py` (new).
   - **Do:** a real `FunctualizeApp` runs the grant and routing end-to-end. Cases: terminal
     and headless roots; nested, same-engine re-entrant and cross-app re-entrant entries; two
     lineages with a pushed surface; competing fallbacks; two apps on one pty (S3-A).
   - **Gate:** green on the head of wave 5, before any caller migrates.
 
+  - **Done (`ee6b5a6b`).** `tests/execution/test_routing_authority_integration.py` (6), green on the wave-5 head before any caller migrated: terminal/headless roots with nested, same-engine re-entrant and cross-app re-entrant probes; a terminal root answering through the fallback on a pty; a pushed surface serving only its own lineage (collector and live zone) while another root runs; competing fallbacks one-app and two-apps (S3-A): one reads, the other is busy. Streams are attached in the test body (pytest reinstalls its capture streams between fixture setup and the call).
 ### Wave 7 — every in-run caller passes its request
 
-- [ ] **T7.1 `Prompt`.**
+- [x] **T7.1 `Prompt`.**
   - **[F]** `src/functualize/_engine/capabilities/prompt.py`,
     `tests/context/test_prompt_properties.py`, `tests/context/test_runcontext_prompt.py`.
   - **Do:** validate → `host.collector(rc._parent_request)` → shared `no_owner`.
   - **Gate:** `rg -n "No InputProvider registered" src` returns 0.
-- [ ] **T7.2 Missing-config and sudo.**
+  - **Done (`4e3bf082`).** `rg -n "No InputProvider registered" src` → 0. `Prompt.ask`: validate → `host.collector(rc._parent_request)` → `prompt_answers.no_owner`. Witness in `tests/context/test_runcontext_prompt.py::TestPromptAsksWithTheRunsRequest` (wire doors never read the process terminal; a terminal run's select returns the declared value; invalid default → `ValueError`). Two test stubs of `app.collector` now accept the request.
+- [x] **T7.2 Missing-config and sudo.**
   - **[F]** `src/functualize/_engine/executor.py` (`_resolve_prompt_capability` + 2 callers),
     `src/functualize/_engine/capabilities/shell.py`,
     `tests/config/test_missing_config_prompt.py`,
     `tests/group_options/test_group_options_missing_prompt.py`.
-- [ ] **T7.3 Agent steps.**
+  - **Done (`521e467f`).** `_resolve_prompt_capability(request)`; `_resolve_with_prompt(…, request=)` from both callers (`context.request`); `Shell` passes `ctx.context.request`. Executor net growth vs base: **+5** (33/28) across T5.2+T7.2, under the 6-line cap. Witness: `tests/config/test_missing_config_prompt.py::TestTheRunsRequestDecidesWhoIsAsked` (terminal collector asked for `func.job`, not for `http`/`lambda`). Sabotage: `host.collector()` without the request → 2 red; restored. The sudo path shares the function (no separate witness).
+- [x] **T7.3 Agent steps.**
   - **[F]** `src/functualize/_engine/agent_step.py`, `tests/workflow/test_agent_step_walk.py`.
-- [ ] **T7.4 Prompt gates.**
+  - **Done (`3dc82f74`).** `CliPromptExecutor._collector(ctx.request)`. The walk tests register their stand-in surface (`register_surface`) instead of pushing it unbound.
+- [x] **T7.4 Prompt gates.**
   - **[F]** `src/functualize/_gate/_context.py`, `src/functualize/_gate/_registry.py`,
     `src/functualize/_gate/prompt_strategy.py`, `src/functualize/_engine/gate_service.py`,
     `src/functualize/_engine/effect_recovery.py`,
@@ -235,7 +239,8 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     `tests/plugins/test_prompt_gate_strategy_properties.py`,
     `tests/cli/test_prompt_gates_actually_prompts.py`.
   - **Gate:** `rg -n "collector_factory\(self\._app\)" src` returns 0.
-- [ ] **T7.5 `app.execute_parallel` inherits the caller's grant (R2).**
+  - **Done (`b0642c1b`).** `rg -n "collector_factory\(self\._app\)" src` → 0. `GateContext.run_request`; `GateRegistry.evaluate/resolve_gate(run_request=)`; `GateService.service(request=)`; `WorkflowWalker(request=)` from `WorkflowRunner`; `EffectRecovery` passes `walker._request`; the strategy calls `collector_factory(app, ctx.run_request)`. `_app/boot.py` needed no change (`active_collector(app, request)` already fits). **Deviation from [F]:** `_engine/capabilities/invoke.py` also passes `run_request=self._parent_request` on the `rc.invoke(…, gate_strategy=…)` gate path — an in-run prompt caller the hit set missed. Witness: `tests/cli/test_prompt_gates_actually_prompts.py::test_a_gate_asks_a_terminal_surface_only_for_a_terminal_run`; sabotage (factory given `None`) → 1 red; restored.
+- [x] **T7.5 `app.execute_parallel` inherits the caller's grant (R2).**
   - **[F]** `src/functualize/_app/impl.py` (`execute_parallel`),
     `tests/app/test_execute_parallel_authority.py` (new).
   - **Do:** `execute_parallel` is a root program door when no run is active on the calling
@@ -247,13 +252,15 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - called from inside an `http`-door run, the items are non-eligible;
     - from `func builtin parallel`, the items are eligible, share one lineage and contend
       through the owner (one prompts; a simultaneous second is busy).
-- [ ] **T7.6 `TTY.run` and `Live` bind to the run's lineage.**
+  - **Done (`6da4d9e0`).** `tests/app/test_execute_parallel_authority.py` (3): from an `http` job the items are non-eligible on the root's lineage; a top-level batch's items share one eligible lineage; two items contend — one prompts on the pty, the simultaneous second resolves busy (`("d","default")`).
+- [x] **T7.6 `TTY.run` and `Live` bind to the run's lineage.**
   - **[F]** `src/functualize/_engine/capabilities/tty.py`,
     `src/functualize/_engine/capabilities/live.py`,
     `tests/execution/test_tty_live_lineage.py` (new).
   - **Do:** push with `rc._parent_request.interaction.lineage`;
     `Live(_zone=host.live_zone(request))`.
 
+  - **Done (`bae5ded4`).** `TTY(request=…)` from `ctx.context.request` pushes with the grant's lineage; `_make_live` asks `host.live_zone(request)`. `tests/execution/test_tty_live_lineage.py` (3). Sabotage: TTY push unbound → 1 red; `live_zone()` without the request → 2 red; restored. `tests/execution/test_tty_live_capabilities.py` now pushes its zone bound to the run's resolved lineage.
 ### Wave 8 — doors
 
 - [ ] **T8.1 Cold and warm doors (F3, C5, C6).**
@@ -355,3 +362,5 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 ## Execution log
 
 - **Wave gates.** Waves 0–5: `ruff check`, `ruff format --check`, `mypy src/` (427 files) and `lint-imports` (7 kept) green at each wave end. Step tier: wave 2 5389 passed; wave 4 237 passed; wave 5 4029 passed, 1 failed — `tests/engine/test_invoke_capture.py::TestCapture::test_a_timed_out_child_returns_what_it_recorded_by_the_deadline` (a 0.1 s child timeout under `-n auto` load); it passed 3 of 3 runs alone and touches no changed code path. Recorded as load-sensitive, not fixed here.
+- **Wave 6–7 gate.** Lint, format, types and contracts green. Step tier over the wave-7 diff: 2978 passed, 14 failed, then 12 fixed in `cfb7343d` (the refusal matrix declared invalid choice defaults, now a `ValueError` by D1; the second-probe case pinned the deleted legacy double probe). **Transitional, disclosed:** `tests/_cli/test_panel_live_zone.py` (2) is red between T7.6 and T8.3 because the TUI panel still pushes its zone unbound and `Live` now asks with the run's lineage; T8.3 binds it.
+- **Behaviour delta (disclosed).** A terminal stream that passes the TTY probe but cannot be claimed by the owner (no device name, lock unsupported) is refused through no-owner (spec S6). On the missing-config path that surfaces as the typed "Missing required value '<field>' … <ENV_VAR>" error rather than the validation panel; exit status 2 and the unread pipe are unchanged (`test_second_isatty_error_preserves_validation_and_pipe`).
