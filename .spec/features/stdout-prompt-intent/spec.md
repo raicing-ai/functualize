@@ -102,7 +102,7 @@ On R1–R4, every response comes from the shared table (B4, carried
 | `CONFIRM_NEUTRAL`, `CONFIRM_PROCEED` | `y`/`yes` (any case) → `True, user`; anything else → `False, user` | declared default → `bool(default), default`; no default → `True, user` |
 | `CONFIRM_DESTRUCTIVE` | `yes` with any case and any spaces, inside or around (`y e s`) → `True, user`; anything else, including `y` → `False, user` | `False, user` |
 | `SELECT` | the number of an **enabled** choice → that choice's declared `value`, `user` | valid declared default → `default, default`; no default → asked again (S2) |
-| `MULTI_SELECT` | comma-separated numbers → list of the enabled declared values in choice order, `user`; unknown or disabled numbers are dropped | `[], user` whatever the default (B4: an empty selection is a user answer; the default applies only to timeout and no owner, S4) |
+| `MULTI_SELECT` | comma-separated numbers → list of the enabled declared values in choice order, `user`; unknown or disabled numbers are dropped. The presentation's **select-none** action → `[], user`, overriding any default | declared valid default → `default, default`; no default → `[], user` (M-1, amended B4) |
 | `TEXT_INPUT` | the text, `user` | declared default → `default, default`; none → `"", user` |
 | `SECRET_INPUT` | the text, `user`, never echoed (S5) | as `TEXT_INPUT` |
 | `ACKNOWLEDGE` | Enter (any text) → `True, user` | `True, user` |
@@ -118,6 +118,11 @@ supplied. An invalid number, a non-number or a disabled choice prints a one-line
 asks again, all under one shared deadline. It never selects the default and never cancels.
 The re-ask applies to explicit in-job prompts only (S9). Exact wording is the carried
 presentation's (`PlainPrompter`), byte-for-byte where it already exists.
+
+A multi-select offers an explicit **select-none** action (M-1). In the plain presentation it is
+typing `-`, and the prompt line says so. That token is this presentation's convention only, not
+product grammar: other presentations (widgets, panels, modals) provide their own equivalent
+action.
 
 #### S3 — Cancel, end of input, timeout
 
@@ -139,27 +144,19 @@ an input-availability failure, not a cancellation and not an accepted answer.
 - **What:** `SELECT` — a supplied default must be the value of an **effective enabled** choice
   of that request (declared, not disabled, under the request's selection constraints).
   `MULTI_SELECT` — a supplied default must be a list, and **every** item must be such a value.
-- **Absent vs empty vs non-empty (`MULTI_SELECT`) — empty-answer column pending M-1.**
-  Timeout, no owner and the invalid row are settled. The **empty answer** column conflicts
-  between two approved texts:
-  - `core-terminal-prompt-routing` B4 (approved; the carried `prompt_answers.empty` and the
-    carried test row `(MULTI_SELECT, ["eu"], ([], "user"))`) says an empty multi-select answer
-    is `[]` from the user, whatever the default;
-  - this feature's approved Specify `72055e28` S4 said an explicit `[]` default yields
-    `([], "default")` on an empty answer.
+- **`MULTI_SELECT` defaults (M-1 decided: option b, amending B4 for every presentation).**
 
-  M-1 (plan §13.6) puts the choice to the member. Option **(a)** keeps B4. Option **(b)**
-  takes the member's preferred rule and adds an explicit "none" entry, so a user can still
-  choose nothing when a non-empty default exists.
-
-  | Default | Empty answer: (a) B4 | Empty answer: (b) proposed | Timeout | No owner / busy |
+  | Default | Enter (empty answer) | Select-none action | Timeout | No owner / busy |
   |---|---|---|---|---|
   | absent (`None`) | `([], "user")` | `([], "user")` | `(None, "timeout")` | required → `InputNotAvailable`; else `(None, "default")` |
-  | explicitly empty `[]` | `([], "user")` | `([], "default")` | `([], "timeout")` | `([], "default")` |
-  | non-empty valid `["eu"]` | `([], "user")` | `(["eu"], "default")` | `(["eu"], "timeout")` | `(["eu"], "default")` |
-  | any invalid item | `ValueError` before anything is shown | same | `ValueError` | `ValueError` |
+  | explicitly empty `[]` | `([], "default")` | `([], "user")` | `([], "timeout")` | `([], "default")` |
+  | non-empty valid `["eu"]` | `(["eu"], "default")` | `([], "user")` | `(["eu"], "timeout")` | `(["eu"], "default")` |
+  | any invalid item | `ValueError` before anything is shown | — | `ValueError` | `ValueError` |
 
-  Values and sources are separate observations in every case.
+  Explicit choices return the selected values with `"user"`. Cancel and EOF stay `(None,
+  "cancelled")`. Values and sources are separate observations in every case. The carried
+  `prompt_answers.empty` row and the carried test row `(MULTI_SELECT, ["eu"], ([], "user"))`
+  land verbatim first and are corrected in a separately identified commit.
 - **Error:** `ValueError` (C4), naming the job, the question, the offending default and the
   enabled values.
 - **Same outcome everywhere:** at a terminal, in the TUI, in CI, headless, on timeout, when
@@ -174,11 +171,14 @@ The secret is never echoed and never appears in output, event, log, exception te
 snapshot. When the input is a terminal, echo suppression is established **before** the
 question is written, and the terminal state is restored on every exit: answer, empty,
 cancel, timeout, exception. POSIX uses terminal attributes around the carried bounded read.
-A Windows console keeps the standard library's `getpass.getpass` no-echo console read, used
-only when stdin is a console (`os.isatty`), so the fallback does not regress on Windows (P10).
-That read is unbounded, which is B5's documented limitation. `getpass`'s echoing fallback
-(`GetPassWarning`) is never reached, because a non-console input is refused before the
-call.
+A Windows console keeps the standard library's `getpass.getpass` no-echo console read, so the
+fallback does not regress on Windows (P10). It is used only when **all** of these hold:
+`sys.stdin is sys.__stdin__`, `os.isatty(sys.stdin.fileno())`, and the run's pair owns that
+stdin. `getpass.win_getpass` silently switches to the echoing `fallback_getpass` when
+`sys.stdin is not sys.__stdin__` (verified in the stdlib source), so that identity is checked
+first. The call also runs with `GetPassWarning` escalated to an error, so no echoing path can
+be reached even if the stdlib changes. The read is unbounded, which is B5's documented
+limitation.
 When the input is a terminal and suppression cannot be established, nothing is read. A valid
 declared default resolves through the shared no-owner contract (`source="default"`).
 Otherwise the run is refused with `InputNotAvailable`, whose reason says the terminal cannot
@@ -247,6 +247,12 @@ alike (P5); R3 is always normal format (P6).
   - *re-entrant root door* (`app.execute`, `app.execute_parallel` called on a thread that is
     already executing a run of the same engine): inherits that run's grant instead of minting
     one;
+  - *cross-app re-entry* (a root door of app B called on a thread that is executing a run of
+    a **different** app, detected through the existing per-thread run marker
+    `_events.run_log.current_run_id()`): app B cannot see app A's grant, so it resolves **not
+    eligible**. The detector can only lower eligibility. It is never a second authority
+    source: the grant on the request stays the only thing that grants. Threads created by user
+    code carry no marker and are out of scope (documented);
   - a supplied grant is intersected with the door policy, so it can lower eligibility and
     never raise it;
   - anything unresolvable is not eligible.
@@ -270,10 +276,19 @@ alike (P5); R3 is always normal format (P6).
   never answers through another lineage's pushed collector, and never presents in another
   lineage's live zone. Concurrent headless execution is unaffected. Simultaneous independent
   prompts on one physical terminal are **not** supported: the second is busy.
-- **Limit (F1RB gap G-07).** Two `FunctualizeApp` instances in one process each own their own
-  terminal-input owner. A process-wide owner would be global mutable state (forbidden), so
-  cross-app contention is documented rather than prevented. The future in-process session,
-  which owns the attached host, is the single owner by design.
+- **Physical terminal boundary (S3-A, G-07).** The terminal-input owner has two layers.
+  - **In-app:** the app's `SingleFlight`, the fast path for prompts of one app.
+  - **Cross-app and cross-process, POSIX:** a non-blocking exclusive `flock` on a fresh open of
+    the terminal device (`os.ttyname` of the run's stdin), held for the prompt window. The
+    lock lives in the OS on the terminal itself, so there is no Python-global registry.
+    Verified: two independent opens of one pty exclude each other.
+
+  If the device lock is unavailable (busy), the prompt resolves as busy. If it cannot be
+  taken at all (no device name, or lock unsupported), terminal collection is refused safely
+  through no-owner rather than proceeding unarbitrated. **Windows:** there is no device lock,
+  so the supported boundary is **one application per process prompting at a terminal at a
+  time**. Concurrent terminal prompts from two applications in one Windows process are
+  unsupported and documented. The future session/host is the single owner by design.
 - **No eligible collector** → the shared no-owner result: the default with `source="default"`,
   or `InputNotAvailable` (B6). Secret safety, cancellation and default semantics are unchanged.
 - The pair is a property of the run, not of the process. Two runs in one process with
@@ -355,6 +370,22 @@ identity (`_events/bus.py`), and giving it one belongs to the operator-model and
 work. While two lineages run concurrently in one app, one lineage's event lines can still
 appear in the other's scrollback. Prompts, terminal input and `Live` binding are
 lineage-scoped (S6); output attribution is not. This is recorded as F1RB gap G-05.
+
+**Machine stdout purity under app-wide fan-out (S3-B).** The guarantee is per CLI invocation,
+and in supported configurations app-wide fan-out cannot break it:
+1. A process emits at most one machine document stream, that of its `func` invocation,
+   because `--emit-format` is a global, per-invocation flag.
+2. Every run of that invocation shares its format: `nested_request` copies `output_format`,
+   and `execute_parallel` items share the batch's request.
+3. Under machine formats, every framework-owned terminal surface of the invocation is on
+   stderr (C5).
+4. `app.execute` pushes no surface, so a concurrent embedded run adds no framework stdout
+   writer that fan-out could reach.
+
+**Explicit restriction:** a process that emits a machine document must not also run concurrent
+normal-format runs that themselves write to stdout (for example `out.emit` under `auto`).
+That configuration is unsupported, because one process has one stdout. AC-15(k) is the
+witness for the supported mixed-format case.
 
 R6 and R7 keep their own per-intent implementations: the legacy plugin's widgets and plain
 fallback, and the `TextualApp` modal (`ui/_prompt_modal.py`, `ui/textual_app.py`). This feature
@@ -498,14 +529,21 @@ current output. The names in brackets are the obligations the shape carries forw
   (b) mixed-format concurrent runs: each binds its own stream, and the busy rule still holds;
   (c) competing fallback collectors (fresh instances): exactly one reads;
   (d) a headless run concurrent with a terminal run is never eligible and never blocks;
-  (e) nested parallel (`rc.invoke_parallel`, and `app.execute_parallel` called from inside a
-  run): items inherit the parent's grant, a headless parent's items stay headless, and
-  same-lineage items contend through the owner;
-  (f) a run whose lineage differs never answers through, or presents in, a pushed surface of
-  another lineage;
-  (g) the owner is released after cancel, timeout, an exception in presentation and an
-  exception in flush;
-  (h) an unrecorded run (store write fails) keeps its own lineage and isolation.
+  (e) nested parallel (`rc.invoke_parallel`, and `app.execute_parallel` from inside a run):
+  items inherit the parent's grant, a headless parent's items stay headless, and same-lineage
+  items contend through the owner;
+  (f) a run of another lineage never answers through, or presents in, a pushed surface;
+  (g) the owner and the device lock are released after cancel, timeout, an exception in
+  presentation and an exception in flush;
+  (h) an unrecorded run (store write fails) keeps its own lineage and isolation;
+  (i) **cross-app re-entry (S3-C):** a job inside a headless run of app A that calls
+  `appB.execute` gets a non-eligible grant in app B;
+  (j) **two apps, one terminal (S3-A, POSIX):** concurrent prompts from two app instances on
+  one pty: exactly one reads, the other is busy; on Windows, the documented single-app boundary
+  is asserted by test name and docs;
+  (k) **mixed-format purity (S3-B):** a `--emit-format json` invocation with live, prompting
+  and event-producing runs, concurrent with an `app.execute` `auto` run producing events in
+  the same process: stdout parses as only the document.
 - **AC-13 [governance].** The applicable obligations of the reused B1–B6 hold. B1: AC-6 for
   the order, AC-3 for the fallback rung. B4: AC-1, AC-3. B5: AC-1, AC-4. B6: AC-2, AC-9. The
   three reused answers (Q1: registered below the host; Q2: the fallback honours timeouts;
@@ -560,3 +598,18 @@ and the session. None of them changes because of this feature.
   boundary is preserved. This supersedes shape §9's "registered collectors use the run's
   pair" sentence (amended in the same commit). Carried in S6, S10, C7, AC-6, AC-14,
   AC-10 (8)–(9).
+- **M-1 — decided (option b, 2026-12-09), amending B4 for every presentation.**
+  - Enter with a declared valid default accepts it (`"default"`).
+  - Enter without one selects nothing (`"user"`).
+  - An explicit select-none action returns `[]` (`"user"`), overriding any default.
+  - Explicit choices are `"user"`.
+  - Timeout, cancel, no owner and invalid default keep their contracts.
+
+  The plain presentation spells select-none `-`. That spelling is not product grammar. Carried
+  in S1, S2, S4, C12 and plan §9 (PR #159 presentations).
+- **S-3 clarifications — decided (2026-12-09).**
+  - S3-A: two-layer terminal owner; Windows single-app boundary.
+  - S3-B: machine-stdout purity argument and explicit restriction.
+  - S3-C: cross-app re-entry is not eligible; the detector only lowers.
+
+  Carried in S6, S10 and AC-15 (i)–(k).

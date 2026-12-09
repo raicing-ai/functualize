@@ -92,7 +92,7 @@ A collector answers a run only when every applicable dimension holds:
 | Intent support | **protocol guarantee:** `PromptCollector.collect(PromptRequest) -> PromptResponse` takes every `PromptIntent` (`_types/interactivity.py`), so no per-intent declaration exists or is added. The shared table makes the core collectors total; a third-party collector that cannot handle an intent violates the protocol, which is not routing's concern | all |
 | Stream compatibility | normal format: none beyond the TTY pair. `json`/`ndjson`: terminal-dependent collectors must expose `prompt_output` whose file descriptor is the process's stderr; otherwise excluded before presentation. Headless collectors by definition draw on no terminal | terminal-dependent |
 | Availability | `isinstance(c, PromptCollector)`; the fallback exists only when the run's pair is TTYs | all |
-| Terminal and input safety | both streams of the run's pair are TTYs; the app's terminal-input owner is taken around the collection (busy otherwise); secret echo suppression (S5) | terminal-dependent |
+| Terminal and input safety | both streams of the run's pair are TTYs; the terminal-input owner (the app `SingleFlight`, plus the POSIX terminal-device `flock`) is taken around the collection, busy otherwise; if the device lock cannot be taken at all, collection is refused; secret echo suppression (S5) | terminal-dependent |
 
 | Run | Terminal-dependent collector is eligible when |
 |---|---|
@@ -130,8 +130,19 @@ A collector answers a run only when every applicable dimension holds:
 lineage)`. Pushes are bound to a lineage, and `pop_surface` is unchanged. `collector(request)`
 and `live_zone(request)` select pushed surfaces of the request's lineage only. There are
 exactly three production push sites: `stdout_live_session`, `TTY.run` and the TUI panel live
-zone (`rg -n "push_surface\(" src`). The app also owns one terminal-input owner (S6), an
-instance attribute, not module state.
+zone (`rg -n "push_surface\(" src`). The terminal-input owner (S6) is two layers. The first
+is the app's `SingleFlight`, an instance attribute. The second is a non-blocking exclusive
+`flock` on a fresh open of the terminal device for the prompt window (POSIX), owned by the OS
+on the resource, not by module state. On Windows the supported boundary is one application per
+process prompting at a time (documented).
+
+### C12 — `MULTI_SELECT` select-none (new; M-1)
+
+Every presentation of a `MULTI_SELECT` offers an explicit select-none action that returns
+`([], "user")` and overrides any default. The plain presentation spells it `-`. That spelling
+is the plain presentation's convention, not product grammar, and widgets, panels and modals
+provide their own equivalent. Enter means: a declared valid default → `(default,
+"default")`; none → `([], "user")` (spec S4).
 
 ### C8 — Internal shared modules (not public API)
 

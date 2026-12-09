@@ -86,112 +86,106 @@ protocol was rejected as *speculative generality* (D2 forbids a negotiation fram
 checks were rejected because D2 forbids them. The selected mechanism is one optional
 duck-typed attribute, `prompt_output`, the sibling of the existing `needs_terminal` (C7).
 
-### 5. AFTER
+### 5. AFTER (accepted design; supersedes every earlier drawing)
 
 ```text
- layer          module                                            depends on →
- ───────────────────────────────────────────────────────────────────────────────────────────
- public app/    app/adapters/lazy_command.py   build_request ─→ request ─→ ui.stdout_live_session(stderr=machine(request))
- public app/    app/adapters/click_params.py   build_request ─→ request ─→ (same)          (F3: format resolved once)
- public _cli/   _cli/inline_tui.py             RunRequest(tui.shell) ─→ (same, normal format)
- public ui/     ui/stdout_surface.py   StdoutSurface ── prompt_output=its console file
-                    collect: SingleFlight window → pause → PlainPrompter(out=console file) → resume, held output flushed
-                    ──→ _primitives.plain_prompt, _primitives.prompt_answers                     (ui → _primitives: legal)
- peer _engine/  capabilities/prompt.py   Prompt.ask: prompt_answers.validate_request → host.collector(rc request)
-                    no owner → prompt_answers.no_owner
- peer _engine/  surface_routing.py   active_collector(app, request): authority(request) + pair(request)
-                    + needs_terminal + prompt_output fd check ──→ stdin fallback built per call
- peer _engine/  capabilities/stdin_collector.py   StdinCollector(stdin, out) → PlainPrompter; no singleton
- peer _engine/  executor.py / capabilities/shell.py / agent_step.py / workflow_* / gate_service.py
-                    pass the run's request to host.collector(request)
- peer _gate/    _gate/_context.py (+run_request) → prompt_strategy.collector_factory(app, request)
- found. _primitives/  prompt_answers.py (carried + validate_request, secret reason)   → _types only
- found. _primitives/  plain_prompt.py   (carried + echo-first secret, Windows no-echo)   → prompt_answers, _types
- found. _types/  run_request.py   SurfacePolicy.prompt_authority {terminal|headless|inherit};
-                    RunRequest.interaction: InteractionGrant(terminal, lineage) (internal, engine-resolved;
-                    §13.2); resolve_interaction(); is_machine_format()
- public app/    app/core.py  push_surface(surface, *, lineage); collector(request); live_zone(request);
-                    one app-owned terminal-input owner (SingleFlight instance)  (§13.2)
- plugin         functualize_inline: unchanged; has no prompt_output → excluded under machine formats only
+ layer          module                                   depends on →
+ ─────────────────────────────────────────────────────────────────────────────────────────────
+ public app/    app/adapters/_request_builder.py   build_request: format + resolve_interaction ─→ RunRequest(interaction)
+ public app/    app/adapters/lazy_command.py (cold) ┐
+ public app/    app/adapters/click_params.py (warm) ┴─→ request ─→ ui.stdout_live_session(app, desc, request=) ─→ engine.run(request)
+ public app/    app/utils.py   with_interaction(request)   (public reach for _cli doors)
+ public _cli/   _cli/inline_tui.py, _cli/tui/job_execution.py ─→ app.utils.with_interaction ─→ push bound to lineage
+ public ui/     ui/stdout_surface.py   StdoutSurface(prompt_output = console file); window: pause → PlainPrompter → restore
+                    → flush held output → final refresh   ─→ _primitives.plain_prompt, _primitives.prompt_answers
+ public app/    app/core.py   push_surface(surface, *, lineage); collector(request); live_zone(request);
+                    _terminal_owner = TerminalOwner(SingleFlight + device flock)
+ peer _engine/  surface_routing.py   active_collector(app, request) / active_live_zone(app, request):
+                    lineage filter on pushed entries → C7 eligibility → arbitrated collect (validate → owner → collect → release)
+                    → StdinCollector(sys.stdin, pair_out) built per call
+ peer _engine/  executor.py   run(): resolve_interaction(request, inherited=active grant | cross-app ⇒ not eligible);
+                    per-engine threading.local active-grant stack beside push_run
+ peer _engine/  capabilities/{prompt,shell,tty,live}.py, agent_step.py, workflow_runner/walker, gate_service, effect_recovery
+                    ─→ pass the run's request / lineage
+ peer _gate/    _context.py(run_request) → prompt_strategy.collector_factory(app, request)
+ peer _app/     _app/impl.py execute_parallel ─→ WiredInvoke(parent_request=batch or inherited grant)
+ found. _primitives/  prompt_answers.py (carried; + validate_request, SECRET_ECHO_UNAVAILABLE, M-1 empty row)
+ found. _primitives/  plain_prompt.py   (carried; + validate first, echo-first secret, Windows getpass guard, `-` select-none)
+ found. _primitives/  terminal_owner.py (new: SingleFlight + POSIX tty flock; stdlib only)
+ found. _types/  run_request.py   SurfacePolicy.prompt_authority; InteractionGrant; RunRequest.interaction;
+                    resolve_interaction(); is_machine_format()
+ plugin         functualize_inline: unchanged; no prompt_output ⇒ excluded under machine formats only
 ```
 
 Boundary check against the import-linter contracts in `pyproject.toml`:
 
-- `_primitives` imports only `_types` (contract "Primitives import nothing internal").
-- `_types` imports nothing internal ("Types import nothing internal").
-- `ui` may import `_primitives`; `ui` is public, and the contract "internal never imports
-  public" is not crossed because `_engine` does not import `ui`.
-- `_gate` and `_engine` already depend on `_types`.
-- No peer cross-import is added: `_gate` does not import `_engine`, and the request is a
-  `_types` value.
-- Run `uv run lint-imports` at the end of every wave.
+- `_primitives` imports only `_types` and stdlib (`fcntl` is stdlib).
+- `_types` imports nothing internal.
+- `_engine` may import `_events`, which the cross-app detector needs (`run_log.current_run_id`).
+- `ui` and `app` may import `_primitives` and `_types`.
+- `_cli` reaches the grant only through `functualize.app.utils`.
+- No peer cross-import is added.
+- Run `uv run lint-imports` at every wave end.
 
-### 6. Technical approach
+### 6. Technical approach (wave numbers are `tasks.md`'s)
 
-Wave numbers in this section are the original draft's. `tasks.md` holds the recalculated
-graph (§13), and §13.2 amends steps 3–5.
-
-1. **Carried primitives (wave 0).** Copy the four files byte-for-byte from `523ecace`.
-   Verify first that master still lacks them; if any has landed, carry only the missing ones
-   and record it.
-2. **Shared corrections (waves 1–2), each its own commit.**
-   - `prompt_answers.validate_request(request)` (D1): `SELECT` or `MULTI_SELECT` defaults are
-     checked against effective enabled values, raising `ValueError` (C4). It is called by
-     `empty`, `timed_out` and `no_owner`, and by `PlainPrompter.ask` before writing anything.
-   - `prompt_answers.SECRET_ECHO_UNAVAILABLE` reason.
-   - `plain_prompt`: secret echo is established before the question is written (POSIX
-     `termios`; Windows console no-echo read via `msvcrt`, as `getpass` does). If it cannot be
-     established on a terminal, resolve through `no_owner(…, SECRET_ECHO_UNAVAILABLE)` without
-     reading, and restore in `finally`.
-   - The one carried fixture (P11) gains `choices=`.
-3. **Authority carrier (wave 1), amended by §13.2.** `SurfacePolicy` gains
-   `prompt_authority`:
+1. **Carry (wave 0).** The four `523ecace` files byte-for-byte, after checking they have not
+   landed.
+2. **Grant (wave 1, T1.2).** `SurfacePolicy.prompt_authority`:
    - `terminal`: `func.*`, `app.cli`, `app.execute`, `func.builtin`, `tui.*`;
    - `headless`: `mcp.*`, `http`, `lambda`, `event.job-submit`;
    - `inherit`: `invoke`, `invoke.parallel`, `engine.step`, `engine.dependency`,
-     `app.parallel` (R2).
+     `app.parallel`.
 
-   The carrier is `RunRequest.interaction: InteractionGrant | None` (C10), not a bare
-   authority literal. `resolve_interaction` intersects any supplied grant with the door policy
-   and fails closed. `is_machine_format(fmt)` lives beside it.
-4. **Routing (wave 2).** The signature becomes `active_collector(app, request)` and
-   `EngineHost.collector(request)`; `request=None` means headless-only. All in-run callers pass
-   the run's request:
-   - `Prompt` via `rc._parent_request`;
-   - `executor._resolve_prompt_capability(request)`, and `shell.py` via `ctx.context.request`;
-   - `agent_step` via `ctx.request`;
-   - the gate path via `GateContext.run_request`, threaded runner → walker → gate service →
-     registry.
+   `InteractionGrant(terminal, lineage)` lives on `RunRequest.interaction` with
+   `compare=False`; it is not hashed, not serialized and never parsed from a wire payload.
+   `resolve_interaction` intersects with the door policy and fails closed. Carried fixture
+   correction (T1.1).
+3. **Shared answers and host protocol (wave 2).**
+   - `validate_request` (D1), called by `empty`, `timed_out`, `no_owner` and the presenter.
+   - The M-1 `MULTI_SELECT` empty row, in its own commit after the verbatim carry.
+   - `SECRET_ECHO_UNAVAILABLE`.
+   - The public `with_interaction`.
+   - `push_surface(…, lineage)`, `collector(request)`, `live_zone(request)`.
+   - `TerminalOwner`: the app's `SingleFlight` plus a POSIX device `flock` on a fresh open of
+     `os.ttyname(stdin)`, non-blocking. Busy when held; refused when it cannot be taken.
+4. **Presenter (wave 3).**
+   - Validate before writing anything.
+   - POSIX secret: echo off before the question, restored in `finally`.
+   - Windows secret: `getpass.getpass` only when `sys.stdin is sys.__stdin__` and it is a
+     console, with `GetPassWarning` escalated; otherwise refused without a read.
+   - `MULTI_SELECT` select-none `-`.
+5. **Collectors (wave 4).**
+   - `StdinCollector(stdin, out)` on the presenter: no singleton, no per-intent handlers.
+   - `StdoutSurface`: `stdout_live_session(app, descriptor=None, *, request)` (C5). No own
+     lock: the router arbitrates. Hold buffer and window flag under one output lock. Order:
+     validate → present → echo restored → drain held → final refresh → release (spec S8).
+6. **Router and engine (wave 5), with the integrated gate (wave 6).**
+   - Router: lineage filter, the C7 eligibility table, and arbitrated collection for
+     terminal-dependent selections.
+   - Engine: resolves the grant once in `run()`; pushes the active grant on a per-instance
+     thread-local stack; cross-app re-entry resolves not eligible.
+7. **Callers (wave 7).**
+   - `Prompt`, missing-config/sudo, agent steps and prompt gates pass the request.
+   - `execute_parallel` passes the batch or inherited grant.
+   - `TTY.run` and `Live` bind to the lineage.
+8. **Doors (wave 8), then removing the transitional `None` paths (wave 9).**
+9. **Consolidated witnesses (wave 10), sabotage, compatibility, Windows evidence, docs (wave
+   11), checkpoint and hand-off (waves 12–13).**
 
-   Eligibility follows C7: headless collectors always; a terminal-dependent collector needs
-   terminal authority and both streams of the run's pair to be TTYs; under machine formats it
-   also needs `prompt_output`'s fd to equal `sys.stderr`'s. The fallback is
-   `StdinCollector(stdin=sys.stdin, out=pair_output)`, built per call and exposing
-   `prompt_output`.
-5. **Stdout surface (wave 3).**
-   - `stdout_live_session(..., *, stderr=False)` (C5); the surface exposes `prompt_output`.
-   - `collect` is a `SingleFlight` window: a busy second prompt resolves through `no_owner`
-     with `TERMINAL_BUSY`. While the window is held, `handle_event`/`write` append to a held
-     list and construct updates set a dirty flag, both under one `threading.Lock`.
-   - On exit (`finally`), in this order: echo restored (by the presenter), held lines flushed
-     in order, one live refresh with the final state, slot released.
-   - Presentation is `PlainPrompter(stdin, out=console.file)`.
-6. **Doors (wave 4).** Cold and warm build the request first, then open the surface from
-   `request.output_format`. The handoff opens it from its own request (normal format). No door
-   reads `ctx.obj` itself (F3).
-7. **Witnesses, sabotage, docs (waves 5–7).** See `tasks.md`. Concurrency evidence (owner
-   item 2) uses `app.execute` on threads with different formats and doors, and
-   `rc.invoke_parallel` children, asserting each run's collector, stream and authority.
+### 7. Spec revisions made in Plan and the consolidated reviews
 
-### 7. Spec revisions made in this phase
-
-- **S4/S1:** `MULTI_SELECT` absent / explicitly empty / non-empty defaults reconciled with B4.
-  The empty answer is always `([], "user")`; the default is consumed only by timeout and no
-  owner (owner item 3). AC-7 asserts every row.
-- **S9/C9:** "no `RunRequest` change" narrowed to "no caller- or wire-visible input". The one
-  internal field is decision **P-1**.
-- **C7:** how each eligibility condition is established (owner item 7): the `prompt_output`
-  attribute; intent support is the protocol's.
+- **S4/S1/C12:** `MULTI_SELECT` per **M-1 (b)**. Enter takes the declared default (`default`)
+  or `[]` (`user`); the select-none action gives `[]` (`user`); explicit choices are `user`.
+  This amends B4 for every presentation.
+- **S6/C10/C11:** one carrier, the interaction grant. Lineage-scoped selection. A two-layer
+  terminal owner (S3-A). Same-engine re-entry inherits; cross-app re-entry is not eligible
+  (S3-C).
+- **S10:** the machine-stdout purity argument and the explicit restriction (S3-B).
+- **S5:** the Windows `getpass` guard (`sys.stdin is sys.__stdin__`, console, escalated
+  warning).
+- **S9/C9:** "no `RunRequest` change" now reads "no caller- or wire-visible input".
+- **C7:** each eligibility dimension mapped to its enforcement or protocol guarantee.
 
 ### 8. Contract and acceptance mapping (owner item 6)
 
@@ -245,7 +239,13 @@ feature's C6 is not confused with that one.
      at `active_collector(app, request)`, binding its own pushes to the request's lineage (C11);
    - deletes its own `active_collector` edit, since #159 removed the terminal gate and this
      feature replaces it with the authority contract;
-   - reruns its full gates on the new head. No earlier verdict transfers.
+   - **adopts the M-1 B4 amendment in its presentations:** its widgets, panel dock and modal
+     each provide an explicit select-none action for `MULTI_SELECT`, with their own
+     affordance (the `-` spelling is the plain presentation's only). Enter with a declared
+     default returns it with `"default"`. Its B4 table in
+     `core-terminal-prompt-routing/spec.md` and the matching contract rows are amended to S4
+     here (MCH-288 ledger note posted);
+   - reruns its full gates on the exact new head. No earlier verdict transfers.
 
    Expected textual conflicts: `surface_routing.py`, `stdout_surface.py`, `lazy_command.py`,
    `click_params.py`, `inline_tui.py`, `stdin_collector.py`.
@@ -257,19 +257,26 @@ feature's C6 is not confused with that one.
 - **Forbidden patterns:** the AFTER removes one (the `_STDIN_COLLECTOR` singleton) and adds
   none.
   - No ABC: `prompt_output` is duck-typed like `needs_terminal`.
-  - No module-level mutable state: the hold buffer and lock are per surface instance, and
-    `SingleFlight` is per instance.
+  - No module-level mutable state: the hold buffer and lock are per surface instance;
+    `SingleFlight` is per app; the device lock lives in the OS on the terminal, not in Python;
+    the active-grant stack is per engine instance. The cross-app detector *reads* the
+    pre-existing `_events.run_log` per-thread marker and adds no state.
   - No peer cross-import.
   - No CLI library in a kernel layer: Rich stays in `ui`.
-  - No lasting compatibility shim: `collector()` takes the request. Between waves 5 and 7 a
-    `request=None` branch keeps the not-yet-migrated callers working; it is marked
-    `TRANSITIONAL(T7.3)` and deleted in wave 7, before any witness wave.
+  - No lasting compatibility shim: between waves 2 and 9, `request=None`/`lineage=None` paths
+    keep not-yet-migrated callers working. They are marked `TRANSITIONAL(T9.1)` and deleted in
+    wave 9, before the consolidated witness wave.
 - **God-object growth:** `JobExecutionEngine` changes by a parameter and one resolution call.
-  Gate (T5.2): `git diff --numstat` on `executor.py` adds at most 10 net lines across T5.2 and T6.2 (§11).
+  Gate (T5.2): `git diff --numstat` on `executor.py` adds at most 10 net lines across T5.2 and
+  T7.2 (§11).
 - **Risks.**
-  - Gate plumbing (T6.4) touches eight workflow/gate/boot files mechanically (largest blast radius).
-  - Windows no-echo cannot be exercised on Linux CI except through substitution; the Windows
-    job runs it for real (T9.3).
+  - Gate plumbing (T7.4) touches eight workflow/gate/boot files mechanically (largest blast
+    radius).
+  - Windows: GitHub runners have no interactive console. T11.3 attempts a ConPTY witness;
+    failing that, QA records a manual Windows-host witness.
+  - The device `flock` also serializes prompts across *processes* sharing one terminal (for
+    example two background `func` jobs): the second becomes busy instead of interleaving
+    reads. That is a safe behavior change, documented in T11.4.
   - Seven test modules reference `StdinCollector` (six monkeypatch `is_available`, serena) and two stub `app.collector`; they change meaning and
     are updated in the routing task's hit set.
 
@@ -278,18 +285,25 @@ feature's C6 is not confused with that one.
 | Smell | Where | Why accepted | Maintainer review |
 |---|---|---|---|
 | **Duplicate code** (transitional) | the legacy inline plugin fallback and the `TextualApp` modal keep their own per-intent logic (S10) | removal belongs to MCH-288's 0.6.0 gate | no, decided (Q-4/D2) |
-| **Large class** (pre-existing) | `JobExecutionEngine`, `executor.py` | not decomposed here; growth capped at **10 net lines** across T5.2 and T6.2 (grant resolution and the per-engine active-grant stack, §13.2) | no |
+| **Large class** (pre-existing) | `JobExecutionEngine`, `executor.py` | not decomposed here; growth capped at **10 net lines** across T5.2 and T7.2 (grant resolution and the per-engine active-grant stack, §13.2) | no |
 | **Divergent change** (accepted) | event fan-out stays app-wide while prompts, input and `Live` are lineage-scoped (S10, gap G-05) | events carry no run identity; adding it is operator-model/session work, and doing it here is the broad event refactor the review excludes | no, disclosed |
 
 The earlier S-3 smell ("shared mutable collaborator": an app-wide pushed surface visible to
 unrelated runs) is **removed** by §13.2: selection is lineage-scoped.
 
-### 12. Decisions for the member
+### 12. Decision ledger
 
-- **P-1:** approved (Option A, amended into the grant by §13.2).
-- **S-3:** the review chose Option B; §13.2 shows it meets the authorized scope boundary.
-- **M-1 (new, genuine): `MULTI_SELECT` empty answer with a declared default.** See §13.6. It
-  blocks only T2.1's three multi-select empty-answer rows. Every other task proceeds.
+| ID | Decision | Where recorded |
+|---|---|---|
+| D1 | invalid choice default → `ValueError` at the shared boundary | spec S4, C4 |
+| D2 | generic eligibility contract; machine stdout isolation unconditional | spec S6, C7 |
+| P-1 | internal request carrier: approved, folded into the interaction grant | C10 |
+| S-3 | Option B, run-scoped binding: approved, with clarifications S3-A/B/C | spec S6/S10, C11, AC-15 (i)–(k) |
+| M-1 | Option b: Enter takes a declared default; explicit select-none; B4 amended for every presentation; the `-` spelling is plain-presentation only | spec S1/S2/S4, C12, §9 |
+| G-01…G-12 | approved or consolidated per the member (F1RB register, PR #10) | §13.5 |
+| G-13 | not decided; scenarios returned to the member | issue thread |
+
+No open decision blocks Execute.
 
 ### 13. Consolidated review amendments (review at `d8821e41`)
 
@@ -303,7 +317,7 @@ unrelated runs) is **removed** by §13.2: selection is lineage-scoped.
 | R2 `app.parallel` | **accepted, and widened** | `execute_parallel` builds items with no parent request (`_app/impl.py:1444-1500`), so as planned a headless job calling `app.execute_parallel` would mint terminal items. Fix: `app.parallel` → `inherit`, and the root doors `app.execute`/`app.execute_parallel` inherit the active grant when re-entered from inside a run on the same thread. **Independently found:** the same hole exists for `app.execute` re-entry, not only `app.parallel` |
 | R3 `MULTI_SELECT` | **requires member decision (M-1)** | the member's table contradicts approved B4 and the carried test (exact clauses in §13.6). The Plan's earlier "every empty answer is `([], "user")`" matched B4 but silently departed from approved Specify `72055e28` S4. That departure is withdrawn and the conflict is returned (§13.6) |
 | R4 presentation ownership | **accepted** | one owner (the app's terminal-input flight) replaces the surface's own `SingleFlight`, so there are no overlapping locks. Ordering and failure semantics are in spec S8. Witnesses use `threading.Event`/`Barrier`, not sleeps |
-| R5 Windows | **accepted, with a simpler mechanism** | the review's premise (we would replace `getpass`) was the earlier plan's error. Keeping stdlib `getpass.getpass` on a Windows console reuses `msvcrt` no-echo and its Ctrl-C handling with no custom code, and refusing a non-console stdin first avoids `getpass`'s echoing `GetPassWarning` fallback. **Real console witness:** GitHub `windows-latest` runs steps without an interactive console, so `msvcrt.getwch` cannot be driven there. The arrangement is (i) a CI unit with `getpass` substituted, (ii) a ConPTY witness via `pywinpty` attempted in T9.3, and (iii) if ConPTY is not driveable in CI, a recorded manual QA witness on a Windows host, named as a QA obligation |
+| R5 Windows | **accepted, with a simpler mechanism** | the review's premise (we would replace `getpass`) was the earlier plan's error. Keeping stdlib `getpass.getpass` on a Windows console reuses `msvcrt` no-echo and its Ctrl-C handling with no custom code, and refusing a non-console stdin first avoids `getpass`'s echoing `GetPassWarning` fallback. **Real console witness:** GitHub `windows-latest` runs steps without an interactive console, so `msvcrt.getwch` cannot be driven there. The arrangement is (i) a CI unit with `getpass` substituted, (ii) a ConPTY witness via `pywinpty` attempted in T11.3, and (iii) if ConPTY is not driveable in CI, a recorded manual QA witness on a Windows host, named as a QA obligation |
 | R6 task graph | **accepted** | graph recalculated (`tasks.md`); witnesses moved into their implementation waves; T5.1 and T5.2 share an integrated gate (T5.3) |
 | R7 integration | **accepted** | C5's signature change makes PR #159's rebase *smaller*: its `terminal_host` passes the request it already builds instead of a boolean. The grant and lineage become the keys the session work reuses (§13.3) |
 | 10 / 10A F1RB | **done** | register G-01…G-12 (§13.5) in the funccloud F1RB home; standing requirement assessed (§13.5) |
@@ -326,10 +340,14 @@ unrelated runs) is **removed** by §13.2: selection is lineage-scoped.
 
   `active_collector(app, request)` and `active_live_zone(app, request)` filter pushed entries
   by lineage identity. `Live` resolves through `host.live_zone(request)`.
-- **Physical terminal:** `FunctualizeApp` owns one `prompt_answers.SingleFlight`. The router
-  wraps every terminal-dependent selection in an arbitrated collect: validate → `try_enter` or
-  busy → `collect` → `leave` in `finally`. This covers legacy collectors too, at one place, and
-  fresh fallback instances share it.
+- **Physical terminal (S3-A):** `TerminalOwner` = the app's `prompt_answers.SingleFlight` plus,
+  on POSIX, a non-blocking `flock` on a fresh open of the terminal device for the window
+  (verified exclusive across independent opens). The router wraps every terminal-dependent
+  selection: validate → owner or busy → `collect` → release in `finally`. That covers legacy
+  collectors and fresh fallbacks in one place.
+- **Cross-app re-entry (S3-C):** no active grant in this engine's stack, but a run marker
+  present on the thread, resolves not eligible. It reads the existing `run_log` marker and
+  adds no state and no authority source.
 - **`_cli` doors** (`inline_tui`, `tui/job_execution`) resolve through the public
   `functualize.app.utils.with_interaction(request)` before pushing. They import no internals.
 - **Not touched:** event fan-out, run log, host lifecycle, session, Click grammar, wire
@@ -342,7 +360,7 @@ unrelated runs) is **removed** by §13.2: selection is lineage-scoped.
 | Production changes beyond `d8821e41` | app owner + arbitrated collect (`surface_routing.py`, `app/core.py`) | A + grant/lineage (`run_request.py`), `push_surface`/`collector`/`live_zone` lineage (`protocols.py`, `core.py`, `surface_routing.py`), push sites (`stdout_surface.py`, `tty.py`, `live.py`, `_cli/tui/job_execution.py`, `_cli/inline_tui.py`), re-entry (`executor.py`, `_app/impl.py`), `app/utils.py` helper | session object owning job threads, event buffers, pending prompts, host attach/detach, run identity on events, host-switch protocol (ch-08 §5, ch-10 "Session versus host") |
 | Reuses | `SingleFlight`, router | + `nested_request` delivery-input rule, `SURFACE_POLICY` totality, `WiredInvoke(parent_request)`, `push_run` placement | everything, and replaces the stack |
 | New abstractions | none | `InteractionGrant` (frozen value), one optional `lineage` argument | session, host protocol, pending-prompt state, operator model |
-| Added tasks (vs the `d8821e41` graph) | +3 | **+7** (T1.3, T5.3, T5.4, T5.5, T6.5, T6.6, T8.8) | +25–40 |
+| Added tasks (vs the `d8821e41` graph) | +3 | **+7** (T2.2, T2.3, T6.1, T7.5, T7.6, T8.3, T10.8) | +25–40 |
 | Effort (impl / review+QA) | ~1 d / 0.5 d | **~2.5–3 d / ~1 d** | 2–3 weeks + |
 | Leaves invariant gap | **yes**: run Y can answer through run X's pushed surface and bind Y's `Live` into X's zone (the member rejected this) | no (events excepted, disclosed) | no |
 | Future work discarded | the owner survives; nothing discarded | none: the grant becomes the session's run binding, the lineage the session's run key, the owner the host's terminal ownership | n/a |
@@ -374,7 +392,7 @@ proactive gap discovery or a durable register. The same PR proposes one canonica
 `alignment-workflow.md`, for the member to merge; the Alignment Hub already defers to that
 file, so nothing is duplicated.
 
-#### 13.6 M-1 — `MULTI_SELECT` empty answer with a declared default
+#### 13.6 M-1 — `MULTI_SELECT` empty answer with a declared default (**resolved: b**, member 2026-12-09)
 
 - **Clauses.**
   - `core-terminal-prompt-routing` spec B4 table, row `MULTI_SELECT`: empty answer → `[]`.
