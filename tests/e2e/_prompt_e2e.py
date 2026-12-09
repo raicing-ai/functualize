@@ -119,3 +119,76 @@ def run_detached(
         child.communicate(timeout=5)
         raise AssertionError(f"func {args} blocked with stdin open") from None
     return child.returncode, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+def run_on_terminal(
+    root: Path,
+    args: list[str],
+    *,
+    answer: bytes,
+    wait_for: bytes,
+    stdout_to: Path | None = None,
+    stdin_tty: bool = True,
+    stderr_tty: bool = True,
+    timeout: float = 30,
+    **probe: str,
+) -> tuple[int, bytes, bytes]:
+    """Run ``func`` with stdin/stderr on a pty and stdout captured separately.
+
+    Types ``answer`` once ``wait_for`` appears on the terminal. ``stdout_to``
+    redirects stdout to that file (``> out.json``), else to a pipe. Returns
+    ``(exit status, stdout bytes, terminal transcript)``.
+    """
+    import pty
+    import select
+    import signal
+    import time
+
+    master, slave = pty.openpty()
+    sink = open(stdout_to, "wb") if stdout_to is not None else subprocess.PIPE  # noqa: SIM115
+    try:
+        child = subprocess.Popen(  # noqa: S603
+            [FUNC, *args],
+            cwd=root,
+            env=env_for(root, **probe),
+            stdin=slave if stdin_tty else subprocess.PIPE,
+            stdout=sink,
+            stderr=slave if stderr_tty else subprocess.PIPE,
+            start_new_session=True,
+        )
+        os.close(slave)
+        slave = -1
+        shown = b""
+        deadline = time.monotonic() + timeout
+        answered = not stdin_tty or not stderr_tty
+        while not answered and time.monotonic() < deadline and child.poll() is None:
+            if select.select([master], [], [], 0.2)[0]:
+                try:
+                    shown += os.read(master, 65536)
+                except OSError:
+                    break
+            if wait_for in shown:
+                os.write(master, answer)
+                answered = True
+        try:
+            out, err = child.communicate(
+                input=answer if not stdin_tty else None, timeout=timeout
+            )
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.communicate(timeout=5)
+            raise AssertionError(f"func {args} blocked") from None
+        while select.select([master], [], [], 0.2)[0]:
+            try:
+                shown += os.read(master, 65536)
+            except OSError:
+                break
+        if stdout_to is not None:
+            out = stdout_to.read_bytes()
+        return child.returncode, out or b"", shown + (err or b"")
+    finally:
+        if slave >= 0:
+            os.close(slave)
+        os.close(master)
+        if stdout_to is not None:
+            sink.close()  # type: ignore[union-attr]
