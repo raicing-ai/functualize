@@ -1515,6 +1515,11 @@ def execute_parallel(
     from pathlib import Path
 
     from functualize._engine.capabilities.invoke import WiredInvoke
+    from functualize._types.run_request import (
+        RunRequest,
+        current_interaction,
+        resolve_interaction,
+    )
 
     # Under lazy boot nothing is in the engine registry until something
     # asks, and `parallel` resolves names on a worker thread where a miss
@@ -1523,9 +1528,20 @@ def execute_parallel(
     # command never builds one, so it has to ask here.
     app.get_jobs()
 
+    # The batch's one grant, which every item inherits (`app.parallel` is an
+    # `inherit` door). From a caller outside any run this is a root program
+    # door with the `app.execute` policy and a fresh lineage; from inside a
+    # run on this thread it takes that run's grant and lineage and can only
+    # lower it, so a headless job cannot mint terminal items. The items share
+    # one lineage and contend for the terminal through the app's owner.
+    batch = resolve_interaction(
+        RunRequest(job_name="app.execute_parallel", surface="app.execute"),
+        ambient=current_interaction(),
+    )
     invoke = WiredInvoke(
         execution_engine=app.execution_engine,
         gate_registry=getattr(app, "_gate_registry", None),
+        parent_request=batch,
         invoke_depth=0,
         # This door is a caller who is *not* a job — `func builtin
         # parallel`, or an embedder. Its items are top-level work the user
