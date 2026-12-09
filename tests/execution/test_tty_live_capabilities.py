@@ -238,9 +238,13 @@ class TestLiveBindsToTheHostsZone:
         )
         # The pushed stack is where a phase-scoped surface lives — a job-owned
         # app during its EXCLUSIVE window, the func TUI panel during a panel run.
-        app.push_surface(_Zone())
+        # A push is bound to the run's lineage, resolved first as a door does.
+        from functualize.app.utils import with_interaction
+
+        request = with_interaction(request_for("job"))
+        app.push_surface(_Zone(), lineage=request.interaction.lineage)
         try:
-            app.execute(request_for("job"))
+            app.execute(request)
         finally:
             app.pop_surface()
 
