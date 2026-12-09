@@ -421,3 +421,63 @@ AC-14 comparison therefore keep their recorded evidence. This record does not
 review, verify or approve itself. Independent QA on this head, the MCH-343
 integration into this branch, and the combined-head review, QA and CI remain
 outstanding.
+
+### O-02 witness after the master sync — member decision Option A
+
+The combined head `ec0c422992975973bdada13a6e8ec9b6434db63d` syncs master's
+`fix(engine): refuse terminal prompts on redirected streams (#160)`. Since that
+change, a terminal-dependent prompt collector is selected only when both stdin
+and stdout are terminals. With redirected streams, a missing required value now
+re-raises the original `ValidationError`. The CLI renders it as the field panel
+with the config-source hint, as described in `_engine/executor.py:2633-2638`.
+Master's own `tests/integration/test_noninteractive_prompt_refusal.py` asserts
+that panel. O-02 had still asserted the earlier prompt-refusal wording
+(`push-release: api_key:` and `PUSH_RELEASE_API_KEY`), so independent QA at
+`ec0c4229` measured it red:
+`1 failed, 22 passed, 1 skipped, 1 xfailed`.
+
+Measured at `ec0c4229`, from `func jobs/needs.py push_release` with redirected
+streams in the generated project: exit 2, and
+
+```text
+╭─ ✗ Validation failed for push-release (1 error) ─╮
+│ api_key  Field required  {}
+│ No config files were discovered. … You can also set PUSH_RELEASE_<FIELD> in the environment.
+```
+
+Both lines are the C2 rows verbatim: "Validation panel title" is
+`Validation failed for push-release`, and "Env hint" is
+`You can also set PUSH_RELEASE_<FIELD> in the environment.` The member chose
+Option A for 0.5.0. O-02 now asserts exit 2, `Validation failed for
+push-release` and `PUSH_RELEASE_<FIELD>`. O-01 is unchanged and still proves
+that `PUSH_RELEASE_API_KEY` resolves (`G8_CONFIG_VALUE=k1`). No production file
+changed.
+
+On test commit `44d2ea1cf4d03803962c83120d0bdf29a0a84ecb`, at
+2026-12-09T23:04:39Z:
+
+```console
+$ uv run pytest tests/surfaces/test_job_identity_parity.py -q --no-header -p no:randomly
+...xs....................                                                [100%]
+23 passed, 1 skipped, 1 xfailed in 141.22s (0:02:21)
+exit 0
+$ uv run python -c '<conforming dump and the 14 NEGATIVE_ORACLE_CASES through _observable_divergences>'
+PASS 15/15 oracle assertions
+$ uv run ruff check tests/surfaces/test_job_identity_parity.py
+All checks passed!
+$ uv run ruff format --check tests/surfaces/test_job_identity_parity.py
+1 file already formatted
+$ git diff --name-only ec0c4229 44d2ea1c
+tests/surfaces/test_job_identity_parity.py
+$ uv run python .github/scripts/dead_code_delta.py ec0c4229 44d2ea1c
+NEW_DEAD: 0  TESTS_ONLY: 0
+exit 0
+```
+
+The skipped item is the unused `[func]` variant, and the xfail is C-01. This
+commit's only change from `cede6bf0` in the parity file is the O-02 block. The
+AC-11 checker and its negative cases are byte-unchanged. Over `cede6bf0..44d2ea1c`,
+the dead-code delta reports `NEW_DEAD: 4  TESTS_ONLY: 2`, the same findings
+independent QA classified at `ec0c4229`. All of them come from the integration
+merges, and none comes from this commit. This record does not review or verify
+itself: bounded independent QA on this head is still owed.
