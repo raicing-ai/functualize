@@ -360,11 +360,17 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`cf8a27cf`, `a27ced4c`).** `docs/guides/interactivity.md` → *What an answer means*, *Machine formats and concurrent prompts* (typed answers, `-` select-none, invalid-default `ValueError`, secrets and the refusal reason, stderr under machine formats, wire doors, run-scoped surfaces, the busy rule, the terminal lock across processes, the Windows boundary, the stdout-purity restriction, `stdout_live_session(request=)` and `prompt_output`). `CHANGELOG.md` Unreleased → *Fixed* with each deliberate behaviour change. F5: `examples/standalone/stdout_session/test_stdout_session.py` is the public caller of `with_interaction` and `stdout_live_session(request=)`.
 ### Wave 12 — checkpoint
 
-- [ ] **T12.1 Full gates and audits.**
+- [x] **T12.1 Full gates and audits.**
   - the five checks; the tip tier on CI; the dead-code delta;
   - `_types/interactivity.py` unchanged;
   - no wire-schema diff.
 
+  - **Done (gates green locally; CI re-run in flight).**
+    - `ruff check` (src, tests, plugins, examples) green; `ruff format --check` 1884 files; `mypy src/` 427 files clean; `lint-imports` 7 kept.
+    - Tip tier on CI, run 48255693562 at `21512889`: `test-full (3.13)` **19523 passed, 5 failed** — the five slow `tests/plugins/test_prompt_gate_strategy_properties.py` cases still passed a one-argument collector factory (skipped locally without `--run-slow`); fixed in `bed551b1` (19 green with `--run-slow`). 3.11/3.12 were cancelled by the 3.13 failure. `index-freshness` was stale; refreshed in `e1cd176a` (`index-preflight --mode gate`: fresh). `spec-artifacts-cleared` fails by design until the cleanup commit. Every other job green (lint, typecheck, lint-imports, test-fast, examples, clean-clone-examples, docs-build, doc-verify, plugins). Re-dispatched at the fixed head: run 48293730445.
+    - Local fast tier, chunked: `tests/cli/` 1993 passed, 428 skipped (the unchunked run exceeds one tool call).
+    - `_types/interactivity.py`: `git diff origin/master` empty (C2). No wire-schema diff: nothing under `plugins/` changed, `request_from_envelope` unchanged.
+    - Dead-code delta `ccdf2bf0..e1cd176a` (advisory): `NEW_DEAD 6` — the six fixture jobs in `tests/e2e/fixtures/stdout_prompt_intent/jobs.py` (**KNOWN**: convention-discovered jobs, copied into a throwaway project and run by `func`); `TESTS_ONLY 1` — `_app/impl.py:222 pushed_surfaces` (**UNMARKED**: a test-facing reader of the stack/lineage pair; the router keeps its own alignment because `_engine` may not import `_app`). Not deleted (advisory phase).
 ### Wave 13 — hand-off
 
 - [ ] **T12.2 Independent cross-family review, then separate QA (AC-13).** Not performed by
