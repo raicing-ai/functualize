@@ -292,23 +292,31 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`f0de19d5`).** `rg -n "TRANSITIONAL\(T9\.1\)|TRANSITIONAL\(T5\.1\)|\.collector\(\)" src` → 0. `rg -n "push_surface\(" src` → 3 production sites (`ui/stdout_surface.py`, `_engine/capabilities/tty.py`, `_cli/tui/job_execution.py`), each `lineage=`; the other hits are the definitions. `request=None` now means headless collectors and registered zones only; `_legacy_collector` and `StdinCollector.is_available` (the process-wide probe) are deleted; `push_surface(…, *, lineage)` and `stdout_live_session(…, *, request)` are required. Tests that patched the old probe or pushed unbound were restated (`test_surface_routing.py` collect section rewritten to the no-request rule; `test_runcontext_prompt.py` stdin-fallback pair replaced by the no-request refusal, the terminal path being `TestPromptAsksWithTheRunsRequest`; `test_surface_resolution.py`, `test_panel_live_zone.py`).
 ### Wave 10 — consolidated acceptance (extends the early witnesses)
 
-- [ ] **T10.1 AC-1 PTY cold/warm.** **[F]** `tests/e2e/test_stdout_prompt_intent_pty.py`,
+- [x] **T10.1 AC-1 PTY cold/warm.** **[F]** `tests/e2e/test_stdout_prompt_intent_pty.py`,
   `tests/e2e/fixtures/stdout_prompt_intent/jobs.py` (new).
-- [ ] **T10.2 AC-2 redirect/headless.** **[F]** `tests/integration/test_stdout_prompt_redirect.py`.
-- [ ] **T10.3 AC-3 + AC-7 all paths.** **[F]** `tests/execution/test_prompt_paths.py`.
-- [ ] **T10.4 AC-4 machine streams, ambient, foreign app, sequential and concurrent.**
+  - **Done (`ee7ad4dc`).** `tests/e2e/test_stdout_prompt_intent_pty.py` (30, `slow`): a real `func live_ask` on a pty, cold (cache removed) and warm (`func --help` builds it); values via `rc.prompts.ask` printed by `tests/e2e/fixtures/stdout_prompt_intent/jobs.py`. Shared harness `tests/e2e/_prompt_e2e.py` (HOME and the four XDG roots isolated).
+- [x] **T10.2 AC-2 redirect/headless.** **[F]** `tests/integration/test_stdout_prompt_redirect.py`.
+  - **Done (`4035d73b`).** `tests/integration/test_stdout_prompt_redirect.py` (32): R1/R2/R4 with stdin+stdout piped and no controlling TTY; required → refusal naming job, question and `no terminal owner`, pipe unread; defaulted → `(default,"default")`, pipe unread, nothing drawn. **Spec finding (not changed):** AC-2 says the required case exits **2**; at the base an explicit in-job prompt refused off-terminal exits **1** (pinned by `tests/integration/test_noninteractive_prompt_refusal.py::test_required_prompt_refuses_without_reading`). P12's evidence lines are the missing-config path, which does exit 2 and is unchanged. The witness asserts 1; changing it would be an untasked behaviour change, returned to the designer.
+- [x] **T10.3 AC-3 + AC-7 all paths.** **[F]** `tests/execution/test_prompt_paths.py`.
+  - **Done (`35eb41c2`).** `tests/execution/test_prompt_paths.py` (102): 23 S1/S3 rows × {stdout surface, stdin fallback, `rc.prompts.ask` in a run}; direct off-terminal `StdoutSurface.collect` neither reads nor defaults; D1 on 8 paths × 4 invalid defaults (terminal answer, empty, timeout, stdin, run terminal, run json, run `http`, busy owner) with nothing drawn and the typed input still unread.
+- [x] **T10.4 AC-4 machine streams, ambient, foreign app, sequential and concurrent.**
   **[F]** `tests/e2e/test_machine_format_prompt_streams.py`,
   `tests/execution/test_prompt_authority_concurrency.py`.
-- [ ] **T10.5 AC-5 handoff.** **[F]** `tests/e2e/test_handoff_prompt_pty.py`.
-- [ ] **T10.6 AC-6 + AC-14 (a)–(g), plugin installed.**
+  - **Done (`150635d7` fix, `f6f8eac4`, `ad253b28`).** **Defect found and fixed:** Rich `Live` redirects `sys.stdout` by default, so under json the stderr live zone captured the job's document (stdout empty). `StdoutSurface._ensure_live` now passes `redirect_stdout=not console.stderr`; sabotage (revert) → 10 red. `tests/e2e/test_machine_format_prompt_streams.py` (24): json/ndjson × live/non-live × cold/warm × pipe/file — question on stderr, stdout only the document, no prompt text/ANSI/box glyph; stdin or stderr off a TTY → default. `tests/execution/test_prompt_authority_concurrency.py` (7): ambient-only format (P5) opens the surface with `json`, a foreign app's ambient is ignored; sequential json→auto and auto→json each on their own stream; concurrent same/mixed formats, one prompts, the other busy. Flow-viz was not separately asserted active in these runs (residual).
+- [x] **T10.5 AC-5 handoff.** **[F]** `tests/e2e/test_handoff_prompt_pty.py`.
+  - **Done (`47aa0ac8`).** `tests/e2e/test_handoff_prompt_pty.py`: bare `func` with `FUNCTUALIZE_TUI_DEFAULT_SURFACE=stdout`, type `live_ask`, answer `2` → `RESULT:'us'|user`, the shell returns. Uses a 4 s settle before typing (Textual drops keys while composing); 3 of 3 green.
+- [x] **T10.6 AC-6 + AC-14 (a)–(g), plugin installed.**
   **[F]** `tests/e2e/test_prompt_eligibility_plugin.py`.
-- [ ] **T10.7 AC-8 secrets PTY.** **[F]** `tests/e2e/test_secret_prompt_pty.py`.
-- [ ] **T10.8 AC-15 (a)–(k) end-to-end, cold and warm.**
+  - **Done (`1badc559`).** `tests/e2e/test_prompt_eligibility_plugin.py` (24) with the inline plugin active and its `collect` replaced by a recorder (`SPY_WRAPPER`): AC-6 live cold/warm → surface answers, 0 plugin calls; non-live normal format → plugin answers. AC-14 (a)(b)(d) file and terminal stdout pure, 0 calls; (e) default without stdin/stderr TTY; (f) `http`/`mcp.tool` in a TTY process (in-process); (g) secret on stderr not echoed. (c) is T5.1's in-process witness.
+- [x] **T10.7 AC-8 secrets PTY.** **[F]** `tests/e2e/test_secret_prompt_pty.py`.
+  - **Done (`796a56f8`).** `tests/e2e/test_secret_prompt_pty.py` (16): live/plain × cold/warm × answer/Ctrl-D/Ctrl-C/timeout: secret and default absent from the transcript, `tcgetattr` equal before/after. The raised-exception and cannot-hide paths are the T3.1 in-process witnesses.
+- [x] **T10.8 AC-15 (a)–(k) end-to-end, cold and warm.**
   **[F]** `tests/e2e/test_run_scoped_ownership.py`,
   `tests/e2e/test_machine_purity_concurrency.py` (new, AC-15 k: a json invocation with live,
   prompting and event-producing runs concurrent with an `auto` `app.execute` run producing
   events; stdout parses as only the document).
 
+  - **Done (`7fd0576c`).** `tests/e2e/test_run_scoped_ownership.py` (6): (j) two `func` processes on one pty — first prompts, second busy → default, no draw; (e) `func builtin parallel` and `rc.invoke_parallel` — one prompts, one busy; cold/warm. `tests/e2e/test_machine_purity_concurrency.py` (4): (k) json `purity` run with a concurrent `auto` `app.execute` event producer — stdout only the document. (a)–(d), (f)–(i) are mapped to their in-process witnesses in the module docstring.
 ### Wave 11 — sabotage, compatibility, platform, docs
 
 - [ ] **T11.1 AC-10 sabotage (1)–(12).** **[F]** `tasks.md` (record).
@@ -369,3 +377,4 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 - **Wave 6–7 gate.** Lint, format, types and contracts green. Step tier over the wave-7 diff: 2978 passed, 14 failed, then 12 fixed in `cfb7343d` (the refusal matrix declared invalid choice defaults, now a `ValueError` by D1; the second-probe case pinned the deleted legacy double probe). **Transitional, disclosed:** `tests/_cli/test_panel_live_zone.py` (2) is red between T7.6 and T8.3 because the TUI panel still pushes its zone unbound and `Live` now asks with the run's lineage; T8.3 binds it.
 - **Behaviour delta (disclosed).** A terminal stream that passes the TTY probe but cannot be claimed by the owner (no device name, lock unsupported) is refused through no-owner (spec S6). On the missing-config path that surfaces as the typed "Missing required value '<field>' … <ENV_VAR>" error rather than the validation panel; exit status 2 and the unread pipe are unchanged (`test_second_isatty_error_preserves_validation_and_pipe`).
 - **Wave 8–9 gate.** Lint, format, types, contracts green. Step tier over the wave 8–9 diff: 5256 passed, 6 failed; 5 were tests still calling `active_live_zone(app)` or reading the panel zone without a run (restated in `f0de19d5`), 1 was `tests/engine/test_walk_claims_through_the_port.py::TestConflictNeverStarts::test_a_slow_claim_does_not_leave_the_first_step_claimable`, a timing test that passed 3 of 3 alone and touches no changed path (load-sensitive, like wave 5's).
+- **Wave 10 gate.** All new end-to-end files together: 141 passed (`--run-slow -n 6`, 86 s).
