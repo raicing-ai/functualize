@@ -46,15 +46,21 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `InteractionGrant(terminal, lineage)`, frozen;
     - `RunRequest.interaction`, with `compare=False`, not in `__hash__`, not set by
       `request_from_envelope`;
-    - `resolve_interaction(request, *, inherited=None)`: intersect with the door policy, fail
-      closed, idempotent;
+    - `resolve_interaction(request, *, ambient=None)`: intersect with the door policy, fail
+      closed, idempotent; `ambient` is consulted only for root doors with no grant, and only
+      lowers;
+    - `interaction_scope(grant)` (`@contextmanager`, `ContextVar` set/reset by token, the
+      `_types/discovery_report.py:158-167` shape) and `current_interaction()`;
     - `is_machine_format`.
   - **Gate (early witnesses):**
     - totality covers every door;
     - property test: at any depth, a nested grant never has more eligibility than its root;
     - a supplied terminal grant on an `http` door resolves non-eligible;
     - an envelope carrying an `interaction` key leaves it `None`;
-    - equal requests with different grants compare equal and hash equal.
+    - equal requests with different grants compare equal and hash equal;
+    - `interaction_scope` restores the previous value after an exception, and nested scopes
+      restore in LIFO order;
+    - `asyncio.to_thread` sees the scope; a `ThreadPoolExecutor.submit` worker does not.
   - **Reach:** consumed by T5.2 and T2.2.
 
 ### Wave 2 — shared answers, public helper, host protocol
@@ -89,11 +95,13 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `push_surface(surface, *, lineage=None)`; stack entries keep the lineage;
     - `collector(request=None)` and `live_zone(request=None)`; `None` keeps today's behavior,
       marked `# TRANSITIONAL(T9.1)`;
-    - `TerminalOwner(stdin)`: `try_acquire()` takes the app's `SingleFlight`, then, on POSIX,
+    - `TerminalOwner(stdin)`, used as `with owner.claim() as state:` (`@contextmanager`
+      yielding `acquired`/`busy`/`unavailable`; it releases only what it acquired). Internally
+      it takes the app's `SingleFlight`, then, on POSIX,
       a non-blocking `fcntl.flock(LOCK_EX|LOCK_NB)` on a fresh `os.open(os.ttyname(fd),
       O_RDWR|O_NOCTTY)`. It returns *acquired*, *busy* or *unavailable* (no tty name or lock
-      error); `release()` unlocks, closes and leaves the flight in `finally`. The app owns one
-      instance as `_terminal_owner`. Stdlib only, with no module state.
+      error). The `finally` unlocks, closes and leaves the flight. The app owns one instance as
+      `_terminal_owner`. Stdlib only, with no module state.
   - **Gate (early AC-15 j):**
     - two `TerminalOwner`s from two apps on one pty: the second is busy, and acquirable after
       release;
@@ -107,7 +115,9 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **[F]** `src/functualize/_primitives/plain_prompt.py`,
     `tests/primitives/test_plain_prompt_secret.py` (new).
   - **Do:**
-    - POSIX: `termios` echo-off before the question, restored in `finally`;
+    - POSIX: `@contextmanager _echo_suppressed(fd)` yields whether suppression holds; it is
+      entered before the question is written and restores in its `finally`. This lands in the
+      separately identified correction commit; the carried non-secret read is unchanged;
     - Windows: only when `sys.stdin is sys.__stdin__` **and** `os.isatty(sys.stdin.fileno())`,
       call `getpass.getpass(question)` inside `warnings.catch_warnings()` with `GetPassWarning`
       set to `error`; otherwise return `no_owner(…, SECRET_ECHO_UNAVAILABLE)` without reading;
@@ -140,8 +150,10 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `stdout_live_session(app, descriptor=None, *, request=None)`, with `None` marked
       `# TRANSITIONAL(T9.1)`; stream from `request.output_format`; push with
       `lineage=request.interaction.lineage`;
-    - `collect`: validate → present (pause, `PlainPrompter`, restore) → flush under the output
-      lock → final refresh;
+    - `collect`: validate → `with self._presentation_window():` (a `@contextmanager`: pause →
+      `yield` → `finally` drains held output and performs the final refresh under the output
+      lock) → `PlainPrompter` inside it. Nesting gives the S8 order: echo restored (presenter)
+      ⊂ window drained ⊂ owner released (router);
     - **no own `SingleFlight`** (the router owns arbitration, T5.1);
     - delete `_ask`.
   - **Gate (early AC-9):** four separate tests (busy via a stubbed owner, held events in
@@ -163,23 +175,21 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - terminal-dependent selections are returned wrapped: validate → `try_enter` on the app
       owner or busy (`no_owner(…, TERMINAL_BUSY)`) → `collect` → `leave` in `finally`.
   - **Gate (early AC-15 a, c, d, f; AC-14 c):** compositional matrix, with no sleeps.
-- [ ] **T5.2 Engine: resolve the grant once; active-grant stack for re-entry (P-1, F1, R2).**
-  - **[F]** `src/functualize/_engine/executor.py` (`JobExecutionEngine.run`, `__init__`),
+- [ ] **T5.2 Engine: resolve the grant once; run inside the interaction scope (P-1, F1, R2,
+  S3-C).**
+  - **[F]** `src/functualize/_engine/executor.py` (`JobExecutionEngine.run` only),
     `tests/engine/test_interaction_resolution.py` (new).
-  - **Do:**
-    - `request = resolve_interaction(request, inherited=self._active_grant())` before
-      `_ensure_scope`;
-    - push the grant on a per-instance `threading.local` stack beside `push_run`, and pop it
-      in the same `finally`;
-    - cross-app re-entry (S3-C): a root door arriving with no grant, an empty stack in this
-      engine, and `_events.run_log.current_run_id()` not `None` resolves *not eligible*. It
-      only lowers; it is never consulted to grant.
-  - **Gate (early AC-15 e partial, h):**
+  - **Do:** `request = resolve_interaction(request, ambient=current_interaction())` before
+    `_ensure_scope`, then run the lifecycle inside `with interaction_scope(request.interaction):`
+    within the existing `try`, beside `push_run`. No stack and no detector (plan §13.7).
+  - **Gate (early AC-15 e partial, h, i):**
     - `http` → `rc.invoke` → `rc.invoke_parallel` is non-eligible at every level;
     - `func.job` → step → dependency share one lineage;
     - a failing run-store write keeps the lineage;
-    - app B's `execute` called from inside a headless run of app A is non-eligible (AC-15 i);
-    - executor net growth ≤ 10 lines.
+    - from inside a headless run, `app.execute`, `appB.execute` and
+      `asyncio.to_thread(app.execute, …)` are non-eligible; from a terminal run they keep the
+      parent's eligibility and lineage;
+    - executor net growth ≤ 6 lines.
 
 ### Wave 6 — integrated gate
 

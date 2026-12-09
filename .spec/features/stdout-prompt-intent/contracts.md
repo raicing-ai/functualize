@@ -118,7 +118,7 @@ A collector answers a run only when every applicable dimension holds:
 - excluded from equality (`compare=False`), `__hash__`, `repr`, the run record and every wire
   schema; `request_from_envelope` never sets it;
 - copied to children by `nested_request`;
-- resolved by `resolve_interaction(request, *, inherited=None)` in `_types/run_request.py`:
+- resolved by `resolve_interaction(request, *, ambient=None)` in `_types/run_request.py` (ambient context from `interaction_scope`, root doors only, lowering only):
   intersection with the door policy, fail closed. It is re-applied at `engine.run`, so a door
   that resolved early and the engine agree.
 - Public reach for `_cli` doors, which may not import internals:

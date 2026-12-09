@@ -244,15 +244,18 @@ alike (P5); R3 is always normal format (P6).
   - *nested door* (`invoke`, `invoke.parallel`, `engine.step`, `engine.dependency`,
     `app.parallel`): the parent's grant, copied by the existing `nested_request`
     delivery-input rule;
-  - *re-entrant root door* (`app.execute`, `app.execute_parallel` called on a thread that is
-    already executing a run of the same engine): inherits that run's grant instead of minting
-    one;
-  - *cross-app re-entry* (a root door of app B called on a thread that is executing a run of
-    a **different** app, detected through the existing per-thread run marker
-    `_events.run_log.current_run_id()`): app B cannot see app A's grant, so it resolves **not
-    eligible**. The detector can only lower eligibility. It is never a second authority
-    source: the grant on the request stays the only thing that grants. Threads created by user
-    code carry no marker and are out of scope (documented);
+  - *re-entrant root door* (`app.execute`, `app.execute_parallel`, or another app's
+    `execute`, called while a run is active in the current execution context): the
+    **ambient interaction context** holds the active run's grant. It is set by `engine.run`
+    for the run's duration and restored on exit; it lives in a `ContextVar`, so it is
+    per-thread and per-asyncio-task, and is copied only by `contextvars.copy_context`
+    (`asyncio.to_thread`). The root door's grant is the door policy **intersected** with the
+    ambient grant, and the lineage is the ambient one. Ambient context can only *lower*
+    eligibility or keep it; it never raises it, and nested doors never read it: their grant
+    comes only from the explicit request. Worker threads started by `ThreadPoolExecutor`
+    (`rc.invoke_parallel`) do not copy context; their grant arrives on the request, which stays
+    authoritative. Threads created by user code start with an empty context and are out of
+    scope (documented);
   - a supplied grant is intersected with the door policy, so it can lower eligibility and
     never raise it;
   - anything unresolvable is not eligible.
@@ -536,8 +539,9 @@ current output. The names in brackets are the obligations the shape carries forw
   (g) the owner and the device lock are released after cancel, timeout, an exception in
   presentation and an exception in flush;
   (h) an unrecorded run (store write fails) keeps its own lineage and isolation;
-  (i) **cross-app re-entry (S3-C):** a job inside a headless run of app A that calls
-  `appB.execute` gets a non-eligible grant in app B;
+  (i) **re-entry (S3-C):** a job inside a headless run of app A that calls `appB.execute`,
+  `appA.execute` or `asyncio.to_thread(app.execute, …)` gets a non-eligible grant; the same
+  calls from a terminal run keep the parent's eligibility and lineage, and never gain more;
   (j) **two apps, one terminal (S3-A, POSIX):** concurrent prompts from two app instances on
   one pty: exactly one reads, the other is busy; on Windows, the documented single-app boundary
   is asserted by test name and docs;
@@ -610,6 +614,8 @@ and the session. None of them changes because of this feature.
 - **S-3 clarifications — decided (2026-12-09).**
   - S3-A: two-layer terminal owner; Windows single-app boundary.
   - S3-B: machine-stdout purity argument and explicit restriction.
-  - S3-C: cross-app re-entry is not eligible; the detector only lowers.
+  - S3-C: re-entry (same app or cross-app) inherits the ambient grant by intersection only.
+    This was refined on 2026-12-09 from "cross-app is not eligible" (see plan §13.7): it is
+    never more permissive than the parent, and it is more accurate for a terminal parent.
 
   Carried in S6, S10 and AC-15 (i)–(k).

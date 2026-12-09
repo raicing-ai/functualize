@@ -103,8 +103,8 @@ duck-typed attribute, `prompt_output`, the sibling of the existing `needs_termin
  peer _engine/  surface_routing.py   active_collector(app, request) / active_live_zone(app, request):
                     lineage filter on pushed entries → C7 eligibility → arbitrated collect (validate → owner → collect → release)
                     → StdinCollector(sys.stdin, pair_out) built per call
- peer _engine/  executor.py   run(): resolve_interaction(request, inherited=active grant | cross-app ⇒ not eligible);
-                    per-engine threading.local active-grant stack beside push_run
+ peer _engine/  executor.py   run(): resolve_interaction(request, ambient=current_interaction());
+                    with interaction_scope(grant): … (ContextVar set/reset; §13.7)
  peer _engine/  capabilities/{prompt,shell,tty,live}.py, agent_step.py, workflow_runner/walker, gate_service, effect_recovery
                     ─→ pass the run's request / lineage
  peer _gate/    _context.py(run_request) → prompt_strategy.collector_factory(app, request)
@@ -113,7 +113,8 @@ duck-typed attribute, `prompt_output`, the sibling of the existing `needs_termin
  found. _primitives/  plain_prompt.py   (carried; + validate first, echo-first secret, Windows getpass guard, `-` select-none)
  found. _primitives/  terminal_owner.py (new: SingleFlight + POSIX tty flock; stdlib only)
  found. _types/  run_request.py   SurfacePolicy.prompt_authority; InteractionGrant; RunRequest.interaction;
-                    resolve_interaction(); is_machine_format()
+                    resolve_interaction(); is_machine_format(); interaction_scope()/current_interaction()
+                    (ContextVar, the discovery_report.py pattern)
  plugin         functualize_inline: unchanged; no prompt_output ⇒ excluded under machine formats only
 ```
 
@@ -121,7 +122,6 @@ Boundary check against the import-linter contracts in `pyproject.toml`:
 
 - `_primitives` imports only `_types` and stdlib (`fcntl` is stdlib).
 - `_types` imports nothing internal.
-- `_engine` may import `_events`, which the cross-app detector needs (`run_log.current_run_id`).
 - `ui` and `app` may import `_primitives` and `_types`.
 - `_cli` reaches the grant only through `functualize.app.utils`.
 - No peer cross-import is added.
@@ -163,8 +163,8 @@ Boundary check against the import-linter contracts in `pyproject.toml`:
 6. **Router and engine (wave 5), with the integrated gate (wave 6).**
    - Router: lineage filter, the C7 eligibility table, and arbitrated collection for
      terminal-dependent selections.
-   - Engine: resolves the grant once in `run()`; pushes the active grant on a per-instance
-     thread-local stack; cross-app re-entry resolves not eligible.
+   - Engine: resolves the grant once in `run()` (explicit request, else the ambient grant by
+     intersection for root doors); runs the body inside `interaction_scope(grant)`.
 7. **Callers (wave 7).**
    - `Prompt`, missing-config/sudo, agent steps and prompt gates pass the request.
    - `execute_parallel` passes the batch or inherited grant.
@@ -259,16 +259,17 @@ feature's C6 is not confused with that one.
   - No ABC: `prompt_output` is duck-typed like `needs_terminal`.
   - No module-level mutable state: the hold buffer and lock are per surface instance;
     `SingleFlight` is per app; the device lock lives in the OS on the terminal, not in Python;
-    the active-grant stack is per engine instance. The cross-app detector *reads* the
-    pre-existing `_events.run_log` per-thread marker and adds no state.
+    the ambient grant is a context-scoped `ContextVar`, set and reset by token. That is the
+    existing `_types/discovery_report.py` and `_events/tracing.py` pattern: no process-wide
+    value, and no stack to drift.
   - No peer cross-import.
   - No CLI library in a kernel layer: Rich stays in `ui`.
   - No lasting compatibility shim: between waves 2 and 9, `request=None`/`lineage=None` paths
     keep not-yet-migrated callers working. They are marked `TRANSITIONAL(T9.1)` and deleted in
     wave 9, before the consolidated witness wave.
 - **God-object growth:** `JobExecutionEngine` changes by a parameter and one resolution call.
-  Gate (T5.2): `git diff --numstat` on `executor.py` adds at most 10 net lines across T5.2 and
-  T7.2 (§11).
+  Gate (T5.2): `git diff --numstat` on `executor.py` adds at most 6 net lines across T5.2 and
+  T7.2 (§11, §13.7).
 - **Risks.**
   - Gate plumbing (T7.4) touches eight workflow/gate/boot files mechanically (largest blast
     radius).
@@ -285,7 +286,7 @@ feature's C6 is not confused with that one.
 | Smell | Where | Why accepted | Maintainer review |
 |---|---|---|---|
 | **Duplicate code** (transitional) | the legacy inline plugin fallback and the `TextualApp` modal keep their own per-intent logic (S10) | removal belongs to MCH-288's 0.6.0 gate | no, decided (Q-4/D2) |
-| **Large class** (pre-existing) | `JobExecutionEngine`, `executor.py` | not decomposed here; growth capped at **10 net lines** across T5.2 and T7.2 (grant resolution and the per-engine active-grant stack, §13.2) | no |
+| **Large class** (pre-existing) | `JobExecutionEngine`, `executor.py` | not decomposed here; growth capped at **6 net lines** across T5.2 and T7.2 (grant resolution and one `with interaction_scope(...)`, §13.7) | no |
 | **Divergent change** (accepted) | event fan-out stays app-wide while prompts, input and `Live` are lineage-scoped (S10, gap G-05) | events carry no run identity; adding it is operator-model/session work, and doing it here is the broad event refactor the review excludes | no, disclosed |
 
 The earlier S-3 smell ("shared mutable collaborator": an app-wide pushed surface visible to
@@ -328,11 +329,11 @@ No open decision blocks Execute.
   avoids two sources of authority.
 - **Lineage** is an opaque token minted at root resolution and copied to nested runs. It is not
   the run id, so unrecorded runs are covered (AC-15h).
-- **Re-entry:** `JobExecutionEngine` keeps a per-instance `threading.local` stack of active
-  grants, pushed and popped in `run()` beside `push_run`. It is consulted only when a root door
-  arrives with no grant on a thread already inside a run. `execute_parallel` reads it and
-  passes a parent request carrying the grant to `WiredInvoke(parent_request=…)`, which already
-  accepts one (`invoke.py:338`). This is instance state, not module state.
+- **Re-entry (revised in §13.7):** `engine.run` executes the body inside
+  `interaction_scope(grant)`, a `ContextVar` set and reset by token. A root door that arrives
+  with no grant intersects its door policy with `current_interaction()`. `execute_parallel`
+  reads it and passes an explicit `parent_request` to `WiredInvoke(parent_request=…)`
+  (`invoke.py:338`). The explicit request stays authoritative; ambient context only lowers.
 - **Bindings:** `push_surface(surface, *, lineage)` at the three push sites:
   - `stdout_live_session` uses `request.interaction`;
   - `TTY.run` uses `rc._parent_request.interaction`;
@@ -345,9 +346,6 @@ No open decision blocks Execute.
   (verified exclusive across independent opens). The router wraps every terminal-dependent
   selection: validate → owner or busy → `collect` → release in `finally`. That covers legacy
   collectors and fresh fallbacks in one place.
-- **Cross-app re-entry (S3-C):** no active grant in this engine's stack, but a run marker
-  present on the thread, resolves not eligible. It reads the existing `run_log` marker and
-  adds no state and no authority source.
 - **`_cli` doors** (`inline_tui`, `tui/job_execution`) resolve through the public
   `functualize.app.utils.with_interaction(request)` before pushing. They import no internals.
 - **Not touched:** event fan-out, run log, host lifecycle, session, Click grammar, wire
@@ -414,3 +412,55 @@ file, so nothing is duplicated.
 - **Recommendation: (b).** It makes Enter mean "accept the default" for every intent, which is
   the rule SELECT, TEXT and confirms already follow, and the "none" entry keeps "nothing" a
   reachable answer. It touches an MCH-288 decision, so it needs the member's explicit approval.
+
+#### 13.7 Scoped lifecycle: context managers, `ExitStack`, `ContextVar` (review of 2026-12-09)
+
+**Verdict: mostly reuse.**
+- **Changes:** one simplification (`ContextVar` replaces the per-engine thread-local stack and
+  the cross-app detector).
+- **Expressed as context managers:** three new scopes that the tasks already create (terminal
+  owner, echo suppression, presentation window).
+- **Rejected:** `ExitStack`.
+
+| Concern | Existing pattern reused (evidence) | Decision |
+|---|---|---|
+| Grant scope establishment and restoration | `ContextVar` set/reset by token inside a `@contextmanager`: `_types/discovery_report.py:158-167`; token objects in `_events/tracing.py:110,150,160` | `interaction_scope(grant)` and `current_interaction()` in `_types/run_request.py`, the same shape. It replaces the per-engine `threading.local` stack and the `run_log` cross-app detector: one mechanism instead of two |
+| Nested lineage | explicit `nested_request` delivery-input copy (`run_request.py:362-395`) | **no context manager.** Authority travels on the request; ambient context is consulted only by root doors, by intersection |
+| Surface binding and unbinding | `stdout_live_session` `@contextmanager` push/pop in `finally` (`ui/stdout_surface.py:39-61`); `TTY.run` try/finally (`tty.py:95-102`); `_panel_live_zone` `@contextmanager` (`_cli/tui/job_execution.py:60-98`) | keep all three as they are; add the `lineage=` argument only. No new binding abstraction |
+| Terminal ownership | `@contextmanager` with try/finally, like `shell.cd`/`prefix` (`shell.py:153-180`) | `TerminalOwner.claim()` is a `@contextmanager` yielding `acquired`/`busy`/`unavailable`; it releases only what it acquired. Not modelled on `LeaseHeartbeat`, whose class `__enter__`/`__exit__` exists for a background thread with stop events (`lease_heartbeat.py`) |
+| Echo suppression | carried `_LineReader` uses an explicit restore callable with try/finally (`523ecace` `plain_prompt.py`) | T3.1 has to rewrite this path anyway (echo before the question). Write it as `@contextmanager _echo_suppressed(fd)` yielding whether suppression holds, in the separately identified correction commit. Leave the carried non-secret read unchanged |
+| Pause, flush, resume | today a bare try/finally (`stdout_surface.py:207-221`) | `@contextmanager _presentation_window()` on the surface: pause → `yield` → `finally`: drain held output, then the final refresh, under the output lock (spec S8) |
+| Composing several resources | — | **nested `with` across layers, no `ExitStack`.** The three scopes live in three layers, and nesting fixes the LIFO release order spec S8 requires: router `owner.claim()` ⊃ surface `_presentation_window()` ⊃ presenter `_echo_suppressed()`. Echo is restored before the flush, and the owner is released last. `ExitStack` pays off when one function acquires a variable number of resources; none does, and it would hide the order the spec pins |
+
+**`ContextVar` vs per-engine `threading.local`:**
+
+| Situation | `threading.local` stack | `ContextVar` (chosen) |
+|---|---|---|
+| Nesting on one thread (step, dependency, `rc.invoke`) | works | works. These carry the grant on the request anyway |
+| asyncio tasks interleaving on one thread | **leaks** between tasks | isolated per task. The kernel is synchronous today, but MCP calls `app.execute` on its loop thread, and the future session may host tasks |
+| `asyncio.to_thread(app.execute, …)` from inside a job | worker sees **no** grant, so the root door gets its policy: an **escalation** from a headless parent | `to_thread` copies context, so the worker sees the parent's grant, and intersection keeps it non-escalating |
+| HTTP `asyncio.to_thread(self._app.execute, …)` (`functualize_http/__init__.py:210`) | empty | the copied loop context holds no grant (it is never set outside `engine.run`), so the result is identical |
+| `ThreadPoolExecutor` workers (`invoke.py:810,1060`) | empty | empty: `submit` does not copy context. Explicit `parent_request` is authoritative there, by design |
+| Cross-app re-entry | invisible, so a separate detector was needed | visible; one mechanism. Intersection makes it non-escalating |
+| Unrecorded run (`run_id is None`) | works | works: independent of the run id |
+| Raw `threading.Thread` from user code | empty | empty. Out of scope for both (documented) |
+| Future session | needs its own per-run binding | the session runs work with `contextvars.copy_context().run(...)`; this maps directly |
+
+**Counterarguments considered.**
+1. *An ambient grant is ambient authority.* Constrained three ways: it is read only by root
+   doors; intersection can only lower eligibility; and the run's request still carries the
+   resolved grant, which is what every router call reads. AC-15(i) and sabotage (11) pin this.
+2. *`ContextVar` is module state.* The value is context-scoped with no process-wide current
+   value, and the repo already accepts it in `_types` and `_events`. A per-engine
+   `threading.local` is the weaker choice, because it fails the asyncio and `to_thread` rows.
+3. *Convert the carried primitives to context managers wholesale.* Rejected: it is stylistic,
+   and it would break the verbatim-carry evidence. Only the paths the tasks already rewrite
+   change.
+
+**Effect:**
+- **Tasks:** T5.2 is smaller (no stack, no detector). T1.2 gains `interaction_scope` and
+  `current_interaction`. T2.3, T3.1 and T4.2 write their scopes as `@contextmanager`. No new
+  task.
+- **Executor growth:** cap lowered to 6 net lines.
+- **Spec:** S3-C is refined from "cross-app is not eligible" to "inherits by intersection".
+  That is never more permissive than the parent; spec §8 records the change.
