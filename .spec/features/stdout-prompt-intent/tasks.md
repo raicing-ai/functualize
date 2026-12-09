@@ -67,11 +67,14 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `SECRET_ECHO_UNAVAILABLE`;
     - docstring relabel.
 
-    Separate commits. The `MULTI_SELECT` empty-answer rows follow **M-1**: under (a) no change;
-    under (b) `empty()` returns the declared default and the carried test row gets its own
-    commit. **This sub-step waits for M-1; the rest of T2.1 does not.**
-  - **Gate:** every S4 row except the M-1 column, with value and source asserted separately.
-    The carried files pass.
+    - **M-1 (b), its own commit:** `empty()` for `MULTI_SELECT` returns a declared valid
+      default with `"default"`, else `([], "user")`. The carried test row
+      `(PI.MULTI_SELECT, ["eu"], ([], "user"))` becomes `(["eu"], "default")` in that same
+      separately identified commit, with the decision cited in the message.
+
+    Separate commits.
+  - **Gate:** every S4 row, with value and source asserted separately; the carried files pass
+    with exactly the two corrections T1.1 and M-1.
 - [ ] **T2.2 Public `with_interaction` for `_cli` doors (C10).**
   - **[F]** `src/functualize/app/utils.py`, `tests/app/test_with_interaction.py` (new).
   - **Gate:** returns a request whose grant equals `resolve_interaction`'s; `_cli` imports
@@ -79,14 +82,23 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 - [ ] **T2.3 Host protocol: lineage-bound pushes, request-aware selection, terminal owner
   (C11).**
   - **[F]** `src/functualize/_types/protocols.py`, `src/functualize/app/core.py`,
-    `tests/app/test_app_terminal_owner.py` (new).
+    `src/functualize/_primitives/terminal_owner.py` (new),
+    `tests/app/test_app_terminal_owner.py` (new),
+    `tests/primitives/test_terminal_owner.py` (new).
   - **Do:**
     - `push_surface(surface, *, lineage=None)`; stack entries keep the lineage;
     - `collector(request=None)` and `live_zone(request=None)`; `None` keeps today's behavior,
       marked `# TRANSITIONAL(T9.1)`;
-    - the app owns one `prompt_answers.SingleFlight` as `_terminal_owner`.
-  - **Gate:** the owner is per app instance (two apps → two owners); an entry pushed without
-    a lineage is recorded as `None`.
+    - `TerminalOwner(stdin)`: `try_acquire()` takes the app's `SingleFlight`, then, on POSIX,
+      a non-blocking `fcntl.flock(LOCK_EX|LOCK_NB)` on a fresh `os.open(os.ttyname(fd),
+      O_RDWR|O_NOCTTY)`. It returns *acquired*, *busy* or *unavailable* (no tty name or lock
+      error); `release()` unlocks, closes and leaves the flight in `finally`. The app owns one
+      instance as `_terminal_owner`. Stdlib only, with no module state.
+  - **Gate (early AC-15 j):**
+    - two `TerminalOwner`s from two apps on one pty: the second is busy, and acquirable after
+      release;
+    - *unavailable* maps to refusal;
+    - an entry pushed without a lineage is recorded as `None`.
 
 ### Wave 3 — shared presentation
 
@@ -96,15 +108,20 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     `tests/primitives/test_plain_prompt_secret.py` (new).
   - **Do:**
     - POSIX: `termios` echo-off before the question, restored in `finally`;
-    - Windows: when `os.isatty(stdin)`, `getpass.getpass(question)`; a non-console input
-      returns `no_owner(…, SECRET_ECHO_UNAVAILABLE)` without reading;
-    - an unestablishable POSIX echo-off takes the same refusal.
+    - Windows: only when `sys.stdin is sys.__stdin__` **and** `os.isatty(sys.stdin.fileno())`,
+      call `getpass.getpass(question)` inside `warnings.catch_warnings()` with `GetPassWarning`
+      set to `error`; otherwise return `no_owner(…, SECRET_ECHO_UNAVAILABLE)` without reading;
+    - an unestablishable POSIX echo-off takes the same refusal;
+    - `MULTI_SELECT`: the prompt line names the select-none `-`; `-` →
+      `answer(request, [])` with `"user"`; Enter → `empty(request)` (M-1).
   - **Gate (early AC-8 units):**
     - `tcgetattr` is equal before and after on answer, cancel, timeout and a raised
       exception;
     - a fake tty with `tcsetattr` raising is never read and the question is never written;
-    - with Windows substituted, `getpass` is called and a non-console input is refused
-      without a read;
+    - with Windows substituted, `getpass` is called; with a replaced `sys.stdin` (not
+      `sys.__stdin__`) or a non-console stdin it is **not** called and nothing is read; a
+      `GetPassWarning` raised inside it becomes a refusal, never an echoing read;
+    - multi-select `-`, Enter with and without a default, and explicit choices;
     - the carried tests are unchanged.
 
 ### Wave 4 — the two collectors
@@ -153,11 +170,15 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `request = resolve_interaction(request, inherited=self._active_grant())` before
       `_ensure_scope`;
     - push the grant on a per-instance `threading.local` stack beside `push_run`, and pop it
-      in the same `finally`.
+      in the same `finally`;
+    - cross-app re-entry (S3-C): a root door arriving with no grant, an empty stack in this
+      engine, and `_events.run_log.current_run_id()` not `None` resolves *not eligible*. It
+      only lowers; it is never consulted to grant.
   - **Gate (early AC-15 e partial, h):**
     - `http` → `rc.invoke` → `rc.invoke_parallel` is non-eligible at every level;
     - `func.job` → step → dependency share one lineage;
     - a failing run-store write keeps the lineage;
+    - app B's `execute` called from inside a headless run of app A is non-eligible (AC-15 i);
     - executor net growth ≤ 10 lines.
 
 ### Wave 6 — integrated gate
@@ -165,8 +186,8 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 - [ ] **T6.1 T5.1 + T5.2 integrated acceptance (R6).**
   - **[F]** `tests/execution/test_routing_authority_integration.py` (new).
   - **Do:** a real `FunctualizeApp` runs the grant and routing end-to-end. Cases: terminal
-    and headless roots; nested and re-entrant entries; two lineages with a pushed surface;
-    competing fallbacks.
+    and headless roots; nested, same-engine re-entrant and cross-app re-entrant entries; two
+    lineages with a pushed surface; competing fallbacks; two apps on one pty (S3-A).
   - **Gate:** green on the head of wave 5, before any caller migrates.
 
 ### Wave 7 — every in-run caller passes its request
@@ -250,8 +271,11 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 - [ ] **T10.6 AC-6 + AC-14 (a)–(g), plugin installed.**
   **[F]** `tests/e2e/test_prompt_eligibility_plugin.py`.
 - [ ] **T10.7 AC-8 secrets PTY.** **[F]** `tests/e2e/test_secret_prompt_pty.py`.
-- [ ] **T10.8 AC-15 (a)–(h) end-to-end, cold and warm.**
-  **[F]** `tests/e2e/test_run_scoped_ownership.py`.
+- [ ] **T10.8 AC-15 (a)–(k) end-to-end, cold and warm.**
+  **[F]** `tests/e2e/test_run_scoped_ownership.py`,
+  `tests/e2e/test_machine_purity_concurrency.py` (new, AC-15 k: a json invocation with live,
+  prompting and event-producing runs concurrent with an `auto` `app.execute` run producing
+  events; stdout parses as only the document).
 
 ### Wave 11 — sabotage, compatibility, platform, docs
 
@@ -267,7 +291,10 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **[F]** `docs/guides/interactivity.md`, `CHANGELOG.md`.
   - **Do:** typed answers; machine-format stderr; wire doors; lineage-scoped prompts and the
     busy rule for concurrent prompts; the `prompt_output` attribute; the invalid-default
-    error; `stdout_live_session(request=)`; F5 example or exemption.
+    error; `stdout_live_session(request=)`; F5 example or exemption; the multi-select
+    select-none `-` (plain presentation); the terminal lock serializing prompts across
+    processes on one terminal; the Windows single-app boundary; the machine-stdout explicit
+    restriction (S10).
 
 ### Wave 12 — checkpoint
 
