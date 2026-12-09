@@ -29,7 +29,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     `lint-imports` is green.
   - **Reach:** none yet (no production caller); declared TRANSITIONAL until T4.1/T4.2.
 
-  - **Done (`23a84ba5`).** `git ls-tree origin/master` printed nothing for the four paths, so all four were carried. `git diff 523ecace -- <4 paths>` was empty at that commit; the two test files passed (71); `lint-imports` 7 kept. Declared TRANSITIONAL until T4.1/T4.2 (no production caller).
+  - **Done (`26c7f74e`).** `git ls-tree origin/master` printed nothing for the four paths, so all four were carried. `git diff 523ecace -- <4 paths>` was empty at that commit; the two test files passed (71); `lint-imports` 7 kept. Declared TRANSITIONAL until T4.1/T4.2 (no production caller).
 ### Wave 1 — independent foundations
 
 - [x] **T1.1 Correct the one carried fixture (D1, P11, AC-12).**
@@ -39,7 +39,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     message. If M-1 = (b), the `MULTI_SELECT` empty-answer row is corrected in a further own
     commit inside T2.1, not here.
   - **Gate:** the diff against `523ecace` touches only that test; the file passes.
-  - **Done (`332bc52b`).** Only `test_timeout_returns_the_default_labelled_timeout` changed (`choices=CHOICES`); the file passes.
+  - **Done (`4468fa6c`).** Only `test_timeout_returns_the_default_labelled_timeout` changed (`choices=CHOICES`); the file passes.
 - [x] **T1.2 Interaction grant and door policy (P-1, S-3, C10, S6, R2).**
   - **[F]** `src/functualize/_types/run_request.py`, `tests/types/test_run_request.py`,
     `tests/types/test_interaction_grant.py` (new).
@@ -65,7 +65,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `asyncio.to_thread` sees the scope; a `ThreadPoolExecutor.submit` worker does not.
   - **Reach:** consumed by T5.2 and T2.2.
 
-  - **Done (`9c2780d2`).** Every gate witness is in `tests/types/test_interaction_grant.py`. Sabotage (11) run early: `terminal = supplied.terminal` (no intersection) turned 6 tests red (`test_a_supplied_terminal_grant_on_a_wire_door_resolves_non_eligible[*]`); restored. **Deviation (stricter, never more permissive):** at a root door the ambient grant also narrows a grant the request already carries (`test_ambient_also_narrows_a_grant_supplied_at_a_root_door`), so a grant minted outside a headless run cannot escalate inside it. Reach: consumed by T2.2 (`with_interaction`) and T5.2 (`engine.run`).
+  - **Done (`4faee9af`).** Every gate witness is in `tests/types/test_interaction_grant.py`. Sabotage (11) run early: `terminal = supplied.terminal` (no intersection) turned 6 tests red (`test_a_supplied_terminal_grant_on_a_wire_door_resolves_non_eligible[*]`); restored. **Deviation (stricter, never more permissive):** at a root door the ambient grant also narrows a grant the request already carries (`test_ambient_also_narrows_a_grant_supplied_at_a_root_door`), so a grant minted outside a headless run cannot escalate inside it. Reach: consumed by T2.2 (`with_interaction`) and T5.2 (`engine.run`).
 ### Wave 2 — shared answers, public helper, host protocol
 
 - [x] **T2.1 Request validation boundary (D1, S4, C3, C4).**
@@ -84,7 +84,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     Separate commits.
   - **Gate:** every S4 row, with value and source asserted separately; the carried files pass
     with exactly the two corrections T1.1 and M-1.
-  - **Done.** `dba73545` (validate_request, `SECRET_ECHO_UNAVAILABLE`), `ecdb8ab1` (docstring relabel), `4f3b0e82` (M-1 (b): `empty()` for `MULTI_SELECT` and the carried row `(MULTI_SELECT, ["eu"]) → (["eu"], "default")` in one identified commit). `answer()` also validates first, and a blank typed multi-select answer is the empty answer. S4 rows in `tests/primitives/test_prompt_request_validation.py`; the carried files differ from `523ecace` only by T1.1 and M-1.
+  - **Done.** `2b48e202` (validate_request, `SECRET_ECHO_UNAVAILABLE`), `297e4bf2` (docstring relabel), `0979bc61` (M-1 (b): `empty()` for `MULTI_SELECT` and the carried row `(MULTI_SELECT, ["eu"]) → (["eu"], "default")` in one identified commit). `answer()` also validates first, and a blank typed multi-select answer is the empty answer. S4 rows in `tests/primitives/test_prompt_request_validation.py`; the carried files differ from `523ecace` only by T1.1 and M-1.
 - [x] **T2.2 Public `with_interaction` for `_cli` doors (C10).**
   - **[F]** `src/functualize/app/utils.py`, `tests/app/test_with_interaction.py` (new).
   - **Gate:** returns a request whose grant equals `resolve_interaction`'s; `_cli` imports
