@@ -2045,7 +2045,7 @@ class JobExecutionEngine:
         except Exception:
             logger.warning("Deferred shell unwind failed", exc_info=True)
 
-    def _resolve_prompt_capability(self) -> Any:
+    def _resolve_prompt_capability(self, request: Any = None) -> Any:
         """A ``Prompt`` bound to the active collector, or ``None``.
 
         ``None`` when nothing can collect — which is the non-interactive
@@ -2055,7 +2055,7 @@ class JobExecutionEngine:
         from functualize._engine.capabilities.prompt import Prompt as _Prompt
 
         host = self._host
-        collector = host.collector() if host is not None else None
+        collector = host.collector(request) if host is not None else None
         if collector is None:
             return None
         return _Prompt(_provider=collector)
@@ -2593,6 +2593,7 @@ class JobExecutionEngine:
                 env_scope,
                 scoped_values,
                 group_scope=env_scope,
+                request=context.request,
             )
             context.call_kwargs[param_name] = instance
             context.injected.add(param_name)
@@ -2626,6 +2627,7 @@ class JobExecutionEngine:
         values: dict[str, Any],
         *,
         group_scope: str | None = None,
+        request: Any = None,
     ) -> Any:
         """Build a config model, asking for what the chain could not supply (T45).
 
@@ -2669,7 +2671,7 @@ class JobExecutionEngine:
                 for name in _missing_required_fields(exc)
                 if _is_promptable(getattr(fields.get(name), "annotation", None))
             )
-            prompt = self._resolve_prompt_capability() if missing else None
+            prompt = self._resolve_prompt_capability(request) if missing else None
             if prompt is None:
                 raise
             collected = self._prompt_for_missing_config(
@@ -2793,7 +2795,7 @@ class JobExecutionEngine:
             return config_class(**values)
 
         config_instance = self._resolve_with_prompt(
-            _resolve, config_class, section, cli_values
+            _resolve, config_class, section, cli_values, request=context.request
         )
 
         # Set on RunContext's job_config
