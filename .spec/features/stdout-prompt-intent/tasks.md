@@ -32,177 +32,158 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 ### Wave 1 — independent foundations
 
 - [ ] **T1.1 Correct the one carried fixture (D1, P11, AC-12).**
-  - **[F]** `tests/primitives/test_prompt_answers.py` (one test,
+  - **[F]** `tests/primitives/test_prompt_answers.py` (only
     `test_timeout_returns_the_default_labelled_timeout`).
-  - **Do:** give the `SELECT` request `choices=CHOICES`, so `default="eu"` is an enabled
-    choice. Own commit, its message stating the reason (D1).
-  - **Gate:** `git diff 523ecace -- tests/primitives/test_prompt_answers.py` touches only
-    that test; the file passes.
-- [ ] **T1.2 Prompt authority in the door policy (P-1, S6, C7).**
-  - **[F]** `src/functualize/_types/run_request.py`, `tests/types/test_run_request.py`.
+  - **Do:** give the `SELECT` request `choices=CHOICES`. Own commit, with the reason in its
+    message. If M-1 = (b), the `MULTI_SELECT` empty-answer row is corrected in a further own
+    commit inside T2.1, not here.
+  - **Gate:** the diff against `523ecace` touches only that test; the file passes.
+- [ ] **T1.2 Interaction grant and door policy (P-1, S-3, C10, S6, R2).**
+  - **[F]** `src/functualize/_types/run_request.py`, `tests/types/test_run_request.py`,
+    `tests/types/test_interaction_grant.py` (new).
   - **Do:**
-    - add `SurfacePolicy.prompt_authority` (`terminal` / `headless` / `inherit`, with the
-      per-door values in plan §6.3);
-    - add `RunRequest.prompt_authority: Literal["terminal","headless"] | None = None`,
-      excluded from `__hash__` and never set by `request_from_envelope`;
-    - add `resolve_prompt_authority(request, parent)`: pure, and an unresolvable `inherit`
-      becomes `headless`;
-    - add `is_machine_format(fmt)`;
-    - check that `nested_request` copies the field (it copies by `replace`).
-  - **Gate:** the totality test covers the new field (`RUN_SURFACES - set(SURFACE_POLICY)`
-    is empty). New table test: each door's authority. Property test: `nested_request` keeps
-    the parent's resolved authority at any depth. `request_from_envelope({...,
-    "prompt_authority": "terminal"})` leaves it `None`.
-  - **Reach:** consumed by T5.2.
+    - `SurfacePolicy.prompt_authority` with `app.parallel` = `inherit`;
+    - `InteractionGrant(terminal, lineage)`, frozen;
+    - `RunRequest.interaction`, with `compare=False`, not in `__hash__`, not set by
+      `request_from_envelope`;
+    - `resolve_interaction(request, *, inherited=None)`: intersect with the door policy, fail
+      closed, idempotent;
+    - `is_machine_format`.
+  - **Gate (early witnesses):**
+    - totality covers every door;
+    - property test: at any depth, a nested grant never has more eligibility than its root;
+    - a supplied terminal grant on an `http` door resolves non-eligible;
+    - an envelope carrying an `interaction` key leaves it `None`;
+    - equal requests with different grants compare equal and hash equal.
+  - **Reach:** consumed by T5.2 and T2.2.
 
-### Wave 2 — shared answer corrections
+### Wave 2 — shared answers, public helper, host protocol
 
-- [ ] **T2.1 Request validation boundary and secret reason (D1, S4, C3, C4).**
+- [ ] **T2.1 Request validation boundary (D1, S4, C3, C4).**
   - **[F]** `src/functualize/_primitives/prompt_answers.py`,
     `tests/primitives/test_prompt_request_validation.py` (new).
   - **Do:**
-    - add `validate_request(request)`: `SELECT`/`MULTI_SELECT` defaults against effective
-      enabled values, every multi-select item checked, `None` allowed, `[]` allowed;
-      `ValueError` text per C4;
-    - call it first in `empty`, `timed_out` and `no_owner`;
-    - add `SECRET_ECHO_UNAVAILABLE`;
-    - relabel the docstring's foreign "spec B4–B6 / contracts C6" references as
-      `core-terminal-prompt-routing`'s.
+    - `validate_request`, called first in `empty`, `timed_out` and `no_owner`;
+    - `SECRET_ECHO_UNAVAILABLE`;
+    - docstring relabel.
 
-    Separate commits: validation, reason, relabel.
-  - **Gate:** the new tests cover every S4 `MULTI_SELECT` row and the `SELECT` cases, value
-    and source asserted separately. The carried test files still pass (after T1.1).
-  - **Reach:** via T3.1 (presenter), T6.1 (`Prompt.ask`), T5.1 (no owner).
+    Separate commits. The `MULTI_SELECT` empty-answer rows follow **M-1**: under (a) no change;
+    under (b) `empty()` returns the declared default and the carried test row gets its own
+    commit. **This sub-step waits for M-1; the rest of T2.1 does not.**
+  - **Gate:** every S4 row except the M-1 column, with value and source asserted separately.
+    The carried files pass.
+- [ ] **T2.2 Public `with_interaction` for `_cli` doors (C10).**
+  - **[F]** `src/functualize/app/utils.py`, `tests/app/test_with_interaction.py` (new).
+  - **Gate:** returns a request whose grant equals `resolve_interaction`'s; `_cli` imports
+    only `functualize.app.utils` (`lint-imports`).
+- [ ] **T2.3 Host protocol: lineage-bound pushes, request-aware selection, terminal owner
+  (C11).**
+  - **[F]** `src/functualize/_types/protocols.py`, `src/functualize/app/core.py`,
+    `tests/app/test_app_terminal_owner.py` (new).
+  - **Do:**
+    - `push_surface(surface, *, lineage=None)`; stack entries keep the lineage;
+    - `collector(request=None)` and `live_zone(request=None)`; `None` keeps today's behavior,
+      marked `# TRANSITIONAL(T9.1)`;
+    - the app owns one `prompt_answers.SingleFlight` as `_terminal_owner`.
+  - **Gate:** the owner is per app instance (two apps → two owners); an entry pushed without
+    a lineage is recorded as `None`.
 
-### Wave 3 — shared presentation corrections
+### Wave 3 — shared presentation
 
-- [ ] **T3.1 Plain presenter: validate first; secret echo-first; Windows no-echo (S5, AC-8).**
+- [ ] **T3.1 Plain presenter: validate first; echo-first secret; Windows via `getpass` (S5,
+  R5).**
   - **[F]** `src/functualize/_primitives/plain_prompt.py`,
     `tests/primitives/test_plain_prompt_secret.py` (new).
   - **Do:**
-    - `ask()` calls `validate_request` before writing anything;
-    - for `SECRET_INPUT` on a terminal, establish echo suppression **before** writing the
-      question: POSIX via `termios`; Windows console via an `msvcrt` no-echo line read
-      (unbounded; B5 note);
-    - when it cannot be established, read nothing and return `no_owner(request,
-      SECRET_ECHO_UNAVAILABLE)` (default or `InputNotAvailable`);
-    - restore in `finally` on answer, empty, cancel, timeout and exception;
-    - a non-terminal stream keeps the carried behavior (carried test unchanged).
-  - **Gate:**
-    - POSIX `pty` tests: `tcgetattr` equal before and after on each exit; nothing echoed.
-    - A fake tty whose `tcsetattr` raises is never read and the question is never written.
-    - The Windows path runs with `msvcrt` substituted and asserts no echo and Ctrl-C →
-      cancelled.
-    - The carried `test_plain_prompt.py` passes unchanged.
-  - **Reach:** `StdinCollector.collect` → `PlainPrompter.ask` (T4.1);
-    `StdoutSurface.collect` → `PlainPrompter.ask` (T4.2).
+    - POSIX: `termios` echo-off before the question, restored in `finally`;
+    - Windows: when `os.isatty(stdin)`, `getpass.getpass(question)`; a non-console input
+      returns `no_owner(…, SECRET_ECHO_UNAVAILABLE)` without reading;
+    - an unestablishable POSIX echo-off takes the same refusal.
+  - **Gate (early AC-8 units):**
+    - `tcgetattr` is equal before and after on answer, cancel, timeout and a raised
+      exception;
+    - a fake tty with `tcsetattr` raising is never read and the question is never written;
+    - with Windows substituted, `getpass` is called and a non-console input is refused
+      without a read;
+    - the carried tests are unchanged.
 
 ### Wave 4 — the two collectors
 
-- [ ] **T4.1 `StdinCollector` on the shared presenter; no singleton (S1, S6, C7, C8).**
+- [ ] **T4.1 `StdinCollector` on the presenter; no singleton.**
   - **[F]** `src/functualize/_engine/capabilities/stdin_collector.py`,
     `tests/plugins/test_protocols.py`, `tests/engine/test_stdin_collector_shared.py` (new).
-  - **Do:**
-    - `StdinCollector(stdin=None, out=None)` exposes `prompt_output`, and `collect`
-      delegates to `PlainPrompter(stdin, out)`;
-    - delete the per-intent handlers, `getpass` and the `_STDIN_COLLECTOR` cache;
-    - keep `get_stdin_collector()` building a fresh instance on each call, marked
-      `# TRANSITIONAL(T5.1)` (it is deleted when the router builds the fallback itself);
-    - `is_available(stdin, out)` checks the given pair.
-  - **Gate:**
-    - `rg -n "_STDIN_COLLECTOR|getpass" src/functualize/_engine/capabilities/stdin_collector.py`
-      returns 0 lines;
-    - the new tests assert S1 per intent through the collector and its `prompt_output`;
-    - `rg -n "get_stdin_collector" src` hits only its definition and `surface_routing.py`,
-      both removed in T5.1.
-  - **Reach:** `active_collector` fallback (T5.1). Sabotage (4).
-- [ ] **T4.2 `StdoutSurface` window, stream binding and typed answers (S1, S7, S8, C5).**
+  - **Do:** as before; `get_stdin_collector()` builds a fresh instance per call, marked
+    `# TRANSITIONAL(T5.1)`.
+  - **Gate:** `rg -n "_STDIN_COLLECTOR|getpass" src/functualize/_engine/capabilities/stdin_collector.py`
+    returns 0. S1 per intent through the collector.
+- [ ] **T4.2 `StdoutSurface`: window, held output, run-bound session (S7, S8, C5).**
   - **[F]** `src/functualize/ui/stdout_surface.py`, `tests/ui/test_stdout_surface.py`,
     `tests/ui/test_stdout_surface_ownership.py` (new).
   - **Do:**
-    - `stdout_live_session(app, descriptor=None, *, stderr=False)`, with the signature
-      identical to `523ecace`; the surface's `prompt_output` is its console file;
-    - `collect`:
-      1. `SingleFlight`; a busy second prompt goes to `no_owner(…, TERMINAL_BUSY)`;
-      2. `validate_request`;
-      3. pause the live zone;
-      4. `PlainPrompter(sys.stdin, console.file).ask`;
-      5. in `finally`: flush held lines in order, one live refresh, release the slot;
-    - while the window is held, `handle_event`/`write` append to a per-instance held list
-      and construct refreshes set a dirty flag, under one per-instance lock;
+    - `stdout_live_session(app, descriptor=None, *, request=None)`, with `None` marked
+      `# TRANSITIONAL(T9.1)`; stream from `request.output_format`; push with
+      `lineage=request.interaction.lineage`;
+    - `collect`: validate → present (pause, `PlainPrompter`, restore) → flush under the output
+      lock → final refresh;
+    - **no own `SingleFlight`** (the router owns arbitration, T5.1);
     - delete `_ask`.
-  - **Gate:** AC-9 (a)–(d) as four separate tests; producers return within the no-block
-    budget during an open prompt; AC-3 for `StdoutSurface.collect` (a required request with
-    no eligible pair, called directly, neither reads nor defaults).
-  - **Reach:** R1/R2/R3 via `stdout_live_session` (T7.1, T7.2). Sabotage (1), (5).
+  - **Gate (early AC-9):** four separate tests (busy via a stubbed owner, held events in
+    order, a single final frame, each failure path including an exception in flush) using
+    `threading.Event`/`Barrier`; producers return within the no-block budget.
 
-### Wave 5 — routing and the engine's authority
+### Wave 5 — routing and the engine
 
-- [ ] **T5.1 Eligibility contract in the router (D2, S6, C7).**
-  - **[F]** `src/functualize/_engine/surface_routing.py`, `src/functualize/_types/protocols.py`
-    (`EngineHost.collector`), `src/functualize/app/core.py` (`FunctualizeApp.collector`),
+- [ ] **T5.1 Router: eligibility, lineage selection, arbitrated collection (D2, C7, C11, S6).**
+  - **[F]** `src/functualize/_engine/surface_routing.py`,
     `tests/execution/test_surface_routing.py`, `tests/execution/test_prompt_eligibility.py`
     (new).
   - **Do:**
-    - `active_collector(app, request)`: authority from `request.prompt_authority` (`None` →
-      headless only); the pair from `is_machine_format(request.output_format)`;
-    - terminal-dependent collectors need terminal authority and a TTY pair; under machine
-      formats they also need `prompt_output` with `fileno() == sys.stderr.fileno()`;
-    - the fallback is `StdinCollector(sys.stdin, pair_out)` when eligible;
-    - order unchanged;
-    - `collector(request=None)` on the host protocol and the app; delete `get_stdin_collector`;
-    - until wave 6 lands, `request is None` keeps today's rule (normal pair, terminal
-      authority), marked `# TRANSITIONAL(T7.3)`, so the callers not yet migrated keep
-      working between waves.
-  - **Gate:**
-    - unit matrix: door family × format × pair TTY-ness × collector kind (headless; terminal
-      without `prompt_output`; terminal with a stderr `prompt_output`; terminal with a stdout
-      `prompt_output`) → the expected collector or `None`, compositional rather than
-      exhaustive;
-    - `rg -n "\.collector\(\)" src` is tracked to 0 by T7.3.
-  - **Reach:** `Prompt._get_input_provider` → `host.collector(request)` (T6.1). Sabotage
-    (3), (8), (9).
-- [ ] **T5.2 The engine resolves authority once per run (P-1, F1).**
-  - **[F]** `src/functualize/_engine/executor.py` (`JobExecutionEngine.run` only),
-    `tests/engine/test_prompt_authority_resolution.py` (new).
-  - **Do:** in `run()`, `request = resolve_prompt_authority(request)` before
-    `_ensure_scope`, so every `RunContext._parent_request`, `context.request` and child built
-    by `nested_request` carries it.
-  - **Gate:**
-    - each door family resolves as tabled;
-    - `http` → `rc.invoke` child → `rc.invoke_parallel` grandchild (worker thread) all
-      `headless`;
-    - `func.job` → workflow step → dependency all `terminal`;
-    - `git diff --numstat ccdf2bf0 -- src/functualize/_engine/executor.py` adds ≤ 6 net
-      lines across T5.2 + T6.2.
-  - **Reach:** `engine.run` is the one entry.
+    - `active_collector(app, request)` and `active_live_zone(app, request)`;
+    - pushed entries only when their lineage `is` the request's;
+    - registered collectors are app-level;
+    - the C7 table;
+    - the fallback is `StdinCollector(sys.stdin, pair_out)`; delete `get_stdin_collector`;
+    - terminal-dependent selections are returned wrapped: validate → `try_enter` on the app
+      owner or busy (`no_owner(…, TERMINAL_BUSY)`) → `collect` → `leave` in `finally`.
+  - **Gate (early AC-15 a, c, d, f; AC-14 c):** compositional matrix, with no sleeps.
+- [ ] **T5.2 Engine: resolve the grant once; active-grant stack for re-entry (P-1, F1, R2).**
+  - **[F]** `src/functualize/_engine/executor.py` (`JobExecutionEngine.run`, `__init__`),
+    `tests/engine/test_interaction_resolution.py` (new).
+  - **Do:**
+    - `request = resolve_interaction(request, inherited=self._active_grant())` before
+      `_ensure_scope`;
+    - push the grant on a per-instance `threading.local` stack beside `push_run`, and pop it
+      in the same `finally`.
+  - **Gate (early AC-15 e partial, h):**
+    - `http` → `rc.invoke` → `rc.invoke_parallel` is non-eligible at every level;
+    - `func.job` → step → dependency share one lineage;
+    - a failing run-store write keeps the lineage;
+    - executor net growth ≤ 10 lines.
 
-### Wave 6 — every in-run caller passes its request
+### Wave 6 — integrated gate
 
-- [ ] **T6.1 `Prompt` (C1, C3, D1).**
+- [ ] **T6.1 T5.1 + T5.2 integrated acceptance (R6).**
+  - **[F]** `tests/execution/test_routing_authority_integration.py` (new).
+  - **Do:** a real `FunctualizeApp` runs the grant and routing end-to-end. Cases: terminal
+    and headless roots; nested and re-entrant entries; two lineages with a pushed surface;
+    competing fallbacks.
+  - **Gate:** green on the head of wave 5, before any caller migrates.
+
+### Wave 7 — every in-run caller passes its request
+
+- [ ] **T7.1 `Prompt`.**
   - **[F]** `src/functualize/_engine/capabilities/prompt.py`,
     `tests/context/test_prompt_properties.py`, `tests/context/test_runcontext_prompt.py`.
-  - **Do:** `ask`: `validate_request` first, then `host.collector(rc._parent_request)`;
-    when there is no provider, `prompt_answers.no_owner(filled, NO_TERMINAL_OWNER)`.
-  - **Gate:** the old "No InputProvider registered" text is gone
-    (`rg -n "No InputProvider registered" src` returns 0); the existing tests pass with their
-    `app.collector` stubs taking the request.
-  - **Reach:** `rc.prompts.*`.
-- [ ] **T6.2 Missing-config and sudo prompts.**
-  - **[F]** `src/functualize/_engine/executor.py` (`_resolve_prompt_capability` and its two
-    callers), `src/functualize/_engine/capabilities/shell.py`,
+  - **Do:** validate → `host.collector(rc._parent_request)` → shared `no_owner`.
+  - **Gate:** `rg -n "No InputProvider registered" src` returns 0.
+- [ ] **T7.2 Missing-config and sudo.**
+  - **[F]** `src/functualize/_engine/executor.py` (`_resolve_prompt_capability` + 2 callers),
+    `src/functualize/_engine/capabilities/shell.py`,
     `tests/config/test_missing_config_prompt.py`,
     `tests/group_options/test_group_options_missing_prompt.py`.
-  - **Do:** `_resolve_prompt_capability(request)`; pass `context.request` and
-    `ctx.context.request`. No change to *when* missing-config prompting happens (out of
-    scope, S9).
-  - **Gate:** the existing tests pass with the run's authority; a wire-door run with a
-    missing promptable field refuses instead of prompting at the process TTY.
-- [ ] **T6.3 Agent steps.**
+- [ ] **T7.3 Agent steps.**
   - **[F]** `src/functualize/_engine/agent_step.py`, `tests/workflow/test_agent_step_walk.py`.
-  - **Do:** `_collector(ctx.request)`.
-  - **Gate:** the existing tests pass, plus one wire-door case.
-- [ ] **T6.4 Prompt gates.**
+- [ ] **T7.4 Prompt gates.**
   - **[F]** `src/functualize/_gate/_context.py`, `src/functualize/_gate/_registry.py`,
     `src/functualize/_gate/prompt_strategy.py`, `src/functualize/_engine/gate_service.py`,
     `src/functualize/_engine/effect_recovery.py`,
@@ -211,98 +192,94 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     `tests/plugins/test_prompt_gate_strategy.py`,
     `tests/plugins/test_prompt_gate_strategy_properties.py`,
     `tests/cli/test_prompt_gates_actually_prompts.py`.
-  - **Do:** thread the runner's `self._request` to `GateContext.run_request`; the factory
-    becomes `collector_factory(app, request)`; the walker takes the request and derives
-    `prompt_gates` from it.
+  - **Gate:** `rg -n "collector_factory\(self\._app\)" src` returns 0.
+- [ ] **T7.5 `app.execute_parallel` inherits the caller's grant (R2).**
+  - **[F]** `src/functualize/_app/impl.py` (`execute_parallel`),
+    `tests/app/test_execute_parallel_authority.py` (new).
+  - **Do:** `execute_parallel` is a root program door when no run is active on the calling
+    thread. It then mints one root grant for the batch (the `app.execute` policy). When a run
+    is active, it inherits that run's grant. Either way it passes `parent_request` carrying
+    the grant to `WiredInvoke`, so every item (`app.parallel`, `inherit`) shares the batch's
+    grant and lineage.
   - **Gate:**
-    - the existing tests pass;
-    - `rg -n "collector_factory\(self\._app\)" src` returns 0;
-    - a machine-format gate prompt goes to stderr.
+    - called from inside an `http`-door run, the items are non-eligible;
+    - from `func builtin parallel`, the items are eligible, share one lineage and contend
+      through the owner (one prompts; a simultaneous second is busy).
+- [ ] **T7.6 `TTY.run` and `Live` bind to the run's lineage.**
+  - **[F]** `src/functualize/_engine/capabilities/tty.py`,
+    `src/functualize/_engine/capabilities/live.py`,
+    `tests/execution/test_tty_live_lineage.py` (new).
+  - **Do:** push with `rc._parent_request.interaction.lineage`;
+    `Live(_zone=host.live_zone(request))`.
 
-### Wave 7 — doors
+### Wave 8 — doors
 
-- [ ] **T7.1 Cold and warm doors open the surface from the built request (F3, P5, C6).**
+- [ ] **T8.1 Cold and warm doors (F3, C5, C6).**
   - **[F]** `src/functualize/app/adapters/lazy_command.py`,
     `src/functualize/app/adapters/click_params.py`, `tests/adapters/test_request_builder.py`.
-  - **Do:** build the request first, then `stdout_live_session(app, descriptor,
-    stderr=is_machine_format(request.output_format))`. No `ctx.obj` read in the doors.
-  - **Gate:**
-    - `rg -n "stdout_live_session\(" src/functualize/app/adapters` returns 2 lines, each
-      passing `stderr=`;
-    - an ambient-only format and a foreign-app ambient dict both resolve through
-      `build_request` (AC-4 parts).
-  - **Reach:** `func <job>` cold and warm. Sabotage (2).
-- [ ] **T7.2 Handoff opens from its own request (P6).**
+  - **Do:** `build_request` resolves the grant; the surface opens from that request
+    (`request=`); the same request goes to `engine.run`.
+  - **Gate:** `rg -n "stdout_live_session\(" src/functualize/app/adapters` returns 2 lines,
+    each passing `request=`.
+- [ ] **T8.2 Handoff.**
   - **[F]** `src/functualize/_cli/inline_tui.py`.
-  - **Do:** open the surface after building `RunRequest(surface="tui.shell")`, from its
-    format (normal).
-  - **Gate:** `rg -n "stdout_live_session\(" src/functualize/_cli/inline_tui.py` returns 1
-    line, after `RunRequest(`.
+  - **Do:** `with_interaction(RunRequest(...))` then `stdout_live_session(…, request=)`.
+- [ ] **T8.3 TUI panel zone push is lineage-bound.**
+  - **[F]** `src/functualize/_cli/tui/job_execution.py`.
 
-- [ ] **T7.3 Remove the transitional `None` rule (fail closed).**
-  - **[F]** `src/functualize/_engine/surface_routing.py`,
-    `tests/execution/test_surface_routing.py`.
-  - **Do:** `request=None` now means headless collectors only; delete the
-    `TRANSITIONAL(T7.3)` branch.
-  - **Gate:** `rg -n "TRANSITIONAL\(T7.3\)|\.collector\(\)" src` returns 0 lines; one test
-    asserts that a terminal-dependent collector is not returned for `None`.
+### Wave 9 — remove transitional paths
 
-### Wave 8 — acceptance witnesses (independent of the implementation as oracle)
+- [ ] **T9.1 Fail closed.**
+  - **[F]** `src/functualize/_engine/surface_routing.py`, `src/functualize/app/core.py`,
+    `src/functualize/_types/protocols.py`, `src/functualize/ui/stdout_surface.py`.
+  - **Do:** `request`/`lineage` become required; `None` means headless only.
+  - **Gate:** `rg -n "TRANSITIONAL\(T9\.1\)|TRANSITIONAL\(T5\.1\)|\.collector\(\)" src`
+    returns 0. `rg -n "push_surface\(" src` returns 3 production sites, each passing
+    `lineage=`.
 
-- [ ] **T8.1 AC-1 PTY, cold and warm.** **[F]** `tests/e2e/test_stdout_prompt_intent_pty.py`,
+### Wave 10 — consolidated acceptance (extends the early witnesses)
+
+- [ ] **T10.1 AC-1 PTY cold/warm.** **[F]** `tests/e2e/test_stdout_prompt_intent_pty.py`,
   `tests/e2e/fixtures/stdout_prompt_intent/jobs.py` (new).
-- [ ] **T8.2 AC-2 redirect/headless.** **[F]** `tests/integration/test_stdout_prompt_redirect.py`
-  (new); asserts exit 2, the message parts, stdin bytes left unread, no block.
-- [ ] **T8.3 AC-3 + AC-7 all paths.** **[F]** `tests/execution/test_prompt_paths.py` (new):
-  every S4 row through terminal answer, empty, timeout, busy and no owner, normal and machine,
-  with spies proving nothing was drawn or read before a `ValueError`.
-- [ ] **T8.4 AC-4 machine streams, ambient, sequential and concurrent (owner item 2).**
-  - **[F]** `tests/e2e/test_machine_format_prompt_streams.py`,
-    `tests/execution/test_prompt_authority_concurrency.py` (new).
-  - **Concurrent cases:**
-    - two `app.execute` threads (`json` and `auto`, both terminal doors) each prompt on
-      their own pair's stream;
-    - an `http`-door run concurrent with a terminal run never gets a terminal collector;
-    - `rc.invoke_parallel` children inherit the root's authority on worker threads.
-- [ ] **T8.5 AC-5 handoff.** **[F]** `tests/e2e/test_handoff_prompt_pty.py` (new).
-- [ ] **T8.6 AC-6 + AC-14 (a)–(g), legacy plugin installed and active.**
-  **[F]** `tests/e2e/test_prompt_eligibility_plugin.py` (new); stdout is a separate PTY for
-  (b).
-- [ ] **T8.7 AC-8 secrets end-to-end (POSIX PTY; machine format too).**
-  **[F]** `tests/e2e/test_secret_prompt_pty.py` (new).
+- [ ] **T10.2 AC-2 redirect/headless.** **[F]** `tests/integration/test_stdout_prompt_redirect.py`.
+- [ ] **T10.3 AC-3 + AC-7 all paths.** **[F]** `tests/execution/test_prompt_paths.py`.
+- [ ] **T10.4 AC-4 machine streams, ambient, foreign app, sequential and concurrent.**
+  **[F]** `tests/e2e/test_machine_format_prompt_streams.py`,
+  `tests/execution/test_prompt_authority_concurrency.py`.
+- [ ] **T10.5 AC-5 handoff.** **[F]** `tests/e2e/test_handoff_prompt_pty.py`.
+- [ ] **T10.6 AC-6 + AC-14 (a)–(g), plugin installed.**
+  **[F]** `tests/e2e/test_prompt_eligibility_plugin.py`.
+- [ ] **T10.7 AC-8 secrets PTY.** **[F]** `tests/e2e/test_secret_prompt_pty.py`.
+- [ ] **T10.8 AC-15 (a)–(h) end-to-end, cold and warm.**
+  **[F]** `tests/e2e/test_run_scoped_ownership.py`.
 
-### Wave 9 — sabotage, compatibility, platform, docs
+### Wave 11 — sabotage, compatibility, platform, docs
 
-- [ ] **T9.1 AC-10 sabotage (1)–(9).**
-  - **[F]** `.spec/features/stdout-prompt-intent/tasks.md` (record only).
-  - **Do:** for each mutation, commit-first, run the named witness, record red, restore.
-- [ ] **T9.2 AC-11 Textual floor and latest.** **[F]** none (record). Run the T8.1, T8.4,
-  T8.5, T8.6 and T4.2 selection with `textual==8.0` and the latest; name both versions.
-- [ ] **T9.3 Windows no-echo in CI (owner item 5).**
+- [ ] **T11.1 AC-10 sabotage (1)–(12).** **[F]** `tasks.md` (record).
+- [ ] **T11.2 AC-11 Textual floor and latest.** Record both versions.
+- [ ] **T11.3 Windows evidence (R5).**
   - **[F]** `.github/workflows/keyring-platforms.yml`.
-  - **Do:** a `windows`-only step running `tests/primitives/test_plain_prompt_secret.py`.
-  - **Gate:** the step runs on the PR.
-- [ ] **T9.4 Docs.**
+  - **Do:** a Windows-only step running `tests/primitives/test_plain_prompt_secret.py`;
+    attempt a ConPTY witness (`pywinpty`, test-only dependency) and record the result. If the
+    runner cannot drive a console, record that limitation and hand QA a manual Windows-host
+    witness.
+- [ ] **T11.4 Docs.**
   - **[F]** `docs/guides/interactivity.md`, `CHANGELOG.md`.
-  - **Do:**
-    - the typed answers table;
-    - machine-format stderr prompting;
-    - wire doors never prompt;
-    - the `prompt_output` attribute for collector authors;
-    - the invalid-default `ValueError`;
-    - F5: an `examples/` caller for `stdout_live_session(stderr=)` or a recorded exemption.
+  - **Do:** typed answers; machine-format stderr; wire doors; lineage-scoped prompts and the
+    busy rule for concurrent prompts; the `prompt_output` attribute; the invalid-default
+    error; `stdout_live_session(request=)`; F5 example or exemption.
 
-### Wave 10 — checkpoint
+### Wave 12 — checkpoint
 
-- [ ] **T10.1 Full gates and audits.**
-  - the five checks;
-  - the tip tier dispatched to CI;
-  - `uv run python .github/scripts/dead_code_delta.py ccdf2bf0 HEAD` (KNOWN/UNMARKED
-    classified);
-  - `git diff --stat ccdf2bf0 -- src/functualize/_types/interactivity.py` is empty (C2);
-  - no wire-schema diff (C9).
-- [ ] **T10.2 Hand-off.** Independent cross-family review, then separate QA (AC-13). Not
-  performed by the implementer.
+- [ ] **T12.1 Full gates and audits.**
+  - the five checks; the tip tier on CI; the dead-code delta;
+  - `_types/interactivity.py` unchanged;
+  - no wire-schema diff.
+
+### Wave 13 — hand-off
+
+- [ ] **T12.2 Independent cross-family review, then separate QA (AC-13).** Not performed by
+  the implementer.
 
 ## Task Dependency Graph
 
@@ -311,16 +288,18 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   "waves": [
     { "id": 0, "tasks": ["T0.1"] },
     { "id": 1, "tasks": ["T1.1", "T1.2"] },
-    { "id": 2, "tasks": ["T2.1"] },
+    { "id": 2, "tasks": ["T2.1", "T2.2", "T2.3"] },
     { "id": 3, "tasks": ["T3.1"] },
     { "id": 4, "tasks": ["T4.1", "T4.2"] },
     { "id": 5, "tasks": ["T5.1", "T5.2"] },
-    { "id": 6, "tasks": ["T6.1", "T6.2", "T6.3", "T6.4"] },
-    { "id": 7, "tasks": ["T7.1", "T7.2", "T7.3"] },
-    { "id": 8, "tasks": ["T8.1", "T8.2", "T8.3", "T8.4", "T8.5", "T8.6", "T8.7"] },
-    { "id": 9, "tasks": ["T9.1", "T9.2", "T9.3", "T9.4"] },
-    { "id": 10, "tasks": ["T10.1"] },
-    { "id": 11, "tasks": ["T10.2"] }
+    { "id": 6, "tasks": ["T6.1"] },
+    { "id": 7, "tasks": ["T7.1", "T7.2", "T7.3", "T7.4", "T7.5", "T7.6"] },
+    { "id": 8, "tasks": ["T8.1", "T8.2", "T8.3"] },
+    { "id": 9, "tasks": ["T9.1"] },
+    { "id": 10, "tasks": ["T10.1", "T10.2", "T10.3", "T10.4", "T10.5", "T10.6", "T10.7", "T10.8"] },
+    { "id": 11, "tasks": ["T11.1", "T11.2", "T11.3", "T11.4"] },
+    { "id": 12, "tasks": ["T12.1"] },
+    { "id": 13, "tasks": ["T12.2"] }
   ]
 }
 ```

@@ -54,18 +54,20 @@ route (spec S4). It is not `InputNotAvailable`. `default=None` (absent) is valid
 `MULTI_SELECT` `default=[]` (explicitly empty) is valid and distinct from absent. Validation
 uses runtime values at the call, never static analysis.
 
-### C5 — `functualize.ui.stdout_live_session` (changed: keyword added)
+### C5 — `functualize.ui.stdout_live_session` (changed: run-bound; S-3)
 
 ```python
 @contextlib.contextmanager
-def stdout_live_session(app, descriptor=None, *, stderr: bool = False) -> Iterator[StdoutSurface]
+def stdout_live_session(app, descriptor=None, *, request: RunRequest) -> Iterator[StdoutSurface]
 ```
 
-- Exported from `functualize.ui` (unchanged). The keyword-only `stderr` defaults to today's
-  behavior, so existing callers are unaffected.
-- `stderr=True` draws the live zone, scrollback and prompts on stderr. The signature is
-  identical to `523ecace`'s, so the later host-routing branch deduplicates without a
-  signature conflict.
+- Exported from `functualize.ui`. `request` is the run's request with its interaction grant
+  already resolved (C10). The surface takes its stream from `request.output_format` (stderr
+  under `json`/`ndjson`, F3) and is pushed bound to `request`'s lineage (C11). One source for
+  both, so a door cannot open the surface on one stream and run on another.
+- **Changed from the earlier draft:** `523ecace`'s `*, stderr: bool = False` is replaced by
+  `request`. The constitution forbids compatibility shims, so there is no `stderr` alias. PR
+  #159's rebase passes its request instead of a boolean (plan §9).
 
 ### C6 — Stream contract under `--emit-format`
 
@@ -80,35 +82,56 @@ and fixed before any surface opens. It is per run: no process- or app-wide strea
 Diagnostics stay on stderr whenever `--emit-format` is set (unchanged). No new flag, setting or environment
 variable is introduced.
 
-### C7 — Collector eligibility (changed; D2)
+### C7 — Collector eligibility (changed; D2, R1)
 
-A collector answers a run only when all five hold for **that run**: collection authority,
-support for the request's intent, compatible actual streams, availability, and terminal/input
-safety. There is no core-vs-plugin rule.
+A collector answers a run only when every applicable dimension holds:
+
+| Dimension | Enforced by | Applies to |
+|---|---|---|
+| Run authority | the run's interaction grant (C10): terminal-dependent collectors need terminal eligibility; pushed collectors need the run's lineage (C11) | all; headless collectors skip only the *terminal-eligibility* part, not the lineage part |
+| Intent support | **protocol guarantee:** `PromptCollector.collect(PromptRequest) -> PromptResponse` takes every `PromptIntent` (`_types/interactivity.py`), so no per-intent declaration exists or is added. The shared table makes the core collectors total; a third-party collector that cannot handle an intent violates the protocol, which is not routing's concern | all |
+| Stream compatibility | normal format: none beyond the TTY pair. `json`/`ndjson`: terminal-dependent collectors must expose `prompt_output` whose file descriptor is the process's stderr; otherwise excluded before presentation. Headless collectors by definition draw on no terminal | terminal-dependent |
+| Availability | `isinstance(c, PromptCollector)`; the fallback exists only when the run's pair is TTYs | all |
+| Terminal and input safety | both streams of the run's pair are TTYs; the app's terminal-input owner is taken around the collection (busy otherwise); secret echo suppression (S5) | terminal-dependent |
 
 | Run | Terminal-dependent collector is eligible when |
 |---|---|
-| normal format (`auto`, `raw`, `none`), terminal door | stdin and stdout are TTYs (**unchanged**) |
-| `json` / `ndjson`, terminal door | stdin and stderr are TTYs **and** the router verifies the collector's declared prompt output stream is the process's stderr (same file descriptor); otherwise excluded before presentation (**changed**) |
-| wire door (`http`, `mcp.*`, `lambda`, `event.job-submit`), or a nested run of one | never: no terminal pair, whatever the process TTY (**changed**) |
+| normal format, grant terminal-eligible | stdin and stdout are TTYs (**unchanged**) |
+| `json` / `ndjson`, grant terminal-eligible | stdin and stderr are TTYs **and** `prompt_output` is stderr (**changed**) |
+| grant not terminal-eligible (wire door, a nested or re-entrant run under one, unresolvable) | never (**changed**) |
 
-- Headless collectors (`needs_terminal = False`) keep their eligibility (unchanged).
-- **How each condition is established (Plan):** authority comes from the run's `RunRequest`
-  (resolved door authority plus `output_format`). Intent support comes from the
-  `PromptCollector` protocol itself: every collector answers every `PromptIntent`, and no
-  per-intent declaration is added. Availability is `isinstance(c, PromptCollector)` plus, for
-  the fallback, the run's pair being TTYs. Stream compatibility uses one optional collector
-  attribute, `prompt_output` (the text stream the collector writes its questions to), read by
-  duck typing exactly as `needs_terminal` already is. A collector without it cannot show
-  machine-safe output and is excluded under machine formats.
-- In 0.5.0, the run's `StdoutSurface` (on stderr) and the fallback (bound to stdin+stderr)
-  qualify under machine formats. The legacy inline plugin cannot show machine-safe streams and
-  is excluded there; it keeps normal-format eligibility. A future plugin collector that shows
-  machine-safe streams qualifies under the same rule.
+- In 0.5.0, the run's `StdoutSurface` and the fallback qualify under machine formats. The
+  legacy inline plugin has no `prompt_output`, so it is excluded there and keeps
+  normal-format eligibility. A future plugin with machine-safe streams qualifies under the
+  same rule.
 - Enforced only by the shared router: no name checks, no per-collector exceptions, no Click
-  policy, no app-global format state. No capability-negotiation API is added.
-- Resolution order is unchanged: a pushed surface (top first), then a registered collector,
-  then the fallback (ADR-001, B1). No eligible collector → the shared no-owner result (C3).
+  policy, no app-global format state, no negotiation API.
+- Order is unchanged: pushed (top first, same lineage only), then registered, then the
+  fallback. No eligible collector → the shared no-owner result (C3).
+
+### C10 — Interaction grant (new, internal; P-1 + S-3)
+
+`RunRequest.interaction: InteractionGrant | None`, an internal delivery input:
+
+- `InteractionGrant(terminal: bool, lineage: object)`, frozen; the lineage is an opaque,
+  unserializable identity;
+- excluded from equality (`compare=False`), `__hash__`, `repr`, the run record and every wire
+  schema; `request_from_envelope` never sets it;
+- copied to children by `nested_request`;
+- resolved by `resolve_interaction(request, *, inherited=None)` in `_types/run_request.py`:
+  intersection with the door policy, fail closed. It is re-applied at `engine.run`, so a door
+  that resolved early and the engine agree.
+- Public reach for `_cli` doors, which may not import internals:
+  `functualize.app.utils.with_interaction(request)`.
+
+### C11 — Run-bound surface stack (changed)
+
+`EngineHost.push_surface(surface, *, lineage)` and `FunctualizeApp.push_surface(surface, *,
+lineage)`. Pushes are bound to a lineage, and `pop_surface` is unchanged. `collector(request)`
+and `live_zone(request)` select pushed surfaces of the request's lineage only. There are
+exactly three production push sites: `stdout_live_session`, `TTY.run` and the TUI panel live
+zone (`rg -n "push_surface\(" src`). The app also owns one terminal-input owner (S6), an
+instance attribute, not module state.
 
 ### C8 — Internal shared modules (not public API)
 
@@ -121,7 +144,7 @@ for collectors remains `PromptCollector` via `functualize.plugin`.
 ### C9 — Not changed by this feature
 
 Every wire/HTTP/MCP schema and `request_from_envelope`; `RunRequest`'s caller-visible inputs
-(its one new field, the engine-resolved prompt authority, is internal: see plan.md P-1);
+(its one new field, the engine-resolved interaction grant, is internal: C10);
 command-line grammar (`--emit-format` stays a
 global flag before the job name); configuration keys; run records; the `TextualApp` modal and
 the legacy inline plugin's behavior (R6, R7); `functualize.plugin` exports.
