@@ -304,7 +304,22 @@ def test_two_terminal_runs_one_reads_and_the_other_is_busy(
     assert isinstance(first, _Arbitrated) and isinstance(second, _Arbitrated)
     assert first.inner is not second.inner
     t, result = _blocked_reader(first, PromptRequest("First?"), pty)
-    busy = second.collect(PromptRequest("Second?", default="d"))
+    # The second collection must return at once (no-block budget): run it on a
+    # thread so a regression that lets it read shows up red, not as a hang.
+    second_out: dict[str, Any] = {}
+    second_t = threading.Thread(
+        target=lambda: second_out.setdefault(
+            "r", second.collect(PromptRequest("Second?", default="d"))
+        )
+    )
+    second_t.start()
+    second_t.join(5)
+    if second_t.is_alive():
+        pty.type(b"unblock\nunblock\n")
+        second_t.join(5)
+        t.join(5)
+        pytest.fail("the second prompt read the terminal instead of being busy")
+    busy = second_out["r"]
     assert (busy.value, busy.source) == ("d", "default")
     with pytest.raises(InputNotAvailable, match=pa.TERMINAL_BUSY):
         second.collect(PromptRequest("Second?", source_job="j"))
