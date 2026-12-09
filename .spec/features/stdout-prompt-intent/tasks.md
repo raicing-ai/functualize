@@ -18,7 +18,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 
 ### Wave 0 — carry the prerequisites verbatim
 
-- [ ] **T0.1 Carry the four `523ecace` files byte-for-byte.**
+- [x] **T0.1 Carry the four `523ecace` files byte-for-byte.**
   - **[F]** `src/functualize/_primitives/prompt_answers.py`,
     `src/functualize/_primitives/plain_prompt.py`,
     `tests/primitives/test_prompt_answers.py`, `tests/primitives/test_plain_prompt.py`.
@@ -29,16 +29,18 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     `lint-imports` is green.
   - **Reach:** none yet (no production caller); declared TRANSITIONAL until T4.1/T4.2.
 
+  - **Done (`23a84ba5`).** `git ls-tree origin/master` printed nothing for the four paths, so all four were carried. `git diff 523ecace -- <4 paths>` was empty at that commit; the two test files passed (71); `lint-imports` 7 kept. Declared TRANSITIONAL until T4.1/T4.2 (no production caller).
 ### Wave 1 — independent foundations
 
-- [ ] **T1.1 Correct the one carried fixture (D1, P11, AC-12).**
+- [x] **T1.1 Correct the one carried fixture (D1, P11, AC-12).**
   - **[F]** `tests/primitives/test_prompt_answers.py` (only
     `test_timeout_returns_the_default_labelled_timeout`).
   - **Do:** give the `SELECT` request `choices=CHOICES`. Own commit, with the reason in its
     message. If M-1 = (b), the `MULTI_SELECT` empty-answer row is corrected in a further own
     commit inside T2.1, not here.
   - **Gate:** the diff against `523ecace` touches only that test; the file passes.
-- [ ] **T1.2 Interaction grant and door policy (P-1, S-3, C10, S6, R2).**
+  - **Done (`332bc52b`).** Only `test_timeout_returns_the_default_labelled_timeout` changed (`choices=CHOICES`); the file passes.
+- [x] **T1.2 Interaction grant and door policy (P-1, S-3, C10, S6, R2).**
   - **[F]** `src/functualize/_types/run_request.py`, `tests/types/test_run_request.py`,
     `tests/types/test_interaction_grant.py` (new).
   - **Do:**
@@ -63,9 +65,10 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - `asyncio.to_thread` sees the scope; a `ThreadPoolExecutor.submit` worker does not.
   - **Reach:** consumed by T5.2 and T2.2.
 
+  - **Done (`9c2780d2`).** Every gate witness is in `tests/types/test_interaction_grant.py`. Sabotage (11) run early: `terminal = supplied.terminal` (no intersection) turned 6 tests red (`test_a_supplied_terminal_grant_on_a_wire_door_resolves_non_eligible[*]`); restored. **Deviation (stricter, never more permissive):** at a root door the ambient grant also narrows a grant the request already carries (`test_ambient_also_narrows_a_grant_supplied_at_a_root_door`), so a grant minted outside a headless run cannot escalate inside it. Reach: consumed by T2.2 (`with_interaction`) and T5.2 (`engine.run`).
 ### Wave 2 — shared answers, public helper, host protocol
 
-- [ ] **T2.1 Request validation boundary (D1, S4, C3, C4).**
+- [x] **T2.1 Request validation boundary (D1, S4, C3, C4).**
   - **[F]** `src/functualize/_primitives/prompt_answers.py`,
     `tests/primitives/test_prompt_request_validation.py` (new).
   - **Do:**
@@ -81,11 +84,13 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     Separate commits.
   - **Gate:** every S4 row, with value and source asserted separately; the carried files pass
     with exactly the two corrections T1.1 and M-1.
-- [ ] **T2.2 Public `with_interaction` for `_cli` doors (C10).**
+  - **Done.** `dba73545` (validate_request, `SECRET_ECHO_UNAVAILABLE`), `ecdb8ab1` (docstring relabel), `4f3b0e82` (M-1 (b): `empty()` for `MULTI_SELECT` and the carried row `(MULTI_SELECT, ["eu"]) → (["eu"], "default")` in one identified commit). `answer()` also validates first, and a blank typed multi-select answer is the empty answer. S4 rows in `tests/primitives/test_prompt_request_validation.py`; the carried files differ from `523ecace` only by T1.1 and M-1.
+- [x] **T2.2 Public `with_interaction` for `_cli` doors (C10).**
   - **[F]** `src/functualize/app/utils.py`, `tests/app/test_with_interaction.py` (new).
   - **Gate:** returns a request whose grant equals `resolve_interaction`'s; `_cli` imports
     only `functualize.app.utils` (`lint-imports`).
-- [ ] **T2.3 Host protocol: lineage-bound pushes, request-aware selection, terminal owner
+  - **Done.** `with_interaction` resolves with `ambient=current_interaction()`, so inside a headless run it cannot mint a terminal grant. Reach: T8.2/T8.3.
+- [x] **T2.3 Host protocol: lineage-bound pushes, request-aware selection, terminal owner
   (C11).**
   - **[F]** `src/functualize/_types/protocols.py`, `src/functualize/app/core.py`,
     `src/functualize/_primitives/terminal_owner.py` (new),
@@ -108,6 +113,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - *unavailable* maps to refusal;
     - an entry pushed without a lineage is recorded as `None`.
 
+  - **Done.** Deviation from [F]: the push/pop bodies live in `_app/impl.py` (beside the existing `pop_surface`) to keep `FunctualizeApp` within its 320-line facade budget. Stack entries keep their lineage in `_surface_lineages` beside `_surface_stack` (`_app/impl.py` `push_surface`/`pop_surface`/`pushed_surfaces`); fan-out reads the stack unchanged. `TerminalOwner` in `_primitives/terminal_owner.py`; `FunctualizeApp.__init__` creates `_terminal_owner` (facade 316/320 lines). `collector(request)`/`live_zone(request)` accept the request; selection stays lineage-blind until T5.1, marked `TRANSITIONAL(T5.1)` in `app/core.py`.
 ### Wave 3 — shared presentation
 
 - [ ] **T3.1 Plain presenter: validate first; echo-first secret; Windows via `getpass` (S5,
