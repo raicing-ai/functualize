@@ -18,7 +18,7 @@ from typing import Any
 
 FIXTURE = Path(__file__).parent / "fixtures" / "stdout_prompt_intent" / "jobs.py"
 FUNC = str(Path(sys.executable).with_name("func"))
-RESULT = re.compile(r"RESULT:(.*?)\|(\w+)")
+RESULT = re.compile(r"RESULT:(.*?)\|(user|default|timeout|cancelled)")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 

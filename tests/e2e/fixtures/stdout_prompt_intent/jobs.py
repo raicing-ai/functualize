@@ -109,3 +109,39 @@ def emit_plain(rc: RunContext, out: Stdout) -> None:
     """Machine format without a live zone (R4)."""
     response = rc.prompts.ask(_request())
     out.emit({"value": response.value, "source": response.source})
+
+
+def fanout(rc: RunContext) -> None:
+    """AC-15 (e): ``rc.invoke_parallel`` items share the run's grant and owner."""
+    rc.invoke_parallel([("plain_ask", {}), ("plain_ask", {})])
+
+
+def chatter(rc: RunContext) -> None:
+    """An ``auto`` run that only produces events (never writes stdout itself)."""
+    import time
+
+    for i in range(40):
+        rc.events.emit("chatter.tick", resource=f"tick-{i}")
+        time.sleep(0.01)
+
+
+def purity(rc: RunContext, live: Live, out: Stdout) -> None:
+    """AC-15 (k): a json run that prompts and emits events while an ``auto``
+    ``app.execute`` run in the same process produces events concurrently."""
+    import threading
+
+    from functualize.types import RunRequest
+
+    app = rc._execution_engine.host
+    worker = threading.Thread(
+        target=lambda: app.execute(
+            RunRequest(job_name="chatter", surface="app.execute")
+        )
+    )
+    worker.start()
+    live.add(_Phase())
+    rc.events.emit("purity.before", resource="r")
+    response = rc.prompts.ask(_request())
+    rc.events.emit("purity.after", resource="r")
+    worker.join()
+    out.emit({"value": response.value, "source": response.source})
