@@ -263,22 +263,25 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`bae5ded4`).** `TTY(request=…)` from `ctx.context.request` pushes with the grant's lineage; `_make_live` asks `host.live_zone(request)`. `tests/execution/test_tty_live_lineage.py` (3). Sabotage: TTY push unbound → 1 red; `live_zone()` without the request → 2 red; restored. `tests/execution/test_tty_live_capabilities.py` now pushes its zone bound to the run's resolved lineage.
 ### Wave 8 — doors
 
-- [ ] **T8.1 Cold and warm doors (F3, C5, C6).**
+- [x] **T8.1 Cold and warm doors (F3, C5, C6).**
   - **[F]** `src/functualize/app/adapters/lazy_command.py`,
     `src/functualize/app/adapters/click_params.py`, `tests/adapters/test_request_builder.py`.
   - **Do:** `build_request` resolves the grant; the surface opens from that request
     (`request=`); the same request goes to `engine.run`.
   - **Gate:** `rg -n "stdout_live_session\(" src/functualize/app/adapters` returns 2 lines,
     each passing `request=`.
-- [ ] **T8.2 Handoff.**
+  - **Done (`cdffb80c`).** `build_request` returns `resolve_interaction(…, ambient=current_interaction())`; both doors build the request first, then `stdout_live_session(…, request=request)`, then `engine.run(request)` with the same object. Gate: `rg -n "stdout_live_session\(" src/functualize/app/adapters` → 2 lines, each with `request=` (the warm door's local `_descriptor` was renamed `job_desc` so the call fits one line). Witness: `tests/adapters/test_request_builder.py::TestTheSurfaceOpensFromTheRunsRequest` (warm and cold: the surface's request `is` the engine's; per-door grant).
+- [x] **T8.2 Handoff.**
   - **[F]** `src/functualize/_cli/inline_tui.py`.
   - **Do:** `with_interaction(RunRequest(...))` then `stdout_live_session(…, request=)`.
-- [ ] **T8.3 TUI panel zone push is lineage-bound.**
+  - **Done (`a0684d89`).** `with_interaction(RunRequest(surface="tui.shell"))` before `stdout_live_session(app, request=request)`; the same request to `app.execute`. Witness: `tests/_cli/test_orchestrator_handoff.py::test_run_handoff_opens_the_surface_from_the_request_it_runs`.
+- [x] **T8.3 TUI panel zone push is lineage-bound.**
   - **[F]** `src/functualize/_cli/tui/job_execution.py`.
 
+  - **Done (`a0684d89`).** `_panel_live_zone(app, job_name, lineage)` pushes with the run's lineage from `with_interaction(RunRequest(surface="tui.inline"))`. Sabotage: unbound push → 2 red in `tests/_cli/test_panel_live_zone.py`; restored. That file is green again (the wave-7 transitional red is closed).
 ### Wave 9 — remove transitional paths
 
-- [ ] **T9.1 Fail closed.**
+- [x] **T9.1 Fail closed.**
   - **[F]** `src/functualize/_engine/surface_routing.py`, `src/functualize/app/core.py`,
     `src/functualize/_types/protocols.py`, `src/functualize/ui/stdout_surface.py`.
   - **Do:** `request`/`lineage` become required; `None` means headless only.
@@ -286,6 +289,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     returns 0. `rg -n "push_surface\(" src` returns 3 production sites, each passing
     `lineage=`.
 
+  - **Done (`f0de19d5`).** `rg -n "TRANSITIONAL\(T9\.1\)|TRANSITIONAL\(T5\.1\)|\.collector\(\)" src` → 0. `rg -n "push_surface\(" src` → 3 production sites (`ui/stdout_surface.py`, `_engine/capabilities/tty.py`, `_cli/tui/job_execution.py`), each `lineage=`; the other hits are the definitions. `request=None` now means headless collectors and registered zones only; `_legacy_collector` and `StdinCollector.is_available` (the process-wide probe) are deleted; `push_surface(…, *, lineage)` and `stdout_live_session(…, *, request)` are required. Tests that patched the old probe or pushed unbound were restated (`test_surface_routing.py` collect section rewritten to the no-request rule; `test_runcontext_prompt.py` stdin-fallback pair replaced by the no-request refusal, the terminal path being `TestPromptAsksWithTheRunsRequest`; `test_surface_resolution.py`, `test_panel_live_zone.py`).
 ### Wave 10 — consolidated acceptance (extends the early witnesses)
 
 - [ ] **T10.1 AC-1 PTY cold/warm.** **[F]** `tests/e2e/test_stdout_prompt_intent_pty.py`,
@@ -364,3 +368,4 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
 - **Wave gates.** Waves 0–5: `ruff check`, `ruff format --check`, `mypy src/` (427 files) and `lint-imports` (7 kept) green at each wave end. Step tier: wave 2 5389 passed; wave 4 237 passed; wave 5 4029 passed, 1 failed — `tests/engine/test_invoke_capture.py::TestCapture::test_a_timed_out_child_returns_what_it_recorded_by_the_deadline` (a 0.1 s child timeout under `-n auto` load); it passed 3 of 3 runs alone and touches no changed code path. Recorded as load-sensitive, not fixed here.
 - **Wave 6–7 gate.** Lint, format, types and contracts green. Step tier over the wave-7 diff: 2978 passed, 14 failed, then 12 fixed in `cfb7343d` (the refusal matrix declared invalid choice defaults, now a `ValueError` by D1; the second-probe case pinned the deleted legacy double probe). **Transitional, disclosed:** `tests/_cli/test_panel_live_zone.py` (2) is red between T7.6 and T8.3 because the TUI panel still pushes its zone unbound and `Live` now asks with the run's lineage; T8.3 binds it.
 - **Behaviour delta (disclosed).** A terminal stream that passes the TTY probe but cannot be claimed by the owner (no device name, lock unsupported) is refused through no-owner (spec S6). On the missing-config path that surfaces as the typed "Missing required value '<field>' … <ENV_VAR>" error rather than the validation panel; exit status 2 and the unread pipe are unchanged (`test_second_isatty_error_preserves_validation_and_pipe`).
+- **Wave 8–9 gate.** Lint, format, types, contracts green. Step tier over the wave 8–9 diff: 5256 passed, 6 failed; 5 were tests still calling `active_live_zone(app)` or reading the panel zone without a run (restated in `f0de19d5`), 1 was `tests/engine/test_walk_claims_through_the_port.py::TestConflictNeverStarts::test_a_slow_claim_does_not_leave_the_first_step_claimable`, a timing test that passed 3 of 3 alone and touches no changed path (load-sensitive, like wave 5's).
