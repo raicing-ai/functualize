@@ -51,6 +51,7 @@ from functualize._types.interactivity import (
 
 __all__ = [
     "NO_TERMINAL_OWNER",
+    "SECRET_ECHO_UNAVAILABLE",
     "TERMINAL_BUSY",
     "SingleFlight",
     "answer",
@@ -59,6 +60,7 @@ __all__ = [
     "enabled_values",
     "no_owner",
     "timed_out",
+    "validate_request",
 ]
 
 NO_TERMINAL_OWNER: Final = "no terminal owner"
@@ -66,6 +68,12 @@ NO_TERMINAL_OWNER: Final = "no terminal owner"
 
 TERMINAL_BUSY: Final = "terminal busy with another prompt"
 """Reason: the host owning the terminal is already showing a prompt for this run."""
+
+SECRET_ECHO_UNAVAILABLE: Final = (
+    "this terminal cannot hide secret input (echo could not be turned off), "
+    "so it was not read"
+)
+"""Reason: a secret was asked at a terminal whose echo could not be suppressed."""
 
 _CONFIRMS: Final = frozenset(
     {PromptIntent.CONFIRM_NEUTRAL, PromptIntent.CONFIRM_PROCEED}
@@ -76,6 +84,46 @@ _AFFIRMATIVE: Final = frozenset({"y", "yes"})
 def enabled_values(request: PromptRequest) -> list[str]:
     """Return the values of the request's selectable choices, in choice order."""
     return [c.value for c in request.choices or [] if not c.disabled]
+
+
+def validate_request(request: PromptRequest) -> None:
+    """Refuse a request whose choice default cannot be selected.
+
+    The one validation boundary for prompt requests: every presentation and
+    every resolution in this module calls it before drawing, reading, waiting or
+    resolving anything, so an invalid default is the same ``ValueError`` at a
+    terminal, headless, on timeout, when busy and with no owner — whether or
+    not the default would have been used.
+
+    A ``SELECT`` default must be the value of an enabled choice. A
+    ``MULTI_SELECT`` default must be a list whose every item is one; ``[]`` is a
+    valid, explicitly empty default, distinct from an absent one. Validated from
+    the request's runtime values at the call, never statically.
+
+    Raises:
+        ValueError: naming the job, the question, the default and the enabled
+            values.
+    """
+    intent = request.intent
+    default = request.default
+    if default is None or intent not in (
+        PromptIntent.SELECT,
+        PromptIntent.MULTI_SELECT,
+    ):
+        return
+    enabled = enabled_values(request)
+    if intent is PromptIntent.SELECT:
+        valid = isinstance(default, str) and default in enabled
+    else:
+        valid = isinstance(default, list) and all(
+            isinstance(item, str) and item in enabled for item in default
+        )
+    if not valid:
+        job = request.source_job or "<unknown job>"
+        raise ValueError(
+            f"Job {job!r} asks {request.question!r} with default {default!r}, "
+            f"which is not an enabled choice (enabled: {', '.join(enabled)})."
+        )
 
 
 def _normalise(raw: object) -> str:
@@ -90,6 +138,7 @@ def _is_empty(raw: object) -> bool:
 
 def empty(request: PromptRequest) -> PromptResponse:
     """Resolve an empty answer — Enter on nothing — for ``request``'s intent."""
+    validate_request(request)
     intent = request.intent
     if intent is PromptIntent.CONFIRM_DESTRUCTIVE:
         return PromptResponse(value=False, source="user")
@@ -121,7 +170,11 @@ def answer(request: PromptRequest, raw: Any) -> PromptResponse:
 
     A ``SELECT`` value that is not an enabled choice is not an answer: it resolves
     as :func:`empty`, so no presentation can return a disabled or unknown choice.
+
+    Raises:
+        ValueError: the request is invalid (:func:`validate_request`).
     """
+    validate_request(request)
     intent = request.intent
     if intent is PromptIntent.MULTI_SELECT:
         if raw is None:
@@ -162,6 +215,7 @@ def cancelled() -> PromptResponse:
 
 def timed_out(request: PromptRequest) -> PromptResponse:
     """``request.timeout`` elapsed: the request's default, labelled ``timeout``."""
+    validate_request(request)
     return PromptResponse(value=request.default, source="timeout")
 
 
@@ -172,9 +226,13 @@ def no_owner(request: PromptRequest, reason: str) -> PromptResponse:
     :class:`InputNotAvailable` when the request is required with no default.
 
     The message names, in order, the job, the question, the ``reason``
-    (:data:`NO_TERMINAL_OWNER` or :data:`TERMINAL_BUSY`) and the remedy. It never
+    (:data:`NO_TERMINAL_OWNER`, :data:`TERMINAL_BUSY` or
+    :data:`SECRET_ECHO_UNAVAILABLE`) and the remedy. It never
     carries the request's default, so a ``SECRET_INPUT`` default cannot leak.
+
+    An invalid request raises ``ValueError`` first (:func:`validate_request`).
     """
+    validate_request(request)
     if request.required and request.default is None:
         job = request.source_job or "<unknown job>"
         raise InputNotAvailable(
