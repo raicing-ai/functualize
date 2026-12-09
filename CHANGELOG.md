@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — terminal prompts answer by intent, once, for the run that asked
+
+A `live: Live` job run as `func <job>` asked every prompt through one generic
+line and handed the job the raw text: a select answered `2` returned `"2"`, a
+multi-select one string, a secret was echoed, and Ctrl-D returned the default
+labelled `cancelled`. The stdout surface and the kernel's stdin fallback now
+answer from one shared table — a select returns the chosen choice's value,
+unknown and disabled numbers are asked again, `rc.prompts.ask` returns the
+table's response unchanged, and a secret is hidden before the question is
+written and on every exit. See `docs/guides/interactivity.md` → *What an answer
+means*.
+
+Deliberate behaviour changes:
+
+- On a multi-select, Enter accepts a declared default (`"default"`); `-` selects
+  none.
+- A select default that is not an enabled choice, or a multi-select default with
+  any such item, raises `ValueError` before anything is shown.
+- The stdin fallback no longer labels an empty confirm `user`, no longer returns
+  the default for an invalid or disabled number, and a destructive confirm accepts
+  `y e s`.
+- The refusal when nothing may answer names the job, the question and the reason
+  (`no terminal owner`, `terminal busy with another prompt`, or that the terminal
+  cannot hide secret input), and never the default.
+- Under `--emit-format json|ndjson` prompts and the live zone are on stderr and
+  stdout carries only the document — including the live zone, which no longer
+  captures the job's emitted document.
+- Prompt authority belongs to the run: HTTP, MCP, Lambda and event-submitted runs
+  never ask, even with a terminal in the process, and nothing nested under them
+  gains it. A surface a run opens serves that run only.
+- A second simultaneous terminal prompt resolves as busy instead of reading. On
+  POSIX this also serializes prompts of separate processes on one terminal; on
+  Windows the supported boundary is one application per process prompting at a
+  time.
+- `stdout_live_session` takes the run's request (`request=`) instead of choosing
+  a stream itself.
+
 ### Added — `FakeKeyring.stored_key`
 
 `functualize.testing.FakeKeyring` publishes the key it holds as a read-only
