@@ -21,7 +21,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from functualize._types.run_request import RunRequest, RunSurface
+from functualize._types.run_request import (
+    RunRequest,
+    RunSurface,
+    current_interaction,
+    resolve_interaction,
+)
 
 # The default surface: the app's own CLI door (contracts.md §5). The eager
 # path builds from a live signature and the lazy path from a cached
@@ -131,7 +136,10 @@ def build_request(
         or run_tags is None
         else {}
     )
-    return RunRequest(
+    # The interaction grant is resolved here, with the format, so the door
+    # opens the run's surface from this very request (stream and lineage) and
+    # hands the same request to the engine, which re-applies the same rule.
+    request = RunRequest(
         job_name=job_name,
         surface=surface,
         kwargs=kwargs,
@@ -152,3 +160,4 @@ def build_request(
             dict((ambient.get("run_tags") if run_tags is None else run_tags) or {})
         ),
     )
+    return resolve_interaction(request, ambient=current_interaction())
