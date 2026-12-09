@@ -171,7 +171,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   - **Done (`231ad8dc`).** `stdout_live_session(app, descriptor=None, *, request=None)` (`None` → stdout, unbound: `TRANSITIONAL(T9.1)`); `collect` = validate → off-pair refusal (P3) → `with self._presentation_window():` → `PlainPrompter`. `_ask` deleted; no own `SingleFlight`. Hold buffer, window flag and dirty flag under one `RLock`. Gate in `tests/ui/test_stdout_surface_ownership.py`: (a) busy via a stubbed `TerminalOwner` with nothing drawn, (b) held events/writes once each in order, producers < 1 s, (c) one resume frame `count=3` only, (d) cancel/timeout/exception/flush-failure each release the owner, restore `tcgetattr`, clear the window and (except flush failure, which keeps the unwritten lines queued) flush and resume; plus typed answers on a pty, the session's stream per format and lineage-bound push. Added a `stdin=` keyword to `StdoutSurface` for scripted streams (defaults to `sys.stdin`). Reach: the three door calls of `stdout_live_session` (T8.1/T8.2).
 ### Wave 5 — routing and the engine
 
-- [ ] **T5.1 Router: eligibility, lineage selection, arbitrated collection (D2, C7, C11, S6).**
+- [x] **T5.1 Router: eligibility, lineage selection, arbitrated collection (D2, C7, C11, S6).**
   - **[F]** `src/functualize/_engine/surface_routing.py`,
     `tests/execution/test_surface_routing.py`, `tests/execution/test_prompt_eligibility.py`
     (new).
@@ -184,7 +184,8 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
     - terminal-dependent selections are returned wrapped: validate → `try_enter` on the app
       owner or busy (`no_owner(…, TERMINAL_BUSY)`) → `collect` → `leave` in `finally`.
   - **Gate (early AC-15 a, c, d, f; AC-14 c):** compositional matrix, with no sleeps.
-- [ ] **T5.2 Engine: resolve the grant once; run inside the interaction scope (P-1, F1, R2,
+  - **Done (`30dbfba7`).** `active_collector(app, request)` / `active_live_zone(app, request)`; pushed entries only when `bound is request.interaction.lineage`; registered collectors app-level; the C7 table (grant, pair TTYs, `prompt_output` is stderr under machine formats); fallback `StdinCollector(sys.stdin, pair_out)` per call; terminal-dependent selections wrapped in `_Arbitrated` (validate → `owner.claim()` → busy/unavailable → `no_owner`, else `collect`). `get_stdin_collector` deleted; `request=None` keeps the old selection as `_legacy_collector`, `# TRANSITIONAL(T9.1)`. Deviation from [F]: `app/core.py` forwards the request (removing its `TRANSITIONAL(T5.1)` note) and two tests in `tests/context/test_runcontext_prompt.py` that patched the deleted helper were re-pointed. Gate: `tests/execution/test_prompt_eligibility.py` (26: pair matrix ×8, wire doors ×6, nested, headless collector, AC-14 c exclusion with the fallback answering and zero plugin calls, stderr-presenting collector eligible, normal-format plugin eligible, order, AC-15 f incl. headless pushed and live zone, unbound push, AC-15 a/c busy with exactly one read, AC-15 d, validate before claim). Reach: `FunctualizeApp.collector(request)`/`live_zone(request)` → router; production callers pass the request from wave 7.
+- [x] **T5.2 Engine: resolve the grant once; run inside the interaction scope (P-1, F1, R2,
   S3-C).**
   - **[F]** `src/functualize/_engine/executor.py` (`JobExecutionEngine.run` only),
     `tests/engine/test_interaction_resolution.py` (new).
@@ -200,6 +201,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
       parent's eligibility and lineage;
     - executor net growth ≤ 6 lines.
 
+  - **Done (`6276ae4b`).** `git diff --numstat` on `executor.py`: +27/−24 (net **+3**; the import became `from functualize._types import run_request as _rr`). Gate: `tests/engine/test_interaction_resolution.py` (7): `http` → `rc.invoke` → `rc.invoke_parallel` non-eligible with one lineage; workflow step and dependency share the root's lineage; scope reset after the run; `_open_run_record` → `None` keeps lineage and a new root mints its own; from `http` and `func.job` roots, `app.execute`, `appB.execute` and `asyncio.to_thread(app.execute)` keep exactly the parent's eligibility and lineage; a pool worker gets its grant from the request. Sabotage: deleting the resolve line → 6 red; scoping `None` → 3 red (both re-entry cases and the wire tree); restored. Reach: `JobExecutionEngine.run` is the single entry every door reaches.
 ### Wave 6 — integrated gate
 
 - [ ] **T6.1 T5.1 + T5.2 integrated acceptance (R6).**
@@ -349,3 +351,7 @@ Commit messages carry no tracker key, no URL and no `Co-authored-by` for a model
   ]
 }
 ```
+
+## Execution log
+
+- **Wave gates.** Waves 0–5: `ruff check`, `ruff format --check`, `mypy src/` (427 files) and `lint-imports` (7 kept) green at each wave end. Step tier: wave 2 5389 passed; wave 4 237 passed; wave 5 4029 passed, 1 failed — `tests/engine/test_invoke_capture.py::TestCapture::test_a_timed_out_child_returns_what_it_recorded_by_the_deadline` (a 0.1 s child timeout under `-n auto` load); it passed 3 of 3 runs alone and touches no changed code path. Recorded as load-sensitive, not fixed here.
