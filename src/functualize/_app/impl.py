@@ -189,6 +189,42 @@ def build_cached_provider(
     )
 
 
+def push_surface(app: Any, surface: Any, lineage: object = None) -> None:
+    """Push ``surface`` onto the app's stack, bound to ``lineage``.
+
+    The stack keeps the surfaces (event fan-out reads it unchanged) and a
+    parallel list keeps each entry's lineage; :func:`pop_surface` removes both
+    at the same index, so they cannot drift.
+    """
+    if not hasattr(app, "_surface_stack"):
+        app._surface_stack = []
+    lineages = _surface_lineages(app)
+    app._surface_stack.append(surface)
+    lineages.append(lineage)
+
+
+def _surface_lineages(app: Any) -> list[object]:
+    """The lineage list kept beside ``app._surface_stack``, padded to its length.
+
+    Padding with ``None`` (unbound) covers a stack someone assigned directly.
+    """
+    lineages: list[object] | None = getattr(app, "_surface_lineages", None)
+    if lineages is None:
+        lineages = []
+        app._surface_lineages = lineages
+    stack = getattr(app, "_surface_stack", [])
+    if len(lineages) < len(stack):
+        lineages[:0] = [None] * (len(stack) - len(lineages))
+    del lineages[: max(0, len(lineages) - len(stack))]
+    return lineages
+
+
+def pushed_surfaces(app: Any) -> list[tuple[Any, object]]:
+    """The pushed stack as ``(surface, lineage)`` pairs, bottom first."""
+    stack = list(getattr(app, "_surface_stack", []))
+    return list(zip(stack, _surface_lineages(app), strict=False))
+
+
 def pop_surface(app: Any, surface: Any = None) -> None:
     """Pop the top surface (or ``surface`` if given) off the app's stack.
 
@@ -198,10 +234,15 @@ def pop_surface(app: Any, surface: Any = None) -> None:
     stack = getattr(app, "_surface_stack", None)
     if not stack:
         return
+    lineages = _surface_lineages(app)
     if surface is None or stack[-1] is surface:
-        stack.pop()
-    elif surface in stack:
-        stack.remove(surface)
+        index = len(stack) - 1
+    else:
+        if surface not in stack:
+            return
+        index = stack.index(surface)
+    del stack[index]
+    del lineages[index]
 
 
 def shutdown_plugins(plugin_loader: Any, app: Any) -> None:
