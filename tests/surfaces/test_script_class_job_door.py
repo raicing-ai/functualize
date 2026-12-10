@@ -247,10 +247,10 @@ def test_external_file_class_symlink_listing_and_pep723(tmp_path: Path) -> None:
     assert "PEP_RAN prod" in pep_res.stdout
 
 
-def test_dual_node_project_lists_while_file_runs_legacy_function(
+def test_dual_node_project_and_file_execute_when_ready_and_list_on_help(
     tmp_path: Path,
 ) -> None:
-    """The current divergent dual-node selection; Wave 5 replaces this oracle."""
+    """B8 dual-node oracle: both project and file doors execute ready dual jobs; --help lists."""
     root = tmp_path / "dual"
     project = root / "project"
     jobs = project / "jobs"
@@ -271,10 +271,18 @@ def test_dual_node_project_lists_while_file_runs_legacy_function(
     project_result = parent_probe.func(project, "deploy", root=root)
     file_result = parent_probe.func(project, "jobs/top.py", "deploy", root=root)
     assert project_result.returncode == 0
-    assert "Usage: func deploy <command>" in project_result.stdout
-    assert "W0_TOP" not in project_result.stdout
+    assert "W0_TOP" in project_result.stdout
     assert file_result.returncode == 0
     assert "W0_TOP" in file_result.stdout
+
+    child_result = parent_probe.func(project, "deploy", "web", root=root)
+    assert child_result.returncode == 0
+    assert "W0_CHILD" in child_result.stdout
+
+    help_result = parent_probe.func(project, "deploy", "--help", root=root)
+    assert help_result.returncode == 0
+    assert "W0_TOP" not in help_result.stdout
+    assert "web" in help_result.stdout
 
 
 @pytest.mark.parametrize("decorator", ["@job", "@job(group=None)"])

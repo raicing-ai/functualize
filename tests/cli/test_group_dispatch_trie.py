@@ -144,19 +144,18 @@ class TestListing:
         assert spaced.exit_code == 0
         assert "Usage: func infra aws <command>" in spaced.stdout
 
-    def test_a_duality_node_lists_rather_than_runs(
+    def test_a_duality_node_runs_its_job_when_ready_and_lists_on_help(
         self, cli_run, grouped: Path
     ) -> None:
-        """`deploy` is both a job and a group; A4.1 keeps the group reading.
-
-        Letting the payload win over its own subtree is what
-        `TrieResolution.is_group_listing` encodes, and it is a deliberate
-        behavior change that A4.1 — a zero-diff refactor — does not make.
-        """
+        """B8: a ready dual node executes its job; `--help` lists help + child without running."""
         result = cli_run(["deploy"], cwd=grouped)
-        assert result.exit_code == 0
-        assert "Usage: func deploy <command>" in result.stdout
-        assert "TOP-DEPLOY" not in result.stdout
+        assert result.exit_code == 0, result.stderr
+        assert "TOP-DEPLOY" in result.stdout
+
+        help_res = cli_run(["deploy", "--help"], cwd=grouped)
+        assert help_res.exit_code == 0, help_res.stderr
+        assert "TOP-DEPLOY" not in help_res.stdout
+        assert "web" in help_res.stdout
 
     def test_a_duality_node_still_routes_to_its_children(
         self, cli_run, grouped: Path
@@ -164,6 +163,99 @@ class TestListing:
         result = cli_run(["deploy", "web"], cwd=grouped)
         assert result.exit_code == 0
         assert "DEPLOY-WEB" in result.stdout
+
+    def test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors(
+        self, cli_run, tmp_path: Path
+    ) -> None:
+        """Req 3 / PD-1 / PD-3 on real `func` project and file doors."""
+        jobs = tmp_path / ".functualize" / "jobs"
+        jobs.mkdir(parents=True)
+        factory_marker = tmp_path / "factory_ran.txt"
+        run_marker = tmp_path / "job_ran.txt"
+        (tmp_path / "config.base.toml").write_text(
+            '[ops]\nenv = "toml"\n', encoding="utf-8"
+        )
+        (jobs / "grammar.py").write_text(
+            "from typing import Annotated\n"
+            "from pydantic import Field\n"
+            "from functualize.job import Arg, GroupOptions, Option, PromptIfMissing, job\n\n"
+            "class OpsOpts(GroupOptions, group='ops'):\n"
+            "    env: str = 'dev'\n"
+            "    dry_run: bool = False\n\n"
+            "def _boom() -> str:\n"
+            f"    open({str(factory_marker)!r}, 'a').write('boom\\n')\n"
+            "    return 'x'\n\n"
+            "@job(group='ops')\n"
+            "def deploy(\n"
+            "    opts: OpsOpts,\n"
+            "    count: Annotated[int, Option('--count')] = 1,\n"
+            "    factory_arg: Annotated[str, Field(default_factory=_boom), PromptIfMissing()] = '',\n"
+            "    items: Annotated[tuple[str, ...], Arg()] = ('seed',),\n"
+            ") -> None:\n"
+            f"    open({str(run_marker)!r}, 'a').write('ran\\n')\n"
+            "    print(f'RAN env={opts.env} count={count} items={list(items)}')\n\n"
+            "@job(group='ops')\n"
+            "def empty_var(items: Annotated[tuple[str, ...], Arg()] = ()) -> None:\n"
+            "    print(f'EMPTY_VAR={list(items)}')\n\n"
+            "@job(group='ops')\n"
+            "def req_var(items: Annotated[tuple[str, ...], Arg()]) -> None:\n"
+            "    print(f'REQ_VAR={list(items)}')\n",
+            encoding="utf-8",
+        )
+
+        # Group flag after job token + equal typed scalar repeat collapse
+        for prefix in ([], [".functualize/jobs/grammar.py"]):
+            ok = cli_run(
+                [
+                    *prefix,
+                    "ops",
+                    "deploy",
+                    "--count",
+                    "2",
+                    "--count",
+                    "02",
+                    "--env",
+                    "prod",
+                ],
+                cwd=tmp_path,
+            )
+            assert ok.exit_code == 0, ok.stderr
+            assert "RAN env=prod count=2 items=['seed']" in ok.stdout
+
+        # Explicit variadic + PD-3 empty default + omitted required variadic refusal
+        empty_ok = cli_run(["ops", "empty-var"], cwd=tmp_path)
+        assert empty_ok.exit_code == 0, empty_ok.stderr
+        assert "EMPTY_VAR=[]" in empty_ok.stdout
+
+        explicit_ok = cli_run(["ops", "deploy", "a", "b"], cwd=tmp_path)
+        assert explicit_ok.exit_code == 0, explicit_ok.stderr
+        assert "items=['a', 'b']" in explicit_ok.stdout
+
+        req_bad = cli_run(["ops", "req-var"], cwd=tmp_path)
+        assert req_bad.exit_code == 2
+
+        run_marker.unlink(missing_ok=True)
+        factory_marker.unlink(missing_ok=True)
+
+        # PD-1: unequal scalar repeat and underscore refusal execute nothing and call zero factories
+        for bad_args in (
+            ["ops", "deploy", "--count", "2", "--count", "3"],
+            [
+                ".functualize/jobs/grammar.py",
+                "ops",
+                "deploy",
+                "--count",
+                "2",
+                "--count",
+                "3",
+            ],
+            ["ops", "--dry_run", "deploy"],
+            [".functualize/jobs/grammar.py", "ops", "--dry_run", "deploy"],
+        ):
+            bad = cli_run(bad_args, cwd=tmp_path)
+            assert bad.exit_code != 0
+        assert not run_marker.exists()
+        assert not factory_marker.exists()
 
 
 class TestErrors:
