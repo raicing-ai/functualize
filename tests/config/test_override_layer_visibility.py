@@ -201,6 +201,7 @@ class TestSourcePresenceAndProvenance:
                 TypedConfig, "sync", view, cli_values={"prompted": "still-bad"}
             )
         )
+        assert TypedConfig(count=1, prompted=2).prompted == 2
         assert fields["count"].source == "env"
         assert fields["count"].value == "not-an-int"
         assert fields["count"].is_set is True
