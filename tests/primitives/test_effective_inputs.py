@@ -835,3 +835,140 @@ class TestRefusedLookup:
         admitted = catalog.contract("deploy.db.migrate")
         owner = owner_of_spelling(admitted, "--target")
         assert owner is not None and owner.owner.path == "deploy"
+
+
+class TestSpellingAuthorityAndScoping:
+    """2.0 / G1 follow-up: single spelling authority, value-only siblings, per-reach scoping."""
+
+    def test_injected_non_value_no_cache_preserves_cache_negative(self) -> None:
+        from functualize._primitives.effective_inputs import build_effective_contract
+        from functualize._primitives.parameter_contract import build_contracts
+        from functualize._types.descriptors import FieldDescriptor, JobDescriptor
+        from functualize._types.parameter_contract import (
+            ParameterContract,
+            Verdict,
+        )
+
+        def _injected_param(name: str) -> FieldDescriptor:
+            contract = ParameterContract(
+                name=name,
+                verdict=Verdict.INJECTED,
+                shape=None,
+                required=False,
+                default_json=None,
+                cli=None,
+                json_schema=None,
+            )
+            return FieldDescriptor(
+                name=name,
+                default=None,
+                description="",
+                required=False,
+                contract=contract,
+            )
+
+        def _run_sig(cache: bool = True) -> None:
+            pass
+
+        cache_contract = build_contracts(_run_sig)[0]
+        descriptor = JobDescriptor(
+            name="deploy.run",
+            group="deploy",
+            parameters=[
+                FieldDescriptor(
+                    name="cache",
+                    default=True,
+                    description="",
+                    required=False,
+                    contract=cache_contract,
+                ),
+                _injected_param("no_cache"),
+            ],
+            source_file="deploy.py",
+            module_path="deploy",
+        )
+        contract = build_effective_contract(descriptor, group_options={})
+        assert contract.admitted is True
+        cache_item = next(item for item in contract.inputs if item.key == "cache")
+        assert cache_item.spellings == ("--cache", "--no-cache")
+        assert all(item.key != "no_cache" for item in contract.inputs)
+
+    def test_cross_owner_equal_spelling_refuses_and_per_reach_unrelated_group_stays_valid(
+        self,
+    ) -> None:
+        from tests._support.declared_fields import declared
+
+        from functualize._primitives.effective_inputs import build_effective_contract
+        from functualize._primitives.parameter_contract import build_contracts
+        from functualize._types.descriptors import (
+            FieldDescriptor,
+            GroupOptionsSpec,
+            JobDescriptor,
+        )
+
+        def _clash(dry_run: bool = False) -> None:
+            pass
+
+        clash_descriptor = JobDescriptor(
+            name="deploy.run",
+            group="deploy",
+            parameters=[
+                FieldDescriptor(
+                    name="dry_run",
+                    default=False,
+                    description="",
+                    required=False,
+                    contract=build_contracts(_clash)[0],
+                )
+            ],
+            source_file="deploy.py",
+            module_path="deploy",
+        )
+        deploy_spec = GroupOptionsSpec(
+            group="deploy",
+            class_name="DeployOptions",
+            fields=[declared("dry_run", "bool", default=False, group=True)],
+            source_file="deploy.py",
+            module_path="deploy",
+        )
+        refused = build_effective_contract(
+            clash_descriptor, group_options={"deploy": deploy_spec}
+        )
+        assert refused.admitted is False
+        assert owner_of_spelling(refused, "--dry-run") is None
+
+        # Per-reach sibling scoping: unrelated group `other` has `no_cache`,
+        # which must NOT suppress `--no-cache` on `deploy.cache` or clash with it.
+        def _cache_job(cache: bool = True) -> None:
+            pass
+
+        scoped_descriptor = JobDescriptor(
+            name="deploy.clean",
+            group="deploy",
+            parameters=[
+                FieldDescriptor(
+                    name="cache",
+                    default=True,
+                    description="",
+                    required=False,
+                    contract=build_contracts(_cache_job)[0],
+                )
+            ],
+            source_file="deploy.py",
+            module_path="deploy",
+        )
+        other_spec = GroupOptionsSpec(
+            group="other",
+            class_name="OtherOptions",
+            fields=[declared("no_cache", "bool", default=False, group=True)],
+            source_file="other.py",
+            module_path="other",
+        )
+        admitted = build_effective_contract(
+            scoped_descriptor, group_options={"other": other_spec}
+        )
+        assert admitted.admitted is True
+        cache_item = next(item for item in admitted.inputs if item.key == "cache")
+        assert cache_item.spellings == ("--cache", "--no-cache")
+        owner = owner_of_spelling(admitted, "--no-cache")
+        assert owner is not None and owner.key == "cache"
