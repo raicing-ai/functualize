@@ -556,9 +556,7 @@ class TestGrammarCompletionCandidates:
             assert "--region" in warm.command_tree["deploy run"]
             assert "--no-cache" in warm.command_tree["deploy run"]
             assert "--secret-debug" not in warm.command_tree["deploy run"]
-            assert warm.command_tree["deploy clash"] == [] or (
-                "--env" not in warm.command_tree.get("deploy clash", [])
-            )
+            assert warm.command_tree.get("deploy clash", []) == []
         finally:
             AppState.reset()
 
@@ -691,6 +689,30 @@ class TestGrammarCompletionCandidates:
             )
             assert "--env" not in used_web_region
             assert "--region" in used_web_region
+
+            # Disabling owner placement (`consumed` / `earliest`) leaks unconsumed or deeper-path options.
+            from dataclasses import replace
+
+            base_ec = _contracts_for("deploy.web.deploy-clean")
+            sample_item = next(it for it in base_ec.inputs if it.key == "region")
+            deeper_item = replace(
+                sample_item, earliest=("deploy", "web", "deploy-clean", "extra")
+            )
+            unconsumed_item = replace(sample_item, consumed=False)
+            filtered_ec = replace(
+                base_ec,
+                inputs=(
+                    *[it for it in base_ec.inputs if it.key != "region"],
+                    deeper_item,
+                    unconsumed_item,
+                ),
+            )
+            with_filtered = grammar_completion_candidates(
+                trie,
+                lambda _n: filtered_ec,
+                ["deploy", "web", "deploy-clean"],
+            )
+            assert "--region" not in with_filtered
             assert clicks == []
         finally:
             AppState.reset()

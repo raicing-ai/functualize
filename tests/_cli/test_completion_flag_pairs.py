@@ -51,7 +51,7 @@ def test_non_boolean_field_is_unchanged() -> None:
 
 
 def test_completion_list_agrees_with_what_click_accepts() -> None:
-    from functualize.app.adapters.click_params import build_click_params_from_fields
+    from functualize.app.utils import JobDescriptor, build_effective_contract
 
     fields = [
         _field("cache", default=True),
@@ -59,12 +59,14 @@ def test_completion_list_agrees_with_what_click_accepts() -> None:
         _field("env", annotation="str", default="dev"),
         _field("retries", annotation="int", default=3),
     ]
-    # The complete partition click will actually parse: every param's positive
-    # and negative spellings, in declaration order.
+    contract = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=fields), {}
+    )
     accepted = [
         opt
-        for param in build_click_params_from_fields(fields)
-        for opt in (*param.opts, *param.secondary_opts)
+        for item in contract.inputs
+        if not (item.contract and item.contract.cli and item.contract.cli.hidden)
+        for opt in item.spellings
     ]
     assert _flag_opts(fields) == accepted
 
