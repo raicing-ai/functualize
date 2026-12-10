@@ -498,13 +498,13 @@ class TestPreparedEffectRecovery:
                 job_name="release", surface="app.execute", workflow_scope_id="eff-m1"
             )
         )
-        step = ScopeStore.for_project(isolated_project).get_step(
+        step = app.workflow_runtime_store().workflows.step(
             "eff-m1", step_key("charge", "")
         )
         assert res.status is RunStatus.FAILURE
         assert body_calls == []
         assert begin_calls == []
-        assert step is None or step["attempt"] == 0
+        assert step is None or step.attempt == 0
 
     def test_cancelled_effecting_collection_bypasses_on_failure_with_attempt_zero(
         self, isolated_project: Path, monkeypatch: pytest.MonkeyPatch
@@ -581,7 +581,9 @@ class TestPreparedEffectRecovery:
 
         def _prepare(name: str) -> SimpleNamespace:
             prep_calls.append(name)
-            return SimpleNamespace(ready=True, cancelled=False, token=f"tok-{len(prep_calls)}", findings=())
+            return SimpleNamespace(
+                ready=True, cancelled=False, token=f"tok-{len(prep_calls)}", findings=()
+            )
 
         def _run_step(name: str, prepared_outcome: Any = None) -> str:
             run_tokens.append(getattr(prepared_outcome, "token", None))

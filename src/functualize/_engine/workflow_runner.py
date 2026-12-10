@@ -123,8 +123,10 @@ class WorkflowRunner:
         request: RunRequest | None = None,
         emit: Any = None,
         notifiers: Any = None,
+        prepare_step: Any = None,
     ) -> None:
         self._run_step = run_step
+        self._prepare_step = prepare_step
         #: The port the walk claims through, handed down unchanged (T14,
         #: R-14.1). The runner decides nothing about storage; it is the layer
         #: that carries the orchestrator's store to the walker.
@@ -212,6 +214,7 @@ class WorkflowRunner:
             # The scope object steps share with this run: the walk passes its
             # held generation into it after the claim and clears it at release.
             scope=(self._request.parent_scope if self._request is not None else None),
+            prepare_step=self._prepare_step,
         ).run()
 
         if report.outcome is not WalkOutcome.COMPLETED:

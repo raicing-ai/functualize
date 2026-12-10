@@ -139,9 +139,33 @@ class EffectRecovery:
                 return _NodeRun(
                     decision.value, replayed=True, reusable=decision.reusable
                 )
+        prepared = None
+        if walker._prepare_step is not None:
+            prepared = walker._prepare_step(name)
+            if getattr(prepared, "cancelled", False):
+                return walker._cancelled(
+                    name,
+                    ScopeCancelledError(
+                        walker._scope_id, workflow=walker._workflow_name
+                    ),
+                )
+            if not getattr(prepared, "ready", False):
+                findings = getattr(prepared, "findings", ()) or ()
+                detail = (
+                    "; ".join(
+                        str(getattr(f, "message", "") or getattr(f, "code", ""))
+                        for f in findings
+                    )
+                    or f"step {name!r} failed input preparation"
+                )
+                return walker._fail(name, detail)
         self.begin(name, record)
         try:
-            outcome = walker._run_step(name)
+            outcome = (
+                walker._run_step(name, prepared)
+                if prepared is not None
+                else walker._run_step(name)
+            )
         except StepBlocked as blocked:
             attempt = walker._walk.step(walker._key(name))
             walker._walk.record(

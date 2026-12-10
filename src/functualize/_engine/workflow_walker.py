@@ -308,7 +308,7 @@ class WorkflowWalker:
         declaration: WorkflowDeclaration,
         scope_id: str,
         *,
-        run_step: Callable[[str], Any],
+        run_step: Callable[..., Any],
         runtime_store: RuntimeStore,
         run_agent_step: Callable[[AgentStep], AgentStepResult] | None = None,
         workflow_name: str | None = None,
@@ -318,6 +318,7 @@ class WorkflowWalker:
         emit: Callable[..., None] | None = None,
         notifiers: Any = None,
         scope: WorkflowScope | None = None,
+        prepare_step: Callable[[str], Any] | None = None,
         _heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS,
     ) -> None:
         self._declaration = declaration
@@ -325,6 +326,7 @@ class WorkflowWalker:
         self._scope = scope
         self._runtime_store = runtime_store
         self._run_step = run_step
+        self._prepare_step = prepare_step
         self._run_agent_step = run_agent_step
         self._workflow_name = workflow_name
         self._graph = graph_model_of(declaration)

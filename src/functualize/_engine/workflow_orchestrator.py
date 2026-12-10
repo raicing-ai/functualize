@@ -90,9 +90,9 @@ class WorkflowOrchestrator:
             WalkOutcome,
         )
 
-        def run_step(step_name: str) -> Any:
+        def _step_request(step_name: str) -> Any:
             entry = self._engine.get_job(step_name)
-            step_request = nested_request(
+            return nested_request(
                 request,
                 job_name=step_name,
                 surface="engine.step",
@@ -134,8 +134,16 @@ class WorkflowOrchestrator:
                     else None
                 ),
             )
+
+        def prepare_step(step_name: str) -> Any:
+            return self._engine.prepare_request(_step_request(step_name))
+
+        def run_step(step_name: str, prepared_outcome: Any = None) -> Any:
+            step_request = _step_request(step_name)
             step_result = (
-                self._engine.run_prepared(step_request)
+                self._engine.run_prepared(
+                    step_request, prepared_outcome=prepared_outcome
+                )
                 if use_prepared_steps
                 else self._engine.run(step_request)
             )
@@ -209,6 +217,7 @@ class WorkflowOrchestrator:
             # subscribed it returns before building an event.
             emit=self._engine._event_bus.emit,
             notifiers=self._engine._notifier_registry,
+            prepare_step=(prepare_step if use_prepared_steps else None),
         )
         run = runner.prelude(job_name, declaration)
         if run.should_run_body:
