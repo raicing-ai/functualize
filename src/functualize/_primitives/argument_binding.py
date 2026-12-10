@@ -22,6 +22,7 @@ pydantic is imported lazily, as in the other ``_primitives`` modules that use it
 from __future__ import annotations
 
 import inspect
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from functualize._primitives.parameter_contract import REQUIRED
@@ -37,7 +38,7 @@ from functualize._types.parameter_contract import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-__all__ = ["COMMAND_LINE_SURFACES", "ArgumentBinder", "BindRefusal"]
+__all__ = ["COMMAND_LINE_SURFACES", "ArgumentBinder", "BindRefusal", "BindingFinding"]
 
 #: Surfaces that parse a command line: an ``INVOCATION_ONLY`` parameter has no
 #: spelling on them (B-15), so a required one makes the call a usage error
@@ -64,6 +65,22 @@ class BindRefusal(Exception):  # noqa: N818 - the name the schema fixes
         self.argument = argument
         self.reason = reason
         super().__init__(reason)
+
+
+@dataclass(frozen=True)
+class BindingFinding:
+    """One typed validation/admission finding aggregated by :meth:`ArgumentBinder.bind_all`."""
+
+    code: str
+    argument: str | None
+    message: str
+    source: str = "declaration"
+    severity: str = "error"
+    secret: bool = False
+
+
+def _contract_is_secret(contract: ParameterContract) -> bool:
+    return contract.shape is not None and contract.shape.scalar is Scalar.SECRET_STR
 
 
 class ArgumentBinder:
@@ -142,6 +159,107 @@ class ArgumentBinder:
                 bound[name] = self._default(function, contract)
         return bound
 
+    def convert_value(
+        self, function: Callable[..., Any], contract: ParameterContract, value: Any
+    ) -> Any:
+        """Convert one raw caller value according to ``contract``."""
+        return self._convert(function, contract, value)
+
+    def default_value(
+        self, function: Callable[..., Any], contract: ParameterContract
+    ) -> Any:
+        """Decode the declared default for an omitted optional caller parameter."""
+        return self._default(function, contract)
+
+    def bind_all(
+        self,
+        function: Callable[..., Any],
+        contracts: Sequence[ParameterContract],
+        raw: Mapping[str, Any],
+        *,
+        surface: str,
+    ) -> tuple[dict[str, Any], list[BindingFinding], list[ParameterContract]]:
+        """Bind supplied caller parameters while aggregating all non-missing findings.
+
+        Returns ``(converted_supplied, findings, missing_required_contracts)`` so the
+        shared preparation service can evaluate direct parameters alongside config
+        and group fields before reporting errors or performing opt-in collection.
+        """
+        by_name = {contract.name: contract for contract in contracts}
+        findings: list[BindingFinding] = []
+        for name in raw:
+            contract = by_name.get(name)
+            if contract is None:
+                accepted = sorted(
+                    c.name for c in contracts if c.verdict in _CALLER_VERDICTS
+                )
+                listing = ", ".join(accepted) if accepted else "no arguments"
+                findings.append(
+                    BindingFinding(
+                        code="unknown_argument",
+                        argument=name,
+                        message=f"Unknown argument {name!r}. This job accepts: {listing}",
+                    )
+                )
+            elif contract.verdict is Verdict.INJECTED:
+                findings.append(
+                    BindingFinding(
+                        code="injected_argument",
+                        argument=name,
+                        message=(
+                            f"Argument {name!r} is supplied by the framework, not the "
+                            "caller. Remove it from the call"
+                        ),
+                    )
+                )
+            elif contract.verdict is Verdict.CONFIG_FIELD:
+                findings.append(
+                    BindingFinding(
+                        code="config_field_argument",
+                        argument=name,
+                        message=(
+                            f"{name!r} is a config field, resolved from configuration. Set "
+                            "it in a config file, the environment, or its flag"
+                        ),
+                    )
+                )
+        for contract in contracts:
+            if contract.verdict is Verdict.REJECTED_DISCOVERY:
+                findings.append(
+                    BindingFinding(
+                        code="rejected_declaration",
+                        argument=contract.name,
+                        message=(
+                            f"Parameter {contract.name!r} was refused at discovery: "
+                            f"{contract.reject_reason}"
+                        ),
+                        secret=_contract_is_secret(contract),
+                    )
+                )
+
+        converted: dict[str, Any] = {}
+        missing_required: list[ParameterContract] = []
+        for contract in contracts:
+            if contract.verdict not in _CALLER_VERDICTS:
+                continue
+            name = contract.name
+            if name in raw:
+                try:
+                    converted[name] = self._convert(function, contract, raw[name])
+                except BindRefusal as refusal:
+                    findings.append(
+                        BindingFinding(
+                            code="input_invalid",
+                            argument=name,
+                            message=refusal.reason,
+                            source=surface,
+                            secret=_contract_is_secret(contract),
+                        )
+                    )
+            elif contract.required:
+                missing_required.append(contract)
+        return converted, findings, missing_required
+
     def _convert(
         self, function: Callable[..., Any], contract: ParameterContract, value: Any
     ) -> Any:
@@ -153,9 +271,10 @@ class ArgumentBinder:
         except ValidationError as exc:
             detail = exc.errors()[0].get("msg", str(exc)) if exc.errors() else str(exc)
             label = contract.display or "the declared type"
+            rendered = "<redacted>" if _contract_is_secret(contract) else repr(value)
             raise BindRefusal(
                 contract.name,
-                f"Invalid value for {contract.name!r}: {value!r} is not a valid "
+                f"Invalid value for {contract.name!r}: {rendered} is not a valid "
                 f"{label} ({detail})",
             ) from None
 

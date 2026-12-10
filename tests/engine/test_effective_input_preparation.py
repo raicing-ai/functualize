@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import fields
 from pathlib import Path
+from typing import Annotated
 
 import pytest
 from pydantic import BaseModel, Field
@@ -13,8 +14,8 @@ from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize.app.core import FunctualizeApp, request_for
-from functualize.job import RunStatus
-from functualize.types import RunRequest
+from functualize.job import Option, PromptIfMissing, RunStatus
+from functualize.types import RunRequest, Secret  # noqa: TC001
 
 
 @pytest.fixture(autouse=True)
@@ -163,22 +164,43 @@ def _real_field_resolver(chain):
     return _resolve
 
 
+_PREP_FACTORY_CALLS: list[str] = []
+
+
+def _prep_gen() -> str:
+    _PREP_FACTORY_CALLS.append("ran")
+    return "generated"
+
+
+class _PrepBadCfg(BaseModel):
+    port: int
+
+
+class _PrepPromptCfg(BaseModel):
+    port: Annotated[int, PromptIfMissing()]
+
+
+class _PrepSecretCfg(BaseModel):
+    api_key: Secret[str]
+    retries: int
+    stamp: str = Field(default_factory=_prep_gen)
+
+
+class _PrepHostCfg(BaseModel):
+    host: str
+
+
 class TestSharedInputPreparation:
     """Task 3.2: D13-D19 / D23-D29 / Q2 unit witnesses (before Task 6.4 cutover)."""
 
     def test_aggregates_all_findings_without_stopping_at_first(self) -> None:
-
         from functualize._config.chain import ResolutionChain
         from functualize._config.sources import DefaultSource, EnvSource
         from functualize._engine.input_preparation import InputPreparationService
         from functualize._primitives.effective_inputs import build_effective_contract
         from functualize._types.descriptors import FieldDescriptor, JobDescriptor
-        from functualize.job import Option
 
-        class BadCfg(BaseModel):
-            port: int
-
-        def work(first: str, second: int, config: BadCfg) -> None:
+        def work(first: str, second: int, config: _PrepBadCfg) -> None:
             pass
 
         contracts = build_contracts(work)
@@ -188,6 +210,7 @@ class TestSharedInputPreparation:
         )
         descriptor = JobDescriptor(
             name="work",
+            group=None,
             parameters=[
                 FieldDescriptor(
                     name=c.name,
@@ -209,7 +232,7 @@ class TestSharedInputPreparation:
             kwargs={},
             group_option_values={"stray": "x"},
             surface="app.execute",
-            config_class=BadCfg,
+            config_class=_PrepBadCfg,
             config_section="work",
             effective_contract=eff,
         )
@@ -236,22 +259,16 @@ class TestSharedInputPreparation:
         assert Option("-p") is not None
 
     def test_explicit_null_falsy_and_invalid_values_never_prompt(self) -> None:
-        from typing import Annotated
-
         from functualize._config.chain import ResolutionChain
         from functualize._config.sources import DefaultSource
         from functualize._engine.input_preparation import InputPreparationService
-        from functualize.job import PromptIfMissing
-
-        class Cfg(BaseModel):
-            port: Annotated[int, PromptIfMissing()]
 
         def work(
             opt: Annotated[str | None, PromptIfMissing()],
             flag: Annotated[bool, PromptIfMissing()],
             count: Annotated[int, PromptIfMissing()],
             text: Annotated[str, PromptIfMissing()],
-            config: Cfg,
+            config: _PrepPromptCfg,
         ) -> None:
             pass
 
@@ -266,7 +283,7 @@ class TestSharedInputPreparation:
             contracts=build_contracts(work),
             kwargs={"opt": None, "flag": False, "count": 0, "text": ""},
             surface="app.execute",
-            config_class=Cfg,
+            config_class=_PrepPromptCfg,
             config_section="work",
             input_collector=collector,
         )
@@ -282,20 +299,10 @@ class TestSharedInputPreparation:
         from functualize._config.chain import ResolutionChain
         from functualize._config.sources import DefaultSource
         from functualize._engine.input_preparation import InputPreparationService
-        from functualize.types import Secret  # noqa: TC001
 
-        calls: list[str] = []
+        _PREP_FACTORY_CALLS.clear()
 
-        def _gen() -> str:
-            calls.append("ran")
-            return "generated"
-
-        class SecretCfg(BaseModel):
-            api_key: Secret[str]
-            retries: int
-            stamp: str = Field(default_factory=_gen)
-
-        def work(config: SecretCfg) -> None:
+        def work(config: _PrepSecretCfg) -> None:
             pass
 
         # Refused run (missing retries) calls factory 0 times and hides secret
@@ -310,11 +317,11 @@ class TestSharedInputPreparation:
             function=work,
             contracts=build_contracts(work),
             kwargs={},
-            config_class=SecretCfg,
+            config_class=_PrepSecretCfg,
             config_section="work",
         )
         assert refused.ready is False
-        assert calls == []
+        assert _PREP_FACTORY_CALLS == []
         assert "super-secret-val" not in repr(refused)
 
         # Ready run calls factory once, hides secret in token/provenance repr
@@ -329,24 +336,21 @@ class TestSharedInputPreparation:
             function=work,
             contracts=build_contracts(work),
             kwargs={},
-            config_class=SecretCfg,
+            config_class=_PrepSecretCfg,
             config_section="work",
             generation="g1",
         )
         assert ready.ready is True
         assert ready.token is not None
-        assert calls == ["ran"]
+        assert _PREP_FACTORY_CALLS == ["ran"]
         assert "super-secret-val" not in repr(ready.token)
         assert "super-secret-val" not in repr(ready)
         values = ready_service.consume(ready.token, job_name="work", generation="g1")
-        assert isinstance(values.config_model, SecretCfg)
+        assert isinstance(values.config_model, _PrepSecretCfg)
         assert values.config_model.stamp == "generated"
 
     def test_opt_in_collection_eligibility_cancel_invalid_and_json_types(self) -> None:
-        from typing import Annotated
-
         from functualize._engine.input_preparation import InputPreparationService
-        from functualize.job import PromptIfMissing
 
         class ScriptedCollector:
             def __init__(self, responses: list[PromptResponse]) -> None:
@@ -460,12 +464,9 @@ class TestSharedInputPreparation:
             PreparedTokenError,
         )
 
-        class Cfg(BaseModel):
-            host: str
-
         read_count = 0
 
-        def work(config: Cfg) -> None:
+        def work(config: _PrepHostCfg) -> None:
             pass
 
         chain = ResolutionChain([DefaultSource({"work": {"host": "localhost"}})])
@@ -484,7 +485,7 @@ class TestSharedInputPreparation:
             function=work,
             contracts=build_contracts(work),
             kwargs={},
-            config_class=Cfg,
+            config_class=_PrepHostCfg,
             config_section="work",
             generation="gen-1",
         )
@@ -507,7 +508,7 @@ class TestSharedInputPreparation:
             function=work,
             contracts=build_contracts(work),
             kwargs={},
-            config_class=Cfg,
+            config_class=_PrepHostCfg,
             config_section="work",
             generation="gen-2",
         )
