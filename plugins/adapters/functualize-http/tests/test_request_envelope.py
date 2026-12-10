@@ -144,3 +144,61 @@ class TestAMalformedEnvelopeIsRefused:
     def test_it_raises_rather_than_guessing(self, payload: dict[str, Any]) -> None:
         with pytest.raises(ValueError):
             _envelope(payload, "deploy")
+
+
+class TestWireEnvelopeRefusesCollectorAndTty:
+    """D28: HTTP wire ingress never attaches an input collector or probes TTY."""
+
+    def test_spoofed_input_collector_is_ignored_without_tty_probe(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".functualize").mkdir()
+
+        envelope_req = _envelope(
+            {"arguments": {"target": "prod"}, "input_collector": "spoofed"},
+            "deploy",
+        )
+        assert envelope_req.input_collector is None
+        assert envelope_req.surface == _SURFACE
+
+        app = FunctualizeApp("http-d28")
+
+        def greet() -> str:
+            return "hello"
+
+        app.register_dynamic_job("greet", greet)
+        seen_collectors: list[Any] = []
+        orig_run = app.execution_engine.run
+
+        def spy_run(request: Any, *args: Any, **kwargs: Any) -> Any:
+            seen_collectors.append(request.input_collector)
+            return orig_run(request, *args, **kwargs)
+
+        monkeypatch.setattr(app.execution_engine, "run", spy_run)
+        monkeypatch.setattr(
+            "functualize.app.utils.terminal_available",
+            lambda: (_ for _ in ()).throw(AssertionError("HTTP must not probe TTY")),
+        )
+        import getpass
+
+        monkeypatch.setattr(
+            getpass,
+            "getpass",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("HTTP must not call getpass")
+            ),
+        )
+
+        status, body = asyncio.run(
+            HttpServerCore(app).handle_request(
+                "POST",
+                "/jobs/greet/execute",
+                b'{"arguments": {}, "input_collector": "spoofed"}',
+            )
+        )
+
+        assert status == 200
+        assert body["status"] == "Success"
+        assert body["return_value"] == "hello"
+        assert seen_collectors == [None]

@@ -359,3 +359,52 @@ class TestAMalformedEnvelopeIsRefused:
     def test_it_raises_rather_than_guessing(self, payload: dict[str, Any]) -> None:
         with pytest.raises(ValueError):
             _envelope(payload, "deploy")
+
+
+class TestLambdaWireHasNoCollectorOrTty:
+    """D28: Lambda ingress rejects unknown collector keys and runs collector-free."""
+
+    def test_spoofed_input_collector_is_refused_and_valid_event_has_no_collector(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".functualize").mkdir()
+
+        with pytest.raises(ValueError, match="input_collector"):
+            _envelope({"arguments": {}, "input_collector": "spoofed"}, "greet")
+
+        adapter, calls = _greeting_app()
+        engine = adapter._app.execution_engine
+        assert engine is not None
+        seen_collectors: list[Any] = []
+        orig_run = engine.run
+
+        def spy_run(request: Any, *args: Any, **kwargs: Any) -> Any:
+            seen_collectors.append(request.input_collector)
+            return orig_run(request, *args, **kwargs)
+
+        monkeypatch.setattr(engine, "run", spy_run)
+        monkeypatch.setattr(
+            "functualize.app.utils.terminal_available",
+            lambda: (_ for _ in ()).throw(AssertionError("Lambda must not probe TTY")),
+        )
+        import getpass
+
+        monkeypatch.setattr(
+            getpass,
+            "getpass",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("Lambda must not call getpass")
+            ),
+        )
+
+        refused = adapter.run({"job": "greet", "input_collector": "spoofed"}, None)
+        assert refused["statusCode"] == 400
+        assert refused["status"] == "Invalid"
+        assert "'input_collector'" in refused["error"]
+        assert calls == []
+
+        ok = adapter.run({"job": "greet"}, None)
+        assert ok["statusCode"] == 200
+        assert calls == ["World"]
+        assert seen_collectors == [None]

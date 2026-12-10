@@ -209,3 +209,132 @@ def test_identity_and_wire_ignore_the_collector() -> None:
         surface="http",
     )
     assert parsed.input_collector is None
+
+
+def test_producer_inventory_matches_audited_set() -> None:
+    """Every RunRequest / nested_request / request_from_envelope call site is audited."""
+    import re
+
+    repo_root = Path(__file__).resolve().parents[2]
+    pattern = re.compile(r"\b(?:RunRequest|nested_request|request_from_envelope)\(")
+    discovered: set[str] = set()
+    for base in (
+        repo_root / "src" / "functualize",
+        *(repo_root / "plugins" / "adapters").glob("*/src"),
+    ):
+        for py_file in base.rglob("*.py"):
+            if pattern.search(py_file.read_text(encoding="utf-8")):
+                discovered.add(py_file.relative_to(repo_root).as_posix())
+
+    expected = {
+        "plugins/adapters/functualize-http/src/functualize_http/__init__.py",
+        "plugins/adapters/functualize-lambda/src/functualize_lambda/__init__.py",
+        "plugins/adapters/functualize-mcp/src/functualize_mcp/_server.py",
+        "plugins/adapters/functualize-mcp/src/functualize_mcp/_tools.py",
+        "src/functualize/_app/impl.py",
+        "src/functualize/_cli/inline_tui.py",
+        "src/functualize/_cli/tui/job_execution.py",
+        "src/functualize/_engine/capabilities/invoke.py",
+        "src/functualize/_engine/dependency_runner.py",
+        "src/functualize/_engine/workflow_orchestrator.py",
+        "src/functualize/_types/run_request.py",
+        "src/functualize/app/_workflow_control.py",
+        "src/functualize/app/adapters/_request_builder.py",
+        "src/functualize/app/core.py",
+    }
+    assert discovered == expected
+
+
+def _forbid_tty(monkeypatch: pytest.MonkeyPatch) -> None:
+    import getpass
+    import io
+
+    monkeypatch.setattr(
+        "functualize.app.utils.terminal_available",
+        lambda: (_ for _ in ()).throw(AssertionError("headless surface probed TTY")),
+    )
+    monkeypatch.setattr(
+        getpass,
+        "getpass",
+        lambda *_a, **_kw: (_ for _ in ()).throw(
+            AssertionError("headless called getpass")
+        ),
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+
+
+def test_app_event_and_workflow_control_producers_carry_no_collector_or_tty(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """request_for, event.job-submit, guarded_execute, and headless workflows have no collector."""
+    from types import SimpleNamespace
+
+    from functualize._app.impl import on_job_submit_event
+    from functualize.app._workflow_control import guarded_execute
+    from functualize.app.core import request_for
+    from functualize.job import RunStatus
+
+    _forbid_tty(monkeypatch)
+    app = _app_with_children()
+    seen = _spy_engine(app, monkeypatch)
+
+    built = request_for("child")
+    assert built.input_collector is None
+    assert app.execute(built).status is RunStatus.SUCCESS
+
+    on_job_submit_event(
+        app, SimpleNamespace(payload={"job_name": "child", "kwargs": {}})
+    )
+    guarded = guarded_execute(
+        app, None, "child", scope_id="wf-scope-1", surface="app.execute"
+    )
+    assert guarded.status is RunStatus.SUCCESS
+
+    assert [(req.surface, req.input_collector) for req in seen] == [
+        ("app.execute", None),
+        ("event.job-submit", None),
+        ("app.execute", None),
+    ]
+
+
+def test_mcp_producers_carry_no_collector_or_tty(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MCP per-job tool, generic run_job, and async worker never attach a collector or probe TTY."""
+    import asyncio
+
+    functualize_mcp = pytest.importorskip("functualize_mcp")
+    from functualize_mcp._config import MCPConfig
+    from functualize_mcp._server import _execute_job
+    from functualize_mcp._tools import MCPToolRegistry
+
+    _forbid_tty(monkeypatch)
+    app = _app_with_children()
+    seen = _spy_engine(app, monkeypatch)
+
+    per_tool = _execute_job(app, "child", {})
+    assert per_tool["status"] == "success"
+
+    registry = MCPToolRegistry(app, config=MCPConfig())
+
+    async def _run_sync_and_async() -> tuple[dict[str, Any], dict[str, Any]]:
+        sync_res = await registry._run_job("child")
+        started = await registry._run_job_async("child")
+        exec_id = started["execution_id"]
+        for _ in range(100):
+            status = await registry._get_execution_status(exec_id)
+            if status["status"] not in {"pending", "running"}:
+                return sync_res, status
+            await asyncio.sleep(0.01)
+        raise AssertionError("async MCP execution did not finish")
+
+    sync_res, async_res = asyncio.run(_run_sync_and_async())
+    assert sync_res["status"] == "success"
+    assert async_res["status"] == "success"
+
+    assert [(req.surface, req.input_collector) for req in seen] == [
+        ("mcp.tool", None),
+        ("mcp.run-job", None),
+        ("mcp.async", None),
+    ]
+    assert functualize_mcp is not None

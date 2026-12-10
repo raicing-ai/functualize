@@ -559,3 +559,87 @@ class TestAPreviouslyAnsweredCheckpoint:
 
         assert report.outcome is WalkOutcome.COMPLETED
         assert [call.step_name for call in capable.calls] == ["apply"]
+
+
+class TestAgentStepDoesNotInheritHumanCollector:
+    """D28: Agent steps do not inherit RunRequest.input_collector as a human fallback."""
+
+    def test_cli_prompt_executor_refuses_headless_and_ignores_request_collector(
+        self, store: ScopeStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import getpass
+
+        from functualize._engine.agent_step import CliPromptExecutor
+        from functualize._types.interactivity import InputNotAvailable
+
+        monkeypatch.setattr(
+            "functualize._engine.surface_routing.active_collector",
+            lambda _host=None: (_ for _ in ()).throw(
+                AssertionError(
+                    "hostless CliPromptExecutor must not probe active_collector"
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            getpass,
+            "getpass",
+            lambda *_a, **_kw: (_ for _ in ()).throw(
+                AssertionError("agent step must not read getpass")
+            ),
+        )
+
+        collector_calls = 0
+
+        class _NoCallCollector:
+            def collect(self, request: object) -> object:
+                nonlocal collector_calls
+                collector_calls += 1
+                raise AssertionError(
+                    "agent step must not inherit human input_collector"
+                )
+
+        class _Recorder:
+            def __call__(self, step_name: str) -> object:
+                return f"{step_name}-ok"
+
+        cli_prompt = CliPromptExecutor(host=None)
+        registry = AgentStepRegistry()
+        registry.register(cli_prompt)
+
+        declaration = WorkflowDeclaration(
+            nodes=(AgentStep(name="apply", instructions="confirm manually"),),
+            edges=(Edge(source="apply", target=END),),
+        )
+        req = RunRequest(
+            job_name="release",
+            surface="app.execute",
+            input_collector=_NoCallCollector(),
+        )
+        with pytest.raises(InputNotAvailable):
+            cli_prompt.execute(
+                AgentStepContext(
+                    request=req,
+                    step_name="apply",
+                    instructions="confirm manually",
+                    tools=(),
+                    inputs={},
+                    time_budget_s=None,
+                )
+            )
+
+        runner = WorkflowRunner(
+            run_step=_Recorder(),
+            scope_id="agent-headless-1",
+            agent_step_registry=registry,
+            request=req,
+            runtime_store=port_for(store),
+        )
+
+        report = runner.prelude("release", declaration)
+
+        assert report.outcome is WalkOutcome.FAILED
+        scope = store.get_scope("agent-headless-1")
+        assert scope is not None
+        assert scope["steps"]["apply::"]["status"] == "failed"
+        assert "InputNotAvailable" in repr(report)
+        assert collector_calls == 0
