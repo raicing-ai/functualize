@@ -13,6 +13,7 @@ from tests._support.engine_storage import port_for
 from tests.conformance.sqlite_hooks import _prepared_store
 
 from functualize._app.state import AppState
+from functualize._engine.effect_recovery import EffectRecovery
 from functualize._engine.executor import JobExecutionEngine
 from functualize._engine.frontier import FrontierWalk, StepStatus, step_key
 from functualize._engine.recording import InputRecorder
@@ -26,10 +27,11 @@ from functualize._primitives.scope_store import ScopeStore as RawScopeStore
 from functualize._primitives.substrate import JsonFileSubstrate
 from functualize._types.errors import ScopeCancelledError
 from functualize._types.gate_resolution import CandidateEvaluation, EvaluationOutcome
+from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize._types.workflow import Loop, OnFailure, WorkflowDeclaration
 from functualize.app import FunctualizeApp
 from functualize.app.utils import ScopeStore, answer_gate
-from functualize.job import FromJob, RunStatus
+from functualize.job import FromJob, PromptIfMissing, RunStatus
 from functualize.types import RunRequest
 from functualize.workflow import END, Edge, Step, workflow
 
@@ -442,3 +444,234 @@ def test_a_consumed_verdict_never_answers_a_second_attempt(
     assert second.request_id != first.request_id
     assert second.prompt["attempt"] == 2
     assert calls == 2
+
+
+class _CancellingCollector:
+    def __init__(self) -> None:
+        self.questions: list[PromptRequest] = []
+
+    def collect(self, request: PromptRequest) -> PromptResponse:
+        self.questions.append(request)
+        return PromptResponse(value=None, source="cancelled")
+
+
+class _ValueCollector:
+    def __init__(self, value: str) -> None:
+        self._value = value
+        self.questions: list[PromptRequest] = []
+
+    def collect(self, request: PromptRequest) -> PromptResponse:
+        self.questions.append(request)
+        return PromptResponse(value=self._value, source="prompt")
+
+
+class TestPreparedEffectRecovery:
+    """Task 6.3 (D31 / G5): prepare effecting step before attempt; preserve recovery."""
+
+    def test_missing_effecting_input_refuses_with_attempt_zero(
+        self, isolated_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = FunctualizeApp(name="eff-miss")
+        begin_calls: list[str] = []
+        orig_begin = EffectRecovery.begin
+
+        def _spy_begin(self: EffectRecovery, name: str, previous: Any) -> None:
+            begin_calls.append(name)
+            orig_begin(self, name, previous)
+
+        monkeypatch.setattr(EffectRecovery, "begin", _spy_begin)
+        body_calls: list[str] = []
+
+        def charge(token: str) -> str:
+            body_calls.append(token)
+            return "receipt"
+
+        @workflow(steps=[Step("charge", effecting=True)], edges=[Edge("charge", END)])
+        def release() -> str:
+            return "released"
+
+        app.register_dynamic_job("charge", charge)
+        app.register_dynamic_job("release", release)
+
+        res = app.execution_engine.run_prepared(
+            RunRequest(
+                job_name="release", surface="app.execute", workflow_scope_id="eff-m1"
+            )
+        )
+        step = ScopeStore.for_project(isolated_project).get_step(
+            "eff-m1", step_key("charge", "")
+        )
+        assert res.status is RunStatus.FAILURE
+        assert body_calls == []
+        assert begin_calls == []
+        assert step is None or step["attempt"] == 0
+
+    def test_cancelled_effecting_collection_bypasses_on_failure_with_attempt_zero(
+        self, isolated_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = FunctualizeApp(name="eff-cancel")
+        begin_calls: list[str] = []
+        orig_begin = EffectRecovery.begin
+
+        def _spy_begin(self: EffectRecovery, name: str, previous: Any) -> None:
+            begin_calls.append(name)
+            orig_begin(self, name, previous)
+
+        monkeypatch.setattr(EffectRecovery, "begin", _spy_begin)
+        fallback_calls: list[str] = []
+
+        def charge(token: Annotated[str, PromptIfMissing()]) -> str:
+            return f"charged:{token}"
+
+        def rollback() -> str:
+            fallback_calls.append("ran")
+            return "rolled-back"
+
+        @workflow(
+            steps=[Step("charge", effecting=True), Step("rollback")],
+            edges=[
+                OnFailure("charge", "rollback"),
+                Edge("charge", END),
+                Edge("rollback", END),
+            ],
+        )
+        def release() -> str:
+            return "released"
+
+        app.register_dynamic_job("charge", charge)
+        app.register_dynamic_job("rollback", rollback)
+        app.register_dynamic_job("release", release)
+
+        canceller = _CancellingCollector()
+        res = app.execution_engine.run_prepared(
+            RunRequest(
+                job_name="release",
+                surface="app.execute",
+                workflow_scope_id="eff-c1",
+                input_collector=canceller,
+            )
+        )
+        wf_port = app.workflow_runtime_store()
+        step = wf_port.workflows.step("eff-c1", step_key("charge", ""))
+        wf = wf_port.workflows.workflow("eff-c1")
+        assert len(canceller.questions) == 1
+        assert begin_calls == []
+        assert fallback_calls == []
+        assert res.status is RunStatus.FAILURE
+        assert wf is not None and wf.status == "cancelled"
+        assert step is not None
+        assert step.status == StepStatus.CANCELLED
+        assert step.attempt == 0
+
+    @pytest.mark.parametrize("backend", ["document", "sqlite"])
+    def test_one_use_token_runs_without_double_prepare_and_post_attempt_recovery_first(
+        self, isolated_project: Path, monkeypatch: pytest.MonkeyPatch, backend: str
+    ) -> None:
+        port = (
+            port_for(RawScopeStore(JsonFileSubstrate(isolated_project / "raw")))
+            if backend == "document"
+            else _prepared_store(isolated_project)
+        )
+        declaration = WorkflowDeclaration(
+            nodes=(Step("charge", effecting=True),), edges=(Edge("charge", END),)
+        )
+        prep_calls: list[str] = []
+        run_tokens: list[Any] = []
+        crash = True
+
+        def _prepare(name: str) -> SimpleNamespace:
+            prep_calls.append(name)
+            return SimpleNamespace(ready=True, cancelled=False, token=f"tok-{len(prep_calls)}", findings=())
+
+        def _run_step(name: str, prepared_outcome: Any = None) -> str:
+            run_tokens.append(getattr(prepared_outcome, "token", None))
+            if crash:
+                raise Crash()
+            return "receipt"
+
+        # Attempt 1: prepares once, enters ATTEMPTING, crashes
+        with pytest.raises(Crash):
+            WorkflowWalker(
+                declaration,
+                "s1",
+                run_step=_run_step,
+                runtime_store=port,
+                prepare_step=_prepare,
+            ).run()
+        assert prep_calls == ["charge"]
+        assert run_tokens == ["tok-1"]
+
+        # Resume in doubt: verdict runs BEFORE any second preparation -> prompts gate
+        report = WorkflowWalker(
+            declaration,
+            "s1",
+            run_step=_run_step,
+            runtime_store=port,
+            prepare_step=_prepare,
+        ).run()
+        assert report.outcome is WalkOutcome.BLOCKED
+        assert prep_calls == ["charge"]
+
+        # Answer did_not_run -> now re-prepares for attempt 2 and runs with fresh token
+        crash = False
+        req = port.inputs.for_gate("s1", "charge-in-doubt")
+        assert req is not None
+        cand = InputRecorder().submitted(
+            req.request_id,
+            "test",
+            CandidateEvaluation(EvaluationOutcome.ACCEPTED),
+            {"outcome": "did_not_run"},
+            ordinal=0,
+            now=datetime.now(UTC),
+        )
+        with port.transaction() as tx:
+            tx.inputs.append(cand)
+        done = WorkflowWalker(
+            declaration,
+            "s1",
+            run_step=_run_step,
+            runtime_store=port,
+            prepare_step=_prepare,
+        ).run()
+        assert done.outcome is WalkOutcome.COMPLETED
+        assert prep_calls == ["charge", "charge"]
+        assert run_tokens == ["tok-1", "tok-2"]
+
+    def test_valid_prepared_effecting_workflow_prepares_charge_once(
+        self, isolated_project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = FunctualizeApp(name="eff-single-prep")
+        prep_calls: list[str] = []
+        orig_prepare = app.execution_engine.prepare_request
+
+        def _spy_prepare(req: RunRequest, **kwargs: Any) -> Any:
+            prep_calls.append(req.job_name)
+            return orig_prepare(req, **kwargs)
+
+        monkeypatch.setattr(app.execution_engine, "prepare_request", _spy_prepare)
+        observed: list[str] = []
+
+        def charge(token: Annotated[str, PromptIfMissing()]) -> str:
+            observed.append(token)
+            return f"ok:{token}"
+
+        @workflow(steps=[Step("charge", effecting=True)], edges=[Edge("charge", END)])
+        def release() -> str:
+            return "released"
+
+        app.register_dynamic_job("charge", charge)
+        app.register_dynamic_job("release", release)
+
+        collector = _ValueCollector("secret-99")
+        res = app.execution_engine.run_prepared(
+            RunRequest(
+                job_name="release",
+                surface="app.execute",
+                workflow_scope_id="eff-ok",
+                input_collector=collector,
+            )
+        )
+        assert res.status is RunStatus.SUCCESS
+        assert observed == ["secret-99"]
+        assert prep_calls == ["release", "charge"]
+        assert len(collector.questions) == 1
