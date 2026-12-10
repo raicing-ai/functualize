@@ -19,6 +19,7 @@ from pydantic import Field
 
 from functualize.app.adapters.click_params import (
     _validate_short_flag,
+    build_click_params,
     create_job_click_command,
 )
 from functualize.job.markers import Option
@@ -44,7 +45,7 @@ def _command(name, fn, app=None):
 
 
 def _params(name, fn):
-    return {p.name: p for p in _command(name, fn).params}
+    return {p.name: p for p in build_click_params(fn, None)[0]}
 
 
 # =============================================================================

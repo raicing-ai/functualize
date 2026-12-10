@@ -172,7 +172,11 @@ def test_external_click_group_callback_and_grammar_execution_cold_and_warm(
             ext,
             ["lab", "deploy", "--dry_run", "app", "web", "v2"],
         )
-        assert underscore.exit_code == 2, (phase, underscore.exit_code, underscore.output)
+        assert underscore.exit_code == 2, (
+            phase,
+            underscore.exit_code,
+            underscore.output,
+        )
         assert "Error:" in underscore.output
         assert "--dry-run" in underscore.output
         assert "WEB_RAN" not in underscore.output

@@ -56,7 +56,7 @@ from _group import DeployOptions, WebOptions
 JOB_GROUP = "deploy.web"
 
 class RunConfig(BaseModel):
-    token: Secret[str] = Secret("default-job-token")
+    job_token: Secret[str] = Secret("default-job-token")
 
 
 @job
@@ -68,7 +68,7 @@ def run(
     config: RunConfig = None,
 ):
     """Deploy the web tier."""
-    print(f"image={image} replicas={replicas} env={opts.env} region={web.region} token={opts.token.get_secret_value()} job_token={config.token.get_secret_value()}")
+    print(f"image={image} replicas={replicas} env={opts.env} region={web.region} token={opts.token.get_secret_value()} job_token={config.job_token.get_secret_value()}")
     return image
 '''
 
@@ -227,7 +227,7 @@ class TestTheGroupsDefaultDoesNotOutrankItsConfigFile:
         monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", generate_key())
         vault_put(
             app_cli.app,
-            VaultIdentity("job", "deploy.web.run", "token"),
+            VaultIdentity("job", "deploy.web.run", "job_token"),
             "nested-job-token",
         )
         vault_put(
@@ -296,4 +296,3 @@ class TestARefusalIsStillARefusal:
         assert "Error:" in underscore.output
         assert "--dry-run" in underscore.output
         assert "image=" not in underscore.output
-
