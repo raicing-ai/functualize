@@ -260,14 +260,19 @@ class TestGroupOptionsInjection:
         assert result.return_value == "prod/prod"
 
     def test_a_job_without_group_options_is_untouched(self, use_future: bool) -> None:
-        """Including when a group layer is present — an unrelated job must not
-        acquire a parameter, and must not fail because one was offered."""
-        result = _execute(
-            _app(_job_module(use_future)), "plain", group_options={"env": "prod"}
-        )
+        """A job without GroupOptions runs untouched when no group options are
+        passed, and B6 refuses unconsumed supplied group options."""
+        app = _app(_job_module(use_future))
+        clean = _execute(app, "plain")
+        assert clean.status is RunStatus.SUCCESS, repr(clean.exception)
+        assert clean.return_value == "x"
 
-        assert result.status is RunStatus.SUCCESS, repr(result.exception)
-        assert result.return_value == "x"
+        refused = _execute(app, "plain", group_options={"env": "prod"})
+        assert refused.status is RunStatus.INVALID
+        assert any(
+            f.get("code") == "unused_group_option" and f.get("field") == "env"
+            for f in refused.metadata.get("preparation_findings", ())
+        )
 
     def test_the_facade_resolves_the_same_non_cli_layers(
         self, use_future: bool, monkeypatch: pytest.MonkeyPatch

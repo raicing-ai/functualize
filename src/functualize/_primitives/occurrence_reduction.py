@@ -16,7 +16,7 @@ from functualize._types.effective_inputs import InputFinding as _Find
 from functualize._types.invocation import Occurrence as _Occ
 from functualize._types.invocation import OccurrenceKind as _Ok
 from functualize._types.invocation import ParsedInvocation
-from functualize._types.parameter_contract import Container, Scalar, Verdict
+from functualize._types.parameter_contract import Container, Scalar
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -104,30 +104,7 @@ def _apply_lits(
         idx += 0 if _is_var(t) else 1
 
 
-def _apply_transitional_defaults(ec: _Ec, kwargs: dict[str, Any]) -> None:
-    # TRANSITIONAL(6.4): unmarked bare direct bool keeps implicit False; variadic stays absent (PD-3).
-    for it in ec.inputs:
-        c = it.contract
-        if it.reach is not InputReach.OWN or it.key in kwargs or not c:
-            continue
-        req = (
-            c.verdict is Verdict.ACCEPTED_FLAG
-            and not c.prompt_if_missing
-            and c.required
-        )
-        if (
-            req
-            and not _is_var(it)
-            and c.shape
-            and c.shape.scalar is Scalar.BOOL
-            and not _is_col(it)
-        ):
-            kwargs[it.key] = False
-
-
-def reduce(
-    parsed: ParsedInvocation, ec: _Ec, *, include_transitional_defaults: bool = True
-) -> ReducedInvocation:
+def reduce(parsed: ParsedInvocation, ec: _Ec) -> ReducedInvocation:
     """Collapse equal typed scalar repeats, accumulate collections, preserve absence."""
     by_key = {item.key: item for item in ec.inputs}
     st: _State = ({}, {}, {})
@@ -146,7 +123,5 @@ def reduce(
         (len(parsed.occurrences) + 1, uf.code, uf)
         for uf in unused_group_options(ec, st[1])
     )
-    if include_transitional_defaults and ec.admitted:
-        _apply_transitional_defaults(ec, st[0])
     ordered = tuple(f for _i, _c, f in sorted(fnds, key=lambda x: (x[0], x[1])))
     return ReducedInvocation(st[0], st[1], tuple(o.token for o in lits), ordered)

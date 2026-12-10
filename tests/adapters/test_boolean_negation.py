@@ -99,7 +99,6 @@ class TestEveryBooleanShapeGetsANegativeForm:
         reduced = reduce(
             scan(trie, lambda _j: ec, ["every_shape"]),
             ec,
-            include_transitional_defaults=False,
         )
         assert "cfg_bool" not in reduced.kwargs
         assert "cfg_bool_short" not in reduced.kwargs
@@ -163,7 +162,6 @@ def test_optional_boolean_click_values(function, flags, expected) -> None:
     reduced = reduce(
         scan(trie, lambda _j: ec, [ec.job, *flags]),
         ec,
-        include_transitional_defaults=False,
     )
     assert not reduced.findings
     assert reduced.kwargs.get("loud") is expected

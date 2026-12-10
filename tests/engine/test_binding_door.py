@@ -237,7 +237,7 @@ def test_absent_repeatable_option_uses_its_declared_default() -> None:
 
     empty_parsed = scan(trie, lambda _j: ec, ["job"])
     assert not empty_parsed.findings
-    empty_reduced = reduce(empty_parsed, ec, include_transitional_defaults=False)
+    empty_reduced = reduce(empty_parsed, ec)
     assert dict(empty_reduced.kwargs) == {}
     bound = ArgumentBinder().bind(
         job, contracts, dict(empty_reduced.kwargs), surface="app.cli"
@@ -246,7 +246,7 @@ def test_absent_repeatable_option_uses_its_declared_default() -> None:
 
     supplied_parsed = scan(trie, lambda _j: ec, ["job", "--items", "a", "--other", "b"])
     assert not supplied_parsed.findings
-    supplied_reduced = reduce(supplied_parsed, ec, include_transitional_defaults=False)
+    supplied_reduced = reduce(supplied_parsed, ec)
     assert {k: tuple(v) for k, v in supplied_reduced.kwargs.items()} == {
         "items": ("a",),
         "other": ("b",),

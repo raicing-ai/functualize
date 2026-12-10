@@ -181,8 +181,6 @@ def test_marked_bool_click_rendering_is_unchanged() -> None:
     )
     assert items["marked"].spellings == ("--marked", "--no-marked")
     trie = build_group_trie([("", "job", "job")], builtin=False)
-    reduced = reduce(
-        scan(trie, lambda _j: ec, ["job"]), ec, include_transitional_defaults=False
-    )
+    reduced = reduce(scan(trie, lambda _j: ec, ["job"]), ec)
     assert not reduced.findings
     assert dict(reduced.kwargs) == {}

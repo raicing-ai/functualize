@@ -18,18 +18,19 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from pathlib import Path
+from typing import Annotated
 
 import pytest
-from pydantic import ValidationError
 
 from functualize._app.state import AppState
+from functualize._primitives.argument_binding import BindRefusal
 from functualize._types.interactivity import (
     PromptIntent,
     PromptRequest,
     PromptResponse,
 )
 from functualize.app.core import FunctualizeApp, request_for
-from functualize.job import GroupOptions, RunStatus
+from functualize.job import GroupOptions, PromptIfMissing, RunStatus
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +51,7 @@ def _isolated_project(
 
 
 class DeployOptions(GroupOptions, group="deploy"):
-    token: str  # required, and nothing supplies it
+    token: Annotated[str, PromptIfMissing()]  # required, opt-in promptable
     dry_run: bool = False
 
 
@@ -64,54 +65,51 @@ class _Collector:
         return PromptResponse(value=self.answer)
 
 
-def _app(collector: object | None = None) -> FunctualizeApp:
+def _app() -> FunctualizeApp:
     app = FunctualizeApp(name="gotest")
 
     def run(opts: DeployOptions = None) -> str:  # type: ignore[assignment]
         return f"token={opts.token}"
 
     app.register_dynamic_job("run", run)
-    if collector is not None:
-        app.extensions.register_surface(collector)
     return app
 
 
 def test_a_missing_group_option_is_prompted_for() -> None:
     collector = _Collector("t0ken")
 
-    result = _app(collector).execute(request_for("run"))
+    result = _app().execute(request_for("run").replace(input_collector=collector))
 
     assert result.status is RunStatus.SUCCESS
     assert result.return_value == "token=t0ken"
 
 
 def test_the_question_is_scoped_to_the_group_not_the_job() -> None:
-    """`deploy`, not `run`. The group path is the section the value belongs to
-    and the one the user would write it into — naming the job would send them
-    to the wrong config block."""
     collector = _Collector("t0ken")
 
-    _app(collector).execute(request_for("run"))
+    _app().execute(request_for("run").replace(input_collector=collector))
 
-    assert "deploy" in collector.requests[0].question
+    assert collector.requests[0].context_data.get("owner") == "deploy"
     assert "token" in collector.requests[0].question
 
 
 def test_it_is_collected_as_plain_text_when_not_secret() -> None:
     collector = _Collector("t0ken")
 
-    _app(collector).execute(request_for("run"))
+    _app().execute(request_for("run").replace(input_collector=collector))
 
     assert collector.requests[0].intent is PromptIntent.TEXT_INPUT
 
 
-def test_with_nothing_to_ask_the_validation_error_is_preserved() -> None:
-    """Same as the job-config path: the typed substitute would lose the
-    field-level panel and the config-source hint."""
+def test_with_nothing_to_ask_the_bind_refusal_is_preserved() -> None:
     result = _app().execute(request_for("run"))
 
-    assert result.status is RunStatus.FAILURE
-    assert isinstance(result.exception, ValidationError)
+    assert result.status is RunStatus.INVALID
+    assert isinstance(result.exception, BindRefusal)
+    assert any(
+        f.get("field") == "token" and f.get("code") == "input_missing"
+        for f in result.metadata.get("preparation_findings", ())
+    )
 
 
 def test_a_group_option_the_chain_supplied_is_not_asked_for(tmp_path: Path) -> None:
@@ -119,7 +117,7 @@ def test_a_group_option_the_chain_supplied_is_not_asked_for(tmp_path: Path) -> N
     AppState.reset()
     collector = _Collector("unused")
 
-    result = _app(collector).execute(request_for("run"))
+    result = _app().execute(request_for("run").replace(input_collector=collector))
 
     assert result.return_value == "token=from-file"
     assert collector.requests == []
