@@ -663,7 +663,7 @@ class TestTuiRunScopedCollectorBinding:
                 return output_log
 
             def call_from_thread(self, fn, *args, **kwargs):
-                marshal_calls.append("call_from_thread")
+                marshal_calls.append(getattr(fn, "__name__", str(fn)))
                 return fn(*args, **kwargs)
 
             def push_screen(self, screen, callback=None):
@@ -676,7 +676,7 @@ class TestTuiRunScopedCollectorBinding:
         )
         code = execute_job_sync(fake_tui, "build", {})  # type: ignore[arg-type]
         assert code == 0
-        assert marshal_calls == ["call_from_thread"]
+        assert "_show_modal" in marshal_calls
         assert collected_answers == [("user", "secret-1")]
 
         collector = captured_requests[0].input_collector

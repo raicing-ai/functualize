@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 from typing import TYPE_CHECKING, Any
 
 from textual.widgets import RichLog, Static
@@ -196,6 +197,88 @@ def extract_effective_values(
     return dict(kwargs)
 
 
+class _TuiRunCollector:
+    """Run-scoped input collector bound to a single TUI worker run (Task 4.3)."""
+
+    def __init__(self, app: FunctualizeInlineTUI) -> None:
+        self._app = app
+        self._token = object()
+        self._closed = False
+        app._active_input_run_token = self._token  # type: ignore[attr-defined]
+
+    def close(self) -> None:
+        self._closed = True
+        if getattr(self._app, "_active_input_run_token", None) is self._token:
+            self._app._active_input_run_token = None  # type: ignore[attr-defined]
+
+    def collect(self, request: Any) -> Any:
+        from functualize.plugin import PromptResponse
+        from functualize.ui import PromptModal
+
+        if (
+            self._closed
+            or getattr(self._app, "_active_input_run_token", None) is not self._token
+        ):
+            return PromptResponse(value=None, source="cancelled")
+
+        event = threading.Event()
+        holder: dict[str, Any] = {"result": None}
+        severity = getattr(getattr(request, "severity", None), "value", "info")
+        intent = getattr(getattr(request, "intent", None), "value", "text_input")
+
+        def _show_modal() -> None:
+            modal = PromptModal(
+                question=request.question,
+                intent=str(intent),
+                severity=str(severity),
+                choices=request.choices,
+                default=request.default,
+                context_message=request.context_message,
+                context_data=request.context_data,
+                placeholder=request.placeholder,
+                help_text=request.help_text,
+            )
+
+            def _on_dismiss(res: dict[str, Any] | None) -> None:
+                holder["result"] = res
+                event.set()
+
+            self._app.push_screen(modal, callback=_on_dismiss)
+
+        def _dismiss_modal() -> None:
+            screen = getattr(self._app, "screen", None)
+            if isinstance(screen, PromptModal):
+                self._app.pop_screen()
+
+        try:
+            if _needs_marshal(self._app):
+                self._app.call_from_thread(_show_modal)
+            else:
+                _show_modal()
+        except Exception:
+            return PromptResponse(value=None, source="cancelled")
+
+        responded = event.wait(timeout=getattr(request, "timeout", None))
+        if not responded:
+            with contextlib.suppress(Exception):
+                if _needs_marshal(self._app):
+                    self._app.call_from_thread(_dismiss_modal)
+                else:
+                    _dismiss_modal()
+            return PromptResponse(value=request.default, source="timeout")
+
+        if (
+            self._closed
+            or getattr(self._app, "_active_input_run_token", None) is not self._token
+        ):
+            return PromptResponse(value=None, source="cancelled")
+
+        res = holder["result"]
+        if res is None:
+            return PromptResponse(value=None, source="cancelled")
+        return PromptResponse(value=res.get("value"), source=res.get("source", "user"))
+
+
 def execute_job_sync(
     app: FunctualizeInlineTUI,
     job_name: str,
@@ -243,11 +326,13 @@ def execute_job_sync(
     # (inline_tui._run_handoff) is the tui.shell door.
     from functualize.app.utils import RunRequest
 
+    collector = _TuiRunCollector(app)
     request = RunRequest(
         job_name=job_name,
         surface="tui.inline",
         kwargs=job_kwargs,
         group_option_values=group_option_values or None,
+        input_collector=collector,
     )
 
     try:
@@ -264,6 +349,7 @@ def execute_job_sync(
         app._snapshot_store.flush()
         return 1
     finally:
+        collector.close()
         job_logger.removeHandler(tui_handler)
         parent_logger.removeHandler(tui_handler)
         job_logger.setLevel(previous_level)
