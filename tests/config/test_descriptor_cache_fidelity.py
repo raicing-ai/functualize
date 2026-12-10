@@ -216,6 +216,12 @@ def fidelity_project(tmp_path, monkeypatch):
     (jobs / "fid_jobs.py").write_text(_FID_JOBS, encoding="utf-8")
     home = tmp_path / "home"
     home.mkdir()
+    import sys
+
+    # Each test's project imports its own `fid_opts`; a cached module from an
+    # earlier test would hand this one another directory's class.
+    for name in ("fid_opts", "fid_jobs"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.chdir(project)
     monkeypatch.setenv("HOME", str(home))
     for key, suffix in (
@@ -270,7 +276,7 @@ class TestColdAndWarmAgree:
         for descriptor in (_boot(jobs)["fid.ship"], _boot(jobs)["fid.ship"]):
             opts = {c.name: c for c in descriptor.omitted_contracts}["opts"]
             assert opts.injection is not None
-            assert opts.injection.declaration == "fid_opts.ShipOptions"
+            assert opts.injection.declaration == f"{jobs / 'fid_opts.py'}:ShipOptions"
 
     def test_cache_holds_no_secret_default_or_live_capability(
         self, fidelity_project
