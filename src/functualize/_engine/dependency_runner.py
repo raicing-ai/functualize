@@ -180,6 +180,16 @@ class DependencyRunner:
                     group_option_values=getattr(
                         parent_request, "group_option_values", None
                     ),
+                    input_collector=(
+                        parent_request.input_collector
+                        if (
+                            parent_request is not None
+                            and parent_request.input_collector is not None
+                            and getattr(context, "parent_scope", None)
+                            is parent_request.parent_scope
+                        )
+                        else None
+                    ),
                 )
             )
             # Keep the value of any upstream that just ran for this job's

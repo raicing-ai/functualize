@@ -136,11 +136,12 @@ def test_collector_reaches_no_record_and_no_child(
 
     assert result.status is RunStatus.SUCCESS, result
     assert collector.calls == 0
-    # The granted run carried it; no child inherited it.
+    # The granted run carried it, and Task 4.4 explicitly grants it to same-scope
+    # sequential Invoke / Deps children without leaking through `nested_request` default.
     assert seen[0].job_name == job and seen[0].input_collector is collector
     child_requests = [r for r in seen[1:] if r.job_name in children]
     assert child_requests, [r.job_name for r in seen]
-    assert all(r.input_collector is None for r in child_requests)
+    assert all(r.input_collector is collector for r in child_requests)
     # Result, its metadata and every event render without the capability.
     assert SENTINEL not in repr(result)
     assert SENTINEL not in json.dumps(result.metadata, default=repr)
@@ -152,6 +153,44 @@ def test_collector_reaches_no_record_and_no_child(
         if path.is_file() and SENTINEL.encode() in path.read_bytes()
     ]
     assert leaked == []
+
+
+def test_nested_request_default_resets_and_parallel_withholds_collector(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default `nested_request` resets the capability and parallel children refuse it."""
+    from functualize._types.run_request import nested_request
+    from functualize.job import RunContext, RunStatus
+
+    collector = _Collector()
+    parent_req = RunRequest(
+        job_name="parent", surface="app.execute", input_collector=collector
+    )
+    assert (
+        nested_request(
+            parent_req, job_name="step", surface="engine.step"
+        ).input_collector
+        is None
+    )
+
+    app = _app_with_children()
+
+    def batch(rc: RunContext) -> list[object]:
+        return [
+            r.return_value
+            for r in rc.invoke_parallel([("child", {}), ("producer", {})])
+        ]
+
+    app.register_dynamic_job("batch", batch)
+    seen = _spy_engine(app, monkeypatch)
+    res = app.execute(
+        RunRequest(job_name="batch", surface="app.execute", input_collector=collector)
+    )
+    assert res.status is RunStatus.SUCCESS
+    parallel_reqs = [r for r in seen if r.surface == "invoke.parallel"]
+    assert len(parallel_reqs) == 2
+    assert all(r.input_collector is None for r in parallel_reqs)
+    assert collector.calls == 0
 
 
 def test_identity_and_wire_ignore_the_collector() -> None:

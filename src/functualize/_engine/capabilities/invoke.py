@@ -557,6 +557,15 @@ class WiredInvoke(Invoke):
                     cwd=self._cwd,
                     job_directory=registered_job.job_directory,
                     capture=record,
+                    input_collector=(
+                        self._parent_request.input_collector
+                        if (
+                            self._parent_request is not None
+                            and self._parent_request.input_collector is not None
+                            and parent_scope is self._parent_request.parent_scope
+                        )
+                        else None
+                    ),
                 )
             )
 
@@ -1060,6 +1069,7 @@ class _ParallelBatch:
                         invoke_depth=child_depth,
                         cwd=self._invoke._cwd,
                         job_directory=registered_job.job_directory,
+                        input_collector=None,
                     )
                 )
                 return (index, result)
