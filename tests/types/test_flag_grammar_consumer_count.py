@@ -87,6 +87,7 @@ _PATTERN = re.compile(
             "negative_aliases",
             "match_group_flag",
             "negative_flag_for",
+            "accepted_spellings",
         ]
     )
 )
@@ -115,7 +116,9 @@ EXPECTED_CONSUMERS = [
 #: import the public corridor ("Internal never imports public"), so these are
 #: exempt from the corridor rule only on the terms the next test enforces:
 #: they are readers, never a second home for the vocabulary.
-_INTERNAL_READERS = frozenset({"_primitives/effective_inputs.py"})
+_INTERNAL_READERS = frozenset(
+    {"_primitives/effective_inputs.py", "app/adapters/click_params.py"}
+)
 
 _GRAMMAR_NAMES = frozenset(
     {
@@ -128,6 +131,7 @@ _GRAMMAR_NAMES = frozenset(
         "negative_aliases",
         "match_group_flag",
         "negative_flag_for",
+        "accepted_spellings",
     }
 )
 
@@ -259,3 +263,37 @@ def test_an_internal_reader_does_not_re_export_the_grammar(reader: str) -> None:
         if isinstance(element, ast.Constant)
     }
     assert not exported & _GRAMMAR_NAMES, f"{reader} lists grammar names in __all__"
+
+
+def test_no_internal_module_imports_deprecated_grammar_wrappers() -> None:
+    """PD-2: internal modules use ``accepted_spellings`` rather than deprecated wrappers.
+
+    Only the defining module (``_types/flag_grammar.py``), the public corridor
+    (``types/__init__.py``, ``app/utils.py``), and ``_cli/dispatch.py``
+    (# TRANSITIONAL(5.6) until 5.6 retires ``walk_group_path``) may name them.
+    """
+    import ast
+
+    deprecated = frozenset({"flag_aliases", "negative_aliases", "match_group_flag"})
+    allowed = frozenset(
+        {
+            "_types/flag_grammar.py",
+            "types/__init__.py",
+            "app/utils.py",
+            "_cli/dispatch.py",
+        }
+    )
+    offenders: list[tuple[str, str]] = []
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel in allowed:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in deprecated:
+                        offenders.append((rel, alias.name))
+    assert offenders == [], (
+        f"internal modules import deprecated flag-grammar wrappers: {offenders}"
+    )

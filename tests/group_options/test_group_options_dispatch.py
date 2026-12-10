@@ -124,15 +124,25 @@ def test_bool_flag_does_not_swallow_the_next_path_segment() -> None:
     assert walk.options == {"dry_run": True}
 
 
-def test_underscored_field_accepts_both_spellings() -> None:
+def test_underscored_group_flag_is_refused_with_canonical_hint() -> None:
     trie = _trie(deploy=_spec("deploy", _field("dry_run", "bool")))
 
     assert walk_group_path(trie, ["deploy", "--dry-run", "web"]).options == {
         "dry_run": True
     }
-    assert walk_group_path(trie, ["deploy", "--dry_run", "web"]).options == {
-        "dry_run": True
+    assert walk_group_path(trie, ["deploy", "--no-dry-run", "web"]).options == {
+        "dry_run": False
     }
+
+    bad_positive = walk_group_path(trie, ["deploy", "--dry_run", "web"])
+    assert bad_positive.bad_flag == "--dry_run"
+    assert bad_positive.bad_flag_hint is not None
+    assert "--dry-run" in bad_positive.bad_flag_hint
+
+    bad_negative = walk_group_path(trie, ["deploy", "--no_dry_run", "web"])
+    assert bad_negative.bad_flag == "--no_dry_run"
+    assert bad_negative.bad_flag_hint is not None
+    assert "--no-dry-run" in bad_negative.bad_flag_hint
 
 
 def test_unknown_mid_path_flag_stops_the_walk_and_is_reported() -> None:
