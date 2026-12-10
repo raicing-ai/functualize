@@ -9,12 +9,12 @@ from collections.abc import Generator
 from enum import Enum
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated
+from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from tests._support.engine_storage import engine_storage
 from tests._support.parameter_matrix import ROWS, module_source
 
@@ -26,10 +26,12 @@ from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
 from functualize._primitives.di import DIRegistry
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.enums import RunStatus
+from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize._types.parameter_contract import Verdict
 from functualize.app.config import JobSources
 from functualize.app.core import FunctualizeApp
-from functualize.types import RunRequest
+from functualize.job import GroupOptions, PromptIfMissing, RunContext
+from functualize.types import RunRequest, Secret  # noqa: TC001
 from functualize.workflow import FromStep
 
 
@@ -465,3 +467,246 @@ def test_uncacheable_callables_still_build_a_contract_and_plan(hashable: bool) -
     )
     assert not engine._hostless_contract_cache
     assert not engine._resolution_plan_cache
+
+
+# ── Task 3.3 staged seam witnesses (before Task 6.4 cutover) ─────────────
+
+_DOOR_FACTORY_CALLS: list[str] = []
+
+
+def _door_stamp() -> str:
+    _DOOR_FACTORY_CALLS.append("ran")
+    return "stamp-once"
+
+
+class _DoorBadConfig(BaseModel):
+    port: int
+
+
+class _DoorPromptConfig(BaseModel):
+    token: Annotated[str, PromptIfMissing()]
+
+
+class _DoorRichConfig(BaseModel):
+    host: str
+    api_key: Secret[str]
+    stamp: str = Field(default_factory=_door_stamp)
+
+
+class _DoorDeployGroup(GroupOptions, group="deploy"):
+    region: str
+    dry_run: bool = False
+
+
+class _DoorCollector:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.requests: list[PromptRequest] = []
+
+    def collect(self, request: PromptRequest) -> PromptResponse:
+        self.requests.append(request)
+        return PromptResponse(value=self.answer)
+
+
+def _boot_isolated_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    job_sources: JobSources | None = None,
+) -> FunctualizeApp:
+    project = tmp_path / "project"
+    (project / ".functualize").mkdir(parents=True, exist_ok=True)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    AppState.reset()
+    return FunctualizeApp(name="staged-door", job_sources=job_sources)
+
+
+def test_staged_prepare_and_run_aggregates_findings_and_blocks_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_PORT", "bad")
+    body_calls: list[str] = []
+
+    def work(first: str, second: int, cfg: _DoorBadConfig) -> None:
+        body_calls.append("ran")
+
+    app.register_dynamic_job("work", work, config_class=_DoorBadConfig)
+    request = RunRequest(
+        job_name="work",
+        surface="app.execute",
+        kwargs={},
+        group_option_values={"stray": "x"},
+    )
+    outcome = app.execution_engine.prepare_request(request)
+    assert outcome.ready is False
+    assert outcome.token is None
+    assert {(f.code, f.field) for f in outcome.findings} >= {
+        ("input_missing", "first"),
+        ("input_missing", "second"),
+        ("input_invalid", "port"),
+        ("unused_group_option", "stray"),
+    }
+
+    result = app.execution_engine.run_prepared(request)
+    assert result.status is RunStatus.INVALID
+    assert body_calls == []
+    assert "preparation_findings" in result.metadata
+    assert app.execution_engine._input_preparation._store == {}
+
+
+def test_staged_opt_in_prompt_ignores_ambient_and_uses_explicit_collector(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def job(cfg: _DoorPromptConfig) -> str:
+        return cfg.token
+
+    app.register_dynamic_job("job", job, config_class=_DoorPromptConfig)
+    ambient = _DoorCollector("from-ambient")
+    app.extensions.register_surface(ambient)
+
+    without_cap = app.execution_engine.run_prepared(
+        RunRequest(job_name="job", surface="app.execute")
+    )
+    assert without_cap.status is RunStatus.INVALID
+    assert ambient.requests == []
+    assert any(
+        f.get("code") == "input_missing" and f.get("field") == "token"
+        for f in without_cap.metadata.get("preparation_findings", ())
+    )
+
+    explicit = _DoorCollector("from-explicit")
+    with_cap = app.execution_engine.run_prepared(
+        RunRequest(job_name="job", surface="app.execute", input_collector=explicit)
+    )
+    assert with_cap.status is RunStatus.SUCCESS
+    assert with_cap.return_value == "from-explicit"
+    assert len(explicit.requests) == 1
+    assert ambient.requests == []
+
+
+def test_staged_config_and_group_options_single_read_factory_and_class_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _DOOR_FACTORY_CALLS.clear()
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_HOST", "db.internal")
+    monkeypatch.setenv("WORK_API_KEY", "s3cr3t-value")
+    monkeypatch.setenv("DEPLOY__REGION", "eu-west-1")
+
+    seen_rc: list[Any] = []
+
+    def work(
+        rc: RunContext,
+        config: _DoorRichConfig,
+        opts: _DoorDeployGroup = None,  # type: ignore[assignment]
+    ) -> tuple[str, str, str]:
+        seen_rc.append(rc.job_config)
+        return (config.host, config.stamp, opts.region)
+
+    app.register_dynamic_job("work", work, config_class=_DoorRichConfig)
+    request = RunRequest(job_name="work", surface="app.execute")
+    outcome = app.execution_engine.prepare_request(request, generation="g1")
+    assert outcome.ready is True
+    assert outcome.token is not None
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+
+    result = app.execution_engine.run_prepared(
+        request, generation="g1", prepared_outcome=outcome
+    )
+    assert result.status is RunStatus.SUCCESS
+    assert result.return_value == ("db.internal", "stamp-once", "eu-west-1")
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+    assert isinstance(seen_rc[0], _DoorRichConfig)
+    assert "s3cr3t-value" not in repr(result.metadata)
+    assert "input_provenance" in result.metadata
+    assert app.execution_engine._input_preparation._store == {}
+
+    # Class-job method injection rebinds `self` to prepared config_model
+    jobs_dir = tmp_path / "project" / "jobs"
+    jobs_dir.mkdir(parents=True)
+    (jobs_dir / "deploy.py").write_text(
+        "from __future__ import annotations\n"
+        "from pydantic import BaseModel\n"
+        "from functualize.job import GroupOptions, job\n"
+        "class DeployOpts(GroupOptions, group='deploy'):\n"
+        "    region: str\n"
+        "    dry_run: bool = False\n"
+        "@job(group='deploy')\n"
+        "class Deploy(BaseModel):\n"
+        "    target: str\n"
+        "    def ship(self, opts: DeployOpts = None) -> str:\n"
+        "        return f'{self.target}:{opts.region}:{opts.dry_run}'\n"
+    )
+    monkeypatch.setenv("DEPLOY__TARGET", "staging")
+    cls_app = _boot_isolated_app(
+        tmp_path, monkeypatch, job_sources=JobSources(directories=["jobs"])
+    )
+    cls_res = cls_app.execution_engine.run_prepared(
+        RunRequest(job_name="deploy.ship", surface="app.execute")
+    )
+    assert cls_res.status is RunStatus.SUCCESS
+    assert cls_res.return_value == "staging:eu-west-1:False"
+
+
+def test_staged_q2_stale_generation_refuses_without_reread_or_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_PORT", "8080")
+    body_calls: list[str] = []
+
+    def work(cfg: _DoorBadConfig) -> int:
+        body_calls.append("ran")
+        return cfg.port
+
+    app.register_dynamic_job("work", work, config_class=_DoorBadConfig)
+    prep_service = app.execution_engine._input_preparation
+    read_count = 0
+    orig_resolver = prep_service._field_resolver
+    assert orig_resolver is not None
+
+    def counting_resolver(*args: object, **kwargs: object):
+        nonlocal read_count
+        read_count += 1
+        return orig_resolver(*args, **kwargs)
+
+    monkeypatch.setattr(prep_service, "_field_resolver", counting_resolver)
+
+    request = RunRequest(job_name="work", surface="app.execute")
+    outcome = app.execution_engine.prepare_request(request, generation="v1")
+    assert outcome.ready is True
+    assert read_count == 1
+
+    stale = app.execution_engine.run_prepared(
+        request, generation="v2", prepared_outcome=outcome
+    )
+    assert stale.status is RunStatus.INVALID
+    assert read_count == 1
+    assert body_calls == []
+    assert prep_service._store == {}
+    assert any(
+        f.get("code") == "prepared_token_invalid"
+        for f in stale.metadata.get("preparation_findings", ())
+    )
+
+
+def test_legacy_execute_unchanged_while_preparation_seam_is_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def echo(value: int = 1) -> int:
+        return value * 2
+
+    app.register_dynamic_job("echo", echo)
+    res = app.execute(
+        RunRequest(job_name="echo", surface="app.execute", kwargs={"value": "5"})
+    )
+    assert res.status is RunStatus.SUCCESS
+    assert res.return_value == 10
