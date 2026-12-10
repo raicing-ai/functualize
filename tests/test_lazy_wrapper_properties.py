@@ -29,7 +29,7 @@ from hypothesis import strategies as st
 
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
 from functualize._types.parameter_contract import Scalar
-from functualize.app.adapters.click_params import build_click_params_from_descriptor
+from functualize.app.adapters.click_params import build_click_params_from_fields
 from functualize.app.adapters.lazy_command import make_lazy_command
 from tests._support.declared_fields import declared
 
@@ -49,7 +49,7 @@ _EXPECTED_CLICK_TYPE = {
 
 
 def _params_by_name(descriptor: JobDescriptor) -> dict[str, click.Parameter]:
-    return {p.name: p for p in build_click_params_from_descriptor(descriptor)}
+    return {p.name: p for p in build_click_params_from_fields(descriptor.config_fields)}
 
 
 # --- Strategies ---
@@ -240,7 +240,7 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = build_click_params_from_descriptor(descriptor)
+        params = build_click_params_from_fields(descriptor.config_fields)
         assert len(params) == len(fields)
 
     @given(fields=field_descriptor_lists())
@@ -265,7 +265,7 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = build_click_params_from_descriptor(descriptor)
+        params = build_click_params_from_fields(descriptor.config_fields)
         param_names = [p.name for p in params]
         # The contract renderer lists positional arguments first, each group in
         # declaration order (`render_click_params`, task 3.1).

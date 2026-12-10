@@ -43,11 +43,11 @@ import json
 
 from functualize._primitives.job_schema import job_input_schema
 from functualize._types.descriptors import _contract_to_dict
-from functualize.app.adapters.click_params import build_click_params_from_descriptor
+from functualize.app.adapters.click_params import build_click_params_from_fields
 
 
 def _surfaces(descriptor):
-    params = [p.to_info_dict() for p in build_click_params_from_descriptor(descriptor)]
+    params = [p.to_info_dict() for p in build_click_params_from_fields(descriptor.config_fields)]
     return json.dumps([params, job_input_schema(descriptor)], sort_keys=True, default=repr)
 
 

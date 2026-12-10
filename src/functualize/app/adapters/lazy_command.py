@@ -18,15 +18,19 @@ import importlib
 import sys
 from typing import TYPE_CHECKING, Any
 
-import click
-
 from functualize.app.adapters.click_params import (
+    GrammarCommand,
+    _GrammarContext,
+    _GrammarTarget,
     _refused_job_command,
     _refused_parameter,
-    build_click_params_from_descriptor,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import click
+
     from functualize._types.descriptors import JobDescriptor
     from functualize._types.run_request import RunSurface
 
@@ -41,6 +45,8 @@ def make_lazy_command(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
+    _grammar_context: _GrammarContext | None = None,
+    _grammar_start: tuple[str, ...] | None = None,
 ) -> click.Command:
     """Build a ``click.Command`` from cached schema — no module import needed.
 
@@ -72,41 +78,19 @@ def make_lazy_command(
             descriptor.docstring or None,
         )
 
-    def lazy_wrapper(**kwargs: Any) -> Any:
-        """Lazy command: materializes via the engine on first invocation."""
+    def _run_with_group(
+        kwargs: Mapping[str, Any],
+        resolved_group_values: Mapping[str, Any] | None,
+    ) -> Any:
+        kw = dict(kwargs)
         from functualize._types.errors import JobMaterializationError
 
-        # The same resolution the eager path makes, through the same
-        # function, so a job behaves identically cold and warm. This wrapper
-        # once threaded no scope id at all, which is why a gated `@workflow` on
-        # an app blocked forever; `pitfalls.md` §23 is this exact pair of
-        # constructors diverging.
-        #
-        # It runs inside `prelude_refusal` below, with the engine call:
-        # `--wf-status`/`--wf-show` read the scope before anything runs, so an
-        # unreadable store has to be refused there (exit 2), not escape as a
-        # traceback.
-
-        # Capability floor (surface-architecture.md §5): a job that owns the
-        # terminal (declares `tty: TTY`) cannot run where there is none. Refuse
-        # pre-flight with an actionable message rather than corrupt output or
-        # crash mid-run with a signal-handler traceback. Read from the cached
-        # descriptor flag, so this costs no import on the warm path.
         if getattr(descriptor, "requires_tty", False):
             from functualize.app.adapters.surface_gate import (
                 refuse_without_terminal,
             )
 
-            # Was `sys.exit(1)` here and `SystemExit(ExitCode.REFUSED)` on the
-            # eager path — the same refusal reporting two codes depending on
-            # whether the cache was warm (pitfalls.md §23).
             refuse_without_terminal(descriptor.name)
-        # A job that declares `live: Live` renders into a rich stdout surface
-        # for direct `func <job>` runs: push a StdoutSurface for the duration so
-        # live.add(construct) binds to its live zone (and it supersedes a stray
-        # self-rendering surface). Falls back to a no-op when the [cli] extra
-        # (rich) is absent — the job then runs with Live degraded, never broken.
-        # Shared with create_job_click_command via adapters/surface_gate.py.
         from functualize.app.adapters.surface_gate import wants_stdout_surface
 
         live_ctx: Any = contextlib.nullcontext()
@@ -127,14 +111,6 @@ def make_lazy_command(
         try:
             engine.materialize_job(descriptor.name)
         except KeyError:
-            # The descriptor is not registered with this app's engine — the
-            # legacy direct-import path, where the adapter is used standalone.
-            # `engine.run()` resolves by *name*, so the job has to exist in the
-            # registry before it can be asked for: import the module, build the
-            # entry, register it, and then take the one entry like everybody
-            # else. Before T11 this branch called the engine's deleted
-            # name-and-function entry directly, which is precisely the second
-            # door the feature exists to remove.
             from functualize._discovery.lazy_wrapper import _detect_config_class
             from functualize._types.descriptors import RegisteredJob
 
@@ -161,33 +137,25 @@ def make_lazy_command(
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
 
-        # One contract, one entry — the same request the eager path in
-        # click_params builds, handed to the same `engine.run()`
-        # (`pitfalls.md` §23: two dispatch paths, one result-handling
-        # contract). Neither path holds a job function any more.
         from functualize.app.adapters._request_builder import build_request
 
         with live_ctx, prelude_refusal():
-            # The `--wf-*` family resolves here, inside the refusal mapping: it
-            # can end the invocation (`--wf-status`/`--wf-show`) and it reads the
-            # selected store, so a scope whose route cannot be read must map to
-            # the usage exit both doors agree on.
             scope_id = None
             if getattr(descriptor, "workflow", None) is not None:
                 from functualize.app.adapters.workflow_flags import (
                     apply_workflow_flags,
                 )
 
-                scope_id = apply_workflow_flags(app, descriptor.name, kwargs)
+                scope_id = apply_workflow_flags(app, descriptor.name, kw)
             if scope_id is None:
                 scope_id = getattr(app, "_workflow_scope_id", None)
 
             request = build_request(
                 job_name=descriptor.name,
-                kwargs=kwargs,
-                group_option_values=dict(group_option_values)
-                if group_option_values
-                else None,
+                kwargs=kw,
+                group_option_values=(
+                    dict(resolved_group_values) if resolved_group_values else None
+                ),
                 workflow_scope_id=scope_id,
                 surface=surface,
                 prompt_gates=prompt_gates,
@@ -199,16 +167,44 @@ def make_lazy_command(
 
         return deliver_job_result(result, descriptor.name, app)
 
-    params = build_click_params_from_descriptor(descriptor)
-    # module — which is the whole point of the descriptor.
-    if getattr(descriptor, "workflow", None) is not None:
-        from functualize.app.adapters.workflow_flags import workflow_flag_params
+    def lazy_wrapper(**kwargs: Any) -> Any:
+        """Lazy command: materializes via the engine on first invocation."""
+        return _run_with_group(kwargs, group_option_values)
 
-        params = workflow_flag_params(params)
+    lazy_wrapper._run_grammar = _run_with_group  # type: ignore[attr-defined]
 
-    return click.Command(
+    from functualize._types.naming import CommandPath
+    from functualize.app.utils import build_group_trie
+
+    gctx = _grammar_context
+    if gctx is None:
+        trie = build_group_trie(
+            [(getattr(descriptor, "group", None), descriptor.name, "job")],
+            builtin=False,
+        )
+        gctx = _GrammarContext(
+            app=app, trie=trie, jobs_by_path={descriptor.name: descriptor}
+        )
+    else:
+        gctx.jobs_by_path.setdefault(descriptor.name, descriptor)
+    gctx.runners[descriptor.name] = _run_with_group
+    start = (
+        _grammar_start
+        or CommandPath.of(getattr(descriptor, "group", None), descriptor.name).segments
+    )
+    target = _GrammarTarget(
+        context=gctx,
+        start=start,
+        job_name=descriptor.name,
+        group_option_values=group_option_values,
+        surface=surface,
+        prompt_gates=prompt_gates,
+        output_format=output_format,
+        force=force,
+    )
+    return GrammarCommand(
         name=command_name or descriptor.name,
-        params=params,
+        target=target,
         callback=lazy_wrapper,
         help=descriptor.docstring or None,
     )

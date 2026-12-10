@@ -15,7 +15,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from functualize.app.adapters.click_params import (
-    build_click_params_from_descriptor,
     build_click_params_from_fields,
 )
 from tests._support.declared_fields import declared
@@ -60,13 +59,12 @@ def _shape(params: list) -> list[tuple]:
     ]
 
 
-def test_the_descriptor_builder_delegates_to_the_shared_helper() -> None:
-    """Identical input, identical output — the property that makes a second
-    copy of the loop unnecessary, and its absence detectable."""
+def test_descriptor_and_field_rendering_share_the_field_helper() -> None:
+    """Identical input, identical output — the shared helper is the single source."""
     fields = _fields()
     descriptor = SimpleNamespace(config_fields=fields)
 
-    via_descriptor = build_click_params_from_descriptor(descriptor)
+    via_descriptor = build_click_params_from_fields(descriptor.config_fields)
     via_fields = build_click_params_from_fields(fields)
 
     assert _shape(via_descriptor) == _shape(via_fields)

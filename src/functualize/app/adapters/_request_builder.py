@@ -102,9 +102,9 @@ def _click_obj(app_ref: object) -> Mapping[str, Any]:
 
 
 def _terminal_ok() -> bool:
-    from functualize.app.utils import terminal_available
+    from functualize.app.adapters.surface_gate import has_interactive_tty
 
-    return terminal_available()
+    return has_interactive_tty()
 
 
 class _ConsoleHostCollector:

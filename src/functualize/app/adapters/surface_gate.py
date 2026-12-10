@@ -29,10 +29,18 @@ from functualize.types import RenderSurface
 
 __all__ = [
     "explicit_surface",
+    "has_interactive_tty",
     "resolve_surface",
     "wants_ambient",
     "wants_stdout_surface",
 ]
+
+
+def has_interactive_tty() -> bool:
+    """Return whether standard streams attach to an interactive terminal."""
+    from functualize.app.utils import terminal_available
+
+    return terminal_available()
 
 
 def resolve_surface(
@@ -144,10 +152,9 @@ def refuse_without_terminal(job_name: str) -> None:
     """
     import sys
 
-    from functualize.app.utils import terminal_available
     from functualize.types import ExitCode
 
-    if terminal_available():
+    if has_interactive_tty():
         return
     print(
         f"Error: '{job_name}' needs an interactive terminal "

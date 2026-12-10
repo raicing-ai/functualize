@@ -24,6 +24,7 @@ import inspect
 import logging
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from functualize._types.exit_codes import ExitCode, exit_code_for_status
 from functualize._types.flag_grammar import (
     accepted_spellings as _accepted_spellings,
 )
+from functualize._types.invocation import OccurrenceKind
 from functualize._types.outcome import Family, is_failure, raised_by_job, report_line
 from functualize._types.parameter_contract import (
     Container,
@@ -48,6 +50,7 @@ from functualize._types.parameter_contract import (
 if TYPE_CHECKING:
     from pydantic import BaseModel
 
+    from functualize._types.descriptors import JobDescriptor
     from functualize._types.run_request import RunSurface
     from functualize.app.core import FunctualizeApp
 
@@ -116,16 +119,6 @@ _ISO_PARAM_TYPES: dict[Any, Any] = {
 # ─── Contracts → click params: the one renderer ──────────────────────────────
 
 
-def build_click_params_from_descriptor(descriptor: Any) -> list[click.Parameter]:
-    """The click parameters of a cached ``JobDescriptor``, from its contracts.
-
-    The warm/lazy-boot counterpart to :func:`build_click_params`: the same
-    renderer over the contracts the descriptor's fields carry, so the command
-    has one shape whether or not the job module was imported.
-    """
-    return build_click_params_from_fields(descriptor.config_fields)
-
-
 def _shape_click_type(shape: ValueShape) -> Any:
     """Choose Click's parser from the discovery contract's value shape."""
     import decimal
@@ -172,19 +165,6 @@ class _DurationParamType(click.ParamType):  # type: ignore[type-arg]
             return TypeAdapter(_dt.timedelta).validate_python(value)
         except ValidationError:
             self.fail(f"{value!r} is not a valid ISO-8601 duration", param, ctx)
-
-
-def _explicit_multiple(ctx: click.Context, param: click.Parameter, value: Any) -> Any:
-    """Pass a repeatable value only when a caller supplied it.
-
-    Click turns an absent repeatable option into ``()`` even when its declared
-    default is ``None``. Leaving it out lets the binding door apply the actual
-    contract default. ``expose_value=False`` prevents Click from adding ``()``
-    after this callback returns.
-    """
-    if ctx.get_parameter_source(param.name) is not click.core.ParameterSource.DEFAULT:
-        ctx.params[param.name] = value
-    return value
 
 
 def render_click_params(
@@ -269,7 +249,13 @@ def render_click_params(
             kwargs["default"] = default
         if multiple:
             kwargs["expose_value"] = False
-            kwargs["callback"] = _explicit_multiple
+            kwargs["callback"] = lambda c, p, v: (
+                c.params.__setitem__(p.name, v)
+                if p.name
+                and c.get_parameter_source(p.name)
+                is not click.core.ParameterSource.DEFAULT
+                else v
+            )
         options.append(click.Option(decls, **kwargs))
     return arguments + options
 
@@ -514,18 +500,15 @@ def build_job_engine_callback(
     """
     app_ref = app
 
-    def wrapper(**kwargs: Any) -> Any:
+    def _run_with_group(
+        kwargs: Mapping[str, Any], resolved_group_values: Mapping[str, Any] | None
+    ) -> Any:
+        kw = dict(kwargs)
         if requires_tty:
-            from functualize.app.adapters.surface_gate import (
-                refuse_without_terminal,
-            )
+            from functualize.app.adapters.surface_gate import refuse_without_terminal
 
             refuse_without_terminal(name)
 
-        # The type question, asked through the corridor rather than by
-        # importing the kernel to phrase it (T4, AC-1). Duck-typing was tried
-        # here and is wrong: `callable(engine.run)` is true of any `MagicMock`,
-        # which is exactly the case this guard catches.
         from functualize.app.utils import is_execution_engine
 
         engine = getattr(app_ref, "_execution_engine", None)
@@ -535,20 +518,6 @@ def build_job_engine_callback(
                 "Ensure the app has been booted with an execution engine."
             )
 
-        # The `--wf-*` family are command options on a `@workflow` job, so
-        # they arrive as kwargs and must not reach the job body. Resolving them
-        # can also *end* the invocation: `--wf-status` and `--wf-show` exit
-        # without running anything, which is why this sits above the engine
-        # call rather than inside it.
-        #
-        # Both dispatch paths call the same `apply_workflow_flags`
-        # (`pitfalls.md` §23). `lazy_command.py` is the other one.
-        #
-        # It sits **inside** `prelude_refusal`, not above it: `--wf-show` reads
-        # the scope's recorded route before any job runs, so an unreadable store
-        # is refused there. Outside this mapping that refusal escaped as a
-        # traceback and exit 1, while the same condition on `builtin workflow
-        # show` exited 2 (contracts §6.2).
         with prelude_refusal():
             scope_id = workflow_scope_id
             if _declares_workflow(function):
@@ -556,17 +525,9 @@ def build_job_engine_callback(
                     apply_workflow_flags,
                 )
 
-                scope_id = apply_workflow_flags(app_ref, name, kwargs) or scope_id
+                scope_id = apply_workflow_flags(app_ref, name, kw) or scope_id
             if scope_id is None:
-                # The programmatic seam, kept deliberately: an embedded host
-                # sets this attribute directly. It has no CLI spelling.
                 scope_id = getattr(app_ref, "_workflow_scope_id", None)
-
-            # The config-model split and stdin resolution used to happen here.
-            # Both moved into `engine.run()` at run-request/T11: they are the
-            # same work whichever door was used, and this one only ever did it
-            # for click. `stdin_markers` still shapes the click *parameters*
-            # above — that half genuinely is this module's business.
 
             from functualize.app.adapters.surface_gate import wants_stdout_surface
 
@@ -587,8 +548,10 @@ def build_job_engine_callback(
 
                 request = build_request(
                     job_name=name,
-                    kwargs=kwargs,
-                    group_option_values=group_option_values,
+                    kwargs=kw,
+                    group_option_values=(
+                        dict(resolved_group_values) if resolved_group_values else None
+                    ),
                     workflow_scope_id=scope_id,
                     surface=surface,
                     prompt_gates=prompt_gates,
@@ -600,6 +563,10 @@ def build_job_engine_callback(
                 result = app_ref.execution_engine.run(request)  # type: ignore[union-attr]
         return deliver_job_result(result, name, app_ref)
 
+    def wrapper(**kwargs: Any) -> Any:
+        return _run_with_group(kwargs, group_option_values)
+
+    wrapper._run_grammar = _run_with_group  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -900,6 +867,496 @@ def _report_refused(result: Any) -> None:
     print(message, file=sys.stderr)
 
 
+_GRAMMAR_CONTEXT_SETTINGS: dict[str, Any] = {
+    "ignore_unknown_options": True,
+    "allow_extra_args": True,
+    "allow_interspersed_args": False,
+    "help_option_names": [],
+}
+_WF_FLAG_SPECS: dict[str, tuple[str, str]] = {
+    "--wf-status": ("wf_status", "bool"),
+    "--wf-retry-epilogue": ("wf_retry_epilogue", "bool"),
+    "--wf-input": ("wf_input", "req"),
+    "--wf-gate": ("wf_gate", "req"),
+    "--wf-run-id": ("wf_run_id", "req"),
+    "--wf-resume": ("wf_resume", "opt"),
+    "--wf-show": ("wf_show", "opt"),
+}
+_ERR_TEMPLATES: dict[str, str] = {
+    "input_underscore_flag": "unknown option '{n}'. Use canonical spelling '{c0}'.",
+    "input_inline_bool": "'{n}' is a flag and takes no value. Use '{c0}' to turn it off.",
+    "missing_option_value": "Option '{n}' requires an argument.",
+    "unexpected_argument": "Got unexpected extra argument ({n})",
+    "unexpected_literal": "unexpected '--' before a command.",
+    "input_repeat_conflict": "Option '{n}' was supplied multiple times with conflicting values.",
+    "dotted_group_route": "'{n}' crosses a group; navigate groups with spaces.",
+    "unknown_option": "No such option: {n}",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _GrammarContext:
+    """Shared trie, descriptor index, group specs, and runners for a tree."""
+
+    app: Any
+    trie: Any
+    jobs_by_path: dict[str, Any] = field(default_factory=dict)
+    group_specs: Mapping[str, Any] = field(default_factory=dict)
+    runners: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any] | None], Any]] = (
+        field(default_factory=dict)
+    )
+
+    def descriptor_for(self, name: str | None) -> JobDescriptor | None:
+        from functualize._types.descriptors import JobDescriptor
+
+        if not name:
+            return None
+        if (desc := self.jobs_by_path.get(name)) is not None:
+            return desc  # type: ignore[no-any-return]
+        getter = getattr(self.app, "get_job", None)
+        cand = getter(name) if callable(getter) else None
+        return cand if isinstance(cand, JobDescriptor) else None
+
+    def contract_for(self, name: str) -> Any:
+        from functualize._types.descriptors import JobDescriptor
+        from functualize.app.utils import build_effective_contract
+
+        desc = self.descriptor_for(name)
+        if desc is None or not isinstance(
+            getattr(desc, "parameters", None), (tuple, list)
+        ):
+            desc = JobDescriptor(name=name, group=getattr(desc, "group", None))
+        return build_effective_contract(desc, self.group_specs)
+
+
+@dataclass(frozen=True, slots=True)
+class _GrammarTarget:
+    """Route identity and delivery options bound to a shell command or group."""
+
+    context: _GrammarContext
+    start: tuple[str, ...]
+    job_name: str | None = None
+    group_option_values: Mapping[str, Any] | None = None
+    surface: RunSurface = "app.cli"
+    prompt_gates: bool | None = None
+    output_format: str | None = None
+    force: bool | None = None
+    run_tags: Mapping[str, str] | None = None
+
+
+def _split_wf_flags(
+    tokens: Sequence[str],
+) -> tuple[list[str], dict[str, Any], str | None]:
+    from functualize.app.adapters.workflow_flags import _OMITTED
+
+    wf_kw: dict[str, Any] = {}
+    cleaned: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--":
+            cleaned.extend(tokens[i:])
+            break
+        flag, sep, inline = tok.partition("=")
+        if (spec := _WF_FLAG_SPECS.get(flag)) is None:
+            cleaned.append(tok)
+            i += 1
+            continue
+        dest, kind = spec
+        if kind == "bool" and sep == "=":
+            return [], {}, f"'{flag}' is a flag and takes no value."
+        if kind == "bool":
+            wf_kw[dest], i = True, i + 1
+        elif sep == "=":
+            wf_kw[dest], i = inline, i + 1
+        elif kind == "req" and i + 1 >= len(tokens):
+            return [], {}, f"Option '{flag}' requires an argument."
+        elif kind == "req" or (
+            i + 1 < len(tokens) and not tokens[i + 1].startswith("-")
+        ):
+            wf_kw[dest], i = tokens[i + 1], i + 2
+        else:
+            wf_kw[dest], i = _OMITTED, i + 1
+    return cleaned, wf_kw, None
+
+
+def _format_grammar_error(finding: Any, desc: Any | None) -> str:
+    code, name = finding.code, finding.name
+    c0 = finding.claims[0].field if getattr(finding, "claims", ()) else ""
+    if (tmpl := _ERR_TEMPLATES.get(code)) is not None:
+        return tmpl.format(n=name, c0=c0)
+    if code == "unused_group_option":
+        lbl = desc.name if desc is not None else finding.job
+        return f"Group option '--{name.replace('_', '-')}' was supplied but is not accepted by '{lbl}'."
+    reasons = "; ".join(
+        f"{c.owner.path or c.owner.declaration or c.field}" for c in finding.claims
+    )
+    return f"Input contract conflict on '{name}'{f' ({reasons})' if reasons else ''}."
+
+
+def _help_parts(
+    target: _GrammarTarget, desc: Any | None, group: click.Group | None
+) -> tuple[list[str], list[tuple[str, str]]]:
+    from functualize._types.descriptors import JobDescriptor
+    from functualize.app.utils import (
+        InputReach,
+        build_effective_contract,
+        grammar_help_rows,
+    )
+
+    if target.job_name:
+        contract = target.context.contract_for(target.job_name)
+        pos = [
+            f"{it.key.upper()}{'...' if (it.contract and it.contract.cli and it.contract.cli.variadic) else ''}"
+            for it in contract.inputs
+            if it.positional and it.reach is InputReach.OWN
+        ]
+        rows = grammar_help_rows(
+            contract, include_workflow_flags=getattr(desc, "workflow", None) is not None
+        )
+        return pos, rows
+    if (
+        group is not None
+        and (gkey := ".".join(target.start)) in target.context.group_specs
+    ):
+        gc = build_effective_contract(
+            JobDescriptor(name=f"{gkey}.__g__", group=gkey), target.context.group_specs
+        )
+        return [], grammar_help_rows(gc, include_group_options=True)
+    return [], []
+
+
+def _format_grammar_help(
+    target: _GrammarTarget,
+    ctx: click.Context,
+    formatter: click.HelpFormatter,
+    group: click.Group | None,
+) -> None:
+    desc = target.context.descriptor_for(target.job_name)
+    pos_parts, rows = _help_parts(target, desc, group)
+    if group is not None:
+        pos_parts.append("COMMAND [ARGS]...")
+    formatter.write_usage(ctx.command_path, " ".join(["[OPTIONS]", *pos_parts]))
+    if help_text := (
+        getattr(desc, "docstring", None) or ctx.command.help or ""
+    ).strip():
+        formatter.write_paragraph()
+        formatter.write_text(help_text)
+    with formatter.section("Options"):
+        formatter.write_dl([*rows, ("-h, --help", "Show this message and exit.")])
+    if group is not None:
+        group.format_commands(ctx, formatter)
+
+
+def _complete_inputs(contract: Any, used: set[str], incomplete: str) -> list[Any]:
+    from click.shell_completion import CompletionItem
+
+    cols = {Container.LIST, Container.TUPLE, Container.SET}
+    skip = {Verdict.INJECTED, Verdict.REJECTED_DISCOVERY, Verdict.INVOCATION_ONLY}
+    items: list[CompletionItem] = []
+    for it in contract.inputs:
+        c = it.contract
+        is_col = bool(
+            c
+            and (
+                (c.cli and (c.cli.repeatable or c.cli.variadic))
+                or (c.shape and c.shape.container in cols)
+            )
+        )
+        blocked = c and ((c.cli and c.cli.hidden) or c.verdict in skip)
+        if not it.positional and (it.key not in used or is_col) and not blocked:
+            msg = (c.description if c else "") or None
+            items.extend(
+                CompletionItem(sp, help=msg)
+                for sp in it.spellings
+                if sp.startswith(incomplete)
+            )
+    return items
+
+
+def _shell_complete_grammar(
+    target: _GrammarTarget, ctx: click.Context, incomplete: str
+) -> list[Any]:
+    from click.shell_completion import CompletionItem
+
+    from functualize.app.utils import scan
+
+    gctx = target.context
+    parsed = scan(
+        gctx.trie, gctx.contract_for, list(ctx.args), start=target.start, partial=True
+    )
+    nd = gctx.trie.root
+    for seg in parsed.path:
+        nd = nd.children.get(seg) or gctx.trie.step(nd, seg) or nd
+    items: list[CompletionItem] = (
+        [CompletionItem(s) for s in sorted(nd.children) if s.startswith(incomplete)]
+        if nd.children and not incomplete.startswith("-")
+        else []
+    )
+    if not parsed.payload:
+        return items
+    used = {
+        o.key for o in parsed.occurrences if o.kind is OccurrenceKind.OPTION and o.key
+    }
+    return items + _complete_inputs(gctx.contract_for(parsed.payload), used, incomplete)
+
+
+def _scan_with_workflow(
+    gctx: _GrammarContext, tokens: list[str], start: tuple[str, ...]
+) -> tuple[Any, Any | None, dict[str, Any] | None]:
+    from functualize.app.utils import scan
+
+    parsed = scan(gctx.trie, gctx.contract_for, tokens, start=start)
+    desc = gctx.descriptor_for(parsed.payload)
+    if (
+        desc is None
+        or getattr(desc, "workflow", None) is None
+        or parsed.help_requested
+        or parsed.bad_path is not None
+    ):
+        return parsed, desc, None
+    route_end = max(
+        (o.index + 1 for o in parsed.occurrences if o.kind is OccurrenceKind.ROUTE),
+        default=0,
+    )
+    cleaned, wf_kw, wf_err = _split_wf_flags(tokens[route_end:])
+    if wf_err is not None:
+        raise click.UsageError(wf_err)
+    if wf_kw:
+        parsed = scan(
+            gctx.trie, gctx.contract_for, [*tokens[:route_end], *cleaned], start=start
+        )
+    return parsed, desc, wf_kw or None
+
+
+def _echo_resolved_help(
+    ctx: click.Context, target: _GrammarTarget, parsed: Any, group: click.Group | None
+) -> None:
+    sub: click.Command | None = group
+    for seg in parsed.path[len(target.start) :]:
+        sub = sub.commands.get(seg) if isinstance(sub, click.Group) else None
+    if sub is not None and parsed.path != target.start:
+        info = " ".join([ctx.find_root().info_name or "", *parsed.path]).strip()
+        with click.Context(sub, info_name=info, parent=ctx.parent) as hctx:
+            click.echo(sub.get_help(hctx), color=ctx.color)
+    else:
+        click.echo(ctx.get_help(), color=ctx.color)
+    ctx.exit(0)
+
+
+def _invoke_grammar(
+    ctx: click.Context,
+    target: _GrammarTarget,
+    tokens: list[str],
+    *,
+    group: click.Group | None = None,
+) -> Any:
+    from types import SimpleNamespace
+
+    from functualize.app.adapters._request_builder import execute_reduced_invocation
+    from functualize.app.utils import reduce
+
+    gctx = target.context
+    try:
+        parsed, desc, wf_kwargs = _scan_with_workflow(gctx, tokens, target.start)
+    except click.UsageError as exc:
+        exc.ctx = ctx
+        raise
+    if parsed.help_requested:
+        _echo_resolved_help(ctx, target, parsed, group)
+    if parsed.payload is None:
+        if parsed.findings:
+            raise click.UsageError(
+                _format_grammar_error(parsed.findings[0], None), ctx=ctx
+            )
+        if parsed.remaining:
+            raise click.UsageError(f"No such command '{parsed.remaining[0]}'.", ctx=ctx)
+        _echo_resolved_help(ctx, target, parsed, group)
+    if (refused := _refused_parameter(gctx.app, parsed.payload)) is not None:
+        reason = (refused.reject_reason or "").rstrip(".")
+        click.echo(
+            f"Error: job {parsed.payload!r} cannot run: parameter {refused.name!r} was refused at discovery. {reason}.",
+            err=True,
+        )
+        raise SystemExit(exit_code_for_status(RunStatus.INVALID))
+    reduced = reduce(parsed, gctx.contract_for(parsed.payload))
+    if reduced.findings:
+        raise click.UsageError(
+            _format_grammar_error(reduced.findings[0], desc), ctx=ctx
+        )
+    kw = {**reduced.kwargs, **(wf_kwargs or {})}
+    grp = dict(reduced.group_option_values) or target.group_option_values
+    if (runner := gctx.runners.get(parsed.payload)) is not None:
+        return runner(kw, grp)
+    return execute_reduced_invocation(
+        gctx.app,
+        name=parsed.payload,
+        reduced=SimpleNamespace(kwargs=kw, group_option_values=grp or {}),
+        workflow_kwargs=wf_kwargs,
+        surface=target.surface,
+        output_format=target.output_format,
+        prompt_gates=target.prompt_gates,
+        force=target.force,
+        run_tags=target.run_tags,
+    )
+
+
+class GrammarCommand(click.Command):
+    """Thin ``click.Command`` shell delegating parsing, help, and completion to grammar."""
+
+    def __init__(
+        self,
+        name: str | None,
+        *,
+        target: _GrammarTarget,
+        callback: Callable[..., Any] | None = None,
+        help: str | None = None,
+    ) -> None:
+        super().__init__(
+            name=name,
+            params=[],
+            callback=callback,
+            help=help,
+            context_settings=dict(_GRAMMAR_CONTEXT_SETTINGS),
+        )
+        self._grammar_target = target
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        ctx.args = list(args)
+        return ctx.args
+
+    def invoke(self, ctx: click.Context) -> Any:
+        return _invoke_grammar(ctx, self._grammar_target, list(ctx.args))
+
+    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        _format_grammar_help(self._grammar_target, ctx, formatter, group=None)
+
+    def shell_complete(self, ctx: click.Context, incomplete: str) -> list[Any]:
+        return _shell_complete_grammar(self._grammar_target, ctx, incomplete)
+
+
+class GrammarGroup(click.Group):
+    """Thin ``click.Group`` shell composing grammar subtrees beside Click children."""
+
+    def __init__(
+        self, name: str | None, *, target: _GrammarTarget, help: str | None = None
+    ) -> None:
+        super().__init__(
+            name=name,
+            params=[],
+            invoke_without_command=True,
+            help=help,
+            context_settings=dict(_GRAMMAR_CONTEXT_SETTINGS),
+        )
+        self._grammar_target = target
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        ctx.args = list(args)
+        return ctx.args
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        if (cmd := super().get_command(ctx, cmd_name)) is not None:
+            return cmd
+        from functualize.app.utils import normalize_segment
+
+        canonical = normalize_segment(cmd_name)
+        return None if canonical == cmd_name else super().get_command(ctx, canonical)
+
+    def invoke(self, ctx: click.Context) -> Any:
+        args = list(ctx.args)
+        if (
+            args
+            and not args[0].startswith("-")
+            and (cmd := self.get_command(ctx, args[0])) is not None
+            and not isinstance(cmd, (GrammarCommand, GrammarGroup))
+        ):
+            cmd_name, resolved, rest = self.resolve_command(ctx, args)
+            assert resolved is not None
+            extra: dict[str, Any] = (
+                {}
+                if "help_option_names" in resolved.context_settings
+                else {"help_option_names": ["-h", "--help"]}
+            )
+            with resolved.make_context(cmd_name, rest, parent=ctx, **extra) as sub_ctx:
+                return resolved.invoke(sub_ctx)
+        return _invoke_grammar(ctx, self._grammar_target, args, group=self)
+
+    def format_help(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        _format_grammar_help(self._grammar_target, ctx, formatter, group=self)
+
+    def format_commands(
+        self, ctx: click.Context, formatter: click.HelpFormatter
+    ) -> None:
+        panels: dict[str, list[tuple[str, click.Command]]] = {}
+        for subcommand, cmd in self.commands.items():
+            if not cmd.hidden:
+                panels.setdefault(
+                    getattr(cmd, "_functualize_panel", None) or "Commands", []
+                ).append((subcommand, cmd))
+        for panel_name, entries in panels.items():
+            limit = formatter.width - 6 - max(len(n) for n, _ in entries)
+            if rows := [(n, cmd.get_short_help_str(limit)) for n, cmd in entries]:
+                with formatter.section(panel_name):
+                    formatter.write_dl(rows)
+
+    def shell_complete(self, ctx: click.Context, incomplete: str) -> list[Any]:
+        return _shell_complete_grammar(self._grammar_target, ctx, incomplete)
+
+
+def _live_eager_descriptor(
+    name: str,
+    function: Callable[..., Any],
+    resolved_config: type[BaseModel] | None,
+    app: Any,
+) -> JobDescriptor:
+    from functualize._discovery.schema_extractor import extract_field_descriptors
+    from functualize._primitives.parameter_contract import build_contracts
+    from functualize._types.descriptors import FieldDescriptor, JobDescriptor
+
+    getter = getattr(app, "get_job", None)
+    existing = getter(name) if callable(getter) else None
+    fn_contracts = list(build_contracts(function))
+    cfg = (
+        list(extract_field_descriptors(resolved_config))
+        if resolved_config is not None
+        else []
+    )
+    for c in [*fn_contracts, *(f.contract for f in cfg if f.contract is not None)]:
+        if c.cli and c.cli.short and not _validate_short_flag(c.cli.short):
+            raise ValueError(f"Invalid short flag {c.cli.short!r} for {c.name!r}")
+    if isinstance(existing, JobDescriptor) and (
+        existing.parameters or existing.config_fields or existing.omitted_contracts
+    ):
+        return existing
+    omitted = tuple(
+        c
+        for c in fn_contracts
+        if c.verdict in {Verdict.INJECTED, Verdict.REJECTED_DISCOVERY}
+    )
+    keep = {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL, Verdict.INVOCATION_ONLY}
+    params = [
+        FieldDescriptor(
+            name=c.name,
+            default=c.default_json,
+            required=c.required,
+            description=c.description,
+            contract=c,
+        )
+        for c in fn_contracts
+        if c.verdict in keep
+    ]
+    group = existing.group if isinstance(existing, JobDescriptor) else None
+    return JobDescriptor(
+        name=name,
+        group=group,
+        docstring=inspect.getdoc(function) or None,
+        parameters=params,
+        config_fields=cfg,
+        omitted_contracts=omitted,
+        workflow=getattr(function, "__functualize_workflow__", None),
+    )
+
+
 def create_job_click_command(
     name: str,
     function: Callable[..., Any],
@@ -914,41 +1371,21 @@ def create_job_click_command(
     output_format: str | None = None,
     force: bool | None = None,
     run_tags: Mapping[str, str] | None = None,
+    _grammar_context: _GrammarContext | None = None,
+    _grammar_start: tuple[str, ...] | None = None,
 ) -> click.Command:
-    """Build a ``click.Command`` for a job — the click-native replacement.
-
-    Args:
-        name: The job name (config/env prefix; the identity the engine runs).
-        function: The live job function.
-        job_config_class: Optional Pydantic config model.
-        app: The FunctualizeApp for engine access.
-        command_name: CLI command name if it differs from ``name`` (e.g. the
-            bare function name for a grouped job). Defaults to ``name``.
-        group_option_values: Group flags consumed mid-path by the dispatcher
-            (S6a), passed through to the engine as the group-CLI layer.
-        surface: The door building this command. Defaults to the app's own
-            CLI; ``func``'s handlers pass their own (run-request/T11).
-        prompt_gates: Delivery input, ``None`` when this door did not parse it.
-        output_format: Delivery input, ``None`` when this door did not parse it.
-        force: Delivery input, ``None`` when this door did not parse it.
-        run_tags: Delivery input, ``None`` when this door did not parse it.
-    """
+    """Build a grammar-driven ``GrammarCommand`` for a live job."""
     from functualize._discovery.providers import extract_capability_markers
+    from functualize._types.naming import CommandPath
+    from functualize.app.utils import build_group_trie
 
     if (refused := _refused_parameter(app, name)) is not None:
         return _refused_job_command(
             command_name or name, name, refused, inspect.getdoc(function) or None
         )
 
-    params, resolved_config, _stdin_markers = build_click_params(
-        function, job_config_class
-    )
-    if _declares_workflow(function):
-        # A `@workflow` job can be surveyed, inspected and advanced; every
-        # other job has nothing to advance, so the flags stay off its --help.
-        from functualize.app.adapters.workflow_flags import workflow_flag_params
-
-        params = workflow_flag_params(params)
+    resolved_config = job_config_class or detect_config_class(function)
+    descriptor = _live_eager_descriptor(name, function, resolved_config, app)
     markers = extract_capability_markers(function)
     callback = build_job_engine_callback(
         name,
@@ -965,62 +1402,31 @@ def create_job_click_command(
         force=force,
         run_tags=run_tags,
     )
-    return click.Command(
+    gctx = _grammar_context
+    if gctx is None:
+        trie = build_group_trie([(descriptor.group, name, "job")], builtin=False)
+        gctx = _GrammarContext(app=app, trie=trie, jobs_by_path={name: descriptor})
+    else:
+        gctx.jobs_by_path.setdefault(name, descriptor)
+    gctx.runners[name] = callback._run_grammar  # type: ignore[attr-defined]
+    start = _grammar_start or CommandPath.of(descriptor.group, name).segments
+    target = _GrammarTarget(
+        context=gctx,
+        start=start,
+        job_name=name,
+        group_option_values=group_option_values,
+        surface=surface,
+        prompt_gates=prompt_gates,
+        output_format=output_format,
+        force=force,
+        run_tags=run_tags,
+    )
+    return GrammarCommand(
         name=command_name or name,
-        params=params,
+        target=target,
         callback=callback,
         help=inspect.getdoc(function) or None,
     )
-
-
-def make_duality_group(
-    job_command: click.Command,
-    *,
-    name: str,
-    panel: str | None = None,
-) -> click.Group:
-    """Wrap a job ``click.Command`` in a Group that is *both* runnable and navigable.
-
-    The duality case (spec §2.A(5)): a ``deploy`` job that also has
-    ``deploy web`` beneath it. click cannot natively merge a Command's params
-    into a Group, so this builds an ``invoke_without_command=True`` Group that
-    carries the job command's ``params`` and, when no sub-command is invoked,
-    runs the job command's callback. Its help is the job's help, so
-    ``func deploy --help`` renders the job's options followed by the child
-    listing on one page.
-
-    Laziness (Q-F): the caller passes the ``make_lazy_command`` result; this
-    helper only *reads* ``job_command.params``/``.callback``/``.help`` — it never
-    calls the callback or introspects the underlying function, so group
-    construction stays import-free.
-
-    Caveat: because the Group's own params are parsed before sub-command
-    resolution, a job with a **required positional argument** would consume the
-    sub-command token as that argument. Duality therefore composes cleanly for
-    option-only jobs (``func deploy --env prod`` runs the job; ``func deploy web
-    run`` runs the child); a positional-bearing duality job shadows its subtree,
-    which matches click's parsing model.
-    """
-    from functualize.app.adapters.cli import _PANEL_ATTR, NormalizingGroup
-
-    job_callback = job_command.callback
-
-    def _callback(*args: Any, **kwargs: Any) -> Any:
-        ctx = click.get_current_context()
-        if ctx.invoked_subcommand is None and job_callback is not None:
-            return job_callback(*args, **kwargs)
-        return None
-
-    group = NormalizingGroup(
-        name=name,
-        params=list(job_command.params),
-        callback=_callback,
-        invoke_without_command=True,
-        help=job_command.help,
-    )
-    if panel is not None:
-        setattr(group, _PANEL_ATTR, panel)
-    return group
 
 
 def create_job_command(

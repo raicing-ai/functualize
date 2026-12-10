@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from functualize._discovery.lazy_wrapper import _detect_config_class
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
-from functualize.app.adapters.click_params import build_click_params_from_descriptor
+from functualize.app.adapters.click_params import build_click_params_from_fields
 from functualize.app.adapters.lazy_command import make_lazy_command
 from functualize.types import ExitCode, RunRequest
 from tests._support.declared_fields import declared
@@ -102,7 +102,7 @@ def _make_descriptor(
 
 
 def _params(desc: JobDescriptor) -> dict[str, click.Parameter]:
-    return {p.name: p for p in build_click_params_from_descriptor(desc)}
+    return {p.name: p for p in build_click_params_from_fields(desc.config_fields)}
 
 
 # --- Type resolution ------------------------------------------------------
@@ -130,40 +130,30 @@ class TestRenderedTypes:
     )
     def test_scalar_types(self, annotation: str, expected: object) -> None:
         fd = _fd(annotation=annotation, required=False)
-        (param,) = build_click_params_from_descriptor(
-            JobDescriptor(name="j", group=None, config_fields=[fd])
-        )
+        (param,) = build_click_params_from_fields([fd])
         assert param.type == expected
 
     @pytest.mark.parametrize("annotation", ["Path", "UUID", "Decimal", "datetime"])
     def test_value_types_keep_their_parser(self, annotation: str) -> None:
         fd = _fd(annotation=annotation, required=False)
-        (param,) = build_click_params_from_descriptor(
-            JobDescriptor(name="j", group=None, config_fields=[fd])
-        )
+        (param,) = build_click_params_from_fields([fd])
         assert param.type is not click.STRING
 
     def test_a_choice_set_renders_its_values(self) -> None:
         fd = _fd(choices=["red", "green"], required=False)
-        (param,) = build_click_params_from_descriptor(
-            JobDescriptor(name="j", group=None, config_fields=[fd])
-        )
+        (param,) = build_click_params_from_fields([fd])
         assert isinstance(param.type, click.Choice)
         assert list(param.type.choices) == ["red", "green"]
 
     def test_a_field_without_a_contract_is_refused(self) -> None:
         bare = FieldDescriptor(name="x", default=None, description="", required=True)
         with pytest.raises(TypeError, match="No parameter contract"):
-            build_click_params_from_descriptor(
-                JobDescriptor(name="j", group=None, config_fields=[bare])
-            )
+            build_click_params_from_fields([bare])
 
 
 class TestBuildClickParamsFromDescriptor:
     def test_empty_fields_produces_no_params(self):
-        assert (
-            build_click_params_from_descriptor(_make_descriptor(config_fields=[])) == []
-        )
+        assert build_click_params_from_fields([]) == []
 
     def test_required_plain_field_is_positional_argument(self):
         # A required plain field renders as a positional argument (typer parity).
@@ -202,7 +192,7 @@ class TestBuildClickParamsFromDescriptor:
                 _fd("gamma", "bool", default=False, required=False),
             ]
         )
-        names = [p.name for p in build_click_params_from_descriptor(desc)]
+        names = [p.name for p in build_click_params_from_fields(desc.config_fields)]
         assert names == ["alpha", "beta", "gamma"]
 
 
@@ -234,10 +224,19 @@ class TestMakeLazyCommand:
         )
         assert cmd.help is None
 
-    def test_params_reflect_config_fields(self):
-        desc = _make_descriptor(config_fields=[_fd("arg1", "str", required=True)])
+    def test_help_reflects_config_fields_with_empty_click_params(self):
+        desc = _make_descriptor(
+            config_fields=[
+                _fd("arg1", "str", required=True),
+                _fd("opt1", "str", default="x", required=False),
+            ]
+        )
         cmd = make_lazy_command(desc, MagicMock(), surface="app.cli")
-        assert "arg1" in {p.name for p in cmd.params}
+        assert cmd.params == []
+        result = CliRunner().invoke(cmd, ["--help"])
+        assert result.exit_code == 0
+        assert "ARG1" in result.output
+        assert "--opt1" in result.output
 
     def test_command_name_override(self):
         make_lazy_command(
@@ -383,7 +382,7 @@ class TestMarkerFidelity:
                 _fd("target", "str", required=True, positional=True),
             ]
         )
-        names = [p.name for p in build_click_params_from_descriptor(desc)]
+        names = [p.name for p in build_click_params_from_fields(desc.config_fields)]
         # The positional argument precedes the option (`render_click_params`).
         assert names == ["target", "verbose"]
         params = _params(desc)
