@@ -98,3 +98,152 @@ class TestWithoutAnOverrideNothingChanges:
 
         assert field.value == "https://default.example.com"
         assert field.source == "default"
+
+
+class TestSourcePresenceAndProvenance:
+    """Task 3.1: explicit None/falsy/invalid values stay present with exact provenance."""
+
+    def test_explicit_falsy_and_null_cli_values_stay_present(
+        self, view: JobConfigView, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+
+        class PresenceConfig(BaseModel):
+            note: str | None = "default-note"
+            flag: bool = True
+            count: int = 5
+            label: str = "default-label"
+            items: list[str] = ["x"]
+            meta: dict[str, int] = {"a": 1}
+            req: str
+
+        monkeypatch.setenv("SYNC_NOTE", "env-note")
+        monkeypatch.setenv("SYNC_FLAG", "true")
+        monkeypatch.setenv("SYNC_COUNT", "9")
+        monkeypatch.setenv("SYNC_LABEL", "env-label")
+        monkeypatch.setenv("SYNC_REQ", "env-req")
+
+        fields = _by_name(
+            resolve_job_fields(
+                PresenceConfig,
+                "sync",
+                view,
+                cli_values={
+                    "note": None,
+                    "flag": False,
+                    "count": 0,
+                    "label": "",
+                    "items": [],
+                    "meta": {},
+                },
+            )
+        )
+
+        assert fields["note"].source == "cli"
+        assert fields["note"].value is None
+        assert fields["note"].is_set is True
+        assert fields["note"].is_missing_required is False
+
+        assert (fields["flag"].source, fields["flag"].value) == ("cli", False)
+        assert (fields["count"].source, fields["count"].value) == ("cli", 0)
+        assert (fields["label"].source, fields["label"].value) == ("cli", "")
+        assert (fields["items"].source, fields["items"].value) == ("cli", [])
+        assert (fields["meta"].source, fields["meta"].value) == ("cli", {})
+        assert (fields["req"].source, fields["req"].value) == ("env", "env-req")
+
+    def test_explicit_null_override_outranks_env_and_default(
+        self, view: JobConfigView, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class NullableConfig(BaseModel):
+            note: str | None = "default-note"
+
+        monkeypatch.setenv("SYNC_NOTE", "env-note")
+        view.set("note", None)
+
+        field = _by_name(resolve_job_fields(NullableConfig, "sync", view))["note"]
+        assert field.source == "override"
+        assert field.value is None
+        assert field.is_set is True
+        assert field.is_missing_required is False
+
+    def test_explicit_null_default_distinct_from_required_unset(
+        self, view: JobConfigView
+    ) -> None:
+        class DefaultConfig(BaseModel):
+            note: str | None = None
+            req: str
+
+        fields = _by_name(resolve_job_fields(DefaultConfig, "sync", view))
+        assert fields["note"].source == "default"
+        assert fields["note"].origin == "model default"
+        assert fields["note"].value is None
+        assert fields["note"].is_set is True
+        assert fields["note"].is_missing_required is False
+
+        assert fields["req"].source == "unset"
+        assert fields["req"].value is None
+        assert fields["req"].is_set is False
+        assert fields["req"].is_missing_required is True
+
+    def test_invalid_explicit_value_never_becomes_unset_omission(
+        self, view: JobConfigView, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from typing import Annotated
+
+        from functualize.job import PromptIfMissing
+
+        class TypedConfig(BaseModel):
+            count: int
+            prompted: Annotated[int, PromptIfMissing()]
+
+        monkeypatch.setenv("SYNC_COUNT", "not-an-int")
+        fields = _by_name(
+            resolve_job_fields(
+                TypedConfig, "sync", view, cli_values={"prompted": "still-bad"}
+            )
+        )
+        assert fields["count"].source == "env"
+        assert fields["count"].value == "not-an-int"
+        assert fields["count"].is_set is True
+        assert fields["count"].is_missing_required is False
+
+        assert fields["prompted"].source == "cli"
+        assert fields["prompted"].value == "still-bad"
+        assert fields["prompted"].is_set is True
+        assert fields["prompted"].is_missing_required is False
+
+    def test_one_source_read_per_non_cli_field(
+        self, view: JobConfigView, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: dict[str, int] = {}
+        original = view.resolve_with_source
+
+        def _spy(key: str, section: str | None = None):
+            calls[key] = calls.get(key, 0) + 1
+            return original(key, section)
+
+        monkeypatch.setattr(view, "resolve_with_source", _spy)
+        resolve_job_fields(
+            SyncConfig, "sync", view, cli_values={"api_url": "https://cli.example.com"}
+        )
+        assert calls.get("api_url", 0) == 0
+        assert calls == {"region": 1}
+
+    def test_group_scope_preserves_secret_and_env_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.types import Secret  # noqa: TC001
+
+        class GroupSecretConfig(BaseModel):
+            token: Secret[str]
+
+        monkeypatch.setenv("DEPLOY_WEB__TOKEN", "s3cr3t")
+        chain = ResolutionChain([EnvSource(), DefaultSource({})])
+        view = JobConfigView(
+            resolution_chain=chain, default_section_prefix="deploy.web", scope="group"
+        )
+        field = _by_name(
+            resolve_job_fields(GroupSecretConfig, "deploy.web", view, scope="group")
+        )["token"]
+        assert field.env_name == "DEPLOY_WEB__TOKEN"
+        assert field.secret is True
+        assert field.source == "env"

@@ -308,3 +308,33 @@ class TestColdAndWarmAgree:
         changed = _boot(jobs)["fid.ship"]
         assert _declared(changed)["label"] == (False, "literal", True, False)
         assert _declared(_boot(jobs)["fid.ship"])["label"][2] is True
+
+
+def test_resolve_job_fields_can_defer_default_factory_evaluation() -> None:
+    calls: list[str] = []
+
+    def make_token() -> str:
+        calls.append("called")
+        return "generated-token"
+
+    class FactoryConfig(BaseModel):
+        token: str = Field(default_factory=make_token)
+
+    chain = ResolutionChain([EnvSource(), DefaultSource({})])
+    view = JobConfigView(resolution_chain=chain, default_section_prefix="factory")
+
+    deferred = resolve_job_fields(
+        FactoryConfig, "factory", view, evaluate_defaults=False
+    )
+    assert calls == []
+    assert len(deferred) == 1
+    assert deferred[0].source == "default"
+    assert deferred[0].is_set is True
+    assert deferred[0].has_default_factory is True
+    assert deferred[0].value is None
+
+    evaluated = resolve_job_fields(FactoryConfig, "factory", view)
+    assert calls == ["called"]
+    assert evaluated[0].source == "default"
+    assert evaluated[0].has_default_factory is True
+    assert evaluated[0].value == "generated-token"
