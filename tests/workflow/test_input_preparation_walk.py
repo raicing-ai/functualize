@@ -28,7 +28,7 @@ from functualize.workflow import (
 
 
 class NeedsToken(BaseModel):
-    token: str
+    token: Annotated[str, PromptIfMissing()]
 
 
 class PrematureAttemptError(Exception):
@@ -71,11 +71,6 @@ def assert_no_attempt(calls: list[str], step: dict | None) -> None:
     assert step is None or step["attempt"] == 0, step
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=PrematureAttemptError,
-    reason="unfixed effect path begins before bind",
-)
 def test_missing_effecting_step_does_not_execute_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempt_calls: list[str]
 ) -> None:
@@ -111,11 +106,6 @@ def test_missing_effecting_step_does_not_execute_body(
         AppState.reset()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=PrematureAttemptError,
-    reason="unfixed effect path begins before bind",
-)
 def test_cancelled_collection_never_starts_effecting_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempt_calls: list[str]
 ) -> None:
@@ -142,27 +132,26 @@ def test_cancelled_collection_never_starts_effecting_attempt(
 
     app.register_dynamic_job("charge", charge, config_class=NeedsToken)
     app.register_dynamic_job("release", release)
-    app.extensions.register_surface(Canceller())
     try:
         result = app.execute(
             RunRequest(
-                job_name="release", surface="app.execute", workflow_scope_id="cancel"
+                job_name="release",
+                surface="app.execute",
+                workflow_scope_id="cancel",
+                input_collector=Canceller(),
             )
         )
         step = ScopeStore.for_project(project).get_step(
             "cancel", step_key("charge", "")
         )
         assert questions
-        assert result.status in {RunStatus.FAILURE, RunStatus.INVALID}
+        assert result.status is RunStatus.CANCELLED
         assert calls == []
         assert_no_attempt(attempt_calls, step)
     finally:
         AppState.reset()
 
 
-@pytest.mark.xfail(
-    reason="unfixed graph does not reject unknown FromStep marker early", strict=True
-)
 def test_unknown_from_step_precursor_is_refused_before_any_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
