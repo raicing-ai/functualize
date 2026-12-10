@@ -1600,54 +1600,43 @@ class JobExecutionEngine:
         # FAILURE result. The CLI renders `result.exception` as a field-level
         # error panel and can only do that for a *returned* JobResult, so the
         # most common user error was the one that printed a raw traceback.
-        if _prepared_values is not None:
-            if config_class is not None and _prepared_values.config_model is not None:
-                self._inject_config_instance(
-                    function, context, config_class, _prepared_values.config_model
+        try:
+            # One documented sequence for both paths (contributor/reference/
+            # execution-lifecycle.md, pinned by tests/engine/test_lifecycle_order).
+            # A prepared submission hands the two resolvers its already-validated
+            # models instead of resolving again (one read per invocation).
+            if config_class is not None:
+                self._resolve_config_model(
+                    function, context, config_class, job_name, _prepared_values
                 )
-            for param_name, options_class in self._group_options_params(function):
-                group_path = str(options_class.__group_path__)
-                if group_path in _prepared_values.group_models:
-                    group_instance = _prepared_values.group_models[group_path]
-                    context.call_kwargs[param_name] = group_instance
-                    context.injected.add(param_name)
-                    self._arm_output_redaction(context, group_instance)
+
+            # After the job's own config: a GroupOptions parameter is never the
+            # job's config class (see _primitives/group_options_detection), so
+            # the two never contend for the same parameter.
+            self._resolve_group_options(
+                function, context, group_option_values, _prepared_values
+            )
+
+            # What the job was *actually* given, after config resolution and
+            # coercion — the only honest answer to "why did this step do that",
+            # and the thing a workflow step record has to carry. Secrets are
+            # masked here rather than at the reader: this lands in fresh.json
+            # and is handed to external agents over MCP.
             context.metadata["resolved_inputs"] = redacted_snapshot(context.call_kwargs)
-            context.metadata["input_provenance"] = [
-                p.to_dict() for p in _prepared_values.provenance
-            ]
-        else:
-            try:
-                if config_class is not None:
-                    self._resolve_config_model(
-                        function, context, config_class, job_name
-                    )
-
-                # After the job's own config: a GroupOptions parameter is never the
-                # job's config class (see _primitives/group_options_detection), so
-                # the two never contend for the same parameter.
-                self._resolve_group_options(function, context, group_option_values)
-
-                # What the job was *actually* given, after config resolution and
-                # coercion — the only honest answer to "why did this step do that",
-                # and the thing a workflow step record has to carry. Secrets are
-                # masked here rather than at the reader: this lands in fresh.json
-                # and is handed to external agents over MCP.
-                context.metadata["resolved_inputs"] = redacted_snapshot(
-                    context.call_kwargs
-                )
-            except (ValidationError, MissingValueError) as validation_error:
-                # `MissingValueError` joins `ValidationError` here rather than
-                # escaping (T45): it is raised *from* config resolution when no
-                # surface could answer, so it is the same failure by a clearer
-                # name. Letting it propagate would break the invariant this handler
-                # exists for — every config failure comes back as a FAILURE
-                # JobResult the CLI can render, never a raw traceback.
-                # On validation failure: fire AFTER_FAILURE hook, return FAILURE
-                # without invoking PRE_EXECUTE hooks or executing the function
-                return self._failure_before_execution(
-                    context, job_name, validation_error
-                )
+            if _prepared_values is not None:
+                context.metadata["input_provenance"] = [
+                    p.to_dict() for p in _prepared_values.provenance
+                ]
+        except (ValidationError, MissingValueError) as validation_error:
+            # `MissingValueError` joins `ValidationError` here rather than
+            # escaping (T45): it is raised *from* config resolution when no
+            # surface could answer, so it is the same failure by a clearer
+            # name. Letting it propagate would break the invariant this handler
+            # exists for — every config failure comes back as a FAILURE
+            # JobResult the CLI can render, never a raw traceback.
+            # On validation failure: fire AFTER_FAILURE hook, return FAILURE
+            # without invoking PRE_EXECUTE hooks or executing the function
+            return self._failure_before_execution(context, job_name, validation_error)
 
         # Dependencies (§D.1) run before pre-flight, not after: a dep may
         # regenerate a file that this job fingerprints, so checking staleness
@@ -2669,6 +2658,7 @@ class JobExecutionEngine:
         function: Callable[..., Any],
         context: ExecutionContext,
         cli_values: dict[str, Any] | None,
+        prepared: PreparedInputValues | None = None,
     ) -> None:
         """Build and inject each declared ``GroupOptions`` parameter (S6a).
 
@@ -2697,6 +2687,14 @@ class JobExecutionEngine:
 
         for param_name, options_class in declared:
             group_path: str = options_class.__group_path__
+            if prepared is not None:
+                # TRANSITIONAL(6.4): the staged seam's already-validated model.
+                if group_path in prepared.group_models:
+                    group_instance = prepared.group_models[group_path]
+                    context.call_kwargs[param_name] = group_instance
+                    context.injected.add(param_name)
+                    self._arm_output_redaction(context, group_instance)
+                continue
             field_names = set(options_class.model_fields.keys())
             scoped_values = (
                 {k: v for k, v in cli_values.items() if k in field_names}
@@ -2871,6 +2869,7 @@ class JobExecutionEngine:
         context: ExecutionContext,
         config_class: type,
         job_name: str,
+        prepared: PreparedInputValues | None = None,
     ) -> None:
         """Resolve a Pydantic config model and inject into context.
 
@@ -2886,6 +2885,16 @@ class JobExecutionEngine:
             job_name: The job name for config section prefix.
         """
         from pydantic import BaseModel
+
+        if prepared is not None:
+            # TRANSITIONAL(6.4): the staged seam's already-validated model.
+            if prepared.config_model is not None:
+                name = self._inject_config_instance(
+                    function, context, config_class, prepared.config_model
+                )
+                if name is not None:
+                    context.injected.add(name)
+            return
 
         # Build a config view using the injected factory. A class job's
         # section is its group's, not its method job name — see
@@ -2918,7 +2927,11 @@ class JobExecutionEngine:
         config_instance = self._resolve_with_prompt(
             _resolve, config_class, section, cli_values
         )
-        self._inject_config_instance(function, context, config_class, config_instance)
+        name = self._inject_config_instance(
+            function, context, config_class, config_instance
+        )
+        if name is not None:
+            context.injected.add(name)
 
     def _inject_config_instance(
         self,
@@ -2926,8 +2939,14 @@ class JobExecutionEngine:
         context: ExecutionContext,
         config_class: type,
         config_instance: Any,
-    ) -> None:
-        """Bind a resolved config model into RunContext, call kwargs, and class receiver."""
+    ) -> str | None:
+        """Bind a resolved config model into RunContext, call kwargs, and class receiver.
+
+        Returns the parameter it filled, for the caller to record as injected:
+        `_resolve_config_model` stays the documented writer of
+        `context.injected` (tests/engine/test_lifecycle_order.py).
+        """
+        injected: str | None = None
         from pydantic import BaseModel
 
         from functualize._engine.capabilities.runcontext import RunContext
@@ -2963,7 +2982,7 @@ class JobExecutionEngine:
                 and issubclass(annotation, config_class)
             ):
                 context.call_kwargs[param_name] = config_instance
-                context.injected.add(param_name)
+                injected = param_name
                 break
 
         if context.method_name is not None:
@@ -2978,6 +2997,7 @@ class JobExecutionEngine:
             context.function = functools.partial(
                 getattr(context.config_class, context.method_name), config_instance
             )
+        return injected
 
     def _execute_with_lifecycle(self, context: ExecutionContext) -> JobResult:
         """Execute a job with hooks, middleware, and instrumentation.
