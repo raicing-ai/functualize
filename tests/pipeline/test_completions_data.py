@@ -492,3 +492,205 @@ class TestAdmittedCommandProjection:
         assert clash_cmd.admitted is False
         assert clash_cmd.options == ()
         assert clash_cmd.flag_choices == {}
+
+
+def _spy_click_constructions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    import click
+
+    calls: list[str] = []
+    for cls_name in ("Command", "Option", "Argument"):
+        cls = getattr(click, cls_name)
+        orig_init = cls.__init__
+
+        def _wrap(orig, label):
+            def _wrapped(self, *args, **kwargs):
+                calls.append(label)
+                orig(self, *args, **kwargs)
+
+            return _wrapped
+
+        monkeypatch.setattr(cls, "__init__", _wrap(orig_init, cls_name))
+    return calls
+
+
+class TestGrammarCompletionCandidates:
+    """K5 witnesses: extract_completion_data and grammar_completion_candidates."""
+
+    def test_extract_completion_data_cold_and_warm_zero_click(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        jobs_dir, _cache_path = _write_cache_fixture(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        AppState.reset()
+        try:
+            clicks = _spy_click_constructions(monkeypatch)
+            from functualize.app.config import JobSources
+
+            app = FunctualizeApp(
+                name="k5app", job_sources=JobSources(directories=[str(jobs_dir)])
+            )
+            cold = extract_completion_data(app)
+            cold_clicks = list(clicks)
+            clicks.clear()
+
+            # Evict job modules and extract warm from cache with zero imports/Click.
+            for mod_name in [
+                n
+                for n in list(sys.modules)
+                if any(p in n for p in ("deploy_jobs", "_group", "_shared"))
+            ]:
+                sys.modules.pop(mod_name, None)
+
+            AppState.reset()
+            warm_app = FunctualizeApp(
+                name="k5app", job_sources=JobSources(directories=[str(jobs_dir)])
+            )
+            with patch("importlib.import_module") as mock_import:
+                warm = extract_completion_data(warm_app)
+
+            assert cold_clicks == []
+            assert clicks == []
+            assert not mock_import.called
+            assert warm == cold
+            assert "--env" in warm.command_tree["deploy run"]
+            assert "--region" in warm.command_tree["deploy run"]
+            assert "--no-cache" in warm.command_tree["deploy run"]
+            assert "--secret-debug" not in warm.command_tree["deploy run"]
+            assert warm.command_tree["deploy clash"] == [] or (
+                "--env" not in warm.command_tree.get("deploy clash", [])
+            )
+        finally:
+            AppState.reset()
+
+    def test_scanner_candidates_honor_owner_placement_repeat_and_literal_tail(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize._cli.completions.flag_filtering import (
+            grammar_completion_candidates,
+        )
+        from functualize.app.utils import (
+            build_effective_contract,
+            build_group_trie,
+            discovery_hash_for,
+            read_group_options_from_cache,
+            resolve_cache_path,
+        )
+
+        jobs_dir = tmp_path / ".functualize" / "jobs"
+        jobs_dir.mkdir(parents=True)
+        (jobs_dir / "_group.py").write_text(_GROUP_FILE, encoding="utf-8")
+        (jobs_dir / "nested.py").write_text(
+            textwrap.dedent("""
+                from typing import Annotated
+                from functualize.job import GroupOptions, Log, Option, job
+                from _group import DeployOptions
+
+                class WebOptions(GroupOptions, group="deploy.web"):
+                    region: str = "us-east"
+
+                @job(group="deploy.web")
+                def ship(
+                    tags: list[str] = [],  # noqa: B006
+                    region: str = "job-default",
+                    no_cache: Log = None,  # type: ignore[assignment]
+                    cache: bool = True,
+                    opts: DeployOptions = None,
+                    tags_flag: Annotated[str, Option("-t")] = "v1",
+                ) -> str:
+                    return region
+
+                @job(group="deploy.web")
+                def deploy_clean(
+                    tags: list[str] = [],  # noqa: B006
+                    cache: bool = True,
+                    no_cache: Log = None,  # type: ignore[assignment]
+                    opts: DeployOptions = None,
+                    web: WebOptions = None,
+                ) -> str:
+                    return "ok"
+            """),
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(tmp_path)
+        AppState.reset()
+        try:
+            clicks = _spy_click_constructions(monkeypatch)
+            from functualize.app.config import JobSources
+
+            app = FunctualizeApp(
+                name="k5nested", job_sources=JobSources(directories=[str(jobs_dir)])
+            )
+            jobs = app.get_jobs()
+            specs = (
+                read_group_options_from_cache(
+                    resolve_cache_path(tmp_path),
+                    discovery_hash=discovery_hash_for(app),
+                )
+                or {}
+            )
+            trie = build_group_trie(
+                [(j.group, j.name, "job") for j in jobs],
+                [],
+                group_options=specs,
+            )
+            by_name = {j.name: j for j in jobs}
+
+            def _contracts_for(name: str):
+                return build_effective_contract(by_name[name], specs)
+
+            # Mid-path at `deploy`: offers `--env` & child `web`, NOT leaf `--tags` or `web`'s `--region`
+            at_deploy = grammar_completion_candidates(trie, _contracts_for, ["deploy"])
+            assert "--env" in at_deploy
+            assert "web" in at_deploy
+            assert "--tags" not in at_deploy
+            assert "--region" not in at_deploy
+
+            # At `deploy web deploy-clean`: offers own `--cache`/`--no-cache`/`--tags` and inherited `--env`/`--region`
+            at_leaf = grammar_completion_candidates(
+                trie, _contracts_for, ["deploy", "web", "deploy-clean"]
+            )
+            assert "--cache" in at_leaf
+            assert "--no-cache" in at_leaf
+            assert "--tags" in at_leaf
+            assert "--env" in at_leaf
+            assert "--region" in at_leaf
+
+            # Repeatable `--tags` stays visible after use; scalar `--cache` (via `--no-cache`) hides!
+            after_use = grammar_completion_candidates(
+                trie,
+                _contracts_for,
+                ["deploy", "web", "deploy-clean", "--no-cache", "--tags", "a"],
+            )
+            assert "--tags" in after_use
+            assert "--cache" not in after_use
+            assert "--no-cache" not in after_use
+            assert "--env" in after_use
+
+            # Pending enum value offers choices
+            env_choices = grammar_completion_candidates(
+                trie,
+                _contracts_for,
+                ["deploy", "web", "deploy-clean", "--env"],
+            )
+            assert env_choices == ["dev", "prod"]
+
+            # Literal tail stops flag suggestions
+            after_dash_dash = grammar_completion_candidates(
+                trie,
+                _contracts_for,
+                ["deploy", "web", "deploy-clean", "--"],
+            )
+            assert after_dash_dash == []
+
+            # Owner filter: a sibling scalar whose flag is typed at an unrelated owner's command path
+            # must be filtered by `(owner, key)` identity rather than key/spelling string collision.
+            used_web_region = grammar_completion_candidates(
+                trie,
+                _contracts_for,
+                ["deploy", "--env", "prod", "web", "deploy-clean"],
+            )
+            assert "--env" not in used_web_region
+            assert "--region" in used_web_region
+            assert clicks == []
+        finally:
+            AppState.reset()
