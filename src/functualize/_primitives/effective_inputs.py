@@ -43,9 +43,11 @@ from functualize._types.effective_inputs import (
     OwnerKind,
     StorageAddress,
 )
-from functualize._types.flag_grammar import negative_flag_for as _negative_flag_for
+from functualize._types.flag_grammar import (
+    accepted_spellings as _accepted_spellings,
+)
 from functualize._types.naming import CommandPath
-from functualize._types.parameter_contract import Container, Scalar, Verdict
+from functualize._types.parameter_contract import Scalar, Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -255,7 +257,9 @@ def _input(
 ) -> EffectiveInput:
     contract = field.contract
     cli = contract.cli if contract is not None else None
-    spellings = _spellings(field, siblings)
+    spellings = _accepted_spellings(
+        contract, siblings, from_config=field.from_config_model
+    )
     positional = cli is not None and cli.positional and not spellings
     secret = field.secret or (
         contract is not None
@@ -277,42 +281,6 @@ def _input(
         prompt_if_missing=contract.prompt_if_missing if contract else False,
         contract=contract,
     )
-
-
-_RENDERED = frozenset(
-    {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL, Verdict.CONFIG_FIELD}
-)
-
-
-def _spellings(field: FieldDescriptor, siblings: Sequence[str]) -> tuple[str, ...]:
-    """The exact option spellings the CLI renders for ``field``, either sign.
-
-    Mirrors ``render_click_params``: no contract, no CLI spelling, an
-    unrendered verdict or a (non-config) positional renders no option; the
-    long is the stdin flag or the declared long; the negative exists only for
-    a single bool whose ``no_<name>`` is not a sibling's own name.
-    """
-    contract = field.contract
-    if contract is None or contract.cli is None or contract.shape is None:
-        return ()
-    if contract.verdict not in _RENDERED:
-        return ()
-    cli, shape = contract.cli, contract.shape
-    is_config = contract.verdict is Verdict.CONFIG_FIELD or field.from_config_model
-    if cli.positional and not is_config:
-        return ()
-    names = [cli.stdin_flag or cli.long or f"--{field.name.replace('_', '-')}"]
-    multiple = cli.repeatable or shape.container in {Container.LIST, Container.TUPLE}
-    is_flag = shape.scalar is Scalar.BOOL and not multiple
-    if (
-        is_flag
-        and cli.negative
-        and _negative_flag_for(field.name, siblings) is not None
-    ):
-        names.append(cli.negative)
-    if cli.short:
-        names.append(cli.short)
-    return tuple(dict.fromkeys(names))
 
 
 def _normalize(spelling: str) -> str:

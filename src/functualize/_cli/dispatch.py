@@ -35,6 +35,7 @@ from functualize.app.utils import (
     GLOBAL_OPTIONS_ALWAYS_VALUE,
     GLOBAL_OPTIONS_WITH_VALUE,
     ExitCode,
+    # TRANSITIONAL(5.6): retired when walk_group_path moves to effective inputs.
     match_group_flag,
 )
 from functualize.app.utils import (
@@ -676,6 +677,18 @@ class GroupWalk:
     bad_path: tuple[str, ...] | None = None
 
 
+def _underscore_group_flag_hint(token: str, specs: Sequence[Any]) -> str | None:
+    """Return a canonical-spelling hint when an underscore group flag matches."""
+    name, separator, inline = token.partition("=")
+    if not name.startswith("--") or "_" not in name:
+        return None
+    canonical = f"--{name[2:].replace('_', '-')}"
+    probe = f"{canonical}{separator}{inline}"
+    if match_group_flag(probe, specs) is None:
+        return None
+    return f"unknown option '{name}'. Use canonical spelling '{canonical}'."
+
+
 def walk_group_path(trie: GroupTrie, args: Sequence[str]) -> GroupWalk:
     """Walk ``args`` through ``trie``, consuming group-declared flags en route.
 
@@ -702,7 +715,8 @@ def walk_group_path(trie: GroupTrie, args: Sequence[str]) -> GroupWalk:
         token = args[index]
 
         if token.startswith("-"):
-            matched = match_group_flag(token, trie.group_options_on_path(path))
+            specs = trie.group_options_on_path(path)
+            matched = match_group_flag(token, specs)
             if matched is None:
                 return GroupWalk(
                     node=node,
@@ -710,6 +724,7 @@ def walk_group_path(trie: GroupTrie, args: Sequence[str]) -> GroupWalk:
                     remaining=tuple(args[index:]),
                     options=options,
                     bad_flag=token,
+                    bad_flag_hint=_underscore_group_flag_hint(token, specs),
                 )
             field, inline, negated = matched
             contract = field.contract
