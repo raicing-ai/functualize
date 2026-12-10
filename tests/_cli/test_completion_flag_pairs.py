@@ -67,3 +67,39 @@ def test_completion_list_agrees_with_what_click_accepts() -> None:
         for opt in (*param.opts, *param.secondary_opts)
     ]
     assert _flag_opts(fields) == accepted
+
+
+def test_flag_opts_and_field_choices_build_zero_click_objects(monkeypatch) -> None:
+    import click
+
+    from functualize._cli.completions.data import _field_choices
+
+    clicks: list[str] = []
+    for cls_name in ("Command", "Option", "Argument"):
+        cls = getattr(click, cls_name)
+        orig_init = cls.__init__
+
+        def _wrap(orig, label):
+            def _wrapped(self, *args, **kwargs):
+                clicks.append(label)
+                orig(self, *args, **kwargs)
+
+            return _wrapped
+
+        monkeypatch.setattr(cls, "__init__", _wrap(orig_init, cls_name))
+
+    fields = [
+        _field("cache", default=True),
+        _field("no_cache", default=True),
+        _field("dry_run", default=False),
+        _field("mode", annotation="str", default="fast"),
+    ]
+    opts = _flag_opts(fields)
+    choices = _field_choices(fields)
+    assert "--cache" in opts
+    assert "--no-cache" in opts
+    assert "--dry-run" in opts
+    assert "--no-dry-run" in opts
+    assert "--dry_run" not in opts
+    assert isinstance(choices, dict)
+    assert clicks == []
