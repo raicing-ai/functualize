@@ -212,83 +212,30 @@ class SmartBar(Input):
         # Command recognized — check required fields
         required = get_required_fields(command)
 
-        # Read the same rendered parameters that parse `func <job>`. Their
-        # spellings include short and negative flags, and their argument order
-        # is the order in which bare tokens are consumed (B-17, F-10).
+        if resolution is not None and resolution.bad_flag is not None:
+            reason = resolution.bad_flag_hint or f"Unknown flag: {resolution.bad_flag}"
+            self._validity_reason = reason
+            self.placeholder = reason
+            self._set_readiness(BarReadiness.GREY)
+            return BarReadiness.GREY
+
+        # K4: scan the job's own argument tokens through the shared partial
+        # grammar with zero Click object construction.
         fields = get_fields(command) if get_fields else []
-        rendered: list[Any] = []
-        if fields:
-            import click
-
-            from functualize.app.adapters.click_params import (
-                build_click_params_from_fields,
-            )
-
-            rendered = build_click_params_from_fields(fields)
-            options = [p for p in rendered if isinstance(p, click.Option)]
-            positional_names = [
-                p.name for p in rendered if isinstance(p, click.Argument) and p.name
-            ]
-        else:
-            options = []
-            positional_names = []
-
-        # `fields` empty is a builtin or a caller without field metadata. It
-        # cannot validate flags, but can still count a long spelling as supplied.
         provided_names: set[str] = set()
-        positional_idx = 0
-        i = 0
-        while i < len(args):
-            tok = args[i]
-            is_option = tok.startswith("-") and not _is_negative_number(tok)
-            if is_option and len(tok) > 1:
-                spelling = tok.split("=", 1)[0]
-                param = next(
-                    (
-                        option
-                        for option in options
-                        if spelling in (*option.opts, *option.secondary_opts)
-                    ),
-                    None,
-                )
-                if param is None and fields:
-                    reason = f"Unknown flag: {spelling}"
-                    self._validity_reason = reason
-                    self.placeholder = reason
-                    self._set_readiness(BarReadiness.GREY)
-                    return BarReadiness.GREY
-                if param is None:
-                    if tok.startswith("--"):
-                        provided_names.add(spelling[2:].replace("-", "_"))
-                        i += 1 if "=" in tok else 2
-                    else:
-                        i += 1
-                    continue
+        if fields:
+            from functualize._cli.tui.cli_arg_parser import evaluate_bar_args
 
-                name = param.name or ""
-                provided_names.add(name)
-                field = next((f for f in fields if f.name == name), None)
-                shape = getattr(getattr(field, "contract", None), "shape", None)
-                # The contract decides arity. A contractless builtin or plugin
-                # uses the rendered parameter's own flag bit.
-                presence_flag = (
-                    shape.scalar.value == "bool" and shape.container.value == "none"
-                    if shape is not None
-                    else param.is_flag
-                )
-                if presence_flag and "=" in tok:
-                    reason = f"Flag takes no value: {spelling}"
-                    self._validity_reason = reason
-                    self.placeholder = reason
-                    self._set_readiness(BarReadiness.GREY)
-                    return BarReadiness.GREY
-                i += 1 if presence_flag or "=" in tok else 2
-                continue
-
-            if positional_idx < len(positional_names):
-                provided_names.add(positional_names[positional_idx])
-                positional_idx += 1
-            i += 1
+            error_reason, provided_names = evaluate_bar_args(args, fields)
+            if error_reason is not None:
+                self._validity_reason = error_reason
+                self.placeholder = error_reason
+                self._set_readiness(BarReadiness.GREY)
+                return BarReadiness.GREY
+        else:
+            for tok in args:
+                if tok.startswith("--") and not _is_negative_number(tok):
+                    provided_names.add(tok.split("=", 1)[0][2:].replace("-", "_"))
 
         missing = [f for f in required if f not in provided_names]
 
