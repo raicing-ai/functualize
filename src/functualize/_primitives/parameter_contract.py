@@ -23,6 +23,7 @@ import decimal
 import enum
 import inspect
 import pathlib
+import sys
 import types
 import uuid
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, cast
@@ -290,7 +291,9 @@ def _classify(
         if inner.__name__ in INJECTED_PARAM_TYPE_NAMES:
             return injected(Injection(capability=inner.__name__))
         if inner is base and _is_model_parameter(inner):
-            return injected(Injection())  # config model or GroupOptions: engine-filled
+            # Config model or GroupOptions: engine-filled. Its declaring file
+            # and qualname are its identity (two classes may share a name).
+            return injected(Injection(declaration=_declaration(inner)))
     if isinstance(marker, Stdin) and _origin(inner) in _STREAMS:
         shape = ValueShape(Scalar.STR, Container.LIST, optional=optional)
     else:
@@ -550,6 +553,18 @@ def _is_model_parameter(tp: type) -> bool:
     from pydantic import BaseModel
 
     return issubclass(tp, BaseModel) and tp is not BaseModel
+
+
+def _declaration(tp: type) -> str | None:
+    """``<declaring file>:<qualname>``, or None for a class with no source file.
+
+    Discovery imports a job module under a process-local name, so the module
+    name is not durable; the file it was loaded from is, and it is the same
+    string discovery records as a declaration's ``source_file``.
+    """
+    module = sys.modules.get(tp.__module__)
+    source = getattr(module, "__file__", None)
+    return f"{source}:{tp.__qualname__}" if isinstance(source, str) else None
 
 
 def _qualname(tp: Any) -> str:

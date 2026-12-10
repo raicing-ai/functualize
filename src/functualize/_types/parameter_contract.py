@@ -78,6 +78,12 @@ class Injection:
     qualifier: str | None = None
     from_job: str | None = None
     provider_type: str | None = None
+    #: ``<declaring file>:<qualname>`` of an engine-filled model (a job config
+    #: model or a ``GroupOptions`` declaration). The class name alone cannot
+    #: tell two declarations of one name apart, and discovery loads job modules
+    #: under process-local names, so the file is the durable half. None when
+    #: the class has no source file.
+    declaration: str | None = None
 
 
 @dataclass(frozen=True)

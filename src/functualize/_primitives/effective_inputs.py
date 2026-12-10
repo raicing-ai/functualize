@@ -29,6 +29,7 @@ invocation-only or contractless — owns no flag.
 
 from __future__ import annotations
 
+import posixpath
 from typing import TYPE_CHECKING
 
 from functualize._types.effective_inputs import (
@@ -107,7 +108,7 @@ def build_effective_contract(
     for spec, segments in _specs_on_path(descriptor.group, group_options):
         claimed.add(spec.group)
         earliest = path[: offset + len(segments)]
-        consumed = spec.class_name in injected
+        consumed = spec.group in injected
         inputs.extend(_group_inputs(spec, InputReach.PATH, earliest, consumed))
     for spec in _off_path_specs(injected, group_options, claimed):
         inputs.extend(_group_inputs(spec, InputReach.OFF_PATH, path, True))
@@ -324,11 +325,15 @@ def _normalize(spelling: str) -> str:
 # ── group declarations ───────────────────────────────────────────────────
 
 
-def _injected_declarations(descriptor: JobDescriptor) -> frozenset[str]:
-    """Class names of the ``GroupOptions`` declarations the job injects.
+def _injected_declarations(
+    descriptor: JobDescriptor,
+) -> frozenset[tuple[str, str | None]]:
+    """``(class name, file:qualname or None)`` of every engine-filled model.
 
     The injection point is an ``INJECTED`` contract whose ``display`` is the
-    declaring class name — the same match ``job_input_schema`` uses.
+    declaring class name — the same match ``job_input_schema`` uses — and
+    whose ``Injection.declaration`` is its identity when discovery recorded
+    one. Injecting one declaration twice is one entry.
     """
     contracts = [
         *descriptor.omitted_contracts,
@@ -336,24 +341,57 @@ def _injected_declarations(descriptor: JobDescriptor) -> frozenset[str]:
         *(f.contract for f in descriptor.config_fields if f.contract is not None),
     ]
     return frozenset(
-        c.display for c in contracts if c.verdict is Verdict.INJECTED and c.display
+        (c.display, c.injection.declaration if c.injection is not None else None)
+        for c in contracts
+        if c.verdict is Verdict.INJECTED and c.display
     )
 
 
-# TRANSITIONAL(2.1): an injection point records only the declaring class
-# name, so two GroupOptions classes sharing a name cannot be told apart here.
-# Until 2.1 carries a durable declaration identity through discovery and the
-# descriptor codec, such an injection refuses instead of guessing an owner.
 def _resolve_injections(
-    injected: frozenset[str], group_options: Mapping[str, GroupOptionsSpec]
+    injected: frozenset[tuple[str, str | None]],
+    group_options: Mapping[str, GroupOptionsSpec],
 ) -> tuple[frozenset[str], dict[str, list[GroupOptionsSpec]]]:
-    """Split injected class names into unique ones and ambiguous candidates."""
-    candidates: dict[str, list[GroupOptionsSpec]] = {}
-    for _group, spec in sorted(group_options.items()):
-        if spec.class_name and spec.class_name in injected:
-            candidates.setdefault(spec.class_name, []).append(spec)
-    ambiguous = {name: specs for name, specs in candidates.items() if len(specs) > 1}
-    return injected - frozenset(ambiguous), ambiguous
+    """The group paths a job injects, and the class names it cannot resolve.
+
+    A declaration is identified by ``<declaring file>:<qualname>``. A candidate
+    spec whose source file is recorded must match it; a candidate whose file
+    is unknown (the eager annotation fallback records none) stays a candidate. One
+    remaining candidate is the declaration; more than one is refused as
+    ambiguous rather than guessed; none means the declaration is not in the
+    catalog, so nothing is attributed.
+    """
+    resolved: set[str] = set()
+    ambiguous: dict[str, list[GroupOptionsSpec]] = {}
+    for name, declaration in sorted(
+        injected, key=lambda item: (item[0], item[1] or "")
+    ):
+        candidates = [
+            spec
+            for _group, spec in sorted(group_options.items())
+            if spec.class_name == name
+        ]
+        if declaration is not None:
+            candidates = [
+                spec
+                for spec in candidates
+                if not spec.source_file or _declares(spec, declaration)
+            ]
+        if len(candidates) == 1:
+            resolved.add(candidates[0].group)
+        elif candidates:
+            ambiguous.setdefault(name, []).extend(
+                spec for spec in candidates if spec not in ambiguous.get(name, [])
+            )
+    return frozenset(resolved), ambiguous
+
+
+def _declares(spec: GroupOptionsSpec, declaration: str) -> bool:
+    """Whether ``spec`` is the class ``declaration`` (``file:qualname``) names."""
+    source, _, qualname = declaration.rpartition(":")
+    return (
+        posixpath.normpath(source) == posixpath.normpath(spec.source_file)
+        and qualname.rsplit(".", 1)[-1] == spec.class_name
+    )
 
 
 def _ambiguity_findings(
@@ -401,11 +439,11 @@ def _off_path_specs(
     group_options: Mapping[str, GroupOptionsSpec],
     on_path: set[str],
 ) -> list[GroupOptionsSpec]:
-    """Injected declarations outside the path, each declaration once."""
+    """Resolved injected declarations outside the path, each declaration once."""
     return [
         spec
         for group, spec in sorted(group_options.items())
-        if spec.class_name and spec.class_name in injected and group not in on_path
+        if spec.class_name and spec.group in injected and group not in on_path
     ]
 
 
