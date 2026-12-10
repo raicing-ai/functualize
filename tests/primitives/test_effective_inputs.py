@@ -485,21 +485,46 @@ class TestNoLiveSource:
         assert "made" not in repr(token)
 
 
-class TestLegacyCompatibility:
-    """Q1: G1 changes no live surface; the old silent winner is still in place."""
+class TestPublishedSchemaAdmittedContract:
+    """Task 2.3: job_input_schema consumes the admitted effective contract."""
 
-    def test_published_schema_still_lets_the_own_field_win(
+    def test_published_schema_refuses_clashing_contract_without_silent_winner(
         self, catalog: Catalog
     ) -> None:
-        # TRANSITIONAL(2.3): the schema switches to the admitted contract there.
-        seed = catalog.jobs["deploy.db.seed"]
-        schema = job_input_schema(
-            seed,
+        expected_refused = {"type": "object", "properties": {}, "required": []}
+        for name in ("deploy.db.seed", "deploy.db.lint", "monitoring.clash"):
+            descriptor = catalog.jobs[name]
+            assert catalog.contract(name).admitted is False
+            schema = job_input_schema(
+                descriptor,
+                group_options_class_names=["DeployOptions", "AppOptions"],
+                group_options=catalog.group_options,
+            )
+            assert schema == expected_refused, name
+
+    def test_published_schema_includes_admitted_off_path_and_class_inputs(
+        self, catalog: Catalog
+    ) -> None:
+        check_schema = job_input_schema(
+            catalog.jobs["monitoring.check"],
             group_options_class_names=["DeployOptions", "AppOptions"],
             group_options=catalog.group_options,
         )
-        assert schema["properties"]["target"]["default"] == "local"
-        assert catalog.contract("deploy.db.seed").admitted is False
+        assert set(check_schema["properties"]) == {
+            "probe",
+            "target",
+            "dry_run",
+            "cache",
+            "token",
+        }
+        assert check_schema["properties"]["target"]["default"] == "staging"
+        assert "required" not in check_schema
+
+        class_schema = job_input_schema(
+            catalog.jobs["pg.start-up"],
+            group_options=catalog.group_options,
+        )
+        assert set(class_schema["properties"]) == {"port", "force"}
 
 
 def test_builder_imports_no_peer_layer() -> None:

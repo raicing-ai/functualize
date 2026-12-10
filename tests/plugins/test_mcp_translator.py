@@ -561,9 +561,9 @@ class TestGroupOptionsInSchema:
         assert "replicas" not in result.input_schema["properties"]
         assert result.group_option_names == {"env", "dry_run"}
 
-    def test_the_jobs_own_field_wins_a_name_clash(self):
-        """One flat namespace over MCP, and the job's parameter is the nearer
-        declaration — the rule position encodes on the command line (D-d)."""
+    def test_name_clash_with_group_option_refuses_silent_winner(self):
+        """A job parameter claiming the same wire key as a path GroupOptions
+        field conflicts at admission: no silent winner is published."""
         desc = FakeDescriptor(
             name="run",
             group="deploy",
@@ -580,10 +580,12 @@ class TestGroupOptionsInSchema:
 
         result = self._translator().translate(desc)
 
-        assert (
-            result.input_schema["properties"]["env"]["description"] == "the job's own"
-        )
-        assert "env" not in result.group_option_names
+        assert result.input_schema == {
+            "type": "object",
+            "properties": {},
+            "required": [],
+        }
+        assert result.group_option_names == frozenset()
 
     def test_group_options_are_never_required(self):
         """They always resolve to something (default < file < env), so
