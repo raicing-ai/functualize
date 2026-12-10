@@ -1,12 +1,10 @@
 """Shell completion offers both halves of a boolean's ``--x/--no-x`` pair.
 
-``_flag_opts`` renders a field set through the same click-param builder the CLI
-parses with (``build_click_params_from_fields``). A boolean field becomes a
-click pair whose positive spelling lives in ``param.opts`` and whose negative
-lives in ``param.secondary_opts``; reading only ``opts`` — the historical
-behaviour — offered a flag set that omitted every ``--no-`` spelling the CLI
-actually accepts. These tests pin completion to the whole partition the shared
-builder produced.
+``_flag_opts`` derives option spellings from the shared grammar (``accepted_spellings``
+via ``build_effective_contract``). A boolean field carries both its positive and negative
+spellings; reading only positive spellings — the historical behaviour — offered a flag
+set that omitted every ``--no-`` spelling the CLI actually accepts. These tests pin
+completion to the full spelling set the grammar produces.
 """
 
 from functualize._cli.completions.data import _flag_opts

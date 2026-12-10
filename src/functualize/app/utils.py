@@ -120,9 +120,6 @@ from functualize._types.flag_grammar import (
     GLOBAL_OPTIONS_ALWAYS_VALUE,
     GLOBAL_OPTIONS_WITH_VALUE,
     OPTIONAL_VALUE_VALID_SET,
-    flag_aliases,
-    match_group_flag,
-    negative_aliases,
     negative_flag_for,
 )
 
@@ -375,9 +372,6 @@ __all__ = [
     "OPTIONAL_VALUE_VALID_SET",
     "GLOBAL_OPTIONS_WITH_VALUE",
     "GLOBAL_BOOL_FLAGS",
-    "flag_aliases",
-    "negative_aliases",
-    "match_group_flag",
     "normalize_name",
     "normalize_segment",
     "resolve_name",
@@ -1245,7 +1239,7 @@ def _descriptor_passes_filter(entry: Mapping[str, Any], job_filter: Any) -> bool
 
 
 @dataclass(frozen=True)
-class ProjectedOption:  # TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+class ProjectedOption:
     """Click-free command option/flag metadata projected from an admitted contract."""
 
     key: str
@@ -1260,7 +1254,7 @@ class ProjectedOption:  # TRANSITIONAL(5.5): consumed by _cli/completions/data.p
 
 
 @dataclass(frozen=True)
-class ProjectedCommand:  # TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+class ProjectedCommand:
     """Click-free per-job command metadata projected from ``build_effective_contract``."""
 
     name: str
@@ -1301,7 +1295,6 @@ def _field_choices_index(
     return by_owner_key
 
 
-# TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
 def project_command_metadata(
     descriptors: Iterable[JobDescriptor],
     group_options: Mapping[str, GroupOptionsSpec] | None = None,
@@ -1371,7 +1364,6 @@ def project_command_metadata(
     return projected
 
 
-# TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
 def read_command_projections_from_cache(
     cache_path: Path,
     job_filter: Any = None,

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated — legacy grammar spelling helpers (PD-2)
+
+- ``functualize.types.flag_aliases``, ``functualize.types.negative_aliases``, and
+  ``functualize.types.match_group_flag`` are deprecated compatibility wrappers
+  delegating to the single canonical spelling rule; internal callers and
+  ``functualize.app.utils`` no longer re-export them. Use canonical hyphenated
+  group flags on the command line (``--dry-run`` rather than ``--dry_run``).
+
 ### Fixed — one job identity through the script and project doors
 
 Running a job by file now uses its registered canonical name when the file is

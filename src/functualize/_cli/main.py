@@ -1148,19 +1148,12 @@ def _execute_scanned_job(
             entries_by_path=entries_by_path,
         )
     reduced = reduce(parsed, contract)
-    all_findings = reduced.findings
-    if all_findings:
-        seen_msgs: set[str] = set()
-        exit_code = 2
-        for finding in all_findings:
-            msg, code = _format_grammar_finding(
-                finding, descriptor, consumed=parsed.consumed
-            )
-            if msg not in seen_msgs:
-                seen_msgs.add(msg)
-                print(msg, file=sys.stderr)
-            exit_code = code
-        return exit_code
+    if reduced.findings:
+        msg, code = _format_grammar_finding(
+            reduced.findings[0], descriptor, consumed=parsed.consumed
+        )
+        print(msg, file=sys.stderr)
+        return code
 
     if reduced.group_option_values:
         logger.debug(

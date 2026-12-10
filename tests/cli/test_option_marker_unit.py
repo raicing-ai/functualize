@@ -12,14 +12,16 @@ Requirements: 4.1, 4.2, 4.3, 4.5
 from typing import Annotated
 from unittest.mock import MagicMock
 
-import click
 import pytest
 from click.testing import CliRunner
 from pydantic import Field
 
+from functualize._discovery.providers import extract_signature
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
+from functualize._types.parameter_contract import Scalar
 from functualize.app.adapters.click_params import (
     _validate_short_flag,
-    build_click_params,
     create_job_click_command,
 )
 from functualize.job.markers import Option
@@ -45,7 +47,13 @@ def _command(name, fn, app=None):
 
 
 def _params(name, fn):
-    return {p.name: p for p in build_click_params(fn, None)[0]}
+    ec = build_effective_contract(
+        JobDescriptor(
+            name=name, group=None, parameters=extract_signature(fn).parameters
+        ),
+        {},
+    )
+    return {item.key: item for item in ec.inputs}
 
 
 # =============================================================================
@@ -140,14 +148,15 @@ class TestOptionBothAliases:
     def test_param_registers_both_flags(self):
         """The 'target' param should carry both --target and -t."""
         param = _params("deploy", _deploy_both_flags)["target"]
-        assert isinstance(param, click.Option)
-        assert "--target" in param.opts
-        assert "-t" in param.opts
+        assert param.positional is False
+        assert "--target" in param.spellings
+        assert "-t" in param.spellings
 
     def test_param_type_is_base_type(self):
-        """The 'target' param type should be unwrapped to STRING."""
+        """The 'target' param type should be unwrapped to Scalar.STR."""
         param = _params("deploy", _deploy_both_flags)["target"]
-        assert repr(param.type) == "STRING"
+        assert param.contract is not None and param.contract.shape is not None
+        assert param.contract.shape.scalar is Scalar.STR
 
     def test_short_flag_works_via_cli(self):
         """The short flag -t is accepted by the CLI."""
@@ -298,5 +307,5 @@ class TestShortFlagFormatValidation:
         """
         # This should NOT raise — "-tt" is treated as long flag
         param = _params("deploy", _deploy_bad_short)["target"]
-        assert isinstance(param, click.Option)
-        assert "-tt" in param.opts
+        assert param.positional is False
+        assert "-tt" in param.spellings

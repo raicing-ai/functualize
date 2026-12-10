@@ -1,18 +1,14 @@
-"""Click-native command construction from cached parameter contracts.
-
-Discovery decides each parameter's kind and shape. This module renders those
-contracts as ``click.Parameter`` objects and composes them with the engine
-callback into a ``click.Command``.
+"""Click-native grammar command shells and engine callbacks.
 
 The module imports ``click`` only — never the execution engine at module
-scope — so it preserves the warm/lazy-boot property that
-``lazy_command.py`` also depends on (see tests/test_typer_isolation.py, now an
-absence test). Engine imports are deferred into the callback body.
+scope — so it preserves warm/lazy-boot properties
+(see tests/test_typer_isolation.py). Engine imports are deferred into the
+callback body.
 
 Public API:
-- ``build_click_params()`` — signature + config model → ``list[click.Parameter]``
+- ``GrammarCommand`` / ``GrammarGroup`` — Click shells delegating argv to ``scan``
 - ``build_job_engine_callback()`` — the DI/lifecycle wrapper (shared)
-- ``create_job_click_command()`` — compose params + callback into a Command
+- ``create_job_click_command()`` — compose a GrammarCommand shell
 - ``invoke_command_capturing()`` — run a command, capture + emit its return value
 """
 
@@ -25,7 +21,6 @@ import logging
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 import click
@@ -41,9 +36,7 @@ from functualize._types.invocation import OccurrenceKind
 from functualize._types.outcome import Family, is_failure, raised_by_job, report_line
 from functualize._types.parameter_contract import (
     Container,
-    ParameterContract,
     Scalar,
-    ValueShape,
     Verdict,
 )
 
@@ -109,259 +102,11 @@ class _IsoParamType(click.ParamType):  # type: ignore[type-arg]
             )
 
 
-_ISO_PARAM_TYPES: dict[Any, Any] = {
-    _dt.date: _IsoParamType(_dt.date),
-    _dt.datetime: _IsoParamType(_dt.datetime),
-    _dt.time: _IsoParamType(_dt.time),
+_ISO_TYPES: dict[Scalar, type[Any]] = {
+    Scalar.DATE: _dt.date,
+    Scalar.DATETIME: _dt.datetime,
+    Scalar.TIME: _dt.time,
 }
-
-
-# ─── Contracts → click params: the one renderer ──────────────────────────────
-
-
-def _shape_click_type(shape: ValueShape) -> Any:
-    """Choose Click's parser from the discovery contract's value shape."""
-    import decimal
-    import uuid
-    from pathlib import Path
-
-    scalar = shape.scalar
-    if scalar is Scalar.ENUM:
-        return click.Choice([str(value) for value in shape.enum_values])
-    if scalar is Scalar.TIMEDELTA:
-        return _DurationParamType()
-    if scalar in {Scalar.DATE, Scalar.DATETIME, Scalar.TIME}:
-        return _ISO_PARAM_TYPES[
-            {
-                Scalar.DATE: _dt.date,
-                Scalar.DATETIME: _dt.datetime,
-                Scalar.TIME: _dt.time,
-            }[scalar]
-        ]
-    py_type = {
-        Scalar.STR: str,
-        Scalar.INT: int,
-        Scalar.FLOAT: float,
-        Scalar.BOOL: bool,
-        Scalar.PATH: Path,
-        Scalar.UUID: uuid.UUID,
-        Scalar.DECIMAL: decimal.Decimal,
-        Scalar.SECRET_STR: str,
-    }.get(scalar, str)
-    return convert_type(py_type)
-
-
-class _DurationParamType(click.ParamType):  # type: ignore[type-arg]
-    name = "timedelta"
-
-    def convert(self, value: Any, param: Any, ctx: Any) -> _dt.timedelta:
-        if isinstance(value, _dt.timedelta):
-            return value
-        from pydantic import TypeAdapter, ValidationError
-
-        if not isinstance(value, str) or not value.startswith("P"):
-            self.fail(f"{value!r} is not a valid ISO-8601 duration", param, ctx)
-        try:
-            return TypeAdapter(_dt.timedelta).validate_python(value)
-        except ValidationError:
-            self.fail(f"{value!r} is not a valid ISO-8601 duration", param, ctx)
-
-
-def render_click_params(
-    contracts: Sequence[ParameterContract],
-    *,
-    config_names: frozenset[str] = frozenset(),
-) -> list[click.Parameter]:
-    """Render every Click command from the cached parameter decisions."""
-    arguments: list[click.Parameter] = []
-    options: list[click.Parameter] = []
-    value_siblings = {
-        contract.name
-        for contract in contracts
-        if contract.json_schema is not None and contract.verdict is not Verdict.INJECTED
-    }
-    for contract in contracts:
-        cli = contract.cli
-        shape = contract.shape
-        if cli is None or shape is None:
-            continue
-        if contract.verdict not in {
-            Verdict.ACCEPTED_FLAG,
-            Verdict.ACCEPTED_POSITIONAL,
-            Verdict.CONFIG_FIELD,
-        }:
-            continue
-        click_type = _shape_click_type(shape)
-        is_config = (
-            contract.verdict is Verdict.CONFIG_FIELD or contract.name in config_names
-        )
-        multiple = cli.repeatable or shape.container in {
-            Container.LIST,
-            Container.TUPLE,
-        }
-        is_flag = shape.scalar is Scalar.BOOL and not multiple
-        if cli.positional and not is_config:
-            arguments.append(
-                _make_argument(
-                    contract.name,
-                    click_type,
-                    required=contract.required or cli.variadic,
-                    default=None if contract.required else contract.default_json,
-                    nargs=-1 if cli.variadic else 1,
-                )
-            )
-            continue
-        spellings = _accepted_spellings(
-            contract, value_siblings, from_config=contract.name in config_names
-        )
-        if not spellings:
-            continue
-        long = spellings[0]
-        negative = cli.negative if cli.negative and cli.negative in spellings else None
-        if cli.short and not _validate_short_flag(cli.short):
-            raise ValueError(f"Invalid short flag {cli.short!r} for {contract.name!r}")
-        decls = [f"{long}/{negative}" if negative else long]
-        if cli.short and cli.short in spellings:
-            decls.append(cli.short)
-        decls.append(contract.name)
-        required = contract.required and not (is_flag or is_config or cli.stdin)
-        default = None if is_config or cli.stdin else contract.default_json
-        if is_flag and contract.required:
-            default = False
-        kwargs: dict[str, Any] = {
-            "type": click_type,
-            "required": required,
-            "is_flag": is_flag,
-            "multiple": multiple,
-            "hidden": cli.hidden,
-            "envvar": cli.envvar,
-            "help": (
-                _config_field_help(
-                    contract.description,
-                    required=contract.required,
-                    default=contract.default_json,
-                )
-                if is_config
-                else contract.description or None
-            ),
-        }
-        if not required:
-            kwargs["default"] = default
-        if multiple:
-            kwargs["expose_value"] = False
-            kwargs["callback"] = lambda c, p, v: (
-                c.params.__setitem__(p.name, v)
-                if p.name
-                and c.get_parameter_source(p.name)
-                is not click.core.ParameterSource.DEFAULT
-                else v
-            )
-        options.append(click.Option(decls, **kwargs))
-    return arguments + options
-
-
-def build_click_params_from_fields(fields: Sequence[Any]) -> list[click.Parameter]:
-    """The click parameters for field records, rendered from their contracts.
-
-    Every caller holds ``FieldDescriptor`` records — a job's fields, a group's
-    declared options, a TUI row copied from either — and each carries the
-    contract discovery decided. A field without one has no rendering: there is
-    no second rule to fall back on (D4), so it is refused by name.
-
-    Raises:
-        TypeError: A field carries no parameter contract.
-    """
-    if missing := [f.name for f in fields if getattr(f, "contract", None) is None]:
-        raise TypeError(f"No parameter contract for field(s) {missing}")
-    contracts = [field.contract for field in fields]
-    config_names = frozenset(
-        field.name for field in fields if getattr(field, "from_config_model", False)
-    )
-    return render_click_params(contracts, config_names=config_names)
-
-
-def _config_field_help(description: str, *, required: bool, default: Any) -> str:
-    """Annotate a config field's help with ``[required]`` / ``[default: X]``.
-
-    Click's own ``show_default`` cannot do this: the option carries
-    ``default=None`` on purpose, so the real default has to be rendered as
-    text or the user never sees it.
-    """
-    if required:
-        return f"{description} \\[required]" if description else "\\[required]"
-    if default is None or default is False:
-        return description
-    rendered = default.value if isinstance(default, Enum) else default
-    return (
-        f"{description} \\[default: {rendered}]"
-        if description
-        else f"\\[default: {rendered}]"
-    )
-
-
-# ─── Signature → click params ───────────────────────────────────────────────
-
-
-def _make_argument(
-    name: str,
-    click_type: Any,
-    *,
-    required: bool,
-    default: Any = None,
-    nargs: int = 1,
-    metavar: str | None = None,
-) -> click.Argument:
-    """Build a ``click.Argument``, omitting ``default`` when required.
-
-    click has a sharp edge: a required argument constructed with an
-    explicit ``default=None`` is silently *not* enforced (the callback runs with
-    ``None``). Required arguments must therefore be built with no ``default`` at
-    all so click's missing-argument check fires.
-    """
-    kwargs: dict[str, Any] = {"type": click_type, "nargs": nargs}
-    if metavar is not None:
-        kwargs["metavar"] = metavar
-    if required:
-        kwargs["required"] = True
-    else:
-        kwargs["required"] = False
-        kwargs["default"] = default
-    return click.Argument([name], **kwargs)
-
-
-def build_click_params(
-    function: Callable[..., Any],
-    job_config_class: type[BaseModel] | None,
-    *,
-    apply_job_filter: bool = True,
-) -> tuple[list[click.Parameter], type[BaseModel] | None, dict[str, Any]]:
-    """A live function's click parameters, rendered from its contracts.
-
-    Returns ``(params, resolved_config_class, stdin_markers)``. The contracts
-    are the ones discovery would cache for the function, its config model's
-    fields included, so the cold command and the warm one render one shape.
-    ``apply_job_filter`` decides only whether a config model is detected.
-    """
-    from functualize._discovery.schema_extractor import extract_field_descriptors
-    from functualize._primitives.parameter_contract import build_contracts
-
-    if job_config_class is None and apply_job_filter:
-        job_config_class = detect_config_class(function)
-    contracts = list(build_contracts(function))
-    if job_config_class is not None:
-        # Discovery owns the schema's secret decision and clears secret defaults
-        # from cached contracts. The live command must render those same
-        # contracts, or its help leaks a schema-marked secret default.
-        contracts.extend(
-            descriptor.contract
-            for descriptor in extract_field_descriptors(job_config_class)
-            if descriptor.contract is not None
-        )
-    return (
-        render_click_params(contracts),
-        job_config_class,
-        {},
-    )
 
 
 def _exit_quietly_on_broken_pipe() -> None:
@@ -1459,23 +1204,20 @@ def create_job_command(
             passes its own door.
     """
     from functualize._discovery.providers import extract_capability_markers
+    from functualize._discovery.schema_extractor import extract_field_descriptors
+    from functualize._primitives.parameter_contract import build_contracts
 
-    # The synthesized signature below lists the rendered parameters' names.
-    params, resolved_config, _stdin_markers = build_click_params(
-        function, job_config_class
-    )
+    resolved_config = job_config_class or detect_config_class(function)
+    contracts = list(build_contracts(function))
+    if resolved_config is not None:
+        contracts.extend(
+            field.contract
+            for field in extract_field_descriptors(resolved_config)
+            if field.contract is not None
+        )
     if app is not None:
         from functualize._app.boot import admit_contracts
-        from functualize._discovery.schema_extractor import extract_field_descriptors
-        from functualize._primitives.parameter_contract import build_contracts
 
-        contracts = list(build_contracts(function))
-        if resolved_config is not None:
-            contracts.extend(
-                field.contract
-                for field in extract_field_descriptors(resolved_config)
-                if field.contract is not None
-            )
         admit_contracts(app, name, contracts, function.__module__)
     markers = extract_capability_markers(function)
     callback = build_job_engine_callback(
@@ -1488,21 +1230,29 @@ def create_job_command(
         surface=surface,
     )
 
-    # Synthesize a signature exposing the CLI param names (DI already stripped),
-    # so callers that introspect the wrapper see the user-facing parameters, in
-    # declaration order (click lists arguments before options; config-model
-    # fields follow the signature's own parameters).
+    user_contracts = [
+        c
+        for c in contracts
+        if c.cli is not None
+        and c.shape is not None
+        and c.verdict
+        in {
+            Verdict.ACCEPTED_FLAG,
+            Verdict.ACCEPTED_POSITIONAL,
+            Verdict.CONFIG_FIELD,
+        }
+    ]
     declared = list(inspect.signature(function).parameters)
     sig_params = [
         inspect.Parameter(
-            p.name or "",
+            c.name,
             inspect.Parameter.KEYWORD_ONLY,
-            default=None if p.required else getattr(p, "default", None),
+            default=None if c.required else c.default_json,
         )
-        for p in sorted(
-            params,
-            key=lambda p: (
-                declared.index(p.name) if p.name in declared else len(declared)
+        for c in sorted(
+            user_contracts,
+            key=lambda c: (
+                declared.index(c.name) if c.name in declared else len(declared)
             ),
         )
     ]
@@ -1512,21 +1262,99 @@ def create_job_command(
     return callback
 
 
+def _plugin_param_click_type(scalar: Scalar, enum_values: tuple[Any, ...]) -> Any:
+    import decimal
+    import uuid
+    from pathlib import Path
+
+    if scalar is Scalar.ENUM:
+        return click.Choice([str(value) for value in enum_values])
+    if scalar in _ISO_TYPES:
+        return _IsoParamType(_ISO_TYPES[scalar])
+    py_type = {
+        Scalar.STR: str,
+        Scalar.INT: int,
+        Scalar.FLOAT: float,
+        Scalar.BOOL: bool,
+        Scalar.PATH: Path,
+        Scalar.UUID: uuid.UUID,
+        Scalar.DECIMAL: decimal.Decimal,
+        Scalar.SECRET_STR: str,
+    }.get(scalar, str)
+    return convert_type(py_type)
+
+
+def _plugin_callback_params(callback: Callable[..., Any]) -> list[click.Parameter]:
+    from functualize._primitives.parameter_contract import build_contracts
+
+    contracts = list(build_contracts(callback))
+    value_siblings = {
+        c.name
+        for c in contracts
+        if c.json_schema is not None and c.verdict is not Verdict.INJECTED
+    }
+    arguments: list[click.Parameter] = []
+    options: list[click.Parameter] = []
+    for c in contracts:
+        cli = c.cli
+        shape = c.shape
+        if cli is None or shape is None:
+            continue
+        if c.verdict not in {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL}:
+            continue
+        click_type = _plugin_param_click_type(shape.scalar, shape.enum_values)
+        multiple = cli.repeatable or shape.container in {
+            Container.LIST,
+            Container.TUPLE,
+        }
+        is_flag = shape.scalar is Scalar.BOOL and not multiple
+        if cli.positional:
+            kw: dict[str, Any] = {
+                "type": click_type,
+                "nargs": -1 if cli.variadic else 1,
+                "required": c.required or cli.variadic,
+            }
+            if not kw["required"]:
+                kw["default"] = c.default_json
+            arguments.append(click.Argument([c.name], **kw))
+            continue
+        spellings = _accepted_spellings(c, value_siblings, from_config=False)
+        if not spellings:
+            continue
+        long = spellings[0]
+        neg = cli.negative if cli.negative and cli.negative in spellings else None
+        decls = [f"{long}/{neg}" if neg else long]
+        if cli.short and cli.short in spellings:
+            decls.append(cli.short)
+        decls.append(c.name)
+        req = c.required and not (is_flag or cli.stdin)
+        opt_kw: dict[str, Any] = {
+            "type": click_type,
+            "required": req,
+            "is_flag": is_flag,
+            "multiple": multiple,
+            "hidden": cli.hidden,
+            "help": c.description or None,
+        }
+        if not req:
+            opt_kw["default"] = (
+                False
+                if is_flag and c.required
+                else (None if cli.stdin else c.default_json)
+            )
+        options.append(click.Option(decls, **opt_kw))
+    return arguments + options
+
+
 def create_callback_click_command(
     name: str,
     callback: Callable[..., Any],
     help_text: str | None = None,
 ) -> click.Command:
-    """Build a ``click.Command`` from a raw plugin callback's signature.
-
-    Plugin callbacks are authored as plain functions (no config
-    model, no DI/CLI-compat filtering). The command's callback is the raw
-    function itself.
-    """
-    params, _, _ = build_click_params(callback, None, apply_job_filter=False)
+    """Build a ``click.Command`` from a raw plugin callback's signature."""
     return click.Command(
         name=name,
-        params=params,
+        params=_plugin_callback_params(callback),
         callback=callback,
         help=help_text or inspect.getdoc(callback) or None,
     )

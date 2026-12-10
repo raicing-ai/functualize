@@ -759,20 +759,28 @@ class TestClassFieldAndMethodParameter:
 
 
 def _rendered_spellings(descriptor: JobDescriptor) -> set[str]:
-    """Every option spelling the real click renderer accepts for a job."""
-    import click
+    """Every option spelling the grammar authority accepts for a job."""
+    from functualize._types.flag_grammar import accepted_spellings
+    from functualize._types.parameter_contract import Verdict
 
-    from functualize.app.adapters.click_params import build_click_params_from_fields
-
-    fields = descriptor.config_fields or descriptor.parameters
-    params = build_click_params_from_fields(
-        [f for f in fields if f.contract is not None]
-    )
+    fields = [
+        f
+        for f in (descriptor.config_fields or descriptor.parameters)
+        if f.contract is not None
+    ]
+    siblings = {
+        f.name
+        for f in fields
+        if f.contract is not None
+        and f.contract.json_schema is not None
+        and f.contract.verdict is not Verdict.INJECTED
+    }
     return {
         spelling
-        for param in params
-        if isinstance(param, click.Option)
-        for spelling in (*param.opts, *param.secondary_opts)
+        for f in fields
+        for spelling in accepted_spellings(
+            f.contract, siblings, from_config=f.from_config_model
+        )
         if spelling != "--help"
     }
 

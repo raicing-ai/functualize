@@ -147,14 +147,16 @@ def test_marked_bool_requiredness_table(future: bool) -> None:
 
 
 def test_marked_bool_click_rendering_is_unchanged() -> None:
-    """Q1: the live flag still renders optional with default False.
+    """Q1: the live flag still registers as an optional bool on the CLI grammar.
 
     Readiness for the missing marked value belongs to shared preparation
-    (3.2) and the cutover (6.4); the renderer is not changed by this wave.
+    (3.2) and the cutover (6.4); CLI reduction omits absent flags without
+    raising a missing-flag parse finding.
     """
-    import click
-
-    from functualize.app.adapters.click_params import render_click_params
+    from functualize._discovery.providers import extract_signature
+    from functualize._primitives.effective_inputs import build_effective_contract
+    from functualize._types.descriptors import JobDescriptor
+    from functualize.app.utils import build_group_trie, reduce, scan
 
     def job(
         marked: Annotated[bool, PromptIfMissing()],
@@ -162,13 +164,25 @@ def test_marked_bool_click_rendering_is_unchanged() -> None:
     ) -> None:
         pass
 
-    options = {
-        p.name: p
-        for p in render_click_params(build_contracts(job))
-        if isinstance(p, click.Option)
-    }
+    ec = build_effective_contract(
+        JobDescriptor(
+            name="job",
+            group=None,
+            parameters=extract_signature(job).parameters,
+        ),
+        {},
+    )
+    items = {item.key: item for item in ec.inputs}
     for name in ("marked", "bare"):
-        assert options[name].required is False
-        assert options[name].default is False
-    assert options["marked"].opts == ["--marked"]
-    assert options["marked"].secondary_opts == ["--no-marked"]
+        assert items[name].positional is False
+    assert (
+        items["marked"].contract is not None
+        and items["marked"].contract.prompt_if_missing is True
+    )
+    assert items["marked"].spellings == ("--marked", "--no-marked")
+    trie = build_group_trie([("", "job", "job")], builtin=False)
+    reduced = reduce(
+        scan(trie, lambda _j: ec, ["job"]), ec, include_transitional_defaults=False
+    )
+    assert not reduced.findings
+    assert dict(reduced.kwargs) == {}

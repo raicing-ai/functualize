@@ -192,11 +192,11 @@ def test_every_in_tree_reader_passes_one(project_tree) -> None:
         )
         if "read_group_options_from_cache(" in line and "def read_group" not in line
     ]
-    # Seven readers: five in core, one in MCP, and one in the AI plugin. The
+    # Nine readers: seven in core, one in MCP, and one in the AI plugin. The
     # count is asserted so a new reader arrives with this test in hand rather
     # than silently. Each reader must pass the app's discovery fingerprint.
-    assert len(sites) == 7, (
-        f"expected 7 in-tree readers, found {len(sites)}:\n" + "\n".join(sites)
+    assert len(sites) == 9, (
+        f"expected 9 in-tree readers, found {len(sites)}:\n" + "\n".join(sites)
     )
 
 

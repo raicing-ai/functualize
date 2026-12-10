@@ -30,15 +30,20 @@ import pytest
 from pydantic import BaseModel, Field
 
 from functualize._discovery.group_options_extractor import extract_group_options_spec
+from functualize._discovery.providers import extract_signature
 from functualize._discovery.schema_extractor import extract_field_descriptors
+from functualize._primitives.effective_inputs import build_effective_contract
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
 from functualize._types.parameter_contract import ParameterContract, Verdict
-from functualize.app.adapters.click_params import (
-    build_click_params,
-    build_click_params_from_fields,
+from functualize.app.utils import (
+    build_group_trie,
+    field_property,
+    input_schema,
+    job_input_schema,
+    reduce,
+    scan,
 )
-from functualize.app.utils import field_property, input_schema, job_input_schema
 from functualize.job import GroupOptions, Log, Option
 from tests._support.declared_fields import declared
 from tests.surfaces._parity_project import (
@@ -503,36 +508,54 @@ def _warm_descriptors() -> list:
     return resolved
 
 
+def _cold_short_ec() -> dict[str, tuple[str, ...]]:
+    ec = build_effective_contract(
+        JobDescriptor(
+            name="target",
+            group=None,
+            parameters=extract_signature(target).parameters,
+            config_fields=extract_field_descriptors(ShortFlagConfig),
+        ),
+        {},
+    )
+    return {item.key: item.spellings for item in ec.inputs}
+
+
+def _warm_short_ec() -> dict[str, tuple[str, ...]]:
+    ec = build_effective_contract(
+        JobDescriptor(name="target", group=None, parameters=_warm_descriptors()),
+        {},
+    )
+    return {item.key: item.spellings for item in ec.inputs}
+
+
 def test_both_builders_render_the_same_opts_for_a_short_flagged_config_field() -> None:
     """A1's precondition: one declaration, one spelling, on both boot paths."""
-    cold = _by_name(build_click_params(target, job_config_class=ShortFlagConfig))
-    warm = _by_name(build_click_params_from_fields(_warm_descriptors()))
+    cold = _cold_short_ec()
+    warm = _warm_short_ec()
 
-    assert "region" in cold, f"cold builder produced {sorted(cold)}"
-    assert "region" in warm, f"warm builder produced {sorted(warm)}"
+    assert "region" in cold, f"cold contract produced {sorted(cold)}"
+    assert "region" in warm, f"warm contract produced {sorted(warm)}"
 
-    assert tuple(cold["region"].opts) == tuple(warm["region"].opts), (  # type: ignore[attr-defined]
-        f"cold={tuple(cold['region'].opts)} warm={tuple(warm['region'].opts)}"  # type: ignore[attr-defined]
-    )
-    assert tuple(cold["region"].secondary_opts) == tuple(  # type: ignore[attr-defined]
-        warm["region"].secondary_opts  # type: ignore[attr-defined]
+    assert cold["region"] == warm["region"], (
+        f"cold={cold['region']} warm={warm['region']}"
     )
 
 
 def test_the_short_flag_is_actually_present() -> None:
     """The control.
 
-    Without it, a fix that dropped `-s` from *both* builders would satisfy the
+    Without it, a fix that dropped `-s` from *both* paths would satisfy the
     agreement test perfectly while removing the capability.
     """
-    cold = _by_name(build_click_params(target, job_config_class=ShortFlagConfig))
+    cold = _cold_short_ec()
 
-    assert "-s" in cold["region"].opts, (  # type: ignore[attr-defined]
-        f"the declared short flag is missing: {tuple(cold['region'].opts)}"  # type: ignore[attr-defined]
+    assert "-s" in cold["region"], (
+        f"the declared short flag is missing: {cold['region']}"
     )
 
 
-# ─── Folded from tests/config/test_click_builder_agreement.py — the live and cached builders agree ───
+# ─── Folded from tests/config/test_click_builder_agreement.py — the live and cached contracts agree ───
 
 
 class Mode(StrEnum):
@@ -541,7 +564,7 @@ class Mode(StrEnum):
 
 
 class WideConfig(BaseModel):
-    """One field per shape the two builders route differently."""
+    """One field per shape the two paths inspect."""
 
     required_str: str
     defaulted_str: str = Field(default="DEFAULT")
@@ -553,17 +576,35 @@ class WideConfig(BaseModel):
     enum_field: Mode = Mode.FAST
 
 
-def _wide_cold() -> dict[str, object]:
+def _wide_cold_ec():
     def job() -> None: ...
 
-    params, _, _ = build_click_params(job, WideConfig)
-    return _by_name(params)
+    return build_effective_contract(
+        JobDescriptor(
+            name="job",
+            group=None,
+            parameters=extract_signature(job).parameters,
+            config_fields=extract_field_descriptors(WideConfig),
+        ),
+        {},
+    )
+
+
+def _wide_warm_ec():
+    return build_effective_contract(
+        JobDescriptor(
+            name="job", group=None, parameters=extract_field_descriptors(WideConfig)
+        ),
+        {},
+    )
+
+
+def _wide_cold() -> dict[str, object]:
+    return {item.key: item for item in _wide_cold_ec().inputs}
 
 
 def _wide_warm() -> dict[str, object]:
-    return _by_name(
-        build_click_params_from_fields(extract_field_descriptors(WideConfig))
-    )
+    return {item.key: item for item in _wide_warm_ec().inputs}
 
 
 WIDE_FIELDS = sorted(WideConfig.model_fields)
@@ -573,29 +614,37 @@ WIDE_FIELDS = sorted(WideConfig.model_fields)
 def test_the_two_builders_agree_on_the_default(field: str) -> None:
     """A default supplied by the CLI layer outranks the config file.
 
-    The cold builder passes `default=None` precisely so the resolution ladder
-    stays reachable; the warm builder must not smuggle the model's default in
-    as though the user had typed it.
+    Both paths omit absent flags when ``include_transitional_defaults=False``,
+    so neither smuggles a model default into CLI kwargs.
     """
-    cold, warm = _wide_cold().get(field), _wide_warm().get(field)
-    assert cold is not None and warm is not None, f"{field} missing from a builder"
-    assert getattr(warm, "default", None) == getattr(cold, "default", None), (
-        f"{field}: cold default={getattr(cold, 'default', None)!r} "
-        f"warm default={getattr(warm, 'default', None)!r} — the warm value "
-        f"reaches call_kwargs and outranks every config source"
-    )
+    cold_ec, warm_ec = _wide_cold_ec(), _wide_warm_ec()
+    trie = build_group_trie([("", "job", "job")], builtin=False)
+    cold_kwargs = reduce(
+        scan(trie, lambda _j: cold_ec, ["job"]),
+        cold_ec,
+        include_transitional_defaults=False,
+    ).kwargs
+    warm_kwargs = reduce(
+        scan(trie, lambda _j: warm_ec, ["job"]),
+        warm_ec,
+        include_transitional_defaults=False,
+    ).kwargs
+    assert field not in cold_kwargs and field not in warm_kwargs
 
 
 @pytest.mark.parametrize("field", WIDE_FIELDS)
 def test_the_two_builders_agree_on_the_parameter_shape(field: str) -> None:
-    """A field must not be an Option on one boot and a positional on the next."""
+    """A field must have identical spellings and requiredness on cold and warm paths."""
     cold, warm = _wide_cold().get(field), _wide_warm().get(field)
-    assert cold is not None and warm is not None, f"{field} missing from a builder"
-    assert type(warm).__name__ == type(cold).__name__, (
-        f"{field}: cold is {type(cold).__name__}, warm is {type(warm).__name__}"
+    assert cold is not None and warm is not None, f"{field} missing from a path"
+    assert warm.spellings == cold.spellings, (
+        f"{field}: cold={cold.spellings}, warm={warm.spellings}"
     )
-    assert warm.required == cold.required, (
-        f"{field}: cold required={cold.required}, warm required={warm.required}"
+    assert warm.positional == cold.positional
+    cold_req = cold.contract.required if cold.contract else None  # type: ignore[attr-defined]
+    warm_req = warm.contract.required if warm.contract else None  # type: ignore[attr-defined]
+    assert warm_req == cold_req, (
+        f"{field}: cold required={cold_req}, warm required={warm_req}"
     )
 
 
