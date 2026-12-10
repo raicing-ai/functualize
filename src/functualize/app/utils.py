@@ -44,13 +44,16 @@ from functualize._primitives.agent_epilog import (
 )
 from functualize._primitives.cache_format import resolve_cache_path
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
+from functualize._primitives.command_scan import scan as scan
 from functualize._primitives.config_class_detection import detect_config_class
 from functualize._primitives.di import DIValidationError
 from functualize._primitives.display_detection import (
     find_display_providers,
     is_display_provider,
 )
-from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._primitives.effective_inputs import (
+    build_effective_contract as build_effective_contract,
+)
 from functualize._primitives.fresh_format import (
     resolve_fresh_location,
     resolve_fresh_path,
@@ -69,6 +72,7 @@ from functualize._primitives.job_schema import (
     job_input_schema,
 )
 from functualize._primitives.locator import ResourceLocator, xdg_config_dir
+from functualize._primitives.occurrence_reduction import reduce as reduce
 from functualize._primitives.parameter_types import (
     CLI_MARKER_TYPE_NAMES,
     CLI_VALUE_TYPE_NAMES,
@@ -86,11 +90,23 @@ from functualize._primitives.scope_store import ScopeStore
 from functualize._primitives.shell_history import ShellHistoryStore
 from functualize._types.annotations import resolved_hints
 from functualize._types.descriptors import (
-    FieldDescriptor,
-    GroupOptionsSpec,
-    JobDescriptor,
+    FieldDescriptor as FieldDescriptor,
 )
-from functualize._types.effective_inputs import InputOwner, InputReach, OwnerKind
+from functualize._types.descriptors import (
+    GroupOptionsSpec as GroupOptionsSpec,
+)
+from functualize._types.descriptors import (
+    JobDescriptor as JobDescriptor,
+)
+from functualize._types.effective_inputs import (
+    InputOwner as InputOwner,
+)
+from functualize._types.effective_inputs import (
+    InputReach as InputReach,
+)
+from functualize._types.effective_inputs import (
+    OwnerKind as OwnerKind,
+)
 from functualize._types.enums import RunStatus
 from functualize._types.errors import (
     GateNotFoundError,
@@ -2481,3 +2497,106 @@ def retired_file_selector_targets(
             seen.add(segments)
             matches.append(segments)
     return matches
+
+
+def _contract_metavar(contract: Any) -> str:
+    shape = getattr(contract, "shape", None)
+    if shape is None:
+        return "TEXT"
+    if shape.enum_values:
+        return f"[{'|'.join(str(v) for v in shape.enum_values)}]"
+    cli = getattr(contract, "cli", None)
+    multiple = bool(cli and cli.repeatable) or shape.container.value in {
+        "list",
+        "tuple",
+        "set",
+    }
+    if shape.scalar.value == "bool" and not multiple:
+        return ""
+    if shape.scalar.value in {"int", "float", "uuid"}:
+        return str(shape.scalar.value).upper()
+    return "TEXT"
+
+
+def grammar_help_rows(
+    contract: Any,
+    *,
+    include_workflow_flags: bool = False,
+    include_group_options: bool = False,
+) -> list[tuple[str, str]]:
+    """Render Click-free ``(flag, help)`` rows from an effective contract."""
+    from functualize._types.parameter_contract import Verdict
+
+    rows: list[tuple[str, str]] = []
+    for item in contract.inputs:
+        c = item.contract
+        if item.positional:
+            continue
+        if not include_group_options and item.reach is not InputReach.OWN:
+            continue
+        if c is not None:
+            cli = c.cli
+            if cli is None or cli.hidden:
+                continue
+            if c.verdict in {
+                Verdict.INJECTED,
+                Verdict.REJECTED_DISCOVERY,
+                Verdict.INVOCATION_ONLY,
+            }:
+                continue
+            flags = item.spellings
+        else:
+            flags = item.spellings or (
+                (f"--{item.key.replace('_', '-')}",)
+                if item.owner.kind is OwnerKind.GROUP
+                else ()
+            )
+        if not flags:
+            continue
+        mv = _contract_metavar(c)
+        if not mv and len(flags) >= 2 and flags[1].startswith("--no-"):
+            label = f"{flags[0]} / {flags[1]}"
+            if len(flags) > 2:
+                label = f"{label}, {', '.join(flags[2:])}"
+        else:
+            label = ", ".join(flags)
+        if mv:
+            label = f"{label} {mv}"
+        desc = (c.description if c is not None else "") or ""
+        if c is not None and c.verdict is Verdict.CONFIG_FIELD:
+            if c.required:
+                suffix = "(config field; required)"
+            else:
+                suffix = f"(config field; default: {c.default_json!r})"
+            desc = f"{desc} {suffix}".strip()
+        elif item.required and mv:
+            desc = f"{desc} [required]".strip()
+        rows.append((label, desc))
+    if include_workflow_flags:
+        rows.extend(
+            [
+                (
+                    "--wf-resume [ID]",
+                    "Advance a scope of this workflow (the only advanceable one if ID is omitted). Walks in this process.",
+                ),
+                (
+                    "--wf-input JSON",
+                    "Gate input for --wf-resume: recorded, then the walk advances.",
+                ),
+                (
+                    "--wf-gate NAME",
+                    "Which pending gate --wf-input answers, when there are several.",
+                ),
+                ("--wf-status", "List this workflow's scopes, then exit 0."),
+                ("--wf-show [ID]", "Full projection of one scope, then exit 0."),
+                (
+                    "--wf-retry-epilogue",
+                    "With --wf-resume: clear a stalled epilogue and re-fire it.",
+                ),
+                (
+                    "--wf-run-id ID",
+                    "Start under a caller-chosen scope id (idempotent start).",
+                ),
+            ]
+        )
+    return rows

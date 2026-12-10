@@ -20,11 +20,13 @@ from __future__ import annotations
 import contextlib
 import getpass
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from types import MappingProxyType
 from typing import Any, cast
 
+from functualize._types.enums import RunStatus
+from functualize._types.exit_codes import exit_code_for_status
 from functualize._types.interactivity import PromptIntent, PromptRequest, PromptResponse
 from functualize._types.run_request import (
     CONSOLE_SURFACES,
@@ -279,3 +281,86 @@ def build_request(
         ),
         input_collector=resolved_collector,
     )
+
+
+def execute_reduced_invocation(
+    app: Any,
+    name: str,
+    reduced: Any,
+    *,
+    workflow_kwargs: Mapping[str, Any] | None = None,
+    surface: RunSurface = "func.job",
+    output_format: str | None = None,
+    prompt_gates: bool | None = None,
+    force: bool | None = None,
+    run_tags: Mapping[str, str] | None = None,
+    on_start: Callable[[], None] | None = None,
+    on_end: Callable[[], None] | None = None,
+) -> int:
+    """Execute a reduced command-grammar invocation through ``build_request``."""
+    from functualize.app.adapters.click_params import (
+        _refused_parameter,
+        deliver_job_result,
+        prelude_refusal,
+    )
+    from functualize.app.adapters.surface_gate import wants_stdout_surface
+    from functualize.app.adapters.workflow_flags import apply_workflow_flags
+
+    refused = _refused_parameter(app, name)
+    if refused is not None:
+        reason = (refused.reject_reason or "").rstrip(".")
+        print(
+            f"Error: job {name!r} cannot run: parameter {refused.name!r} was refused "
+            f"at discovery. {reason}.",
+            file=sys.stderr,
+        )
+        return int(exit_code_for_status(RunStatus.INVALID))
+
+    descriptor = (
+        app.get_job(name)
+        if app is not None and callable(getattr(app, "get_job", None))
+        else None
+    )
+    if on_start is not None:
+        on_start()
+    try:
+        try:
+            with prelude_refusal():
+                scope_id: str | None = None
+                if workflow_kwargs is not None:
+                    scope_id = apply_workflow_flags(app, name, dict(workflow_kwargs))
+                if scope_id is None:
+                    scope_id = getattr(app, "_workflow_scope_id", None)
+
+                live_ctx: Any = contextlib.nullcontext()
+                if wants_stdout_surface(app, descriptor, uses_live=True):
+                    with contextlib.suppress(ImportError):
+                        from functualize.ui import stdout_live_session
+
+                        live_ctx = stdout_live_session(app, descriptor)
+
+                resolved_fmt = output_format or "none"
+                with (
+                    live_ctx,
+                    host_collector_scope(app, output_format=resolved_fmt),
+                ):
+                    request = build_request(
+                        job_name=name,
+                        kwargs=dict(reduced.kwargs),
+                        group_option_values=dict(reduced.group_option_values) or None,
+                        workflow_scope_id=scope_id,
+                        prompt_gates=prompt_gates,
+                        output_format=output_format,
+                        force=force,
+                        run_tags=run_tags,
+                        surface=surface,
+                        app=app,
+                    )
+                    result = app.execution_engine.run(request)
+                deliver_job_result(result, name, app)
+        except SystemExit as exc:
+            return exc.code if isinstance(exc.code, int) else 0
+    finally:
+        if on_end is not None:
+            on_end()
+    return 0

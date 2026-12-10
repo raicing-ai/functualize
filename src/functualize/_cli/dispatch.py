@@ -35,8 +35,6 @@ from functualize.app.utils import (
     GLOBAL_OPTIONS_ALWAYS_VALUE,
     GLOBAL_OPTIONS_WITH_VALUE,
     ExitCode,
-    # TRANSITIONAL(5.6): retired when walk_group_path moves to effective inputs.
-    match_group_flag,
 )
 from functualize.app.utils import (
     OPTIONAL_VALUE_VALID_SET as GLOBAL_OPTION_ACCEPTED_VALUES,
@@ -649,185 +647,130 @@ def scan_early_setting_flags(argv: list[str]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class GroupWalk:
-    """The result of a trie walk that consumed group-declared flags mid-path.
-
-    Attributes:
-        node: The deepest node reached.
-        consumed: The path tokens consumed, as typed (flags excluded).
-        remaining: Unconsumed tokens — the leaf command's own arguments.
-        options: ``{field_name: raw_value}`` gathered from group flags, with
-            the *nearest* declaration winning on a name clash (flat merge,
-            §5 Model D). Values are raw strings (or bools for flag fields);
-            typing happens when the owning Pydantic model validates them.
-        bad_flag: The ``-``-prefixed token that stopped the walk because no
-            consumed ancestor declares it. ``None`` when the walk ended for
-            any other reason.
-    """
+    """# TRANSITIONAL(5.6): projection over ``scan`` for callers migrating off GroupWalk."""
 
     node: TrieNode
     consumed: tuple[str, ...]
     remaining: tuple[str, ...]
-    options: dict[str, Any]
+    occurrences: tuple[Any, ...] = ()
     bad_flag: str | None = None
-    #: A more specific reason than "unknown option", when one is known — a
-    #: boolean given an inline value is a *known* flag used wrongly, and
-    #: saying "unknown option" would send the reader looking for a typo.
     bad_flag_hint: str | None = None
-    #: Canonical path reached by one dotted token crossing multiple edges.
     bad_path: tuple[str, ...] | None = None
+    _repeatable_keys: frozenset[str] = field(default_factory=frozenset, repr=False)
 
-
-def _underscore_group_flag_hint(token: str, specs: Sequence[Any]) -> str | None:
-    """Return a canonical-spelling hint when an underscore group flag matches."""
-    name, separator, inline = token.partition("=")
-    if not name.startswith("--") or "_" not in name:
-        return None
-    canonical = f"--{name[2:].replace('_', '-')}"
-    probe = f"{canonical}{separator}{inline}"
-    if match_group_flag(probe, specs) is None:
-        return None
-    return f"unknown option '{name}'. Use canonical spelling '{canonical}'."
+    @property
+    def options(self) -> dict[str, Any]:
+        """# TRANSITIONAL(5.6): project captured group ``Occurrence`` items as a dict."""
+        result: dict[str, Any] = {}
+        for occ in self.occurrences:
+            key = occ.key
+            if not key:
+                continue
+            val = (not occ.negated) if occ.value is None else occ.value
+            if key in self._repeatable_keys:
+                prev = result.get(key)
+                if isinstance(prev, list):
+                    prev.append(val)
+                else:
+                    result[key] = [val]
+            else:
+                result[key] = val
+        return result
 
 
 def walk_group_path(trie: GroupTrie, args: Sequence[str]) -> GroupWalk:
-    """Walk ``args`` through ``trie``, consuming group-declared flags en route.
+    """# TRANSITIONAL(5.6): project pre-leaf route walk over ``scan``."""
+    from functualize.app.utils import JobDescriptor, build_effective_contract, scan
 
-    A strict superset of :meth:`GroupTrie.resolve`: path tokens walk exactly
-    as before, but a ``-``-prefixed token no longer ends the walk outright.
-    It is consumed when some **already-consumed ancestor** declares it — the
-    inheritance rule (``func deploy --env prod web run`` binds ``--env`` to
-    the ``deploy`` declaration and keeps walking to ``deploy.web.run``) — and
-    otherwise stops the walk and is reported in ``bad_flag`` so the caller
-    can keep model A's error.
+    parsed = scan(
+        trie,
+        lambda job: build_effective_contract(JobDescriptor(name=job, group=None), {}),
+        args,
+    )
 
-    Position is what separates a group flag from the leaf job's own flag: a
-    group flag is only recognised *before* the walk reaches its command, so a
-    trailing ``--env`` after the leaf is left in ``remaining`` for click. This
-    is the docker/kubectl/gh convention.
-    """
-    node = trie.root
-    path: list[str] = []
-    consumed: list[str] = []
-    options: dict[str, Any] = {}
-    index = 0
-
-    while index < len(args):
-        token = args[index]
-
-        if token.startswith("-"):
-            specs = trie.group_options_on_path(path)
-            matched = match_group_flag(token, specs)
-            if matched is None:
-                return GroupWalk(
-                    node=node,
-                    consumed=tuple(consumed),
-                    remaining=tuple(args[index:]),
-                    options=options,
-                    bad_flag=token,
-                    bad_flag_hint=_underscore_group_flag_hint(token, specs),
-                )
-            field, inline, negated = matched
-            contract = field.contract
-            shape = getattr(contract, "shape", None)
-            if shape is not None:
-                # The cached contract is the pre-boot arity decision (B-1).
-                presence_flag = (
-                    shape.scalar.value == "bool" and shape.container.value == "none"
-                )
-            else:
-                # Transitional fields without contracts still use the same
-                # rendered Click parameter that the command itself accepts.
-                from functualize.app.adapters.click_params import (
-                    build_click_params_from_fields,
-                )
-
-                presence_flag = any(
-                    getattr(param, "is_flag", False)
-                    for param in build_click_params_from_fields([field])
-                )
-            if presence_flag:
-                # A boolean is a presence flag: it never eats the next token,
-                # which would otherwise swallow the following path segment.
-                #
-                # An inline value is refused, on this surface as on the other.
-                # `func` used to accept `--strict=false` here while click
-                # refused the identical command on an app's own entry point —
-                # one spelling working on exactly one of the two surfaces. The
-                # `--no-` form is the replacement, and the hint names it.
-                if inline is not None:
-                    return GroupWalk(
-                        node=node,
-                        consumed=tuple(consumed),
-                        remaining=tuple(args[index:]),
-                        options=options,
-                        bad_flag=token,
-                        bad_flag_hint=(
-                            f"'{token.split('=', 1)[0]}' is a flag and takes no "
-                            f"value. Use '--no-{field.name.replace('_', '-')}' "
-                            f"to turn it off."
-                        ),
-                    )
-                options[field.name] = not negated
-                index += 1
-            else:
-                if inline is None:
-                    if index + 1 >= len(args):
-                        # Missing value — stop and let the caller report it the
-                        # same way an unknown flag is reported.
-                        return GroupWalk(
-                            node=node,
-                            consumed=tuple(consumed),
-                            remaining=tuple(args[index:]),
-                            options=options,
-                            bad_flag=token,
-                        )
-                    value = args[index + 1]
-                    index += 2
-                else:
-                    value = inline
-                    index += 1
-                cli = getattr(contract, "cli", None)
-                if cli is not None and cli.repeatable:
-                    previous = options.get(field.name)
-                    if isinstance(previous, list):
-                        previous.append(value)
-                    else:
-                        options[field.name] = [value]
-                else:
-                    options[field.name] = value
-            continue
-
-        # A dot can belong to one leaf name. Prefer that exact edge before
-        # asking the trie to interpret the token as multiple segments.
-        walked = node.children.get(token) or trie.step(node, token)
-        if walked is None:
-            break
-        if len(walked.path) - len(node.path) > 1:
-            return GroupWalk(
-                node=node,
-                consumed=tuple(consumed),
-                remaining=tuple(args[index:]),
-                options=options,
-                bad_path=walked.path,
+    leaf_node: TrieNode | None = None
+    leaf_idx: int | None = None
+    walk_cursor = trie.root
+    for occ in parsed.occurrences:
+        if occ.kind.value == "route":
+            walk_cursor = (
+                walk_cursor.children.get(occ.token)
+                or trie.step(walk_cursor, occ.token)
+                or walk_cursor
             )
-        node = walked
-        path = list(node.path)
-        consumed.append(token)
-        index += 1
+            if walk_cursor.has_payload and walk_cursor.is_leaf:
+                leaf_node = walk_cursor
+                leaf_idx = occ.index
+                break
 
-        if node.has_payload and node.is_leaf:
-            # The walk has reached the command itself. Everything after it is
-            # the job's own argv — including a flag whose name a group also
-            # declares. Position is the scope delimiter (D-d), so stopping
-            # here is what keeps `… web run --env dev` binding to the *job*
-            # rather than overwriting the group's `--env`.
+    if leaf_node is not None and leaf_idx is not None:
+        occs = tuple(
+            o
+            for o in parsed.occurrences
+            if o.kind.value == "option" and o.index < leaf_idx
+        )
+        rep = frozenset(
+            f.name
+            for spec in trie.group_options_on_path(leaf_node.path)
+            for f in spec.fields
+            if (c := getattr(f, "contract", None)) is not None
+            and getattr(c, "cli", None) is not None
+            and c.cli.repeatable
+        )
+        return GroupWalk(
+            node=leaf_node,
+            consumed=tuple(
+                o.token
+                for o in parsed.occurrences
+                if o.kind.value == "route" and o.index <= leaf_idx
+            ),
+            remaining=tuple(args[leaf_idx + 1 :]),
+            occurrences=occs,
+            _repeatable_keys=rep,
+        )
+
+    node = trie.root
+    for seg in parsed.path:
+        nxt = node.children.get(seg) or trie.step(node, seg)
+        if nxt is None:
             break
-
+        node = nxt
+    occs = tuple(o for o in parsed.occurrences if o.kind.value == "option")
+    rep = frozenset(
+        f.name
+        for spec in trie.group_options_on_path(node.path)
+        for f in spec.fields
+        if (c := getattr(f, "contract", None)) is not None
+        and getattr(c, "cli", None) is not None
+        and c.cli.repeatable
+    )
+    bad_flag: str | None = None
+    bad_hint: str | None = None
+    if parsed.findings and parsed.bad_path is None:
+        f = parsed.findings[0]
+        if f.code == "input_underscore_flag":
+            canon = f.claims[0].field if f.claims else ""
+            bad_flag = f.name
+            bad_hint = f"unknown option '{f.name}'. Use canonical spelling '{canon}'."
+        elif f.code == "input_inline_bool":
+            neg = f.claims[0].field if f.claims else ""
+            bad_flag = next(
+                (t for t in parsed.remaining if t.startswith(f"{f.name}=")), f.name
+            )
+            bad_hint = (
+                f"'{f.name}' is a flag and takes no value. Use '{neg}' to turn it off."
+            )
+        else:
+            bad_flag = next((t for t in parsed.remaining if t.startswith("-")), f.name)
     return GroupWalk(
         node=node,
-        consumed=tuple(consumed),
-        remaining=tuple(args[index:]),
-        options=options,
+        consumed=parsed.consumed,
+        remaining=parsed.remaining,
+        occurrences=occs,
+        bad_flag=bad_flag,
+        bad_flag_hint=bad_hint,
+        bad_path=parsed.bad_path,
+        _repeatable_keys=rep,
     )
 
 
