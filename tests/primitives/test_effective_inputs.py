@@ -645,24 +645,61 @@ def _ambiguous(contract: EffectiveInputContract) -> dict[str, set[str]]:
     }
 
 
+def _without_identity(descriptor: JobDescriptor) -> JobDescriptor:
+    """The descriptor as a source that records no declaration identity sees it."""
+    omitted = tuple(
+        dataclasses.replace(
+            c, injection=dataclasses.replace(c.injection, declaration=None)
+        )
+        if c.injection is not None
+        else c
+        for c in descriptor.omitted_contracts
+    )
+    return dataclasses.replace(descriptor, omitted_contracts=omitted)
+
+
 class TestSameNameDeclarations:
-    """R2 / A1-G: a class name two declarations share is refused, never guessed."""
+    """R2: a class name two declarations share is resolved by declaration
+    identity (2.1), and refused — never guessed — when identity is unknown."""
 
-    def test_disjoint_fields_are_not_attributed(self, repair: Catalog) -> None:
+    def test_identity_selects_the_injected_declaration(self, repair: Catalog) -> None:
         contract = repair.contract("ops.deploy")
-        assert contract.admitted is False
-        assert set(_ambiguous(contract)) == {"DeployOptions"}
-        owners = {c.owner.path for f in contract.findings for c in f.claims}
-        assert owners == {"prod", "staging"}
-        # Neither declaration's field becomes an input of this job.
-        assert {i.key for i in contract.inputs} == set()
-        assert not _conflicts(contract)
+        assert contract.admitted, contract.findings
+        by_key = {i.key: i for i in contract.inputs}
+        assert set(by_key) == {"region"}  # staging's `zone` is not an input
+        region = by_key["region"]
+        assert (region.owner.path, region.reach) == ("prod", InputReach.OFF_PATH)
+        assert region.owner.declaration == "DeployOptions"
+        assert region.site.module_path == "eirepair_prod"
 
-    def test_overlapping_field_is_not_a_phantom_conflict(self, repair: Catalog) -> None:
+    def test_identity_resolves_an_overlapping_field(self, repair: Catalog) -> None:
         contract = repair.contract("ops.mirror")
-        assert set(_ambiguous(contract)) == {"MirrorOptions"}
+        assert contract.admitted, contract.findings
+        region = {i.key: i for i in contract.inputs}["region"]
+        assert (region.owner.path, region.site.module_path) == (
+            "mirror.east",
+            "eirepair_prod",
+        )
+
+    def test_the_injection_point_records_its_declaration(self, repair: Catalog) -> None:
+        injections = {
+            c.name: c.injection
+            for c in repair.jobs["ops.deploy"].omitted_contracts
+            if c.injection is not None
+        }
+        assert injections["prod"].declaration == "eirepair_prod.DeployOptions"
+
+    @pytest.mark.parametrize("job", ["ops.deploy", "ops.mirror"])
+    def test_unknown_identity_still_refuses(self, repair: Catalog, job: str) -> None:
+        contract = build_effective_contract(
+            _without_identity(repair.jobs[job]), repair.group_options
+        )
+        assert contract.admitted is False
+        assert set(_ambiguous(contract)) in ({"DeployOptions"}, {"MirrorOptions"})
+        owners = {c.owner.path for f in contract.findings for c in f.claims}
+        assert len(owners) == 2
         assert not _conflicts(contract)
-        assert "region" not in {i.key for i in contract.inputs}
+        assert not {i.key for i in contract.inputs} & {"region", "zone"}
 
     def test_jobs_that_do_not_inject_the_name_stay_admitted(
         self, repair: Catalog

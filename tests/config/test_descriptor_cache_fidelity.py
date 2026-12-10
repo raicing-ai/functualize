@@ -124,3 +124,181 @@ class TestTheDeclarationsAreWhatTheyClaim:
         ]
         assert serialized[0]["default"] is None
         assert "dev-key-in-the-default" not in repr(serialized)
+
+
+# ── Cold and warm descriptors carry the same declaration (tasks 2.1/2.2) ────
+
+_FID_OPTS = """
+from typing import Annotated
+
+from functualize.job import GroupOptions, PromptIfMissing
+
+
+class ShipOptions(GroupOptions, group="fid"):
+    region: Annotated[str, PromptIfMissing()] = "us"
+"""
+
+_FID_JOBS = """
+from typing import Annotated
+
+import fid_opts
+from pydantic import BaseModel, Field
+
+from functualize.job import PromptIfMissing, RunContext, job
+from functualize.types import Secret
+
+CALLS = []
+
+
+def _made() -> str:
+    CALLS.append("factory")
+    return "made"
+
+
+@job(group="fid")
+def ship(
+    opts: fid_opts.ShipOptions,
+    name: Annotated[str, PromptIfMissing()],
+    label: str = "x",
+    note: str | None = None,
+    stamp: str = Field(default_factory=_made),
+) -> str:
+    return name
+
+
+@job(group="vault")
+class Vault(BaseModel):
+    password: Secret[str] = Secret("hunter2-default")
+    rounds: int = 3
+
+    def rotate(self, rc: RunContext, force: bool = False) -> str:
+        return "ok"
+"""
+
+#: Independently written from the declarations above:
+#: (required, default kind, prompt marker, secret).
+_EXPECTED = {
+    "fid.ship": {
+        "name": (True, "required", True, False),
+        "label": (False, "literal", False, False),
+        "note": (False, "none", False, False),
+        "stamp": (False, "factory", False, False),
+    },
+    "vault.rotate": {
+        "force": (False, "literal", False, False),
+        "password": (False, "literal", False, True),
+        "rounds": (False, "literal", False, False),
+    },
+}
+
+
+def _declared(descriptor) -> dict[str, tuple[object, ...]]:
+    fields = {f.name: f for f in (*descriptor.parameters, *descriptor.config_fields)}
+    return {
+        name: (
+            f.contract.required,
+            f.contract.default_kind.value,
+            f.contract.prompt_if_missing,
+            f.secret,
+        )
+        for name, f in fields.items()
+        if f.contract is not None and f.contract.json_schema is not None
+    }
+
+
+@pytest.fixture
+def fidelity_project(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    jobs = project / "jobs"
+    jobs.mkdir(parents=True)
+    (project / ".functualize").mkdir()
+    (jobs / "fid_opts.py").write_text(_FID_OPTS, encoding="utf-8")
+    (jobs / "fid_jobs.py").write_text(_FID_JOBS, encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    for key, suffix in (
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(key, str(home / suffix))
+    from pathlib import Path
+
+    monkeypatch.setattr(Path, "home", lambda: home)
+    return tmp_path, jobs
+
+
+def _boot(jobs):
+    from functualize._app.state import AppState
+    from functualize.app import FunctualizeApp, JobSources
+
+    AppState.reset()
+    app = FunctualizeApp(
+        name="fidelity", job_sources=JobSources(directories=[str(jobs)], lazy=True)
+    )
+    try:
+        return {name: app.get_job(name) for name in _EXPECTED}
+    finally:
+        AppState.reset()
+
+
+class TestColdAndWarmAgree:
+    def test_declared_metadata_survives_the_cache(self, fidelity_project) -> None:
+        import sys
+
+        _, jobs = fidelity_project
+        cold = _boot(jobs)
+        warm = _boot(jobs)
+        assert all(d.function is not None for d in cold.values())
+        assert all(d.function is None for d in warm.values())  # really warm
+        for name, expected in _EXPECTED.items():
+            assert _declared(cold[name]) == expected, name
+            assert _declared(warm[name]) == expected, name
+        # Discovery never ran the default factory.
+        module = next(
+            m
+            for m in list(sys.modules.values())
+            if getattr(m, "__file__", "") == str(jobs / "fid_jobs.py")
+        )
+        assert module.CALLS == []
+
+    def test_injection_identity_survives_the_cache(self, fidelity_project) -> None:
+        _, jobs = fidelity_project
+        for descriptor in (_boot(jobs)["fid.ship"], _boot(jobs)["fid.ship"]):
+            opts = {c.name: c for c in descriptor.omitted_contracts}["opts"]
+            assert opts.injection is not None
+            assert opts.injection.declaration == "fid_opts.ShipOptions"
+
+    def test_cache_holds_no_secret_default_or_live_capability(
+        self, fidelity_project
+    ) -> None:
+        root, jobs = fidelity_project
+        _boot(jobs)
+        written = [p.read_text(encoding="utf-8") for p in root.rglob("cache.json")]
+        assert written, "the cold boot wrote no discovery cache"
+        for text in written:
+            assert "hunter2-default" not in text
+            assert "input_collector" not in text
+            assert '"made"' not in text
+
+    def test_a_changed_marker_is_not_served_from_the_stale_cache(
+        self, fidelity_project
+    ) -> None:
+        """D12: a declaration change invalidates the persisted projection."""
+        _, jobs = fidelity_project
+        _boot(jobs)
+        assert _declared(_boot(jobs)["fid.ship"])["label"][2] is False
+        source = jobs / "fid_jobs.py"
+        source.write_text(
+            source.read_text(encoding="utf-8").replace(
+                'label: str = "x"',
+                'label: Annotated[str, PromptIfMissing()] = "x"',
+            ),
+            encoding="utf-8",
+        )
+        changed = _boot(jobs)["fid.ship"]
+        assert _declared(changed)["label"] == (False, "literal", True, False)
+        assert _declared(_boot(jobs)["fid.ship"])["label"][2] is True
