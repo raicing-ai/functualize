@@ -16,22 +16,31 @@ type mapping: an enum contract's ``json_schema`` carries its ``enum`` values
 from the shape (``Literal``), and the fallback adds ``enum`` per field from the
 field's choices.
 
-Group options are merged inside ``job_input_schema`` (6.1): the job's own
-fields win a name clash, a nested group's declaration overrides its parent's,
-and the merged options are never ``required`` — "a group option always has a
-resolved value (default < file < env)", so demanding one from the caller would
-make every call carry it. The core renderer performs this fold for both
-``info`` and MCP, so their properties and requiredness agree by construction.
+Group options are merged inside ``job_input_schema`` through
+:func:`build_effective_contract`: own parameters, class fields, path
+``GroupOptions``, and injected off-path ``GroupOptions`` share one admitted
+ownership decision, with no silent clash winner. Merged group options are
+never ``required`` — "a group option always has a resolved value (default <
+file < env)", so demanding one from the caller would make every call carry it.
+The core renderer performs this projection for ``info``, MCP, and AI tool-scope,
+so their properties and requiredness agree by construction.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import (
+    FieldDescriptor,
+    GroupOptionsSpec,
+    JobDescriptor,
+)
+from functualize._types.effective_inputs import InputOwner, InputReach, OwnerKind
+from functualize._types.parameter_contract import Verdict
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-    from functualize._types.descriptors import FieldDescriptor, JobDescriptor
 
 __all__ = ["field_property", "input_schema", "job_input_schema"]
 
@@ -113,21 +122,105 @@ def input_schema(fields: Iterable[FieldDescriptor]) -> dict[str, Any]:
     return schema
 
 
-def _specs_on_path(group: str | None, group_options: Mapping[str, Any]) -> list[Any]:
-    """Every group-options declaration along `group`'s path, outermost first.
+def _as_field_descriptor(field: Any) -> FieldDescriptor:
+    if isinstance(field, FieldDescriptor):
+        return field
+    return FieldDescriptor(
+        name=field.name,
+        default=getattr(field, "default", None),
+        description=getattr(field, "description", "") or "",
+        required=bool(getattr(field, "required", False)),
+        choices=getattr(field, "choices", None),
+        positional=bool(getattr(field, "positional", False)),
+        short_flag=getattr(field, "short_flag", None),
+        is_stdin=bool(getattr(field, "is_stdin", False)),
+        stdin_flag=getattr(field, "stdin_flag", None),
+        secret=bool(getattr(field, "secret", False)),
+        from_config_model=bool(getattr(field, "from_config_model", False)),
+        contract=getattr(field, "contract", None),
+    )
 
-    Mirrors `GroupTrie.group_options_on_path` (inheritance by containment) and
-    the MCP translator's `_specs_on_path`: a nested group's declaration wins by
-    being applied last.
-    """
-    if not group or not group_options:
-        return []
-    segments = group.split(".")
-    return [
-        spec
-        for depth in range(1, len(segments) + 1)
-        if (spec := group_options.get(".".join(segments[:depth]))) is not None
-    ]
+
+def _as_job_descriptor(descriptor: Any) -> JobDescriptor:
+    if isinstance(descriptor, JobDescriptor):
+        return descriptor
+    return JobDescriptor(
+        name=getattr(descriptor, "name", None) or "_",
+        group=getattr(descriptor, "group", None),
+        parameters=[
+            _as_field_descriptor(f)
+            for f in (getattr(descriptor, "parameters", None) or ())
+        ],
+        config_fields=[
+            _as_field_descriptor(f)
+            for f in (getattr(descriptor, "config_fields", None) or ())
+        ],
+        source_file=getattr(descriptor, "source_file", "") or "",
+        module_path=getattr(descriptor, "module_path", "") or "",
+        owner_class=getattr(descriptor, "owner_class", None),
+        omitted_contracts=tuple(getattr(descriptor, "omitted_contracts", ()) or ()),
+    )
+
+
+def _as_group_options(
+    group_options: Mapping[str, Any] | None,
+) -> Mapping[str, GroupOptionsSpec]:
+    if not group_options:
+        return {}
+    if all(isinstance(spec, GroupOptionsSpec) for spec in group_options.values()):
+        return group_options
+    normalized: dict[str, GroupOptionsSpec] = {}
+    for group, spec in group_options.items():
+        if isinstance(spec, GroupOptionsSpec):
+            normalized[group] = spec
+        else:
+            normalized[group] = GroupOptionsSpec(
+                group=getattr(spec, "group", group),
+                class_name=getattr(spec, "class_name", ""),
+                fields=[
+                    _as_field_descriptor(f)
+                    for f in (getattr(spec, "fields", None) or ())
+                ],
+                source_file=getattr(spec, "source_file", "") or "",
+                module_path=getattr(spec, "module_path", "") or "",
+            )
+    return normalized
+
+
+def _is_schema_value_field(field: FieldDescriptor) -> bool:
+    contract = field.contract
+    if contract is None:
+        return True
+    return contract.json_schema is not None and contract.verdict is not Verdict.INJECTED
+
+
+def _fields_by_owner_key(
+    descriptor: JobDescriptor,
+    specs: Mapping[str, GroupOptionsSpec],
+) -> dict[tuple[InputOwner, str], FieldDescriptor]:
+    """Index value fields by ``(owner, key)`` without hashing EffectiveInput."""
+    by_owner_key: dict[tuple[InputOwner, str], FieldDescriptor] = {}
+    for field in (*descriptor.parameters, *descriptor.config_fields):
+        if not _is_schema_value_field(field):
+            continue
+        if descriptor.owner_class is not None and field.from_config_model:
+            owner = InputOwner(
+                OwnerKind.CLASS, descriptor.group or "", descriptor.owner_class or ""
+            )
+        else:
+            owner = InputOwner(
+                OwnerKind.JOB, descriptor.name, descriptor.owner_class or ""
+            )
+        by_owner_key.setdefault((owner, field.name), field)
+    for spec in specs.values():
+        if not spec.class_name:
+            continue
+        owner = InputOwner(OwnerKind.GROUP, spec.group, spec.class_name)
+        for field in spec.fields:
+            if not _is_schema_value_field(field):
+                continue
+            by_owner_key.setdefault((owner, field.name), field)
+    return by_owner_key
 
 
 def job_input_schema(
@@ -138,34 +231,49 @@ def job_input_schema(
 ) -> dict[str, Any]:
     """A JSON Schema object for a job (schema boundary).
 
-    A parameter whose contract names a known `GroupOptions` class is the
-    *injection point* for a group's resolved options, not something a caller
-    supplies. `group_options_class_names` excludes it on both boots.
+    Routes through :func:`build_effective_contract` so own parameters, class
+    fields, path ``GroupOptions``, and injected off-path ``GroupOptions`` share
+    one ownership decision across ``info``, MCP, and AI tool-scope.
 
-    `group_options` (the `{dotted path: GroupOptionsSpec}` declarations) folds
-    the options the job inherits by its group path into `properties` — inside
-    this function, so `info` and MCP are identical by construction. The job's
-    own fields win a name clash and the merged options are never `required`
-    (see the module docstring).
+    When admission reports any conflict or ambiguity (``not contract.admitted``),
+    no silent clash winner is picked and an empty object schema is returned.
+    A parameter whose contract names a known ``GroupOptions`` class is an
+    injection point rather than a caller input. Merged group options are never
+    ``required``.
     """
+    normalized_descriptor = _as_job_descriptor(descriptor)
+    specs = _as_group_options(group_options)
+    contract = build_effective_contract(normalized_descriptor, specs)
+    if not contract.admitted:
+        return {"type": "object", "properties": {}, "required": []}
+
     known = frozenset(name for name in group_options_class_names if name)
+    fields = _fields_by_owner_key(normalized_descriptor, specs)
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    has_own_properties = False
+    for item in contract.inputs:
+        if (
+            item.reach is InputReach.OWN
+            and item.contract is not None
+            and item.contract.display in known
+        ):
+            continue
+        field = fields.get((item.owner, item.key))
+        if field is None:
+            continue
+        prop = field_property(field)
+        if not prop:
+            continue
+        properties[item.key] = prop
+        if item.reach is InputReach.OWN:
+            has_own_properties = True
+            if item.required:
+                required.append(item.key)
 
-    def is_group_options(field: FieldDescriptor) -> bool:
-        contract = getattr(field, "contract", None)
-        return contract is not None and contract.display in known
-
-    fields = descriptor.config_fields or descriptor.parameters
-    kept = [f for f in fields if not is_group_options(f)]
-    schema = input_schema(kept)
-    properties: dict[str, Any] = schema["properties"]
-    own_fields = set(properties)
-    if not properties:
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    elif not has_own_properties:
         schema["required"] = []
-    for spec in _specs_on_path(getattr(descriptor, "group", None), group_options or {}):
-        for field in spec.fields:
-            if field.name in own_fields:
-                continue
-            prop = field_property(field)
-            if prop:
-                properties[field.name] = prop
     return schema
