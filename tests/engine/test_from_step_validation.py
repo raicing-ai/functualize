@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from functualize._app.state import AppState
+from functualize._engine.workflow_validation import validate_workflow_declarations
 from functualize._types.errors import WorkflowDeclarationError
 from functualize.app.core import FunctualizeApp, request_for
 from functualize.job import FromJob, PromptIfMissing
@@ -197,13 +198,22 @@ def test_epilogue_from_step_with_prompt_if_missing_is_refused_before_side_effect
         effects.append("walk")
         return value
 
+    app = FunctualizeApp(name="validation")
+    app.register_dynamic_job("plan", plan)
+    app.register_dynamic_job("walk", walk)
+
     with pytest.raises(WorkflowDeclarationError) as caught:
-        _run(plan=plan, walk=walk)
+        validate_workflow_declarations(app)
     assert effects == []
     message = str(caught.value)
     assert "walk" in message
     assert "value" in message
     assert "FromStep" in message and "PromptIfMissing" in message
+
+    result = app.execute(request_for("walk"))
+    assert effects == []
+    assert result.status.value == "Invalid"
+    assert "PromptIfMissing" in str(result.exception)
 
 
 def test_eager_from_step_with_prompt_if_missing_is_refused_before_side_effects() -> (
