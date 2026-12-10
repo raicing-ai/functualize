@@ -1,6 +1,6 @@
 ## Plan — one registered file door and one input preparation lifecycle
 
-**Phase:** native Plan revision 3 (command grammar, B′), proposed for member review. Built from approved shape revision 9 and confirmed Specify revision 3a at `62d15088c9c981b4ffc3317f0704b6b2e2855db0`. Supersedes Plan `4d6ca7b64805f4225256324e9588ed23e82c7dc2` for every task re-scoped below; tasks 0.1–1.3 and their evidence are unchanged. **Base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd` on `sdd/single-file-job-identity`; this branch is the child head, not the merge target. No Execute approval is inferred. The private alignment worksheet pins the current product reference and accepted delivery evidence; this public file contains no private tracker URL or identifier.
+**Phase:** native Plan revision 3 (command grammar, B′), **approved by the reporter at `e4ed681e397418dfbeea6da30d13c72c45534a09`** (comment `01a25b12-c37a-7844-b516-40cf7ec08951`, 2026-12-09) with decisions PD-1, PD-2 and PD-3 (amended) recorded below; this head adds only those decisions. Built from approved shape revision 9 and confirmed Specify revision 3a at `62d15088c9c981b4ffc3317f0704b6b2e2855db0`. Tasks 0.1–1.3 and G1 (accepted at `6c7c45637bed8f17fa81e9585df4b125350f8903`) are unchanged. **Base:** `c75009a5e644d44666f257e6e0cffce2ad7124bd` on `sdd/single-file-job-identity`; this branch is the child head, not the merge target. This file contains no private tracker URL or identifier.
 
 ## Alignment
 
@@ -124,7 +124,7 @@ Not changed without a decision: long-option abbreviation is not supported today 
 
 ### Requirement 5 — boundaries and size limits
 
-- Scanner core ≤ 250 lines in `_primitives/command_scan.py`, structured as a token loop delegating to small functions (`_read_option`, `_read_route`, `_read_positional`, `_finish`); no function over 40 lines; no class beyond the frozen records. `occurrence_reduction.py` ≤ 150 lines. A review gate rejects growth beyond these bounds (God Object / Long Method guard).
+- Review triggers (not targets; PD decision): scanner core ≤ 250 lines in `_primitives/command_scan.py`, structured as a token loop delegating to small functions (`_read_option`, `_read_route`, `_read_positional`, `_finish`); no function over 40 lines; no class beyond the frozen records. `occurrence_reduction.py` ≤ 150 lines. A review gate rejects growth beyond these bounds (God Object / Long Method guard).
 - `app/utils.py` exports three names (`scan`, `reduce`, `grammar_help_rows`) and removes three grammar exports; net zero corridor growth (see surviving smell).
 - No general-purpose parsing framework: no grammar DSL, no pluggable token rules, no user-extensible option types beyond the existing `ParameterContract` shapes.
 
@@ -198,11 +198,13 @@ Typed-choice stdout xfails remain separate work in either order.
 
 Either order: collection is never inferred from an ambient `active_collector` or a non-`None` STDOUT host off-TTY; host windows stay tied to the actual submission; explicit `Prompt`/Gate behavior is preserved; the combined host/collector PTY matrix runs on whichever integration lands second; typed-choice stdout xfails remain separate work.
 
-### Plan decisions for the member (PD-1 … PD-3)
+### Member decisions (approved with Plan revision 3)
 
-- **PD-1 — live-source findings after a grammar refusal.** Recommended: a grammar refusal (unknown/misplaced option, repeat conflict, surplus argument) ends the invocation with all grammar and declaration findings in one C6 list, without resolving configuration, env or vault; source findings (missing/invalid/unavailable) are reported once the grammar accepts. Alternative: also resolve sources and merge, which adds an internal request attachment to carry ingress findings into the engine.
-- **PD-2 — the public `functualize.types` grammar helpers** (`flag_aliases`, `negative_aliases`, `match_group_flag`, `negative_flag_for`; documented at `docs/api/types.md:185`). Recommended: keep `negative_flag_for`; keep the other three as thin public functions over `accepted_spellings` for 0.5.0 (behavior follows G-1: no underscore form), deprecate in the changelog. Alternative: remove them in 0.5.0 as a documented breaking change.
-- **PD-3 — variadic `Arg` with a declared default.** Measured: `func deploy ship` refuses `Missing argument 'ITEMS...'` although the declaration has `= ()`. Recommended: follow the declaration (omitted → absent → default `()`), as B13 and "omitted input is absent" imply; this makes such commands runnable without arguments. Alternative: keep the forced requirement as a compatibility rule.
+- **PD-1.** A grammar refusal stops before live configuration, environment or vault resolution, default-factory evaluation and input collection. Grammar diagnostics are deterministic: findings are ordered by argv position, then by code.
+- **PD-2.** `flag_aliases`, `negative_aliases` and `match_group_flag` remain in `functualize.types` as deprecated compatibility wrappers over `accepted_spellings()`; they derive nothing themselves, and no internal module may import them (enforced by the R1 tripwire). Corridor reconciliation: `app/utils.py` drops its three re-exports of these names in 5.6 and gains `scan`, `reduce`, `grammar_help_rows` — net zero; the deprecated wrappers live only in the public `types` package, outside the active metadata corridor.
+- **PD-3 (amended).** A variadic `Arg` with a declared default may be omitted. Omission stays **absent** through the grammar and reduction; shared input preparation resolves the actual declared default (`()` only when the declared default is `()`). With no declared default, existing requiredness and collection policy hold. Witnesses: empty default, non-empty default, explicit values, omitted required variadic.
+- **Size bounds** in Requirement 5 are architectural review triggers, not targets: exceeding one returns the design to review; code is not fragmented to meet a count.
+- **Integration with the separate prompt-intent work:** tasks 4.2, 4.3 and 6.4 reconcile its latest approved interaction authority, collector ownership and terminal-locking contracts at integration time; neither change depends on the other's merge.
 
 ### Architecture decision before file allocation (input preparation, unchanged)
 
@@ -400,4 +402,4 @@ The parent branch's historical G8 C-01 strict xfail and AC14 listing/refusal evi
 
 Each task names its own file set, gate and production path. Test subprocesses set `HOME` and all three XDG roots; run bounded Step/Wave tests and never launch a local pytest command expected to exceed 600 seconds. Full tip CI is dispatched and reported, not polled. Execute must run Ruff check, Ruff format check, mypy, lint-imports, relevant tests, dead-code delta and the repository's two-push artifact cleanup gate before a future merge. A public marker/request field needs a durable ADR and example caller. Every wire or route change gets a red/restore sabotage after a committed implementation, with the exact failing test and restored green test recorded. `tasks.md` maps D01–D32 and A1–A12 to those witnesses.
 
-**Next gate:** member reviews this Plan revision, PD-1 to PD-3, the task graph and surviving smells. No Execute, production edit or merge is authorized by this document.
+**Next gate:** per-wave native gates, author-aware independent review, separate Verification QA and Q1–Q3; exact-head merge approval and explicit publication approval remain the member's. No Execute, production edit or merge is authorized by this document.
