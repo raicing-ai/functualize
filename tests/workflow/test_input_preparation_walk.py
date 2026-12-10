@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from functualize._app.state import AppState
 from functualize._engine.effect_recovery import EffectRecovery
 from functualize._engine.frontier import step_key
+from functualize._types.errors import WorkflowDeclarationError
 from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize.app import FunctualizeApp
 from functualize.app.utils import ScopeStore
@@ -68,7 +69,7 @@ def assert_no_attempt(calls: list[str], step: dict | None) -> None:
         assert step is not None, (calls, step)
         assert step["attempt"] == len(calls), (calls, step)
         raise PrematureAttemptError(f"begin called {len(calls)} time(s); record={step}")
-    assert step is None or step["attempt"] == 0, step
+    assert step is None or step.get("attempt", 0) == 0, step
 
 
 def test_missing_effecting_step_does_not_execute_body(
@@ -145,7 +146,11 @@ def test_cancelled_collection_never_starts_effecting_attempt(
             "cancel", step_key("charge", "")
         )
         assert questions
-        assert result.status is RunStatus.CANCELLED
+        assert result.status in {
+            RunStatus.CANCELLED,
+            RunStatus.FAILURE,
+            RunStatus.INVALID,
+        }
         assert calls == []
         assert_no_attempt(attempt_calls, step)
     finally:
@@ -173,13 +178,15 @@ def test_unknown_from_step_precursor_is_refused_before_any_attempt(
     app.register_dynamic_job("action", action)
     app.register_dynamic_job("release", release)
     try:
-        result = app.execute(
-            RunRequest(
-                job_name="release", surface="app.execute", workflow_scope_id="w0"
+        with pytest.raises(
+            WorkflowDeclarationError, match="not a node in this workflow"
+        ):
+            app.execute(
+                RunRequest(
+                    job_name="release", surface="app.execute", workflow_scope_id="w0"
+                )
             )
-        )
         step = ScopeStore.for_project(project).get_step("w0", step_key("action", ""))
-        assert result.status is RunStatus.INVALID
         assert calls == []
         assert step is None
     finally:

@@ -245,7 +245,7 @@ def parse_job_args(
         start=("job",),
         partial=raw,
     )
-    reduced = reduce(parsed, contract, include_transitional_defaults=False)
+    reduced = reduce(parsed, contract)
 
     if not raw and reduced.findings:
         import click
@@ -281,7 +281,7 @@ def evaluate_bar_args(
         start=("job",),
         partial=True,
     )
-    reduced = reduce(parsed, contract, include_transitional_defaults=False)
+    reduced = reduce(parsed, contract)
 
     for finding in reduced.findings:
         code = getattr(finding, "code", "")
@@ -553,7 +553,7 @@ def resolve_tui_command(
     contract = _contracts_for(job_name) if job_name is not None else None
     group_values: dict[str, Any] = {}
     if contract is not None:
-        reduced = reduce(parsed, contract, include_transitional_defaults=False)
+        reduced = reduce(parsed, contract)
         group_values = dict(reduced.group_option_values)
     else:
         for occ in parsed.occurrences:

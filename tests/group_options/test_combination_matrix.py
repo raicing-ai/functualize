@@ -103,7 +103,9 @@ def run(opts: DeployOptions = None, web: WebOptions = None) -> dict:
     return SEEN[-1]
 
 
-def caller(rc: RunContext) -> dict:
+def caller(
+    rc: RunContext, opts: DeployOptions = None, web: WebOptions = None
+) -> dict:
     # The `rc.invoke` axis: a real invoke through the engine's own seam.
     return rc.invoke("deploy.web.run").return_value
 
@@ -112,7 +114,9 @@ def caller(rc: RunContext) -> dict:
     steps=[Step("deploy.web.run")],
     edges=[Edge(source="deploy.web.run", target=END)],
 )
-def orchestrate(rc: RunContext) -> str:
+def orchestrate(
+    rc: RunContext, opts: DeployOptions = None, web: WebOptions = None
+) -> str:
     # The `@workflow` axis. This body is the epilogue; the step is the point.
     return "walked"
 """

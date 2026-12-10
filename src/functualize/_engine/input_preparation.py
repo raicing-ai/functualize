@@ -326,8 +326,19 @@ class InputPreparationService:
                 Verdict.INVOCATION_ONLY,
             }
         }
+        config_names = (
+            {c.name for c in contracts if c.verdict is Verdict.CONFIG_FIELD}
+            | set(getattr(config_class, "model_fields", None) or ())
+            if config_class is not None
+            else set()
+        )
+        direct_raw_kwargs = (
+            {k: v for k, v in raw_kwargs.items() if k not in config_names}
+            if config_names
+            else raw_kwargs
+        )
         direct_converted, bind_findings, missing_params = self._binder.bind_all(
-            function, contracts, raw_kwargs, surface=surface
+            function, contracts, direct_raw_kwargs, surface=surface
         )
         for bf in bind_findings:
             findings.append(

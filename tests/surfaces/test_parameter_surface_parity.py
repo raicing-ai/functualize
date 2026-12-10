@@ -622,12 +622,10 @@ def test_the_two_builders_agree_on_the_default(field: str) -> None:
     cold_kwargs = reduce(
         scan(trie, lambda _j: cold_ec, ["job"]),
         cold_ec,
-        include_transitional_defaults=False,
     ).kwargs
     warm_kwargs = reduce(
         scan(trie, lambda _j: warm_ec, ["job"]),
         warm_ec,
-        include_transitional_defaults=False,
     ).kwargs
     assert field not in cold_kwargs and field not in warm_kwargs
 

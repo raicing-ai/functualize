@@ -31,7 +31,7 @@ from functualize._types.run_request import (
     request_from_envelope,
 )
 from functualize.app import FunctualizeApp
-from functualize.job import RunStatus
+from functualize.job import GroupOptions, RunContext, RunStatus
 
 
 def _parent(**kw: object) -> RunRequest:
@@ -258,6 +258,10 @@ class TestRunTagsTravelDown:
         assert hash(first) == hash(second)
 
 
+class _ParentOpts(GroupOptions, group="parent_opts"):
+    env: str = "dev"
+
+
 class TestSequentialAndParallelChildCollectorPolicy:
     """Task 4.4: sequential invoke/deps receive explicit child grant; parallel withholds."""
 
@@ -275,8 +279,6 @@ class TestSequentialAndParallelChildCollectorPolicy:
     def test_sequential_invoke_forwards_collector_within_same_scope_and_blocks_mismatch(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from functualize.job import RunContext
-
         class _Collector:
             def collect(self, request: object) -> object:
                 return request
@@ -296,7 +298,7 @@ class TestSequentialAndParallelChildCollectorPolicy:
         def child() -> str:
             return "child-ok"
 
-        def parent(rc: RunContext) -> object:
+        def parent(rc: RunContext, opts: _ParentOpts = None) -> object:  # type: ignore[assignment]
             return rc.invoke("child").return_value
 
         app.register_dynamic_job("child", child)
@@ -380,7 +382,6 @@ class TestSequentialAndParallelChildCollectorPolicy:
     def test_parallel_invoke_withholds_collector_and_preserves_lineage(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from functualize.job import RunContext
 
         class _Collector:
             def collect(self, request: object) -> object:

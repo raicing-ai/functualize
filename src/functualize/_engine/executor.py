@@ -19,8 +19,6 @@ import types
 import weakref
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from decimal import Decimal
-from enum import Enum
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -59,7 +57,7 @@ from functualize._types.annotations import resolved_hints
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
-from functualize._types.redaction import Secret, redacted_snapshot
+from functualize._types.redaction import redacted_snapshot
 from functualize._types.run_request import SURFACE_POLICY
 
 NoneType = type(None)
@@ -184,62 +182,6 @@ def _mark_raised_by_job(
         metadata.pop(RAISED_BY_JOB, None)
 
 
-def _missing_required_fields(error: ValidationError) -> tuple[str, ...]:
-    """Top-level field names a :class:`ValidationError` reports as *absent*.
-
-    Only ``missing`` is recoverable by asking (T45): a value that was supplied
-    and failed its constraint is a wrong answer, not an absent one, and
-    re-prompting for it would loop rather than converge.
-
-    Nested locations are skipped. ``("db", "host")`` names a field inside a
-    sub-model, which the caller cannot supply as a flat CLI value — offering to
-    collect it would produce an answer the retry silently drops.
-    """
-    names: list[str] = []
-    for detail in error.errors():
-        if detail.get("type") != "missing":
-            continue
-        location = detail.get("loc") or ()
-        if len(location) == 1 and isinstance(location[0], str):
-            names.append(location[0])
-    return tuple(dict.fromkeys(names))
-
-
-_PROMPTABLE_TYPES: tuple[type, ...] = (str, int, float, bool, Path, Decimal)
-
-
-def _is_promptable(annotation: Any) -> bool:
-    """Whether one typed line of text could plausibly satisfy ``annotation``.
-
-    A prompt collects a **string**. That is enough for a scalar — Pydantic
-    coerces ``"5"`` to ``5`` — and hopeless for a sub-model, a list, or a dict:
-    whatever the user types fails validation on the retry, so they are
-    interrogated for a value they were never able to give and *then* shown the
-    field error they would have got for free.
-
-    Optional wrappers are unwrapped, since ``str | None`` is still answerable by
-    typing a string. Anything else is left to the ordinary ValidationError path,
-    which reports it properly.
-    """
-    if annotation is None:
-        return False
-    if annotation is Secret or get_origin(annotation) is Secret:
-        return True
-    origin = get_origin(annotation)
-    if origin is Union or origin is types.UnionType:
-        return any(
-            _is_promptable(arg) for arg in get_args(annotation) if arg is not NoneType
-        )
-    if origin is Literal:
-        return True
-    if isinstance(annotation, type):
-        if issubclass(annotation, Enum):
-            return True
-        # `BaseModel` and the container types land here and are refused.
-        return annotation in _PROMPTABLE_TYPES
-    return False
-
-
 class JobExecutionEngine:
     """Executes jobs with full lifecycle: DI resolution, hooks, middleware.
 
@@ -344,7 +286,7 @@ class JobExecutionEngine:
         self._argument_binder = ArgumentBinder()
         self._input_preparation = InputPreparationService(
             binder=self._argument_binder,
-            field_resolver=field_resolver,
+            field_resolver=field_resolver or self._fallback_field_resolver,
         )
         # The `@workflow` prelude, which is its own subject and was ~150 lines
         # of this class (T6). Constructed here rather than lazily: it holds
@@ -899,10 +841,8 @@ class JobExecutionEngine:
         in `app/_run_view._is_a_launch`, because both of its inputs are in
         the run record.
         """
-        job = self.get_job(request.job_name)
-        return self._execute_registered(job, request)
+        return self.run_prepared(request)
 
-    # TRANSITIONAL(6.4): staged seam promoted to production submission in task 6.4
     def prepare_request(
         self,
         request: RunRequest,
@@ -942,7 +882,6 @@ class JobExecutionEngine:
             generation=effective_gen,
         )
 
-    # TRANSITIONAL(6.4): staged seam promoted to production submission in task 6.4
     def run_prepared(
         self,
         request: RunRequest,
@@ -990,18 +929,43 @@ class JobExecutionEngine:
         )
         if not outcome.ready or outcome.token is None:
             self._input_preparation.dispose(outcome.token)
-            return JobResult(
-                status=(
-                    RunStatus.CANCELLED if outcome.cancelled else RunStatus.INVALID
-                ),
-                return_value=None,
-                duration_ms=0.0,
-                job_name=request.job_name,
-                metadata={
-                    "preparation_findings": [f.to_dict() for f in outcome.findings],
-                    "input_provenance": [p.to_dict() for p in outcome.provenance],
-                },
+            if outcome.cancelled:
+                return JobResult(
+                    status=RunStatus.CANCELLED,
+                    return_value=None,
+                    duration_ms=0.0,
+                    job_name=request.job_name,
+                    metadata={
+                        "preparation_findings": [f.to_dict() for f in outcome.findings],
+                        "input_provenance": [p.to_dict() for p in outcome.provenance],
+                    },
+                )
+            first = outcome.findings[0] if outcome.findings else None
+            exc = (
+                BindRefusal(first.field or request.job_name, first.message)
+                if first is not None
+                else BindRefusal(request.job_name, "Invalid inputs")
             )
+            context = ExecutionContext(
+                job_name=request.job_name,
+                function=job.function,
+                call_kwargs={},
+                invoke_depth=request.invoke_depth,
+                cwd=request.cwd,
+                job_directory=request.job_directory,
+                start_time=time.perf_counter(),
+                config_class=job.config_class,
+                parent_scope=request.parent_scope,
+                request=request,
+                method_name=job.method_name,
+            )
+            context.metadata["preparation_findings"] = [
+                f.to_dict() for f in outcome.findings
+            ]
+            context.metadata["input_provenance"] = [
+                p.to_dict() for p in outcome.provenance
+            ]
+            return self._failure_before_execution(context, request.job_name, exc)
         try:
             with self._input_preparation.use(
                 outcome.token, job_name=request.job_name, generation=effective_gen
@@ -2713,7 +2677,6 @@ class JobExecutionEngine:
         for param_name, options_class in declared:
             group_path: str = options_class.__group_path__
             if prepared is not None:
-                # TRANSITIONAL(6.4): the staged seam's already-validated model.
                 if group_path in prepared.group_models:
                     group_instance = prepared.group_models[group_path]
                     context.call_kwargs[param_name] = group_instance
@@ -2726,27 +2689,106 @@ class JobExecutionEngine:
                 if cli_values
                 else {}
             )
-            env_scope = group_path.replace(".", "_")
-
-            # A required group option resolves through the same ladder as a
-            # required job-config field, so it gets the same T45 treatment.
-            # Prompting for one and not the other would make "is this field
-            # asked for?" depend on which *kind* of field it is — the exact
-            # distinction users cannot see and should not have to.
-            def _build(
-                values: dict[str, Any], _cls: type[GroupOptions] = options_class
-            ) -> Any:
-                return self._build_group_options(_cls, values)
-
-            instance = self._resolve_with_prompt(
-                _build,
-                options_class,
-                env_scope,
-                scoped_values,
-                group_scope=env_scope,
-            )
+            instance = self._build_group_options(options_class, scoped_values)
             context.call_kwargs[param_name] = instance
             context.injected.add(param_name)
+
+    def _fallback_field_resolver(
+        self,
+        model_class: type,
+        owner: str,
+        *,
+        scope: Literal["group", "job"] = "job",
+        cli_values: Mapping[str, Any] | None = None,
+        evaluate_defaults: bool = False,
+    ) -> tuple[Any, ...]:
+        """Resolve fields when an engine was built directly without a host resolver."""
+        from types import SimpleNamespace
+
+        from functualize._types.redaction import is_secret_field
+
+        cli = dict(cli_values or {})
+        resolved_model: Any | None = None
+        if self._config_resolver is not None:
+            config_view = self._make_config_view(owner, scope=scope)
+            job_arg = owner.replace(".", "_") if scope == "group" else owner
+            try:
+                resolved_model = self._config_resolver(
+                    config_class=model_class,
+                    job_name=job_arg,
+                    config_view=config_view,
+                    cli_values=cli,
+                )
+            except ValidationError:
+                resolved_model = None
+
+        model_fields = getattr(model_class, "model_fields", {})
+        items: list[Any] = []
+        for name, field_info in model_fields.items():
+            secret = is_secret_field(field_info)
+            is_req = bool(field_info.is_required())
+            has_factory = getattr(field_info, "default_factory", None) is not None
+            if name in cli:
+                items.append(
+                    SimpleNamespace(
+                        name=name,
+                        is_set=True,
+                        required=is_req,
+                        secret=secret,
+                        source="cli",
+                        origin="cli",
+                        has_default_factory=has_factory,
+                        value=cli[name],
+                    )
+                )
+            elif resolved_model is not None and hasattr(resolved_model, name):
+                items.append(
+                    SimpleNamespace(
+                        name=name,
+                        is_set=True,
+                        required=is_req,
+                        secret=secret,
+                        source="config",
+                        origin="config_resolver",
+                        has_default_factory=has_factory,
+                        value=getattr(resolved_model, name),
+                    )
+                )
+            elif not is_req:
+                items.append(
+                    SimpleNamespace(
+                        name=name,
+                        is_set=True,
+                        required=False,
+                        secret=secret,
+                        source="default",
+                        origin="model default",
+                        has_default_factory=has_factory,
+                        value=(
+                            None
+                            if has_factory and not evaluate_defaults
+                            else (
+                                field_info.default_factory()
+                                if has_factory
+                                else getattr(field_info, "default", None)
+                            )
+                        ),
+                    )
+                )
+            else:
+                items.append(
+                    SimpleNamespace(
+                        name=name,
+                        is_set=False,
+                        required=True,
+                        secret=secret,
+                        source="default",
+                        origin="missing",
+                        has_default_factory=has_factory,
+                        value=None,
+                    )
+                )
+        return tuple(items)
 
     def _build_group_options(
         self, options_class: type[GroupOptions], cli_values: dict[str, Any] | None
@@ -2769,125 +2811,6 @@ class JobExecutionEngine:
             cli_values=scoped_values,
         )
 
-    def _resolve_with_prompt(
-        self,
-        build: Callable[[dict[str, Any]], Any],
-        config_class: type,
-        section: str,
-        values: dict[str, Any],
-        *,
-        group_scope: str | None = None,
-    ) -> Any:
-        """Build a config model, asking for what the chain could not supply (T45).
-
-        A required field resolving to nothing is the single most common way a
-        run dies, and by this point the chain has already tried defaults, the
-        config file, the environment and the CLI — so the only source left is
-        the person running it. Ask them, **if** a surface can ask.
-
-        Off an interactive surface the original ``ValidationError`` is
-        deliberately re-raised rather than restated as a typed substitute: it
-        drives the CLI's field-level panel and the config-source hint, which
-        name the files that were really read, the ``config.<slot>.<ext>`` rule
-        and ``JOB_<FIELD>``. Substituting it would trade a good diagnostic for
-        a worse one on the path users hit most (CI).
-
-        Args:
-            build: Resolves the model from a value mapping.
-            config_class: The model, read for field metadata (secret, type).
-            section: The config section, which is also the env-var scope.
-            values: The CLI-supplied values to resolve from.
-
-        Returns:
-            The resolved model instance.
-
-        Raises:
-            ValidationError: Unrecoverable, or nothing could be asked.
-            MissingValueError: The user was asked and entered nothing.
-        """
-        try:
-            return build(values)
-        except ValidationError as exc:
-            # Only *missing* errors are recoverable by asking: a value that was
-            # supplied and failed its constraint is a wrong answer, not an
-            # absent one, and re-asking would loop rather than converge. And
-            # only fields one typed line can satisfy — asking for a sub-model
-            # or a list interrogates the user and *then* shows them the field
-            # error they would have got for free.
-            fields = getattr(config_class, "model_fields", {})
-            missing = tuple(
-                name
-                for name in _missing_required_fields(exc)
-                if _is_promptable(getattr(fields.get(name), "annotation", None))
-            )
-            prompt = self._resolve_prompt_capability() if missing else None
-            if prompt is None:
-                raise
-            collected = self._prompt_for_missing_config(
-                config_class, section, missing, prompt, group_scope=group_scope
-            )
-            # One retry only. If the answers still do not validate, the second
-            # ValidationError propagates and is rendered normally — better a
-            # field-level error than an interrogation the user cannot escape.
-            return build({**values, **collected})
-
-    def _prompt_for_missing_config(
-        self,
-        config_class: type,
-        job_name: str,
-        missing: tuple[str, ...],
-        prompt: Any,
-        *,
-        group_scope: str | None = None,
-    ) -> dict[str, Any]:
-        """Collect ``missing`` from an interactive surface.
-
-        Shares :mod:`functualize._engine.missing_value` with the sudo-password
-        fallback so the two features cannot drift into disagreeing about what
-        "non-interactive" means (Merge B). Fields flagged secret are collected
-        masked — the same test that decides whether a value is redacted in
-        ``fresh.json`` decides whether it is echoed while being typed.
-
-        Args:
-            config_class: The Pydantic config model being resolved.
-            job_name: The config section, which is also the env-var scope.
-            missing: Field names the chain could not supply.
-            prompt: The ``Prompt`` capability. Never ``None`` — the caller has
-                already established that a surface can answer, because the
-                non-interactive case keeps the original ``ValidationError``.
-
-        Returns:
-            The collected values, keyed by field name.
-
-        Raises:
-            MissingValueError: When the user was asked and entered nothing.
-                Declining is not the same as never being asked, so it keeps its
-                own message rather than reusing the validation error.
-        """
-        from functualize._engine.missing_value import (
-            env_var_for,
-            group_env_var_for,
-            resolve_missing_value,
-        )
-        from functualize._types.redaction import is_secret_field
-
-        fields = getattr(config_class, "model_fields", {})
-
-        collected: dict[str, Any] = {}
-        for name in missing:
-            collected[name] = resolve_missing_value(
-                prompt,
-                field=name,
-                env_var=(
-                    group_env_var_for(group_scope, name)
-                    if group_scope is not None
-                    else env_var_for(job_name, name)
-                ),
-                message=f"{job_name}: {name}",
-                secret=is_secret_field(fields.get(name)),
-            )
-        return collected
-
     def _resolve_config_model(
         self,
         function: Callable[..., Any],
@@ -2896,23 +2819,10 @@ class JobExecutionEngine:
         job_name: str,
         prepared: PreparedInputValues | None = None,
     ) -> None:
-        """Resolve a Pydantic config model and inject into context.
-
-        Uses the resolution chain and CLI values from call_kwargs to resolve
-        the config model. The resolved model is injected into:
-        1. The RunContext's job_config property
-        2. The call_kwargs for the config model parameter
-
-        Args:
-            function: The job function (to find config param name).
-            context: The execution context.
-            config_class: The Pydantic model class.
-            job_name: The job name for config section prefix.
-        """
+        """Resolve a Pydantic config model and inject into context."""
         from pydantic import BaseModel
 
         if prepared is not None:
-            # TRANSITIONAL(6.4): the staged seam's already-validated model.
             if prepared.config_model is not None:
                 name = self._inject_config_instance(
                     function, context, config_class, prepared.config_model
@@ -2936,22 +2846,15 @@ class JobExecutionEngine:
             if field_name in context.call_kwargs:
                 cli_values[field_name] = context.call_kwargs.pop(field_name)
 
-        # Resolve the config model via injected resolver, asking for anything
-        # the whole ladder came up empty on (T45 — see `_resolve_with_prompt`,
-        # shared with the group-options path so the two cannot drift).
-        def _resolve(values: dict[str, Any]) -> Any:
-            if self._config_resolver is not None:
-                return self._config_resolver(
-                    config_class=config_class,
-                    job_name=section,
-                    config_view=config_view,
-                    cli_values=values,
-                )
-            return config_class(**values)
-
-        config_instance = self._resolve_with_prompt(
-            _resolve, config_class, section, cli_values
-        )
+        if self._config_resolver is not None:
+            config_instance = self._config_resolver(
+                config_class=config_class,
+                job_name=section,
+                config_view=config_view,
+                cli_values=cli_values,
+            )
+        else:
+            config_instance = config_class(**cli_values)
         name = self._inject_config_instance(
             function, context, config_class, config_instance
         )

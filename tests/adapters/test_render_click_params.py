@@ -85,12 +85,10 @@ def test_iso_duration_and_typed_default() -> None:
     r1 = reduce(
         scan(trie, lambda _j: ec, ["run", "--p", "PT1H"]),
         ec,
-        include_transitional_defaults=False,
     )
     r2 = reduce(
         scan(trie, lambda _j: ec, ["run"]),
         ec,
-        include_transitional_defaults=False,
     )
     b1 = binder.bind(run, contracts, dict(r1.kwargs), surface="app.cli")["p"]
     b2 = binder.bind(run, contracts, dict(r2.kwargs), surface="app.cli")["p"]
@@ -114,7 +112,6 @@ def test_list_and_variadic_tuple_are_repeatable_options() -> None:
             ["run", "--items", "a", "--items", "b", "--pairs", "x", "--pairs", "y"],
         ),
         ec,
-        include_transitional_defaults=False,
     )
     bound = ArgumentBinder().bind(
         run, build_contracts(run), dict(reduced.kwargs), surface="app.cli"
@@ -209,7 +206,6 @@ def test_the_live_command_hands_a_choice_to_the_door_as_text() -> None:
         reduced = reduce(
             scan(trie, lambda _j: ec, ["run", raw]),
             ec,
-            include_transitional_defaults=False,
         )
         assert reduced.kwargs == {"color": raw}
         bound = ArgumentBinder().bind(
@@ -239,7 +235,5 @@ def test_group_config_field_remains_an_option_without_a_click_default() -> None:
     assert item.positional is False  # type: ignore[attr-defined]
     assert "--target" in item.spellings  # type: ignore[attr-defined]
     trie = build_group_trie([("", "job", "job")], builtin=False)
-    reduced = reduce(
-        scan(trie, lambda _j: ec, ["job"]), ec, include_transitional_defaults=False
-    )
+    reduced = reduce(scan(trie, lambda _j: ec, ["job"]), ec)
     assert reduced.kwargs == {}
