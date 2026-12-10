@@ -101,8 +101,6 @@ def test_accepted_spellings_matches_independent_expectation_table() -> None:
         cli=CliSpelling(long=None, stdin=True, stdin_flag=None),
         json_schema={"type": "string"},
     )
-    rejected = _contract_map(lambda bad: None) if False else None
-    assert rejected is None
 
     renamed_c = _contract_map(_renamed)["custom_name"]
     short_c = _contract_map(_short)["val"]
