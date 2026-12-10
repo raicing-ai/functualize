@@ -19,15 +19,30 @@ partition.
 
 from __future__ import annotations
 
+import json
+import sys
 import textwrap
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from functualize._app.state import AppState
 from functualize._cli.completions.data import extract_completion_data
+from functualize._discovery.filter_factory import discovery_hash_from_config
+from functualize._primitives.cache_format import CACHE_VERSION
+from functualize._types.effective_inputs import InputReach, OwnerKind
 from functualize.app import FunctualizeApp
-from functualize.app.utils import auto_discover
+from functualize.app.config import DiscoveryConfig
+from functualize.app.utils import (
+    auto_discover,
+    build_discovery_cache_provider,
+    discovery_hash_for,
+    read_group_options_from_cache,
+    read_routing_names_from_cache,
+    read_routing_rows_from_cache,
+    resolve_cache_path,
+)
 
 _DEPLOY = textwrap.dedent("""
     from enum import Enum
@@ -129,3 +144,351 @@ class TestNewJobsNeedNoCacheFile:
         AppState.reset()
 
         assert "solo" in data.command_tree[""]
+
+
+_GROUP_FILE = textwrap.dedent("""
+    from enum import Enum
+    from typing import Annotated
+    from functualize.job import GroupOptions, Option
+
+    class Env(str, Enum):
+        dev = "dev"
+        prod = "prod"
+
+    class DeployOptions(GroupOptions, group="deploy"):
+        env: Annotated[Env, Option("-e")] = Env.dev
+        dry_run: bool = False
+""")
+
+_SHARED_GROUP_FILE = textwrap.dedent("""
+    from typing import Annotated
+    from functualize.job import GroupOptions, Option
+
+    class SharedOptions(GroupOptions, group="shared"):
+        region: Annotated[str, Option("-r")] = "us-east"
+""")
+
+_JOBS_FILE = textwrap.dedent("""
+    from typing import Annotated
+    from pydantic import BaseModel, Field
+    from functualize.job import Log, Option, job
+    from _group import DeployOptions
+    from _shared import SharedOptions
+
+    FACTORY_CALLS: list[str] = []
+
+    def _default_image() -> str:
+        FACTORY_CALLS.append("called")
+        return "nginx"
+
+    class RunConfig(BaseModel):
+        image: str = Field(default_factory=_default_image)
+        secret_debug: Annotated[str, Option("--secret-debug", hidden=True)] = ""
+
+    @job(group="deploy")
+    def run(
+        config: RunConfig,
+        no_cache: Log,
+        cache: bool = True,
+        opts: DeployOptions = None,
+        shared: SharedOptions = None,
+    ) -> str:
+        return config.image
+
+    @job(group="deploy")
+    def plain(count: int = 1) -> int:
+        return count
+
+    @job(group="deploy")
+    def clash(env: str = "local", opts: DeployOptions = None) -> str:
+        return env
+""")
+
+
+def _write_cache_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    jobs_dir = tmp_path / ".functualize" / "jobs"
+    jobs_dir.mkdir(parents=True)
+    (jobs_dir / "_group.py").write_text(_GROUP_FILE, encoding="utf-8")
+    (jobs_dir / "_shared.py").write_text(_SHARED_GROUP_FILE, encoding="utf-8")
+    (jobs_dir / "deploy_jobs.py").write_text(_JOBS_FILE, encoding="utf-8")
+    provider = build_discovery_cache_provider(
+        cwd=tmp_path, discovery_config=DiscoveryConfig()
+    )
+    provider.list_jobs()
+    return jobs_dir, resolve_cache_path(tmp_path)
+
+
+class TestStaleGenerationRejection:
+    """D12: all app/utils cache readers reject stale version, runtime, filter, or source."""
+
+    @pytest.fixture(autouse=True)
+    def _clean_modules(self, clean_sys_modules: None) -> None:
+        pass
+
+    def test_readers_reject_mutated_version_runtime_and_discovery_hash(
+        self, tmp_path: Path
+    ) -> None:
+        from functualize.app.utils import read_command_projections_from_cache
+
+        _jobs_dir, cache_path = _write_cache_fixture(tmp_path)
+        valid_hash = discovery_hash_from_config(DiscoveryConfig())
+        wrong_hash = discovery_hash_from_config(
+            DiscoveryConfig(exclude_patterns=("nothing*.py",))
+        )
+
+        # Baseline valid reads succeed
+        assert (
+            read_routing_names_from_cache(cache_path, discovery_hash=valid_hash)
+            is not None
+        )
+        assert (
+            read_routing_rows_from_cache(cache_path, discovery_hash=valid_hash)
+            is not None
+        )
+        assert (
+            read_group_options_from_cache(cache_path, discovery_hash=valid_hash)
+            is not None
+        )
+        assert (
+            read_command_projections_from_cache(cache_path, discovery_hash=valid_hash)
+            is not None
+        )
+
+        # Wrong discovery_hash rejected
+        assert (
+            read_routing_names_from_cache(cache_path, discovery_hash=wrong_hash) is None
+        )
+        assert (
+            read_routing_rows_from_cache(cache_path, discovery_hash=wrong_hash) is None
+        )
+        assert (
+            read_group_options_from_cache(cache_path, discovery_hash=wrong_hash) is None
+        )
+        assert (
+            read_command_projections_from_cache(cache_path, discovery_hash=wrong_hash)
+            is None
+        )
+
+        original = json.loads(cache_path.read_text(encoding="utf-8"))
+        for field_name, stale_value in (
+            ("version", CACHE_VERSION - 1),
+            ("functualize_version", "0.0.0-stale"),
+            ("python_version", "2.7.0"),
+        ):
+            mutated = dict(original)
+            mutated[field_name] = stale_value
+            cache_path.write_text(json.dumps(mutated), encoding="utf-8")
+            assert (
+                read_routing_names_from_cache(cache_path, discovery_hash=valid_hash)
+                is None
+            )
+            assert (
+                read_routing_rows_from_cache(cache_path, discovery_hash=valid_hash)
+                is None
+            )
+            assert (
+                read_group_options_from_cache(cache_path, discovery_hash=valid_hash)
+                is None
+            )
+            assert (
+                read_command_projections_from_cache(
+                    cache_path, discovery_hash=valid_hash
+                )
+                is None
+            )
+
+    def test_readers_reject_modified_or_deleted_source_file(
+        self, tmp_path: Path
+    ) -> None:
+        jobs_dir, cache_path = _write_cache_fixture(tmp_path)
+        valid_hash = discovery_hash_from_config(DiscoveryConfig())
+
+        # Modify source file content on disk without updating cache
+        (jobs_dir / "deploy_jobs.py").write_text(
+            _JOBS_FILE + "\n# modified on disk\n", encoding="utf-8"
+        )
+        assert (
+            read_routing_names_from_cache(cache_path, discovery_hash=valid_hash) is None
+        )
+        assert (
+            read_routing_rows_from_cache(cache_path, discovery_hash=valid_hash) is None
+        )
+        assert (
+            read_group_options_from_cache(cache_path, discovery_hash=valid_hash) is None
+        )
+
+        # Restore original content → valid again, then delete _group.py → rejected
+        (jobs_dir / "deploy_jobs.py").write_text(_JOBS_FILE, encoding="utf-8")
+        from functualize.app.utils import read_command_projections_from_cache
+
+        assert (
+            read_command_projections_from_cache(cache_path, discovery_hash=valid_hash)
+            is not None
+        )
+        (jobs_dir / "_group.py").unlink()
+        assert (
+            read_routing_rows_from_cache(cache_path, discovery_hash=valid_hash) is None
+        )
+        assert (
+            read_group_options_from_cache(cache_path, discovery_hash=valid_hash) is None
+        )
+        assert (
+            read_command_projections_from_cache(cache_path, discovery_hash=valid_hash)
+            is None
+        )
+
+    def test_minimal_synthetic_cache_without_headers_remains_accepted(
+        self, tmp_path: Path
+    ) -> None:
+        cache_path = tmp_path / "cache.json"
+        cache_path.write_text(
+            json.dumps(
+                {
+                    "version": CACHE_VERSION,
+                    "entries": {"solo": {"name": "solo", "group": None}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert read_routing_rows_from_cache(cache_path) == [(None, "solo", "job")]
+
+
+class TestAdmittedCommandProjection:
+    """D09–D11: pure Click-free cold/warm command/owner/spelling projection."""
+
+    @pytest.fixture(autouse=True)
+    def _clean_modules(self, clean_sys_modules: None) -> None:
+        pass
+
+    def test_cold_and_warm_projection_parity_without_click_imports_or_eval(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.utils import (
+            project_command_metadata,
+            read_command_projections_from_cache,
+        )
+
+        jobs_dir = tmp_path / ".functualize" / "jobs"
+        jobs_dir.mkdir(parents=True)
+        (jobs_dir / "_group.py").write_text(_GROUP_FILE, encoding="utf-8")
+        (jobs_dir / "_shared.py").write_text(_SHARED_GROUP_FILE, encoding="utf-8")
+        (jobs_dir / "deploy_jobs.py").write_text(_JOBS_FILE, encoding="utf-8")
+
+        monkeypatch.setenv("DEPLOY_RUN__IMAGE", "env-image")
+        monkeypatch.setenv("DEPLOY__ENV", "prod")
+        monkeypatch.chdir(tmp_path)
+        AppState.reset()
+        try:
+            dr = auto_discover(tmp_path)
+            app = FunctualizeApp(name="functualize", job_sources=dr.job_sources)
+            disc_hash = discovery_hash_for(app)
+            cache_path = resolve_cache_path(tmp_path)
+            specs = read_group_options_from_cache(cache_path, discovery_hash=disc_hash)
+            assert specs is not None
+
+            # Track factory calls on imported deploy_jobs module (none allowed!)
+            deploy_mod = next(
+                (m for name, m in sys.modules.items() if name.endswith("deploy_jobs")),
+                None,
+            )
+            factory_calls = (
+                getattr(deploy_mod, "FACTORY_CALLS", []) if deploy_mod else []
+            )
+            factory_calls.clear()
+
+            with (
+                patch(
+                    "click.Option",
+                    side_effect=AssertionError("Click Option must not be constructed"),
+                ),
+                patch(
+                    "click.Argument",
+                    side_effect=AssertionError(
+                        "Click Argument must not be constructed"
+                    ),
+                ),
+                patch(
+                    "click.Command",
+                    side_effect=AssertionError("Click Command must not be constructed"),
+                ),
+            ):
+                cold = project_command_metadata(app.get_jobs(), specs)
+                assert factory_calls == []
+
+                # Warm read must neither import job modules nor build Click objects
+                evicted = [
+                    name
+                    for name in list(sys.modules)
+                    if any(
+                        part in name for part in ("deploy_jobs", "_group", "_shared")
+                    )
+                ]
+                for name in evicted:
+                    sys.modules.pop(name, None)
+
+                with patch("importlib.import_module") as mock_import:
+                    warm = read_command_projections_from_cache(
+                        cache_path, discovery_hash=disc_hash
+                    )
+
+                assert not mock_import.called
+                assert not any(
+                    any(part in name for part in ("deploy_jobs", "_group", "_shared"))
+                    for name in sys.modules
+                )
+        finally:
+            AppState.reset()
+
+        assert warm == cold
+        assert warm is not None
+
+        run_cmd = warm["deploy.run"]
+        assert run_cmd.admitted is True
+        assert run_cmd.command_path == ("deploy", "run")
+        by_key = {
+            (opt.owner.kind, opt.owner.path, opt.key): opt for opt in run_cmd.options
+        }
+
+        # Own flags: default factory ignored, hidden omitted, injected no_cache absent & negative preserved
+        img_opt = by_key[(OwnerKind.JOB, "deploy.run", "image")]
+        assert img_opt.reach is InputReach.OWN
+        assert img_opt.spellings == ("--image",)
+
+        cache_opt = by_key[(OwnerKind.JOB, "deploy.run", "cache")]
+        assert cache_opt.spellings == ("--cache", "--no-cache")
+        assert all(opt.key != "no_cache" for opt in run_cmd.options)
+        assert all("--secret-debug" not in opt.spellings for opt in run_cmd.options)
+
+        # Path group options: consumed, earliest at ("deploy",), canonical spellings & enum choices
+        env_opt = by_key[(OwnerKind.GROUP, "deploy", "env")]
+        assert env_opt.reach is InputReach.PATH
+        assert env_opt.earliest == ("deploy",)
+        assert env_opt.spellings == ("--env", "-e")
+        assert env_opt.choices == ("dev", "prod")
+
+        dry_opt = by_key[(OwnerKind.GROUP, "deploy", "dry_run")]
+        assert dry_opt.reach is InputReach.PATH
+        assert dry_opt.spellings == ("--dry-run", "--no-dry-run")
+
+        # Off-path injected group option: reach OFF_PATH, earliest at command path
+        region_opt = by_key[(OwnerKind.GROUP, "shared", "region")]
+        assert region_opt.reach is InputReach.OFF_PATH
+        assert region_opt.earliest == ("deploy", "run")
+        assert region_opt.spellings == ("--region", "-r")
+
+        # No underscore aliases anywhere
+        assert all(
+            "_" not in spelling for opt in run_cmd.options for spelling in opt.spellings
+        )
+        assert run_cmd.flag_choices == {"--env": ("dev", "prod")}
+
+        # Unconsumed path GroupOptions are not emitted on deploy.plain
+        plain_cmd = warm["deploy.plain"]
+        assert plain_cmd.admitted is True
+        assert [opt.key for opt in plain_cmd.options] == ["count"]
+
+        # Unadmitted conflict job emits no contested flags
+        clash_cmd = warm["deploy.clash"]
+        assert clash_cmd.admitted is False
+        assert clash_cmd.options == ()
+        assert clash_cmd.flag_choices == {}
