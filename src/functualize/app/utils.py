@@ -2367,3 +2367,117 @@ def _fetch_first(
             continue
         return annotation.provider, str(value)
     return "; ".join(reasons) or "no provider in the chain could be consulted"
+
+
+def load_single_file_jobs(
+    app: Any,
+    file_path: Path,
+) -> tuple[list[tuple[tuple[str, ...], JobDescriptor]], dict[str, GroupOptionsSpec]]:
+    """Return canonical CLI routes and descriptors owned by ``file_path``.
+
+    Discovered and warm-cached descriptors already registered on ``app`` are
+    reused without re-importing ``file_path``. Only when ``app`` has no
+    descriptors from ``file_path`` (an external script or file outside the scan
+    roots) is that single file imported and extracted via ``extract_module``,
+    applying ``identity_for`` against existing registrations.
+    """
+    from dataclasses import replace
+
+    from functualize._app import register_descriptors
+    from functualize._app.boot import admit_job_descriptor
+    from functualize._discovery.sync import extract_module
+    from functualize._primitives.job_identity import real_source_path
+
+    resolved = file_path.resolve()
+    discovered = tuple(app.get_jobs())
+    owned = [
+        desc for desc in discovered if real_source_path(desc.source_file) == resolved
+    ]
+
+    group_option_specs: dict[str, GroupOptionsSpec] = dict(
+        read_group_options_from_cache(
+            resolve_cache_path(Path.cwd()),
+            discovery_hash=discovery_hash_for(app),
+        )
+        or {}
+    )
+
+    if owned:
+        pipeline = getattr(app, "_resolution_pipeline", None)
+        if pipeline is not None:
+            for desc in owned:
+                for ancestor in (
+                    [desc.group, *group_ancestors(desc.group)] if desc.group else []
+                ):
+                    if ancestor and ancestor not in group_option_specs:
+                        spec = pipeline.get_group_options_spec(ancestor)
+                        if spec is not None:
+                            group_option_specs[ancestor] = spec
+        return [
+            (desc.command_path.segments, desc) for desc in owned
+        ], group_option_specs
+
+    try:
+        extraction = extract_module(str(resolved), project_root=Path.cwd())
+    except Exception as exc:
+        raise ImportError(f"Cannot import job from '{file_path}': {exc}") from exc
+
+    to_register: list[JobDescriptor] = []
+    entries: list[tuple[tuple[str, ...], JobDescriptor]] = []
+    for desc in extraction.jobs:
+        orig_segments = desc.command_path.segments
+        run_name = (
+            identity_for(desc.function, desc.name, resolved, discovered)
+            if desc.function is not None
+            else desc.name
+        )
+        reg_desc = replace(desc, name=run_name) if run_name != desc.name else desc
+        if app.get_job(reg_desc.name) is None:
+            to_register.append(reg_desc)
+        entries.append((orig_segments, reg_desc))
+
+    if to_register:
+        register_descriptors(app, to_register)
+        for reg_desc in to_register:
+            admit_job_descriptor(app, reg_desc)
+
+    for spec in extraction.group_options:
+        group_option_specs.setdefault(spec.group, spec)
+
+    return entries, group_option_specs
+
+
+def retired_file_selector_targets(
+    file_entries: Iterable[tuple[tuple[str, ...], JobDescriptor]],
+    node_path: tuple[str, ...],
+    token: str,
+) -> list[tuple[str, ...]]:
+    """Return canonical path segments for a retired raw/dotted/camel token."""
+    norm = normalize_name(token)
+    matches: list[tuple[str, ...]] = []
+    seen: set[tuple[str, ...]] = set()
+    for segments, desc in file_entries:
+        if node_path and segments[: len(node_path)] != node_path:
+            continue
+        dotted = ".".join(segments)
+        leaf = segments[-1]
+        is_match = False
+        if not node_path:
+            is_match = (
+                dotted == token
+                or (norm is not None and norm == dotted)
+                or desc.python_name == token
+                or (norm is not None and norm == leaf)
+            )
+        else:
+            sub_dotted = ".".join(segments[len(node_path) :])
+            is_match = (
+                sub_dotted == token
+                or (norm is not None and norm == sub_dotted)
+                or desc.python_name == token
+                or (norm is not None and norm == leaf)
+            )
+        if is_match and segments not in seen:
+            seen.add(segments)
+            matches.append(segments)
+    return matches
