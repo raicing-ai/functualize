@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
 
 __all__ = ["REQUIRED", "admit", "build_contract", "build_contracts"]
-__all__ += ["build_field_contract", "shape_json_schema"]
+__all__ += ["build_field_contract", "invalid_from_step_contracts", "shape_json_schema"]
 
 #: ``default_json`` of a parameter with no default: the descriptor codec's own
 #: sentinel, so a contract and its descriptor encode "required" alike.
@@ -139,6 +139,26 @@ def _reads_from_step(annotation: Any) -> bool:
 def _has_prompt_marker(annotation: Any) -> bool:
     _, metadata = _split(annotation)
     return any(isinstance(item, PromptIfMissing) for item in metadata)
+
+
+def invalid_from_step_contracts(
+    func: Callable[..., Any],
+) -> tuple[ParameterContract, ...]:
+    """Return contracts for parameters combining ``FromStep`` with ``PromptIfMissing``."""
+    hints = resolved_hints(func)
+    invalid: list[ParameterContract] = []
+    for name, parameter in inspect.signature(func).parameters.items():
+        if name in ("self", "cls") or parameter.kind in _SKIPPED_KINDS:
+            continue
+        annotation = hints.get(name, parameter.annotation)
+        if isinstance(annotation, str):
+            try:
+                annotation = _evaluate(func, annotation)
+            except Exception:
+                continue
+        if _reads_from_step(annotation) and _has_prompt_marker(annotation):
+            invalid.append(build_contract(parameter, annotation))
+    return tuple(invalid)
 
 
 def build_contract(
