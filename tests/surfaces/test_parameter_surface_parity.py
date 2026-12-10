@@ -731,7 +731,8 @@ def test_literal_required_sentinel_is_a_valid_default():
     assert field_property(field)["default"] == "__REQUIRED__"
 
 
-def test_nested_group_override_and_group_only_shape_match_mcp():
+def test_nested_group_conflict_refuses_silent_winner_across_surfaces():
+    from functualize_ai._tool_scope import _descriptor_to_tool_def
     from functualize_mcp._translator import JobToolTranslator
 
     from functualize._cli.info import job_detail
@@ -747,32 +748,50 @@ def test_nested_group_override_and_group_only_shape_match_mcp():
         "a.b": extract_group_options_spec(Child),
     }
     translator = JobToolTranslator(specs)
-    for group in ("a", "a.b"):
-        descriptor = JobDescriptor(name="run", group=group)
-        core = job_input_schema(descriptor, group_options=specs)
-        mcp = translator.translate(descriptor).input_schema
 
-        class AppLike:
-            _discovery_config = None
-            _group_options = specs
+    class AppLike:
+        _discovery_config = None
+        _group_options = specs
 
-            def __init__(self, job_descriptor):
-                self.job_descriptor = job_descriptor
+        def __init__(self, job_descriptor):
+            self.job_descriptor = job_descriptor
 
-            def get_jobs(self):
-                return [self.job_descriptor]
+        def get_jobs(self):
+            return [self.job_descriptor]
 
-        detail = job_detail(AppLike(descriptor), "run")
-        assert detail is not None
-        assert detail["inputSchema"] == mcp
-        assert core == mcp
-        assert core["required"] == []
+    admitted_desc = JobDescriptor(name="run", group="a")
+    admitted_core = job_input_schema(admitted_desc, group_options=specs)
+    admitted_mcp = translator.translate(admitted_desc)
+    admitted_detail = job_detail(AppLike(admitted_desc), "run")
+    admitted_ai = _descriptor_to_tool_def(admitted_desc, group_context=specs)
+    assert admitted_detail is not None
     assert (
-        job_input_schema(JobDescriptor(name="run", group="a.b"), group_options=specs)[
-            "properties"
-        ]["x"]["default"]
-        == 2
+        admitted_core
+        == admitted_mcp.input_schema
+        == admitted_detail["inputSchema"]
+        == admitted_ai.parameters_schema
     )
+    assert admitted_core == {
+        "type": "object",
+        "properties": {"x": {"type": "string", "default": "parent"}},
+        "required": [],
+    }
+    assert admitted_mcp.group_option_names == frozenset({"x"})
+
+    # Nested group `a.b` redeclares `x`: the effective contract is refused, so
+    # no surface may silently pick Child (`2`) or Parent (`"parent"`).
+    conflict_desc = JobDescriptor(name="run", group="a.b")
+    conflict_core = job_input_schema(conflict_desc, group_options=specs)
+    conflict_mcp = translator.translate(conflict_desc)
+    conflict_detail = job_detail(AppLike(conflict_desc), "run")
+    conflict_ai = _descriptor_to_tool_def(conflict_desc, group_context=specs)
+    assert conflict_detail is not None
+    expected_refused = {"type": "object", "properties": {}, "required": []}
+    assert conflict_core == expected_refused
+    assert conflict_mcp.input_schema == expected_refused
+    assert conflict_detail["inputSchema"] == expected_refused
+    assert conflict_ai.parameters_schema == expected_refused
+    assert conflict_mcp.group_option_names == frozenset()
 
 
 def test_info_group_options_reader_tracks_app_changes():
@@ -842,3 +861,279 @@ def test_cli_schema_matches_mcp_schema_for_the_same_job(cli_run, project_tree):
     assert cli_schema["inputSchema"] == mcp_schema["inputSchema"]
     # And neither publishes a capability.
     assert set(cli_schema["inputSchema"]["properties"]) == {"region", "dry_run"}
+
+
+def test_off_path_group_options_publish_with_parity_and_no_live_reads(
+    cli_run, project_tree, monkeypatch
+):
+    """D09/D15/D22: admitted off-path GroupOptions publish across all surfaces;
+    conflicting off-path declarations refuse; default factories and env never run."""
+    pytest.importorskip("functualize_mcp")
+    pytest.importorskip("functualize_ai")
+    import json
+    import sys
+
+    from functualize_ai._tool_scope import _descriptor_to_tool_def
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize.app import FunctualizeApp, JobSources
+
+    project = project_tree(
+        jobs={
+            "catalog.py": (
+                "from pydantic import Field\n"
+                "from functualize.job import GroupOptions, job\n"
+                "\n"
+                "FACTORY_CALLS = []\n"
+                "\n"
+                "def _make_token() -> str:\n"
+                "    FACTORY_CALLS.append('token')\n"
+                "    return 'SECRET_FACTORY_VALUE'\n"
+                "\n"
+                "class DeployOptions(GroupOptions, group='deploy'):\n"
+                "    target: str = 'staging'\n"
+                "    dry_run: bool = False\n"
+                "    token: str = Field(default_factory=_make_token)\n"
+                "\n"
+                "@job(group='monitoring')\n"
+                "def check(opts: DeployOptions, probe: str = 'ping') -> str:\n"
+                "    return probe\n"
+                "\n"
+                "@job(group='monitoring')\n"
+                "def clash(opts: DeployOptions, target: str = 'own') -> str:\n"
+                "    return target\n"
+                "\n"
+                "@job(group='staging')\n"
+                "def isolated(probe: str = 'ok') -> str:\n"
+                "    return probe\n"
+            )
+        }
+    )
+    monkeypatch.setenv("DEPLOY__TARGET", "LIVE_ENV_SHOULD_NOT_LEAK")
+
+    app = FunctualizeApp(
+        name="off-path-parity",
+        job_sources=JobSources(directories=[str(project / ".functualize" / "jobs")]),
+    )
+    specs = {
+        group: spec
+        for group in ("deploy", "monitoring", "staging")
+        if (spec := app.get_group_options_spec(group)) is not None
+    }
+    translator = JobToolTranslator(specs)
+    check_desc = app.get_job("monitoring.check")
+    clash_desc = app.get_job("monitoring.clash")
+    isolated_desc = app.get_job("staging.isolated")
+    assert (
+        check_desc is not None and clash_desc is not None and isolated_desc is not None
+    )
+
+    catalog_mod = next(
+        m
+        for m in list(sys.modules.values())
+        if getattr(m, "__file__", None) == check_desc.source_file
+    )
+    calls_before = list(catalog_mod.FACTORY_CALLS)
+
+    core_check = job_input_schema(
+        check_desc,
+        group_options_class_names=[
+            s.class_name for s in specs.values() if s.class_name
+        ],
+        group_options=specs,
+    )
+    mcp_check = translator.translate(check_desc)
+    ai_check = _descriptor_to_tool_def(check_desc, group_context=specs)
+    cli_check = cli_run(["builtin", "info", "schema", "monitoring.check"], cwd=project)
+    assert cli_check.exit_code == 0, cli_check.stderr
+    info_check = json.loads(cli_check.stdout)["inputSchema"]
+
+    assert (
+        core_check == mcp_check.input_schema == ai_check.parameters_schema == info_check
+    )
+    assert set(core_check["properties"]) == {"probe", "target", "dry_run", "token"}
+    assert "opts" not in core_check["properties"]
+    assert core_check["properties"]["target"] == {
+        "type": "string",
+        "default": "staging",
+    }
+    assert core_check["properties"]["dry_run"] == {
+        "type": "boolean",
+        "default": False,
+    }
+    assert core_check["properties"]["token"] == {"type": "string"}
+    assert "required" not in core_check
+    assert mcp_check.group_option_names == frozenset({"target", "dry_run", "token"})
+
+    # Metadata-only guarantee: zero factory execution, zero live env reads.
+    assert calls_before == catalog_mod.FACTORY_CALLS
+    assert "LIVE_ENV_SHOULD_NOT_LEAK" not in json.dumps(core_check)
+    assert "SECRET_FACTORY_VALUE" not in json.dumps(core_check)
+
+    # Off-path clash: no surface may silently let own `target` win.
+    expected_refused = {"type": "object", "properties": {}, "required": []}
+    core_clash = job_input_schema(clash_desc, group_options=specs)
+    mcp_clash = translator.translate(clash_desc)
+    ai_clash = _descriptor_to_tool_def(clash_desc, group_context=specs)
+    cli_clash = cli_run(["builtin", "info", "schema", "monitoring.clash"], cwd=project)
+    assert cli_clash.exit_code == 0, cli_clash.stderr
+    info_clash = json.loads(cli_clash.stdout)["inputSchema"]
+    assert core_clash == expected_refused
+    assert mcp_clash.input_schema == expected_refused
+    assert ai_clash.parameters_schema == expected_refused
+    assert info_clash == expected_refused
+    assert mcp_clash.group_option_names == frozenset()
+
+    # Sibling job that does not inject DeployOptions gets only its own field.
+    core_iso = job_input_schema(isolated_desc, group_options=specs)
+    assert set(core_iso["properties"]) == {"probe"}
+
+
+def test_injected_no_cache_omits_schema_entry_and_preserves_bool_cache(
+    cli_run, project_tree
+):
+    """An injected non-value parameter named `no_cache` beside a bool `cache`
+    must contribute no schema property and leave `cache`'s schema entry unchanged."""
+    pytest.importorskip("functualize_mcp")
+    pytest.importorskip("functualize_ai")
+    import json
+
+    from functualize_ai._tool_scope import _descriptor_to_tool_def
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize.app import FunctualizeApp, JobSources
+
+    project = project_tree(
+        jobs={
+            "cache_jobs.py": (
+                "from functualize.job import GroupOptions, Log, job\n"
+                "\n"
+                "class CacheOptions(GroupOptions, group='cacheopts'):\n"
+                "    region: str = 'eu'\n"
+                "\n"
+                "@job(group='ops')\n"
+                "def plain(cache: bool = True) -> bool:\n"
+                "    return cache\n"
+                "\n"
+                "@job(group='ops')\n"
+                "def with_cap(no_cache: Log, cache: bool = True) -> bool:\n"
+                "    return cache\n"
+                "\n"
+                "@job(group='ops')\n"
+                "def with_group(no_cache: CacheOptions, cache: bool = True) -> bool:\n"
+                "    return cache\n"
+            )
+        }
+    )
+
+    app = FunctualizeApp(
+        name="injected-no-cache",
+        job_sources=JobSources(directories=[str(project / ".functualize" / "jobs")]),
+    )
+    specs = {
+        group: spec
+        for group in ("cacheopts", "ops")
+        if (spec := app.get_group_options_spec(group)) is not None
+    }
+    translator = JobToolTranslator(specs)
+    plain_desc = app.get_job("ops.plain")
+    cap_desc = app.get_job("ops.with-cap")
+    grp_desc = app.get_job("ops.with-group")
+    assert plain_desc is not None and cap_desc is not None and grp_desc is not None
+
+    plain_schema = job_input_schema(plain_desc, group_options=specs)
+    cap_schema = job_input_schema(cap_desc, group_options=specs)
+    grp_schema = job_input_schema(grp_desc, group_options=specs)
+
+    assert "no_cache" not in cap_schema["properties"]
+    assert cap_schema == plain_schema
+    assert cap_schema["properties"]["cache"] == {"type": "boolean", "default": True}
+
+    assert "no_cache" not in grp_schema["properties"]
+    assert grp_schema["properties"]["cache"] == plain_schema["properties"]["cache"]
+    assert grp_schema["properties"]["region"] == {"type": "string", "default": "eu"}
+    assert "required" not in grp_schema
+
+    # Confirm parity through info CLI, MCP translator, and AI tool scope.
+    for name, desc, expected in (
+        ("ops.with-cap", cap_desc, cap_schema),
+        ("ops.with-group", grp_desc, grp_schema),
+    ):
+        cli_out = cli_run(["builtin", "info", "schema", name], cwd=project)
+        assert cli_out.exit_code == 0, cli_out.stderr
+        assert json.loads(cli_out.stdout)["inputSchema"] == expected
+        assert translator.translate(desc).input_schema == expected
+        assert (
+            _descriptor_to_tool_def(desc, group_context=specs).parameters_schema
+            == expected
+        )
+
+
+def test_class_job_publishes_both_class_and_method_inputs_and_refuses_clash(
+    project_tree,
+):
+    """Admitted class jobs publish class fields and method parameters; a class
+    field clashing with a method parameter refuses to pick a silent winner."""
+    pytest.importorskip("functualize_mcp")
+    pytest.importorskip("functualize_ai")
+    from functualize_ai._tool_scope import _descriptor_to_tool_def
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize.app import FunctualizeApp, JobSources
+
+    project = project_tree(
+        jobs={
+            "db.py": (
+                "from pydantic import BaseModel\n"
+                "from functualize.job import RunContext, job\n"
+                "\n"
+                "@job(group='pg')\n"
+                "class LocalDb(BaseModel):\n"
+                "    port: int = 5432\n"
+                "\n"
+                "    def start_up(self, rc: RunContext, force: bool = False) -> str:\n"
+                "        return 'up'\n"
+                "\n"
+                "@job(group='broken')\n"
+                "class BrokenDb(BaseModel):\n"
+                "    target: str = 'local'\n"
+                "\n"
+                "    def migrate(self, rc: RunContext, target: str = 'remote') -> str:\n"
+                "        return target\n"
+            )
+        }
+    )
+
+    app = FunctualizeApp(
+        name="class-schema",
+        job_sources=JobSources(directories=[str(project / ".functualize" / "jobs")]),
+    )
+    specs = {
+        group: spec
+        for group in ("pg", "broken")
+        if (spec := app.get_group_options_spec(group)) is not None
+    }
+    translator = JobToolTranslator(specs)
+
+    admitted = app.get_job("pg.start-up")
+    clashing = app.get_job("broken.migrate")
+    assert admitted is not None and clashing is not None
+
+    admitted_schema = job_input_schema(admitted, group_options=specs)
+    assert admitted_schema["properties"] == {
+        "force": {"type": "boolean", "default": False},
+        "port": {"type": "integer", "default": 5432},
+    }
+    assert translator.translate(admitted).input_schema == admitted_schema
+    assert (
+        _descriptor_to_tool_def(admitted, group_context=specs).parameters_schema
+        == admitted_schema
+    )
+
+    expected_refused = {"type": "object", "properties": {}, "required": []}
+    assert job_input_schema(clashing, group_options=specs) == expected_refused
+    assert translator.translate(clashing).input_schema == expected_refused
+    assert (
+        _descriptor_to_tool_def(clashing, group_context=specs).parameters_schema
+        == expected_refused
+    )
