@@ -15,10 +15,6 @@ from tests.surfaces._script_door_project import (
 )
 
 
-class KnownRefusalError(Exception):
-    """Only the exact historical file-selector refusal is an expected failure."""
-
-
 @pytest.fixture(scope="module", params=CASES, ids=lambda case: case.id)
 def door_case(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
@@ -52,14 +48,6 @@ def _assert_success(case: GroupingCase, label: str, actual: dict) -> None:
     )
 
 
-def _exact_refusal(case: GroupingCase, label: str, source: Path, actual: dict) -> None:
-    expected = f"Error: Function '{case.tokens[0]}' not found in module '{source}'\n"
-    assert actual["code"] == 1, (case.id, label, actual)
-    assert actual["stderr"] == expected, (case.id, label, actual)
-    assert actual["stdout"] == "", (case.id, label, actual)
-    assert actual["job"] is None, (case.id, label, actual)
-
-
 def test_project_cold_cache_and_warm_reuse(door_case: tuple) -> None:
     case, _, _, observations = door_case
     for label in ("PC", "PW"):
@@ -74,41 +62,189 @@ def test_project_cold_cache_and_warm_reuse(door_case: tuple) -> None:
     assert case.identity in warm["cache"]["names"]
 
 
-def test_file_exact_historical_characterization(door_case: tuple) -> None:
-    case, _, file_project, observations = door_case
-    source = (file_project / "jobs" / "subject.py").resolve()
-    for label in ("FC", "FR"):
-        actual = observations[label]
-        if case.id == "F01":
-            _assert_success(case, label, actual)
-        else:
-            _exact_refusal(case, label, source, actual)
-            assert actual["cache"] is None, (case.id, label, actual)
-    if case.id == "F01":
-        cold, repeat = observations["FC"], observations["FR"]
-        assert cold["cache"] is not None, cold
-        assert repeat["cache"] == cold["cache"], (cold, repeat)
-        assert repeat["imports"] == cold["imports"] + 1, (cold, repeat)
+def test_file_cold_cache_and_warm_reuse(door_case: tuple) -> None:
+    """Every shape cell (F01-F09, C01-C09) runs via canonical tokens cold and warm."""
+    case, _, _, observations = door_case
+    cold, warm = observations["FC"], observations["FR"]
+    _assert_success(case, "FC", cold)
+    _assert_success(case, "FR", warm)
+    assert cold["cache"] is not None, (case.id, cold)
+    assert warm["cache"] == cold["cache"], (case.id, cold, warm)
+    assert cold["imports"] >= 1, (case.id, cold)
+    assert warm["imports"] == cold["imports"] + 1, (case.id, cold, warm)
+    assert case.identity in warm["cache"]["names"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownRefusalError,
-    reason="canonical file route still has the exact historical selector refusal",
-)
-def test_file_future_canonical_success(door_case: tuple) -> None:
-    case, _, file_project, observations = door_case
-    if case.id == "F01":
-        pytest.skip("root function already succeeds on both file invocations")
-    source = (file_project / "jobs" / "subject.py").resolve()
-    for label in ("FC", "FR"):
-        actual = observations[label]
-        if actual["code"] != 0:
-            _exact_refusal(case, label, source, actual)
-        else:
-            _assert_success(case, label, actual)
-    if any(observations[label]["code"] != 0 for label in ("FC", "FR")):
-        raise KnownRefusalError(case.id)
+def test_canonical_c01_class_method_and_bare_refusal(tmp_path: Path) -> None:
+    """A2: `func jobs/db.py pg start-up` runs configured class method; bare `start_up` refuses."""
+    root = tmp_path / "c01"
+    project = root / "project"
+    jobs = project / "jobs"
+    jobs.mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "c01-door"\nversion = "0"\n'
+        '[tool.functualize]\njobs_directories = ["jobs"]\n',
+        encoding="utf-8",
+    )
+    (project / "config.base.toml").write_text(
+        '[pg]\nhost = "db-host-toml"\n', encoding="utf-8"
+    )
+    (jobs / "db.py").write_text(
+        "from pydantic import BaseModel\n"
+        "from functualize.job import RunContext, job\n\n"
+        "@job\n"
+        "class Pg(BaseModel):\n"
+        "    host: str = 'default'\n"
+        "    def start_up(self, rc: RunContext) -> str:\n"
+        "        print(f'C01_RAN {rc.name} {self.host}')\n"
+        "        return rc.name\n",
+        encoding="utf-8",
+    )
+
+    ok = parent_probe.func(project, "jobs/db.py", "pg", "start-up", root=root)
+    assert ok.returncode == 0, ok.stderr
+    assert "C01_RAN pg.start-up db-host-toml" in ok.stdout
+
+    bare = parent_probe.func(project, "jobs/db.py", "start_up", root=root)
+    assert bare.returncode != 0
+    assert "C01_RAN" not in bare.stdout
+    combined = bare.stdout + bare.stderr
+    assert "jobs/db.py pg start-up" in combined
+
+
+def test_retired_file_selectors_refuse_with_canonical_guidance(tmp_path: Path) -> None:
+    """B3/A3: raw, dotted, camel, and underscore selectors refuse without running."""
+    root = tmp_path / "retired"
+    project = root / "project"
+    jobs = project / "jobs"
+    jobs.mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "retired-door"\nversion = "0"\n'
+        '[tool.functualize]\njobs_directories = ["jobs"]\n',
+        encoding="utf-8",
+    )
+    marker = project / "side_effect.txt"
+    (jobs / "infra.py").write_text(
+        "from functualize.job import job\n"
+        "JOB_GROUP = 'infra'\n"
+        "@job\n"
+        "def provision_db() -> str:\n"
+        f"    open({str(marker)!r}, 'a').write('ran\\n')\n"
+        "    return 'ok'\n",
+        encoding="utf-8",
+    )
+    (jobs / "deploy.py").write_text(
+        "from functualize.job import job\n"
+        "@job\n"
+        "def ship_by_string() -> str:\n"
+        f"    open({str(marker)!r}, 'a').write('ran\\n')\n"
+        "    return 'ok'\n",
+        encoding="utf-8",
+    )
+
+    for args, expected_guidance in (
+        (("jobs/infra.py", "provision_db"), "jobs/infra.py infra provision-db"),
+        (("jobs/infra.py", "infra.provision-db"), "jobs/infra.py infra provision-db"),
+        (("jobs/deploy.py", "ship_by_string"), "jobs/deploy.py ship-by-string"),
+        (("jobs/deploy.py", "shipByString"), "jobs/deploy.py ship-by-string"),
+    ):
+        res = parent_probe.func(project, *args, root=root)
+        assert res.returncode != 0, (args, res.stdout, res.stderr)
+        assert expected_guidance in (res.stdout + res.stderr), (args, res.stderr)
+    assert not marker.exists()
+
+
+def test_external_file_class_symlink_listing_and_pep723(tmp_path: Path) -> None:
+    """A2/A3/A4: external file, symlink site parity, zero-import warm listing, PEP 723."""
+    root = tmp_path / "ext"
+    project = root / "project"
+    jobs = project / "jobs"
+    scripts = project / "scripts"
+    jobs.mkdir(parents=True)
+    scripts.mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "ext-door"\nversion = "0"\n'
+        '[tool.functualize]\njobs_directories = ["jobs"]\n',
+        encoding="utf-8",
+    )
+    (project / "config.base.toml").write_text(
+        '[pg]\nhost = "ext-pg-host"\n', encoding="utf-8"
+    )
+    (scripts / "tools.py").write_text(
+        "from pydantic import BaseModel\n"
+        "from functualize.job import RunContext, job\n"
+        "with open(__file__ + '.imports', 'a', encoding='utf-8') as f:\n"
+        "    f.write('imported\\n')\n\n"
+        "@job\n"
+        "class Pg(BaseModel):\n"
+        "    host: str = 'default'\n"
+        "    def start_up(self, rc: RunContext) -> str:\n"
+        "        print(f'EXT_CLASS {rc.name} {self.host}')\n"
+        "        return rc.name\n\n"
+        "@job(group='ops')\n"
+        "def ship(rc: RunContext) -> str:\n"
+        "    print(f'EXT_FN {rc.name}')\n"
+        "    return rc.name\n",
+        encoding="utf-8",
+    )
+
+    cls_res = parent_probe.func(
+        project, "scripts/tools.py", "pg", "start-up", root=root
+    )
+    assert cls_res.returncode == 0, cls_res.stderr
+    assert "EXT_CLASS pg.start-up ext-pg-host" in cls_res.stdout
+
+    fn_res = parent_probe.func(project, "scripts/tools.py", "ops", "ship", root=root)
+    assert fn_res.returncode == 0, fn_res.stderr
+    assert "EXT_FN ops.ship" in fn_res.stdout
+
+    # Discovered file cold + warm listing does not execute jobs or re-import on warm.
+    (jobs / "cached.py").write_text(
+        "from functualize.job import job\n"
+        "with open(__file__ + '.imports', 'a', encoding='utf-8') as f:\n"
+        "    f.write('imported\\n')\n"
+        "@job(group='ops')\n"
+        "def deploy_web() -> str:\n"
+        "    print('SHOULD_NOT_RUN')\n"
+        "    return 'ok'\n",
+        encoding="utf-8",
+    )
+    list_cold = parent_probe.func(project, "jobs/cached.py", root=root)
+    assert list_cold.returncode == 0, list_cold.stderr
+    assert "ops" in list_cold.stdout
+    assert "SHOULD_NOT_RUN" not in list_cold.stdout
+
+    list_warm = parent_probe.func(project, "jobs/cached.py", "--help", root=root)
+    assert list_warm.returncode == 0, list_warm.stderr
+    assert "SHOULD_NOT_RUN" not in list_warm.stdout
+    assert (jobs / "cached.py.imports").read_text().count("imported") == 1
+
+    # Symlink to same site preserves bare identity.
+    link = project / "linked_cached.py"
+    link.symlink_to(jobs / "cached.py")
+    link_res = parent_probe.func(
+        project, "linked_cached.py", "ops", "deploy-web", root=root
+    )
+    assert link_res.returncode == 0, link_res.stderr
+
+    # PEP 723 entry job preserves remaining argv intact.
+    pep = project / "script_entry.py"
+    pep.write_text(
+        "# /// script\n"
+        "# [tool.functualize]\n"
+        '# job = "ship_it"\n'
+        "# ///\n"
+        "from functualize.job import Arg, job\n"
+        "from typing import Annotated\n\n"
+        "@job\n"
+        "def ship_it(target: Annotated[str, Arg()]) -> str:\n"
+        "    print(f'PEP_RAN {target}')\n"
+        "    return target\n",
+        encoding="utf-8",
+    )
+    pep_res = parent_probe.func(project, "script_entry.py", "prod", root=root)
+    assert pep_res.returncode == 0, pep_res.stderr
+    assert "PEP_RAN prod" in pep_res.stdout
 
 
 def test_dual_node_project_lists_while_file_runs_legacy_function(
