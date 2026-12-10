@@ -33,6 +33,7 @@ from functualize._discovery.group_options_extractor import extract_group_options
 from functualize._discovery.schema_extractor import extract_field_descriptors
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
+from functualize._types.parameter_contract import ParameterContract, Verdict
 from functualize.app.adapters.click_params import (
     build_click_params,
     build_click_params_from_fields,
@@ -1137,3 +1138,89 @@ def test_class_job_publishes_both_class_and_method_inputs_and_refuses_clash(
         _descriptor_to_tool_def(clashing, group_context=specs).parameters_schema
         == expected_refused
     )
+
+
+def test_group_options_class_names_filters_matching_display_contract():
+    """PF2: explicit ``group_options_class_names`` excludes an own parameter whose
+    contract display matches a known GroupOptions class even when not INJECTED."""
+    descriptor = _Descriptor(
+        parameters=[
+            _schema_field("image", "str", required=True),
+            FieldDescriptor(
+                name="opts",
+                default=None,
+                description="",
+                required=False,
+                contract=ParameterContract(
+                    name="opts",
+                    verdict=Verdict.ACCEPTED_FLAG,
+                    shape=None,
+                    required=False,
+                    default_json=None,
+                    cli=None,
+                    json_schema={"type": "string"},
+                    display="DeployOptions",
+                ),
+            ),
+        ]
+    )
+    without_filter = job_input_schema(descriptor)
+    with_filter = job_input_schema(
+        descriptor, group_options_class_names={"DeployOptions"}
+    )
+    assert set(without_filter["properties"]) == {"image", "opts"}
+    assert set(with_filter["properties"]) == {"image"}
+
+
+def test_cross_owner_same_name_preserves_own_field_metadata(cli_run, project_tree):
+    """PF3: an admitted job's own field with the same name as a non-injected
+    GroupOptions field in another group preserves its own schema metadata."""
+    pytest.importorskip("functualize_mcp")
+    pytest.importorskip("functualize_ai")
+    import json
+
+    from functualize_ai._tool_scope import _descriptor_to_tool_def
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize.app import FunctualizeApp, JobSources
+
+    project = project_tree(
+        jobs={
+            "catalog.py": (
+                "from functualize.job import GroupOptions, job\n"
+                "\n"
+                "class CacheOptions(GroupOptions, group='cacheopts'):\n"
+                "    region: str = 'eu'\n"
+                "\n"
+                "@job(group='extra')\n"
+                "def shadow(region: int = 7) -> int:\n"
+                "    return region\n"
+            )
+        }
+    )
+
+    app = FunctualizeApp(
+        name="cross-owner-index",
+        job_sources=JobSources(directories=[str(project / ".functualize" / "jobs")]),
+    )
+    specs = {
+        group: spec
+        for group in ("cacheopts", "extra")
+        if (spec := app.get_group_options_spec(group)) is not None
+    }
+    shadow_desc = app.get_job("extra.shadow")
+    assert shadow_desc is not None
+
+    expected = {
+        "type": "object",
+        "properties": {"region": {"type": "integer", "default": 7}},
+    }
+    assert job_input_schema(shadow_desc, group_options=specs) == expected
+    assert JobToolTranslator(specs).translate(shadow_desc).input_schema == expected
+    assert (
+        _descriptor_to_tool_def(shadow_desc, group_context=specs).parameters_schema
+        == expected
+    )
+    cli_out = cli_run(["builtin", "info", "schema", "extra.shadow"], cwd=project)
+    assert cli_out.exit_code == 0, cli_out.stderr
+    assert json.loads(cli_out.stdout)["inputSchema"] == expected
