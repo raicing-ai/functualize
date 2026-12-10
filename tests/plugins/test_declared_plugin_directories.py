@@ -234,7 +234,7 @@ def test_ambient_refusal_holds_one_level_up_too(cli_run, tmp_path: Path):
         'def trip_planner() -> None:\n    """Plan."""\n    print("PLANNED")\n'
     )
 
-    result = cli_run(["weather.py", "trip_planner"], cwd=here)
+    result = cli_run(["weather.py", "trip-planner"], cwd=here)
 
     combined = result.stdout + result.stderr
     assert result.exit_code == 0, combined

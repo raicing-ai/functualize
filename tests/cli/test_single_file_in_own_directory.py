@@ -49,7 +49,7 @@ class TestSingleFileFromItsOwnDirectory:
         script = tmp_path / "weather.py"
         script.write_text(_TWO_JOBS)
 
-        result = cli_run(["weather.py", "trip_planner", "--help"], cwd=tmp_path)
+        result = cli_run(["weather.py", "trip-planner", "--help"], cwd=tmp_path)
 
         assert result.exit_code == 0
         assert "Traceback" not in result.stderr
@@ -66,7 +66,7 @@ class TestSingleFileFromItsOwnDirectory:
         outside.mkdir()
 
         result = cli_run(
-            [str(inner / "weather.py"), "trip_planner", "--help"], cwd=outside
+            [str(inner / "weather.py"), "trip-planner", "--help"], cwd=outside
         )
 
         assert result.exit_code == 0

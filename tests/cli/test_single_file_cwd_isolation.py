@@ -82,7 +82,7 @@ class TestASingleFileDoesNotRunItsNeighbours:
         (tmp_path / "weather.py").write_text(_WEATHER)
         (tmp_path / "stray.py").write_text(_HIJACKER)
 
-        result = cli_run(["weather.py", "trip_planner"], cwd=tmp_path)
+        result = cli_run(["weather.py", "trip-planner"], cwd=tmp_path)
 
         assert result.exit_code == 0, result.stdout + result.stderr
         assert "PLANNED" in result.stdout
@@ -134,7 +134,7 @@ def test_the_discovery_the_app_was_given_still_runs(cli_run, project_tree) -> No
         extra_files={"caller.py": script},
     )
 
-    result = cli_run(["caller.py", "call_peer"], cwd=root)
+    result = cli_run(["caller.py", "call-peer"], cwd=root)
 
     combined = result.stdout + result.stderr
     assert result.exit_code == 0, combined
@@ -249,7 +249,7 @@ class TestTheOtherDoorIntoTheWorkingDirectory:
         plugins.mkdir(parents=True)
         (plugins / "killer.py").write_text(self._KILLER)
 
-        result = cli_run(["weather.py", "trip_planner"], cwd=tmp_path)
+        result = cli_run(["weather.py", "trip-planner"], cwd=tmp_path)
 
         combined = result.stdout + result.stderr
         assert result.exit_code == 0, combined
