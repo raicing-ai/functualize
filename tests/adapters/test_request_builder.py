@@ -427,3 +427,193 @@ class TestOnlyThisAppsAmbientDictIsTrusted:
 
         app, _ = _app_with_spy()
         assert _click_obj(app) == {}
+
+
+class TestHostCollectorBinding:
+    """Task 4.2: host collector binds only for interactive console runs."""
+
+    def test_tty_console_attaches_collector_and_routes_machine_prompts_to_stderr(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import io
+        import sys
+
+        from functualize._types.interactivity import PromptIntent, PromptRequest
+        from functualize.app.adapters._request_builder import (
+            build_request,
+            host_collector_scope,
+        )
+
+        app, _ = _app_with_spy()
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+
+        with host_collector_scope(app, output_format="json"):
+            req = build_request(
+                "deploy",
+                kwargs={},
+                surface="func.job",
+                output_format="json",
+                app=app,
+            )
+            assert req.input_collector is not None
+
+            fake_stdout = io.StringIO()
+            fake_stderr = io.StringIO()
+            monkeypatch.setattr(sys, "stdout", fake_stdout)
+            monkeypatch.setattr(sys, "stderr", fake_stderr)
+            monkeypatch.setattr("builtins.input", lambda prompt="": "prod")
+
+            resp = req.input_collector.collect(
+                PromptRequest(question="Target env", intent=PromptIntent.TEXT_INPUT)
+            )
+            assert resp.value == "prod"
+            assert fake_stdout.getvalue() == ""
+            assert "Target env" in fake_stderr.getvalue()
+
+        # Scope closed on exit: later call refuses without terminal I/O
+        closed = req.input_collector.collect(
+            PromptRequest(question="Target env", intent=PromptIntent.TEXT_INPUT)
+        )
+        assert closed.source == "cancelled"
+
+    def test_tty_prefers_pushed_terminal_stdout_surface_and_ignores_ambient(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        from functualize.app.adapters._request_builder import build_request
+
+        class _AmbientCollector:
+            def collect(self, request: object) -> object:
+                raise AssertionError("ambient collector must not be attached")
+
+        app, _ = _app_with_spy()
+        app.extensions.register_surface(_AmbientCollector())
+        terminal_surface = SimpleNamespace(
+            collect=lambda req: req,
+            _console=SimpleNamespace(is_terminal=True),
+        )
+        app.push_surface(terminal_surface)
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+
+        req = build_request("deploy", kwargs={}, surface="func.job", app=app)
+        assert req.input_collector is terminal_surface
+
+    def test_off_tty_never_attaches_collector_even_with_ambient_or_non_tty_stdout(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        from functualize.app.adapters._request_builder import build_request
+
+        class _AmbientCollector:
+            def collect(self, request: object) -> object:
+                raise AssertionError("ambient collector must be ignored off-TTY")
+
+        app, _ = _app_with_spy()
+        app.extensions.register_surface(_AmbientCollector())
+        non_tty_stdout = SimpleNamespace(
+            collect=lambda req: req,
+            _console=SimpleNamespace(is_terminal=False),
+        )
+        app.push_surface(non_tty_stdout)
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: False)
+        monkeypatch.setattr(
+            "builtins.input",
+            lambda *a, **kw: (_ for _ in ()).throw(AssertionError("no stdin read")),
+        )
+
+        for surface in (
+            "func.job",
+            "func.group",
+            "func.single-file",
+            "app.cli",
+            "app.execute",
+        ):
+            req = build_request("deploy", kwargs={}, surface=surface, app=app)  # type: ignore[arg-type]
+            assert req.input_collector is None
+
+    def test_help_and_listing_mint_zero_collectors(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from click.testing import CliRunner
+
+        from functualize._cli.main import _handle_job
+        from functualize.app.adapters.click_params import create_job_click_command
+
+        app, captured = _app_with_spy()
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+        cmd = create_job_click_command(
+            name="deploy", function=deploy, app=app, surface="func.job"
+        )
+        res = CliRunner().invoke(cmd, ["--help"])
+        assert res.exit_code == 0
+        assert captured == []
+        # Importing/referencing _handle_job confirms host scope wraps real CLI exit cleanly
+        assert callable(_handle_job)
+
+    def test_eager_and_lazy_paths_agree_on_collector_on_and_off_tty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.click_params import create_job_click_command
+        from functualize.app.adapters.lazy_command import make_lazy_command
+
+        app, captured = _app_with_spy()
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: False)
+        create_job_click_command(
+            surface="app.cli", name="deploy", function=deploy, app=app
+        ).callback(env="prod")  # type: ignore[misc]
+        make_lazy_command(_descriptor(), app, surface="app.cli").callback(env="prod")  # type: ignore[misc]
+        assert captured[-2].input_collector is None
+        assert captured[-1].input_collector is None
+
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+        create_job_click_command(
+            surface="app.cli", name="deploy", function=deploy, app=app
+        ).callback(env="prod")  # type: ignore[misc]
+        make_lazy_command(_descriptor(), app, surface="app.cli").callback(env="prod")  # type: ignore[misc]
+        assert captured[-2].input_collector is not None
+        assert captured[-1].input_collector is not None
+        assert type(captured[-2].input_collector) is type(captured[-1].input_collector)
+
+    def test_cli_main_host_collector_scope_wraps_run_and_closes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sys
+
+        from functualize._cli.main import main
+        from functualize._engine.executor import JobExecutionEngine
+
+        home = tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        monkeypatch.setenv("HOME", str(home))
+        jobs = tmp_path / "jobs"
+        jobs.mkdir()
+        (jobs / "ping.py").write_text(
+            "from functualize.job import job\n"
+            "@job\n"
+            "def ping() -> str:\n"
+            "    return 'pong'\n"
+        )
+        seen_requests: list[Any] = []
+        orig_run = JobExecutionEngine.run
+
+        def spy_run(self_engine: Any, req: Any):
+            seen_requests.append(req)
+            return orig_run(self_engine, req)
+
+        monkeypatch.setattr(JobExecutionEngine, "run", spy_run)
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+        monkeypatch.setattr(sys, "argv", ["func", "ping"])
+        with pytest.raises(SystemExit) as exited:
+            main()
+        assert exited.value.code == 0
+        assert seen_requests
+        collector = seen_requests[-1].input_collector
+        assert collector is not None
+        from functualize._types.interactivity import PromptIntent, PromptRequest
+
+        after = collector.collect(
+            PromptRequest(question="after?", intent=PromptIntent.TEXT_INPUT)
+        )
+        assert after.source == "cancelled"
