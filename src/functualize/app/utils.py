@@ -1135,7 +1135,7 @@ def _cache_entry_sources_fresh(data: Mapping[str, Any]) -> bool:
             expected_hash = record.get("content_hash") or record.get("source_hash")
             if not isinstance(source_file, str) or not source_file:
                 continue
-            if not isinstance(expected_hash, str) or not expected_hash:
+            if not isinstance(expected_hash, str) or not _is_sha256_hex(expected_hash):
                 continue
             if source_file not in file_hashes:
                 try:
@@ -1145,11 +1145,7 @@ def _cache_entry_sources_fresh(data: Mapping[str, Any]) -> bool:
                 else:
                     file_hashes[source_file] = hashlib.sha256(content).hexdigest()
             actual_hash = file_hashes[source_file]
-            if actual_hash is None:
-                if _is_sha256_hex(expected_hash):
-                    return False
-                continue
-            if actual_hash != expected_hash:
+            if actual_hash is None or actual_hash != expected_hash:
                 return False
     return True
 
