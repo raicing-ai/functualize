@@ -69,6 +69,7 @@ class WorkflowOrchestrator:
         start_time: float,
         request: RunRequest | None = None,
         run_id: str | None = None,
+        use_prepared_steps: bool = False,
     ) -> tuple[Any, JobResult | None]:
         """Walk a `@workflow` job's graph before its body runs.
 
@@ -91,65 +92,66 @@ class WorkflowOrchestrator:
 
         def run_step(step_name: str) -> Any:
             entry = self._engine.get_job(step_name)
-            step_result = self._engine.run(
-                nested_request(
-                    request,
-                    job_name=step_name,
-                    surface="engine.step",
-                    invoke_depth=invoke_depth + 1,
-                    # The walk's own run is this step's parent. Set here rather
-                    # than inherited by `nested_request`, so a step of a nested
-                    # workflow claims the inner walk and not the outer one.
-                    parent_run_id=run_id,
-                    # Run the step *inside* the scope, so a `FromJob` parameter
-                    # resolves against what the walk has already recorded rather
-                    # than falling through to the fingerprint store and, finding
-                    # nothing, silently taking the parameter's default.
-                    #
-                    # Unless the step is itself a workflow: a nested workflow owns
-                    # its own scope (§A.7), and handing it the parent's would make
-                    # the two walks share one set of step records and one epilogue
-                    # slot — the inner body's return value would surface as the
-                    # outer's.
-                    # A nested workflow's scope is *derived*, not fresh. It must
-                    # still be its own scope — sharing the parent's would merge
-                    # two sets of step records and two epilogue slots, surfacing
-                    # the inner body's return value as the outer's — but it must
-                    # also be the *same* scope on re-entry, or a gate inside it
-                    # can never be resumed: each parent run would spawn a new
-                    # child, and the input an agent deposited would belong to a
-                    # scope nothing re-enters (Part I cell G×W×W).
-                    workflow_scope_id=(
-                        f"{runner.scope_id}::{step_name}"
-                        if getattr(entry.function, "__functualize_workflow__", None)
-                        else runner.scope_id
-                    ),
-                    # The scope *object*, alongside its id. `nested_request`
-                    # resets `parent_scope` unless a caller states it, and this
-                    # caller did not — so every step arrived with
-                    # `_workflow_scope = None`, and `rc.state`, whose whole
-                    # scope-sharing branch is `if self._workflow_scope is not
-                    # None`, lazily built each step a private store. A step
-                    # wrote into a store nothing would ever read, silently, and
-                    # the epilogue saw none of it.
-                    #
-                    # The id and the object answer different questions and were
-                    # never interchangeable: the id names which *records* a walk
-                    # resumes, the object is where the run's shared state lives.
-                    # Passing one and not the other is what made "state between
-                    # the steps of a workflow" a reasonable belief that was
-                    # false.
-                    #
-                    # Shared across a nested workflow too, unlike the id above:
-                    # a nested walk needs its own *records* so the inner
-                    # epilogue does not surface as the outer's, but it is still
-                    # part of the same run, and the run is the boundary the
-                    # maintainer chose for state (ADR-021).
-                    parent_scope=(
-                        request.parent_scope if request is not None else None
-                    ),
-                )
+            step_request = nested_request(
+                request,
+                job_name=step_name,
+                surface="engine.step",
+                invoke_depth=invoke_depth + 1,
+                # The walk's own run is this step's parent. Set here rather
+                # than inherited by `nested_request`, so a step of a nested
+                # workflow claims the inner walk and not the outer one.
+                parent_run_id=run_id,
+                # Run the step *inside* the scope, so a `FromJob` parameter
+                # resolves against what the walk has already recorded rather
+                # than falling through to the fingerprint store and, finding
+                # nothing, silently taking the parameter's default.
+                #
+                # Unless the step is itself a workflow: a nested workflow owns
+                # its own scope (§A.7), and handing it the parent's would make
+                # the two walks share one set of step records and one epilogue
+                # slot — the inner body's return value would surface as the
+                # outer's.
+                # A nested workflow's scope is *derived*, not fresh. It must
+                # still be its own scope — sharing the parent's would merge
+                # two sets of step records and two epilogue slots, surfacing
+                # the inner body's return value as the outer's — but it must
+                # also be the *same* scope on re-entry, or a gate inside it
+                # can never be resumed: each parent run would spawn a new
+                # child, and the input an agent deposited would belong to a
+                # scope nothing re-enters (Part I cell G×W×W).
+                workflow_scope_id=(
+                    f"{runner.scope_id}::{step_name}"
+                    if getattr(entry.function, "__functualize_workflow__", None)
+                    else runner.scope_id
+                ),
+                # The scope *object*, alongside its id. `nested_request`
+                # resets `parent_scope` unless a caller states it; shared across
+                # a nested workflow too (ADR-021).
+                parent_scope=(request.parent_scope if request is not None else None),
+                input_collector=(
+                    request.input_collector
+                    if use_prepared_steps and request is not None
+                    else None
+                ),
             )
+            step_result = (
+                self._engine.run_prepared(step_request)
+                if use_prepared_steps
+                else self._engine.run(step_request)
+            )
+            if use_prepared_steps and step_result.status is RunStatus.CANCELLED:
+                from functualize._types.errors import ScopeCancelledError
+
+                raise ScopeCancelledError(runner.scope_id, workflow=job_name)
+            if use_prepared_steps and step_result.status is RunStatus.INVALID:
+                if step_result.exception is not None:
+                    raise step_result.exception
+                findings = step_result.metadata.get("preparation_findings") or []
+                detail = (
+                    "; ".join(str(f.get("message") or f.get("code")) for f in findings)
+                    or f"step {step_name!r} failed input preparation"
+                )
+                raise RuntimeError(detail)
             # SKIPPED counts as satisfied: a step whose guards or fingerprint
             # said "no work to do" has done its job, and failing the walk over
             # it would make declaring a cache on a step break every workflow
