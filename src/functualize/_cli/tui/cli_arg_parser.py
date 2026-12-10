@@ -1,18 +1,219 @@
-"""Bar text → a job's arguments, with the CLI's own grammar (D8).
+"""Bar text → a job's arguments, with the CLI's own grammar (D8 / K4).
 
-The SmartBar's tokens are parsed by the click command ``func <job>`` renders
-(:func:`parse_job_args`), so the bar and the command line cannot disagree about
-what a line of text means. The path walk (:func:`resolve_tui_command`) is the
-CLI's ``walk_group_path``.
+The SmartBar's tokens are scanned and reduced by the single command grammar
+(:func:`parse_job_args` and :func:`resolve_tui_command`), with zero Click
+object construction while typing, hinting, or evaluating readiness.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 logger = logging.getLogger(__name__)
+
+_SINGLE_JOB_CACHE: dict[tuple[Any, ...], tuple[Any, dict[str, Any]]] = {}
+_SINGLE_JOB_TRIE_CACHE: Any = None
+_SCALAR_PARSERS: dict[str, Callable[[str], Any]] = {
+    "int": int,
+    "float": float,
+    "decimal": Decimal,
+    "uuid": UUID,
+    "date": date.fromisoformat,
+    "datetime": datetime.fromisoformat,
+    "time": time.fromisoformat,
+    "timedelta": lambda s: timedelta(seconds=float(s)),
+    "path": Path,
+}
+
+
+def _single_job_trie() -> Any:
+    global _SINGLE_JOB_TRIE_CACHE
+    if _SINGLE_JOB_TRIE_CACHE is None:
+        from functualize.app.utils import GroupTrie, NodeKind, TrieNode
+
+        leaf = TrieNode(
+            segment="job",
+            path=("job",),
+            payload="job",
+            children={},
+            kind=NodeKind.JOB,
+        )
+        root = TrieNode(
+            segment="",
+            path=(),
+            payload=None,
+            children={"job": leaf},
+            kind=NodeKind.GROUP,
+        )
+        _SINGLE_JOB_TRIE_CACHE = GroupTrie(root)
+    return _SINGLE_JOB_TRIE_CACHE
+
+
+def _normalize_field(field: Any) -> Any:
+    fd = _descriptor(field)
+    contract = getattr(fd, "contract", None)
+    if (
+        contract is not None
+        and contract.json_schema is None
+        and contract.shape is not None
+        and contract.verdict.value not in ("injected", "rejected_discovery")
+    ):
+        return replace(fd, contract=replace(contract, json_schema={"type": "string"}))
+    return fd
+
+
+def _field_signature(field: Any) -> tuple[Any, ...]:
+    c = getattr(field, "contract", None)
+    cli = getattr(c, "cli", None) if c is not None else None
+    sh = getattr(c, "shape", None) if c is not None else None
+    return (
+        getattr(field, "name", ""),
+        bool(getattr(field, "required", False)),
+        bool(getattr(field, "positional", False)),
+        getattr(field, "short_flag", None),
+        getattr(c, "verdict", None),
+        getattr(cli, "long", None) if cli is not None else None,
+        getattr(cli, "short", None) if cli is not None else None,
+        getattr(cli, "negative", None) if cli is not None else None,
+        bool(getattr(cli, "positional", False)) if cli is not None else False,
+        bool(getattr(cli, "repeatable", False)) if cli is not None else False,
+        bool(getattr(cli, "variadic", False)) if cli is not None else False,
+        bool(getattr(cli, "hidden", False)) if cli is not None else False,
+        getattr(sh, "scalar", None) if sh is not None else None,
+        getattr(sh, "container", None) if sh is not None else None,
+        getattr(sh, "enum_values", ()) if sh is not None else (),
+    )
+
+
+def single_job_grammar(fields: Sequence[Any]) -> tuple[Any, dict[str, Any]]:
+    """Return ``(EffectiveInputContract, fields_by_key)`` for a single job's fields."""
+    key = tuple(_field_signature(f) for f in fields)
+    cached = _SINGLE_JOB_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    from functualize.app.utils import JobDescriptor, build_effective_contract
+
+    norm = [_normalize_field(f) for f in fields]
+    by_key = {f.name: f for f in norm}
+    contract = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=norm), {}
+    )
+    if len(_SINGLE_JOB_CACHE) >= 256:
+        _SINGLE_JOB_CACHE.clear()
+    _SINGLE_JOB_CACHE[key] = (contract, by_key)
+    return contract, by_key
+
+
+def _format_grammar_usage_error(finding: Any, contract: Any) -> str:
+    code = getattr(finding, "code", "")
+    name = getattr(finding, "name", "")
+    if code == "unknown_option":
+        return f"No such option: {name}"
+    if code == "missing_option_value":
+        return f"Option '{name}' requires an argument."
+    if code == "input_inline_bool":
+        claims = getattr(finding, "claims", ())
+        neg = claims[0].field if claims else ""
+        if neg and neg != name and neg.startswith("--no-"):
+            return f"Option '{name}' does not take a value. Use '{neg}'."
+        return f"Option '{name}' does not take a value."
+    if code == "input_underscore_flag":
+        canon = f"--{name[2:].replace('_', '-')}" if name.startswith("--") else name
+        claims = getattr(finding, "claims", ())
+        target = (
+            claims[0].field if claims and claims[0].field.startswith("--") else canon
+        )
+        return f"'{name}' is not a valid option; use '{target}'."
+    if code == "input_repeat_conflict":
+        return f"Repeated option '{name}' cannot be set to conflicting values."
+    if code == "unexpected_argument":
+        return f"Got unexpected extra argument ({name})."
+    return f"Invalid usage for {name}: {code}"
+
+
+def _convert_scalar_value(item: Any, raw_val: Any) -> Any:
+    c = getattr(item, "contract", None)
+    sh = getattr(c, "shape", None) if c is not None else None
+    if sh is None:
+        return raw_val
+    scalar_val = sh.scalar.value
+    enum_values = getattr(sh, "enum_values", ()) or ()
+    if enum_values:
+        matched = next((ev for ev in enum_values if str(ev) == str(raw_val)), None)
+        if matched is None:
+            choices = ", ".join(str(v) for v in enum_values)
+            raise ValueError(
+                f"Invalid value for '{item.key}': {raw_val!r} is not one of {choices}."
+            )
+        return matched
+    if scalar_val == "bool":
+        if isinstance(raw_val, bool):
+            return raw_val
+        low = str(raw_val).lower()
+        if low in ("true", "1", "yes"):
+            return True
+        if low in ("false", "0", "no"):
+            return False
+        raise ValueError(f"Invalid boolean value for '{item.key}': {raw_val!r}.")
+    parser = _SCALAR_PARSERS.get(scalar_val)
+    if parser is None:
+        return raw_val
+    if scalar_val == "timedelta":
+        text = str(raw_val).strip()
+        units = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
+        if len(text) > 1 and text[-1] in units:
+            return timedelta(seconds=float(text[:-1]) * units[text[-1]])
+        return timedelta(seconds=float(text))
+    return parser(str(raw_val))
+
+
+def _is_collection_item(item: Any) -> bool:
+    c = getattr(item, "contract", None)
+    if c is None:
+        return False
+    cli = getattr(c, "cli", None)
+    if cli is not None and (cli.repeatable or cli.variadic):
+        return True
+    sh = getattr(c, "shape", None)
+    return bool(sh is not None and sh.container.value in ("list", "tuple", "set"))
+
+
+def _convert_parsed_kwargs(
+    kwargs: Mapping[str, Any], contract: Any, *, raw: bool
+) -> dict[str, Any]:
+    by_key = {it.key: it for it in contract.inputs}
+    out: dict[str, Any] = {}
+    for key, val in kwargs.items():
+        item = by_key.get(key)
+        if raw:
+            if isinstance(val, list):
+                out[key] = [
+                    ("true" if v else "false") if isinstance(v, bool) else str(v)
+                    for v in val
+                ]
+            elif isinstance(val, bool):
+                out[key] = "true" if val else "false"
+            else:
+                out[key] = val
+            continue
+        if isinstance(val, list) or (item is not None and _is_collection_item(item)):
+            seq = list(val) if isinstance(val, (list, tuple)) else [val]
+            out[key] = [
+                _convert_scalar_value(item, v) if item is not None else v for v in seq
+            ]
+        elif item is not None:
+            out[key] = _convert_scalar_value(item, val)
+        else:
+            out[key] = val
+    return out
 
 
 def parse_job_args(
@@ -21,85 +222,103 @@ def parse_job_args(
     *,
     raw: bool = False,
 ) -> dict[str, Any]:
-    """Parse a job's own bar tokens with the click command ``func <job>`` renders.
-
-    The bar has no grammar of its own (D8, B-18): the tokens go through the same
-    click parameters the CLI builds from the job's fields, so repeated flags
-    accumulate, short flags and ``--no-`` spellings resolve, positionals bind in
-    the command's order, and a stray token is an error, as on the command line.
+    """Parse a job's own bar tokens with the shared command grammar (K4).
 
     Args:
-        args: The job's own tokens, after the walk consumed its path.
+        args: The job's own tokens, after group route/group-option tokens.
         fields: The job's field descriptors (``get_descriptor_fields``).
-        raw: ``False`` parses as ``func <job>`` does: values arrive with the
-            CLI's types, and a call the CLI refuses raises the same
-            ``click.UsageError``. ``True`` is for a bar that is still being
-            typed: the same grammar over the raw tokens, which never refuses.
-            Unknown options are ignored, a requirement is not enforced, and a
-            trailing token click cannot place yet is set aside. A flag reads
-            ``"true"``/``"false"``, a repeatable parameter a list of tokens.
+        raw: ``False`` parses values to CLI types and raises
+            ``click.UsageError`` on grammar refusals. ``True`` uses the
+            grammar's partial scan without raising; bools read
+            ``"true"``/``"false"`` and repeatables read lists.
 
     Returns:
-        The parameters the tokens supplied, by name. A default fills nothing.
-
-    Raises:
-        click.UsageError: ``raw`` is false and ``func <job>`` would refuse the
-            tokens. The message is click's own, so it reads as the CLI's does.
+        The parameters supplied in ``args``. Omitted defaults remain absent.
     """
-    import click
-    from click.core import ParameterSource
+    from functualize.app.utils import reduce, scan
 
-    from functualize.app.adapters.click_params import build_click_params_from_fields
-
-    descriptors = [_descriptor(f) for f in fields]
-    try:
-        params = build_click_params_from_fields(descriptors)
-    except (TypeError, ValueError):
-        if not raw:
-            raise
-        # Mid-edit, one field click cannot render (a name no option can carry)
-        # must not blank the whole bar: keep every field that does render.
-        params = [p for d in descriptors for p in _renderable([d])]
-    if raw:
-        params = [_raw_param(param) for param in params]
-    command = click.Command(
-        "job",
-        params=params,
-        add_help_option=False,
-        context_settings={"ignore_unknown_options": raw},
+    contract, _ = single_job_grammar(fields)
+    parsed = scan(
+        _single_job_trie(),
+        lambda _n: contract,
+        list(args),
+        start=("job",),
+        partial=raw,
     )
-    tokens = list(args)
-    while True:
-        try:
-            ctx = command.make_context("job", list(tokens), resilient_parsing=raw)
-            break
-        except click.UsageError:
-            if not raw:
-                raise
-            if not tokens:
-                return {}
-            tokens.pop()  # mid-typing: `--p` before its value, say
-    provided: dict[str, Any] = {}
-    for param in params:
-        name = param.name or ""
-        if ctx.get_parameter_source(name) is not ParameterSource.COMMANDLINE:
-            continue
-        value = ctx.params.get(name)
-        if isinstance(value, tuple):
-            value = list(value)
-        if raw and isinstance(value, bool):
-            value = "true" if value else "false"
-        provided[name] = value
-    return provided
+    reduced = reduce(parsed, contract, include_transitional_defaults=False)
+
+    if not raw and reduced.findings:
+        import click
+
+        raise click.UsageError(
+            _format_grammar_usage_error(reduced.findings[0], contract)
+        )
+
+    try:
+        return _convert_parsed_kwargs(reduced.kwargs, contract, raw=raw)
+    except (ValueError, InvalidOperation) as exc:
+        if raw:
+            return dict(reduced.kwargs)
+        import click
+
+        raise click.UsageError(str(exc)) from exc
+
+
+def evaluate_bar_args(
+    args: Sequence[str], fields: Sequence[Any]
+) -> tuple[str | None, set[str]]:
+    """Evaluate a job's argument tokens for SmartBar readiness (K4 partial scan).
+
+    Returns ``(error_reason_or_none, provided_field_names)``.
+    """
+    from functualize.app.utils import reduce, scan
+
+    contract, _ = single_job_grammar(fields)
+    parsed = scan(
+        _single_job_trie(),
+        lambda _n: contract,
+        list(args),
+        start=("job",),
+        partial=True,
+    )
+    reduced = reduce(parsed, contract, include_transitional_defaults=False)
+
+    for finding in reduced.findings:
+        code = getattr(finding, "code", "")
+        name = getattr(finding, "name", "")
+        if code == "unknown_option":
+            if _looks_like_number(name):
+                continue
+            return f"Unknown flag: {name}", set()
+        if code == "input_underscore_flag":
+            canon = f"--{name[2:].replace('_', '-')}" if name.startswith("--") else name
+            return f"'{name}' is not valid; use '{canon}'.", set()
+        if code == "input_inline_bool":
+            claims = getattr(finding, "claims", ())
+            neg = claims[0].field if claims else ""
+            if neg and neg.startswith("--no-"):
+                return f"Flag takes no value: {name} (use {neg})", set()
+            return f"Flag takes no value: {name}", set()
+        if code == "input_repeat_conflict":
+            return f"Conflicting values for '{name}'", set()
+
+    provided = {occ.key for occ in parsed.occurrences if occ.key is not None}
+    provided.update(reduced.kwargs.keys())
+    return None, provided
+
+
+def _looks_like_number(token: str) -> bool:
+    if len(token) < 2 or token[0] != "-":
+        return False
+    try:
+        float(token)
+        return True
+    except ValueError:
+        return False
 
 
 def _descriptor(field: Any) -> Any:
-    """A ``FieldDescriptor`` for a field-like row (the panel's ``FieldDef``, say).
-
-    The click builder reads the descriptor's whole record. A row that carries
-    only the fields it shows is copied into one, contract included, so every
-    caller parses through the same rendering.
-    """
+    """A ``FieldDescriptor`` for a field-like row (the panel's ``FieldDef``, say)."""
     from functualize.types import FieldDescriptor
 
     if isinstance(field, FieldDescriptor):
@@ -114,30 +333,6 @@ def _descriptor(field: Any) -> Any:
         short_flag=getattr(field, "short_flag", None),
         contract=getattr(field, "contract", None),
     )
-
-
-def _renderable(fields: list[Any]) -> list[Any]:
-    """The click params for ``fields``, or none if click refuses to build them."""
-    from functualize.app.adapters.click_params import build_click_params_from_fields
-
-    try:
-        return build_click_params_from_fields(fields)
-    except (TypeError, ValueError):
-        return []
-
-
-def _raw_param(param: Any) -> Any:
-    """The same parameter, keeping its token unconverted (flags stay flags)."""
-    import copy
-
-    import click
-
-    if getattr(param, "is_flag", False):
-        return param
-    clone = copy.copy(param)
-    clone.type = click.types.UNPROCESSED
-    clone.callback = None
-    return clone
 
 
 def tokenize_bar_text(text: str) -> list[str]:
@@ -269,46 +464,138 @@ class TuiCommandResolution:
         self.bad_flag_hint = bad_flag_hint
 
 
-def resolve_tui_command(trie: Any, tokens: list[str]) -> TuiCommandResolution:
-    """Walk space-separated tokens to a job, consuming mid-path group flags.
+def _group_option_token_indices(
+    parsed: Any, tokens: Sequence[str], owner_kind_group: Any
+) -> set[int]:
+    """Indices into ``tokens`` consumed by route segments or group options."""
+    skip: set[int] = set()
+    for occ in parsed.occurrences:
+        if occ.kind.value == "route":
+            skip.add(occ.index)
+        elif (
+            occ.kind.value == "option"
+            and occ.owner is not None
+            and occ.owner.kind is owner_kind_group
+        ):
+            skip.add(occ.index)
+            tok = tokens[occ.index]
+            if (
+                occ.value is not None
+                and "=" not in tok
+                and occ.index + 1 < len(tokens)
+                and tokens[occ.index + 1] == occ.value
+            ):
+                skip.add(occ.index + 1)
+    pend = parsed.pending
+    if (
+        pend is not None
+        and pend.kind.value == "expects_value"
+        and tokens
+        and tokens[-1].startswith("-")
+    ):
+        skip.add(len(tokens) - 1)
+    return skip
 
-    The TUI navigates groups the way the CLI does — ``deploy web run``, one
-    segment per token — so this delegates to the CLI's own ``walk_group_path``
-    rather than giving the shell a second navigation model. Mid-path group
-    flags fall out of that reuse: ``deploy --env prod web run`` binds ``--env``
-    to the ``deploy`` declaration here exactly as it does on the command line.
 
-    A dotted token crossing group edges is reported in ``dotted_token`` for
-    the caller to explain. A literal dot inside one leaf stays valid.
+def resolve_tui_command(
+    trie: Any,
+    tokens: list[str],
+    *,
+    descriptor_for: Callable[[str], Any] | None = None,
+) -> TuiCommandResolution:
+    """Walk space-separated tokens to a job, scanning group & job flags (K4).
 
-    ``trie`` may be ``None`` if discovery failed; the first token is then
-    treated as a job identity by the existing fallback.
+    Uses ``scan(..., partial=True)`` and ``reduce(...)`` rather than the
+    legacy path walker so group flags declared anywhere on the command line (mid-path or after the job token per R7-C/B7) bind to
+    ``group_values`` and deprecated underscore group flags report canonical
+    hints.
     """
     if not tokens:
         return TuiCommandResolution(None, [], {})
 
-    from functualize._cli.dispatch import walk_group_path
-
     if trie is None:
         return TuiCommandResolution(tokens[0], list(tokens[1:]), {})
 
-    walk = walk_group_path(trie, tokens)
+    from functualize.app.utils import (
+        JobDescriptor,
+        OwnerKind,
+        build_effective_contract,
+        reduce,
+        scan,
+    )
 
-    if walk.bad_path is not None:
+    specs_map = dict(getattr(trie, "_group_options", {}) or {})
+
+    def _contracts_for(name: str) -> Any:
+        desc = descriptor_for(name) if descriptor_for is not None else None
+        if desc is None or not isinstance(
+            getattr(desc, "parameters", None), (tuple, list)
+        ):
+            desc = JobDescriptor(
+                name=name,
+                group=name.rpartition(".")[0] or None,
+            )
+        return build_effective_contract(desc, specs_map)
+
+    parsed = scan(trie, _contracts_for, tokens, partial=True)
+
+    if parsed.bad_path is not None:
+        bad_tok = next((t for t in tokens if "." in t), "")
         return TuiCommandResolution(
             None,
             [],
             {},
-            dotted_token=walk.remaining[0],
-            dotted_path=walk.bad_path,
+            dotted_token=bad_tok,
+            dotted_path=parsed.bad_path,
         )
 
-    node = walk.node
-    job_name = node.payload if getattr(node, "has_payload", False) else None
+    job_name = parsed.payload
+    contract = _contracts_for(job_name) if job_name is not None else None
+    group_values: dict[str, Any] = {}
+    if contract is not None:
+        reduced = reduce(parsed, contract, include_transitional_defaults=False)
+        group_values = dict(reduced.group_option_values)
+    else:
+        for occ in parsed.occurrences:
+            if (
+                occ.kind.value == "option"
+                and occ.key is not None
+                and occ.owner is not None
+                and occ.owner.kind is OwnerKind.GROUP
+            ):
+                group_values[occ.key] = (
+                    (not occ.negated) if occ.value is None else occ.value
+                )
+
+    bad_flag: str | None = None
+    bad_flag_hint: str | None = None
+    for finding in parsed.findings:
+        code = getattr(finding, "code", "")
+        name = getattr(finding, "name", "")
+        if code == "input_underscore_flag":
+            bad_flag = name
+            claims = getattr(finding, "claims", ())
+            canon = (
+                claims[0].field
+                if claims and claims[0].field.startswith("--")
+                else f"--{name[2:].replace('_', '-')}"
+            )
+            bad_flag_hint = f"'{name}' is not a valid option; use '{canon}'."
+            break
+        if code == "unknown_option" and job_name is None:
+            bad_flag = name
+            break
+
+    skip = _group_option_token_indices(parsed, tokens, OwnerKind.GROUP)
+    if job_name is None and bad_flag is not None and bad_flag in tokens:
+        args = list(tokens[tokens.index(bad_flag) :])
+    else:
+        args = [tok for idx, tok in enumerate(tokens) if idx not in skip]
+
     return TuiCommandResolution(
         job_name=job_name,
-        args=list(walk.remaining),
-        group_values=dict(walk.options),
-        bad_flag=walk.bad_flag,
-        bad_flag_hint=walk.bad_flag_hint,
+        args=args,
+        group_values=group_values,
+        bad_flag=bad_flag,
+        bad_flag_hint=bad_flag_hint,
     )

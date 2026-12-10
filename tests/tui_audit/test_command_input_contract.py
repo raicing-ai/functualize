@@ -42,7 +42,7 @@ def _spy_click(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-_PROJECT_SRC = '''\
+_PROJECT_SRC = """\
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -85,7 +85,7 @@ def ship(
         "tags": list(tags),
         "rest": rest,
     }
-'''
+"""
 
 
 def _boot_contract_tui(
@@ -117,7 +117,9 @@ def _boot_contract_tui(
         job_sources=JobSources(directories=[str(jobs_dir)]),
     )
     app.get_jobs()
-    return FunctualizeInlineTUI(app), app
+    tui = FunctualizeInlineTUI(app)
+    tui._get_command_names()
+    return tui, app
 
 
 class TestZeroClickDuringTuiGrammar:
@@ -159,7 +161,9 @@ class TestZeroClickDuringTuiGrammar:
         )
         autocomplete._command_mode_candidates(line, len(line))
 
-        assert clicks == [], f"Unexpected Click object construction for {line!r}: {clicks}"
+        assert clicks == [], (
+            f"Unexpected Click object construction for {line!r}: {clicks}"
+        )
 
     def test_strict_parse_job_args_builds_no_click_objects(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -378,7 +382,9 @@ class TestWarmMetadataOnlyProjection:
 
         group_flags = [
             _item_main(it)
-            for it in autocomplete._command_mode_candidates("deploy --", len("deploy --"))
+            for it in autocomplete._command_mode_candidates(
+                "deploy --", len("deploy --")
+            )
         ]
         job_flags = [
             _item_main(it)
