@@ -17,11 +17,21 @@ the second run is a different code path").
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import contextlib
+import getpass
+import sys
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
-from functualize._types.run_request import RunRequest, RunSurface
+from functualize._types.interactivity import PromptIntent, PromptRequest, PromptResponse
+from functualize._types.run_request import (
+    CONSOLE_SURFACES,
+    InputCollectorPort,
+    RunRequest,
+    RunSurface,
+)
 
 # The default surface: the app's own CLI door (contracts.md §5). The eager
 # path builds from a live signature and the lazy path from a cached
@@ -89,6 +99,114 @@ def _click_obj(app_ref: object) -> Mapping[str, Any]:
     return {}
 
 
+def _terminal_ok() -> bool:
+    from functualize.app.utils import terminal_available
+
+    return terminal_available()
+
+
+class _ConsoleHostCollector:
+    """Run-scoped console host collector honoring TTY and machine stderr policy."""
+
+    def __init__(self, *, output_format: str = "auto") -> None:
+        self._output_format = output_format
+        self._closed = False
+
+    def close(self) -> None:
+        self._closed = True
+
+    def collect(self, request: PromptRequest) -> PromptResponse:
+        if self._closed or not _terminal_ok():
+            return PromptResponse(value=None, source="cancelled")
+
+        stream = sys.stderr if self._output_format != "auto" else sys.stdout
+        prompt_text = request.question
+        if request.choices:
+            labels = ", ".join(getattr(c, "value", str(c)) for c in request.choices)
+            prompt_text = f"{prompt_text} [{labels}]"
+        prompt_line = f"{prompt_text}: "
+
+        try:
+            if request.intent == PromptIntent.SECRET_INPUT:
+                raw = getpass.getpass(prompt_line, stream=stream)
+            else:
+                stream.write(prompt_line)
+                stream.flush()
+                raw = input()
+        except (EOFError, KeyboardInterrupt):
+            return PromptResponse(value=None, source="cancelled")
+
+        if raw == "" and request.default is not None:
+            return PromptResponse(value=request.default, source="default")
+        if request.intent in (
+            PromptIntent.CONFIRM_DESTRUCTIVE,
+            PromptIntent.CONFIRM_NEUTRAL,
+            PromptIntent.CONFIRM_PROCEED,
+            PromptIntent.ACKNOWLEDGE,
+        ):
+            lowered = raw.strip().lower()
+            if lowered in {"y", "yes", "true", "1"}:
+                return PromptResponse(value=True, source="user")
+            if lowered in {"n", "no", "false", "0"}:
+                return PromptResponse(value=False, source="user")
+            if not lowered:
+                return PromptResponse(value=bool(request.default), source="default")
+        return PromptResponse(value=raw, source="user")
+
+
+_HOST_COLLECTOR_SCOPE: ContextVar[
+    tuple[object, str, list[_ConsoleHostCollector]] | None
+] = ContextVar("functualize_host_collector_scope", default=None)
+
+
+@contextlib.contextmanager
+def host_collector_scope(app: object, *, output_format: str = "auto") -> Iterator[None]:
+    """Bind a run-scoped host collector window and close any minted collector."""
+    minted: list[_ConsoleHostCollector] = []
+    token = _HOST_COLLECTOR_SCOPE.set((app, output_format, minted))
+    try:
+        yield
+    finally:
+        _HOST_COLLECTOR_SCOPE.reset(token)
+        for collector in minted:
+            collector.close()
+
+
+def resolve_host_collector(
+    app: object,
+    *,
+    surface: RunSurface,
+    output_format: str = "auto",
+    input_collector: InputCollectorPort | None = None,
+) -> InputCollectorPort | None:
+    """Return the owning host's run-scoped collector, or None off-TTY/non-console."""
+    if input_collector is not None:
+        return input_collector
+    if surface not in CONSOLE_SURFACES:
+        return None
+    if not _terminal_ok():
+        return None
+
+    if app is not None and output_format == "auto":
+        stack = getattr(app, "_surface_stack", None)
+        if stack:
+            top = stack[-1]
+            if (
+                callable(getattr(top, "collect", None))
+                and getattr(getattr(top, "_console", None), "is_terminal", False)
+                is True
+            ):
+                return cast("InputCollectorPort", top)
+
+    collector = _ConsoleHostCollector(output_format=output_format)
+    scope = _HOST_COLLECTOR_SCOPE.get()
+    if scope is not None:
+        scope_app, _scope_fmt, minted = scope
+        if app is None or scope_app is app:
+            minted.append(collector)
+    return collector
+
+
 def build_request(
     job_name: str,
     *,
@@ -101,6 +219,7 @@ def build_request(
     run_tags: Mapping[str, str] | None = None,
     surface: RunSurface,
     app: object = None,
+    input_collector: InputCollectorPort | None = None,
 ) -> RunRequest:
     """Build the :class:`RunRequest` a click callback hands to the engine.
 
@@ -131,6 +250,17 @@ def build_request(
         or run_tags is None
         else {}
     )
+    resolved_output_format = (
+        str(ambient.get("output_format", "auto") or "auto")
+        if output_format is None
+        else output_format
+    )
+    resolved_collector = resolve_host_collector(
+        app,
+        surface=surface,
+        output_format=resolved_output_format,
+        input_collector=input_collector,
+    )
     return RunRequest(
         job_name=job_name,
         surface=surface,
@@ -142,13 +272,10 @@ def build_request(
             if prompt_gates is None
             else prompt_gates
         ),
-        output_format=(
-            str(ambient.get("output_format", "auto") or "auto")
-            if output_format is None
-            else output_format
-        ),
+        output_format=resolved_output_format,
         force=bool(ambient.get("force", False)) if force is None else force,
         run_tags=MappingProxyType(
             dict((ambient.get("run_tags") if run_tags is None else run_tags) or {})
         ),
+        input_collector=resolved_collector,
     )
