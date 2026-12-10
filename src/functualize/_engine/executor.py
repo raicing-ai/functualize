@@ -37,6 +37,13 @@ from pydantic import ValidationError
 
 from functualize._engine.context import ExecutionContext
 from functualize._engine.dependency_runner import DependencyRunner
+from functualize._engine.input_preparation import (
+    InputPreparationService,
+    PreparationFinding,
+    PreparationOutcome,
+    PreparedInputValues,
+    PreparedTokenError,
+)
 from functualize._engine.missing_value import MissingValueError
 from functualize._engine.recording.run_recorder import RunRecorder
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
@@ -61,6 +68,7 @@ if TYPE_CHECKING:
     from functualize._engine.middleware import ExecutionMiddlewareChain
     from functualize._engine.result import RegisteredJob
     from functualize._types.group_options import GroupOptions
+    from functualize._types.interactivity import PromptCollector
     from functualize._types.persistence import RuntimeStore
     from functualize._types.protocols import (
         EngineHost,
@@ -295,6 +303,7 @@ class JobExecutionEngine:
         config_view_factory: Callable[..., Any] | None = None,
         config_resolver: Callable[..., Any] | None = None,
         settings_resolver: Callable[[str], Any] | None = None,
+        field_resolver: Callable[..., Any] | None = None,
         *,
         runtime_store: RuntimeStore,
         substrate: StoreSubstrate,
@@ -333,6 +342,10 @@ class JobExecutionEngine:
         self._config_resolver = config_resolver
         self._settings_resolver = settings_resolver
         self._argument_binder = ArgumentBinder()
+        self._input_preparation = InputPreparationService(
+            binder=self._argument_binder,
+            field_resolver=field_resolver,
+        )
         # The `@workflow` prelude, which is its own subject and was ~150 lines
         # of this class (T6). Constructed here rather than lazily: it holds
         # nothing but a back-reference, so there is nothing to defer.
@@ -887,39 +900,129 @@ class JobExecutionEngine:
         the run record.
         """
         job = self.get_job(request.job_name)
-        # Whether *this* call mints the scope, decided before `_ensure_scope`
-        # fills it in. Only the minter closes it, and "minter" means the run
-        # arrived naming **neither** a scope object nor a scope id:
-        #
-        # * `parent_scope` set — a workflow step, a dependency or an
-        #   `rc.invoke` child. The parent is still working; finishing its scope
-        #   would seal the store out from under it.
-        # * `workflow_scope_id` set — the caller named a scope, so the caller
-        #   owns its lifetime. This is the case that carries state *across*
-        #   runs: two `execute`s into one scope, which is what makes
-        #   `invocation=2` possible and is the whole point of durable state.
-        #   Closing it after the first run turned the second into a failure.
+        return self._execute_registered(job, request)
+
+    # TRANSITIONAL(6.4): staged seam promoted to production submission in task 6.4
+    def prepare_request(
+        self,
+        request: RunRequest,
+        *,
+        generation: Any = None,
+    ) -> PreparationOutcome:
+        """Prepare and validate inputs once for ``request`` (staged Task 3.3 seam)."""
+        job = self.get_job(request.job_name)
+        contracts = self._contracts_for_job(request.job_name, job.function)
+        kwargs = self._request_kwargs(request, job)
+        section, scope = self._config_section(request.job_name, job.method_name)
+        group_configs: dict[str, tuple[type, Mapping[str, Any]]] = {
+            str(cls.__group_path__): (cls, {})
+            for _, cls in self._group_options_params(job.function)
+        }
+        effective_gen = (
+            generation
+            if generation is not None
+            else (
+                getattr(self.host, "catalog_generation", None)
+                if self.host is not None
+                else None
+            )
+        )
+        return self._input_preparation.prepare(
+            job_name=request.job_name,
+            function=job.function,
+            contracts=contracts,
+            kwargs=kwargs,
+            group_option_values=request.group_option_values or {},
+            surface=request.surface,
+            config_class=job.config_class,
+            config_section=section,
+            config_scope=scope,
+            group_configs=group_configs,
+            input_collector=cast("PromptCollector | None", request.input_collector),
+            generation=effective_gen,
+        )
+
+    # TRANSITIONAL(6.4): staged seam promoted to production submission in task 6.4
+    def run_prepared(
+        self,
+        request: RunRequest,
+        *,
+        generation: Any = None,
+        prepared_outcome: PreparationOutcome | None = None,
+    ) -> JobResult:
+        """Execute ``request`` through the shared input-preparation gate (Q2)."""
+        job = self.get_job(request.job_name)
+        effective_gen = (
+            generation
+            if generation is not None
+            else (
+                getattr(self.host, "catalog_generation", None)
+                if self.host is not None
+                else None
+            )
+        )
+        outcome = (
+            prepared_outcome
+            if prepared_outcome is not None
+            else self.prepare_request(request, generation=effective_gen)
+        )
+        if not outcome.ready or outcome.token is None:
+            self._input_preparation.dispose(outcome.token)
+            return JobResult(
+                status=(
+                    RunStatus.CANCELLED if outcome.cancelled else RunStatus.INVALID
+                ),
+                return_value=None,
+                duration_ms=0.0,
+                job_name=request.job_name,
+                metadata={
+                    "preparation_findings": [f.to_dict() for f in outcome.findings],
+                    "input_provenance": [p.to_dict() for p in outcome.provenance],
+                },
+            )
+        try:
+            with self._input_preparation.use(
+                outcome.token, job_name=request.job_name, generation=effective_gen
+            ) as prepared_values:
+                return self._execute_registered(
+                    job, request, prepared_values=prepared_values
+                )
+        except PreparedTokenError as exc:
+            finding = PreparationFinding(
+                code="prepared_token_invalid",
+                owner=request.job_name,
+                scope="job",
+                field=None,
+                source="token",
+                message=str(exc),
+            )
+            return JobResult(
+                status=RunStatus.INVALID,
+                return_value=None,
+                duration_ms=0.0,
+                job_name=request.job_name,
+                exception=exc,
+                metadata={
+                    "preparation_findings": [finding.to_dict()],
+                    "input_provenance": [p.to_dict() for p in outcome.provenance],
+                },
+            )
+
+    def _execute_registered(
+        self,
+        job: RegisteredJob,
+        request: RunRequest,
+        *,
+        prepared_values: PreparedInputValues | None = None,
+    ) -> JobResult:
         owns_scope = request.parent_scope is None and not request.workflow_scope_id
         request = self._ensure_scope(request)
-        kwargs = self._request_kwargs(request, job)
+        kwargs = (
+            dict(prepared_values.kwargs)
+            if prepared_values is not None
+            else self._request_kwargs(request, job)
+        )
         run_id = self._open_run_record(request, kwargs)
-        # `finally`, not two statements in a row. `_execute_lifecycle` has
-        # raising paths `run()` does not catch — `except MissingProviderError:
-        # raise` and the `DIValidationError` beside it. A job body raising is
-        # *not* one of them; that is caught and becomes a FAILURE result.
-        #
-        # Without this the record stayed "running" for ever. Reproduced:
-        #
-        #     records: [("run-01M27Q42TF...", "running")]
-        #
-        # and nothing reaps it — the lease that would is
-        # durable-run-layer/T5, unbuilt, and `derived_state` has no
-        # `abandoned` case. Found by an external review of the AFTER state.
-        # This thread is now executing `run_id`, which is how the run-log
-        # subscriber attributes an event to a run (`_events/run_log`). Pushed
-        # after the record is opened, so an unrecordable run pushes nothing and
-        # its events fall to the enclosing run rather than to a record that
-        # does not exist.
         push_run(run_id)
         closed = False
         outcome = "failed"
@@ -945,6 +1048,7 @@ class JobExecutionEngine:
                     if request.group_option_values is not None
                     else None
                 ),
+                _prepared_values=prepared_values,
             )
             self._close_run_record(run_id, result)
             closed = True
@@ -1318,6 +1422,7 @@ class JobExecutionEngine:
         group_option_values: dict[str, Any] | None = None,
         request: RunRequest | None = None,
         run_id: str | None = None,
+        _prepared_values: PreparedInputValues | None = None,
     ) -> JobResult:
         """Execute a job with full lifecycle.
 
@@ -1397,32 +1502,35 @@ class JobExecutionEngine:
         declaration = getattr(function, "__functualize_workflow__", None)
 
         contracts = self._contracts_for_job(job_name, function)
-        # Model fields are config inputs (contracts.md §1), hostless engines too.
-        config_names = {
-            contract.name
-            for contract in contracts
-            if contract.verdict is Verdict.CONFIG_FIELD
-        } | set(getattr(config_class, "model_fields", None) or ())
-        config_values = {
-            name: value
-            for name, value in context.call_kwargs.items()
-            if name in config_names
-        }
-        raw_values = {
-            name: value
-            for name, value in context.call_kwargs.items()
-            if name not in config_names
-        }
-        try:
-            context.call_kwargs = self._argument_binder.bind(
-                function,
-                contracts,
-                raw_values,
-                surface=request.surface if request is not None else "app.execute",
-            )
-            context.call_kwargs.update(config_values)
-        except BindRefusal as refusal:
-            return self._failure_before_execution(context, job_name, refusal)
+        if _prepared_values is not None:
+            context.call_kwargs = dict(_prepared_values.kwargs)
+        else:
+            # Model fields are config inputs (contracts.md §1), hostless engines too.
+            config_names = {
+                contract.name
+                for contract in contracts
+                if contract.verdict is Verdict.CONFIG_FIELD
+            } | set(getattr(config_class, "model_fields", None) or ())
+            config_values = {
+                name: value
+                for name, value in context.call_kwargs.items()
+                if name in config_names
+            }
+            raw_values = {
+                name: value
+                for name, value in context.call_kwargs.items()
+                if name not in config_names
+            }
+            try:
+                context.call_kwargs = self._argument_binder.bind(
+                    function,
+                    contracts,
+                    raw_values,
+                    surface=request.surface if request is not None else "app.execute",
+                )
+                context.call_kwargs.update(config_values)
+            except BindRefusal as refusal:
+                return self._failure_before_execution(context, job_name, refusal)
 
         # The @workflow prelude (§A.7): walk the declared graph first, and run
         # the body only if it reached END. A blocked or failed walk returns
@@ -1492,31 +1600,54 @@ class JobExecutionEngine:
         # FAILURE result. The CLI renders `result.exception` as a field-level
         # error panel and can only do that for a *returned* JobResult, so the
         # most common user error was the one that printed a raw traceback.
-        try:
-            if config_class is not None:
-                self._resolve_config_model(function, context, config_class, job_name)
-
-            # After the job's own config: a GroupOptions parameter is never the
-            # job's config class (see _primitives/group_options_detection), so
-            # the two never contend for the same parameter.
-            self._resolve_group_options(function, context, group_option_values)
-
-            # What the job was *actually* given, after config resolution and
-            # coercion — the only honest answer to "why did this step do that",
-            # and the thing a workflow step record has to carry. Secrets are
-            # masked here rather than at the reader: this lands in fresh.json
-            # and is handed to external agents over MCP.
+        if _prepared_values is not None:
+            if config_class is not None and _prepared_values.config_model is not None:
+                self._inject_config_instance(
+                    function, context, config_class, _prepared_values.config_model
+                )
+            for param_name, options_class in self._group_options_params(function):
+                group_path = str(options_class.__group_path__)
+                if group_path in _prepared_values.group_models:
+                    group_instance = _prepared_values.group_models[group_path]
+                    context.call_kwargs[param_name] = group_instance
+                    context.injected.add(param_name)
+                    self._arm_output_redaction(context, group_instance)
             context.metadata["resolved_inputs"] = redacted_snapshot(context.call_kwargs)
-        except (ValidationError, MissingValueError) as validation_error:
-            # `MissingValueError` joins `ValidationError` here rather than
-            # escaping (T45): it is raised *from* config resolution when no
-            # surface could answer, so it is the same failure by a clearer
-            # name. Letting it propagate would break the invariant this handler
-            # exists for — every config failure comes back as a FAILURE
-            # JobResult the CLI can render, never a raw traceback.
-            # On validation failure: fire AFTER_FAILURE hook, return FAILURE
-            # without invoking PRE_EXECUTE hooks or executing the function
-            return self._failure_before_execution(context, job_name, validation_error)
+            context.metadata["input_provenance"] = [
+                p.to_dict() for p in _prepared_values.provenance
+            ]
+        else:
+            try:
+                if config_class is not None:
+                    self._resolve_config_model(
+                        function, context, config_class, job_name
+                    )
+
+                # After the job's own config: a GroupOptions parameter is never the
+                # job's config class (see _primitives/group_options_detection), so
+                # the two never contend for the same parameter.
+                self._resolve_group_options(function, context, group_option_values)
+
+                # What the job was *actually* given, after config resolution and
+                # coercion — the only honest answer to "why did this step do that",
+                # and the thing a workflow step record has to carry. Secrets are
+                # masked here rather than at the reader: this lands in fresh.json
+                # and is handed to external agents over MCP.
+                context.metadata["resolved_inputs"] = redacted_snapshot(
+                    context.call_kwargs
+                )
+            except (ValidationError, MissingValueError) as validation_error:
+                # `MissingValueError` joins `ValidationError` here rather than
+                # escaping (T45): it is raised *from* config resolution when no
+                # surface could answer, so it is the same failure by a clearer
+                # name. Letting it propagate would break the invariant this handler
+                # exists for — every config failure comes back as a FAILURE
+                # JobResult the CLI can render, never a raw traceback.
+                # On validation failure: fire AFTER_FAILURE hook, return FAILURE
+                # without invoking PRE_EXECUTE hooks or executing the function
+                return self._failure_before_execution(
+                    context, job_name, validation_error
+                )
 
         # Dependencies (§D.1) run before pre-flight, not after: a dep may
         # regenerate a file that this job fingerprints, so checking staleness
@@ -2756,11 +2887,6 @@ class JobExecutionEngine:
         """
         from pydantic import BaseModel
 
-        # Get the RunContext from capabilities to set job_config on it
-        from functualize._engine.capabilities.runcontext import RunContext
-
-        rc = context.capabilities.get(RunContext) if context.capabilities else None
-
         # Build a config view using the injected factory. A class job's
         # section is its group's, not its method job name — see
         # `_config_section`.
@@ -2792,8 +2918,21 @@ class JobExecutionEngine:
         config_instance = self._resolve_with_prompt(
             _resolve, config_class, section, cli_values
         )
+        self._inject_config_instance(function, context, config_class, config_instance)
 
-        # Set on RunContext's job_config
+    def _inject_config_instance(
+        self,
+        function: Callable[..., Any],
+        context: ExecutionContext,
+        config_class: type,
+        config_instance: Any,
+    ) -> None:
+        """Bind a resolved config model into RunContext, call kwargs, and class receiver."""
+        from pydantic import BaseModel
+
+        from functualize._engine.capabilities.runcontext import RunContext
+
+        rc = context.capabilities.get(RunContext) if context.capabilities else None
         if rc is not None:
             rc.job_config = config_instance
 
