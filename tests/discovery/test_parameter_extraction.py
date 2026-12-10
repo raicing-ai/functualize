@@ -225,24 +225,28 @@ class TestEnumChoices:
         params = extract_parameters_from_signature(job)
         assert params[0].choices is None
 
-    def test_the_cached_choices_match_what_click_renders(self) -> None:
-        """The assertion the four above could not make on their own.
-
-        Each of them pins *this* producer's output, so all four agreed with
-        each other and with nothing else. This one compares the two producers
-        that have to agree — the cached spellings and the ones the cold path
-        hands to click — which is where the defect actually lived.
-        """
-        from functualize.app.adapters.click_params import build_click_params
+    def test_the_cached_choices_match_what_grammar_projects(self) -> None:
+        """The cached choices and live effective-contract choices agree."""
+        from functualize._primitives.effective_inputs import build_effective_contract
+        from functualize._primitives.parameter_contract import build_contracts
+        from functualize._types.descriptors import JobDescriptor
 
         def job(color: Color, priority: Priority) -> None:
             pass
 
         params = extract_parameters_from_signature(job)
-        rendered, _, _ = build_click_params(job, None)
-        by_name = {param.name: param for param in rendered}
+        contracts = {c.name: c for c in build_contracts(job)}
+        ec = build_effective_contract(
+            JobDescriptor(name="job", group=None, parameters=params), {}
+        )
+        by_key = {item.key: item for item in ec.inputs}
         for param in params:
-            assert param.choices == list(by_name[param.name].type.choices)
+            assert param.choices == [
+                str(v) for v in contracts[param.name].shape.enum_values
+            ]  # type: ignore[union-attr]
+            assert param.choices == [
+                str(v) for v in by_key[param.name].contract.shape.enum_values
+            ]  # type: ignore[union-attr]
 
 
 class TestExcludedParameters:

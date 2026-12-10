@@ -103,7 +103,7 @@ class CommandNode(Protocol):
         """The node's CLI-facing parameters.
 
         Deliberately the **existing** ``FieldDescriptor`` — the same type
-        ``build_click_params`` consumes — rather than a parallel param model
+        the command grammar consumes — rather than a parallel param model
         invented for the shell. There is one description of a job's parameters
         and every surface reads it.
 

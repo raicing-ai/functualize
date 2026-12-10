@@ -12,17 +12,24 @@ from __future__ import annotations
 import inspect
 from typing import Annotated, Any
 
-import click
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from functualize.app.adapters.click_params import build_click_params
+from functualize._discovery.providers import extract_signature
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
 from functualize.job.markers import Arg
 
 
-def _params_by_name(fn: Any) -> dict[str, click.Parameter]:
-    return {p.name: p for p in build_click_params(fn, None)[0]}
+def _params_by_name(fn: Any) -> dict[str, Any]:
+    ec = build_effective_contract(
+        JobDescriptor(
+            name=fn.__name__, group=None, parameters=extract_signature(fn).parameters
+        ),
+        {},
+    )
+    return {item.key: item for item in ec.inputs}
 
 
 # =============================================================================
@@ -220,10 +227,9 @@ class TestPositionalArgRegistration:
         arg_names = {s["name"] for s in specs if s["is_arg"]}
 
         for name in arg_names:
-            assert name in params, f"Arg-marked param '{name}' missing from command"
-            assert isinstance(params[name], click.Argument), (
-                f"Arg-marked param '{name}' should be a click.Argument, "
-                f"got {type(params[name]).__name__}"
+            assert name in params, f"Arg-marked param '{name}' missing from contract"
+            assert params[name].positional is True, (
+                f"Arg-marked param '{name}' should be positional"
             )
 
     @given(specs=_param_spec_list())
@@ -237,10 +243,9 @@ class TestPositionalArgRegistration:
         non_arg_names = {s["name"] for s in specs if not s["is_arg"]}
 
         for name in non_arg_names:
-            assert name in params, f"Non-Arg param '{name}' missing from command"
-            assert isinstance(params[name], click.Option), (
-                f"Non-Arg param '{name}' should be a click.Option, "
-                f"got {type(params[name]).__name__}"
+            assert name in params, f"Non-Arg param '{name}' missing from contract"
+            assert params[name].positional is False, (
+                f"Non-Arg param '{name}' should not be positional"
             )
 
     @given(specs=_param_spec_list())
@@ -252,9 +257,16 @@ class TestPositionalArgRegistration:
         **Validates: Requirements 3.1, 3.4**
         """
         fn = _build_function_from_specs(specs)
-        built = build_click_params(fn, None)[0]
+        ec = build_effective_contract(
+            JobDescriptor(
+                name=fn.__name__,
+                group=None,
+                parameters=extract_signature(fn).parameters,
+            ),
+            {},
+        )
 
-        positional_names = [p.name for p in built if isinstance(p, click.Argument)]
+        positional_names = [item.key for item in ec.inputs if item.positional]
         expected_positional = [s["name"] for s in specs if s["is_arg"]]
 
         assert positional_names == expected_positional, (

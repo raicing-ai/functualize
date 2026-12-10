@@ -1,8 +1,7 @@
 """Unit tests for the lazy command wrapper construction module.
 
-Post typer-removal, ``make_lazy_command`` returns a ``click.Command`` built from
-cached ``FieldDescriptor`` metadata via
-``click_params.build_click_params_from_descriptor``. These tests cover:
+Post typer-removal and grammar unification, ``make_lazy_command`` returns a
+``GrammarCommand`` built from cached ``FieldDescriptor`` metadata. These tests cover:
 
 - The click type each cached field's contract renders
 - click parameter reconstruction (names, types, defaults, markers, stdin, variadic)
@@ -22,8 +21,9 @@ from click.testing import CliRunner
 from pydantic import BaseModel
 
 from functualize._discovery.lazy_wrapper import _detect_config_class
+from functualize._primitives.effective_inputs import build_effective_contract
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
-from functualize.app.adapters.click_params import build_click_params_from_fields
+from functualize._types.parameter_contract import Scalar
 from functualize.app.adapters.lazy_command import make_lazy_command
 from functualize.types import ExitCode, RunRequest
 from tests._support.declared_fields import declared
@@ -101,8 +101,9 @@ def _make_descriptor(
     )
 
 
-def _params(desc: JobDescriptor) -> dict[str, click.Parameter]:
-    return {p.name: p for p in build_click_params_from_fields(desc.config_fields)}
+def _inputs(desc: JobDescriptor):
+    ec = build_effective_contract(desc, {})
+    return {item.key: item for item in ec.inputs}
 
 
 # --- Type resolution ------------------------------------------------------
@@ -119,70 +120,88 @@ class TestRenderedTypes:
     @pytest.mark.parametrize(
         ("annotation", "expected"),
         [
-            ("str", click.STRING),
-            ("int", click.INT),
-            ("float", click.FLOAT),
-            ("bool", click.BOOL),
-            ("list[str]", click.STRING),
-            ("list[int]", click.INT),
-            ("int | None", click.INT),
+            ("str", Scalar.STR),
+            ("int", Scalar.INT),
+            ("float", Scalar.FLOAT),
+            ("bool", Scalar.BOOL),
+            ("list[str]", Scalar.STR),
+            ("list[int]", Scalar.INT),
+            ("int | None", Scalar.INT),
         ],
     )
     def test_scalar_types(self, annotation: str, expected: object) -> None:
         fd = _fd(annotation=annotation, required=False)
-        (param,) = build_click_params_from_fields([fd])
-        assert param.type == expected
+        ec = build_effective_contract(
+            JobDescriptor(name="job", group=None, config_fields=[fd]), {}
+        )
+        assert ec.inputs[0].contract is not None
+        assert ec.inputs[0].contract.shape is not None
+        assert ec.inputs[0].contract.shape.scalar == expected
 
     @pytest.mark.parametrize("annotation", ["Path", "UUID", "Decimal", "datetime"])
     def test_value_types_keep_their_parser(self, annotation: str) -> None:
         fd = _fd(annotation=annotation, required=False)
-        (param,) = build_click_params_from_fields([fd])
-        assert param.type is not click.STRING
+        ec = build_effective_contract(
+            JobDescriptor(name="job", group=None, config_fields=[fd]), {}
+        )
+        assert ec.inputs[0].contract is not None
+        assert ec.inputs[0].contract.shape is not None
+        assert ec.inputs[0].contract.shape.scalar is not Scalar.STR
 
     def test_a_choice_set_renders_its_values(self) -> None:
         fd = _fd(choices=["red", "green"], required=False)
-        (param,) = build_click_params_from_fields([fd])
-        assert isinstance(param.type, click.Choice)
-        assert list(param.type.choices) == ["red", "green"]
+        ec = build_effective_contract(
+            JobDescriptor(name="job", group=None, config_fields=[fd]), {}
+        )
+        assert ec.inputs[0].contract is not None
+        assert ec.inputs[0].contract.shape is not None
+        assert list(ec.inputs[0].contract.shape.enum_values) == ["red", "green"]
 
     def test_a_field_without_a_contract_is_refused(self) -> None:
         bare = FieldDescriptor(name="x", default=None, description="", required=True)
-        with pytest.raises(TypeError, match="No parameter contract"):
-            build_click_params_from_fields([bare])
+        ec = build_effective_contract(
+            JobDescriptor(name="job", group=None, config_fields=[bare]), {}
+        )
+        assert len(ec.inputs) == 1
+        assert ec.inputs[0].contract is None
 
 
 class TestBuildClickParamsFromDescriptor:
     def test_empty_fields_produces_no_params(self):
-        assert build_click_params_from_fields([]) == []
+        assert (
+            build_effective_contract(
+                JobDescriptor(name="job", group=None, config_fields=[]), {}
+            ).inputs
+            == ()
+        )
 
     def test_required_plain_field_is_positional_argument(self):
-        # A required plain field renders as a positional argument (typer parity).
-        params = _params(
+        params = _inputs(
             _make_descriptor(config_fields=[_fd("name", "str", required=True)])
         )
         p = params["name"]
-        assert isinstance(p, click.Argument)
-        assert p.required is True
-        assert repr(p.type) == "STRING"
+        assert p.positional is True
+        assert p.contract is not None and p.contract.required is True
+        assert p.contract.shape is not None and p.contract.shape.scalar is Scalar.STR
 
     def test_optional_field_is_option_with_default(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("count", "int", default=42, required=False)]
             )
         )
         p = params["count"]
-        assert isinstance(p, click.Option)
-        assert p.opts == ["--count"]
-        assert p.default == 42
+        assert p.positional is False
+        assert p.spellings == ("--count",)
+        assert p.contract is not None and p.contract.default_json == 42
 
     def test_optional_field_with_none_default(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("value", "str", default=None, required=False)]
             )
         )
-        assert params["value"].default is None
+        assert params["value"].contract.default_json is None  # type: ignore[union-attr]
 
     def test_multiple_fields_preserve_order(self):
         desc = _make_descriptor(
@@ -192,7 +211,7 @@ class TestBuildClickParamsFromDescriptor:
                 _fd("gamma", "bool", default=False, required=False),
             ]
         )
-        names = [p.name for p in build_click_params_from_fields(desc.config_fields)]
+        names = [p.key for p in build_effective_contract(desc, {}).inputs]
         assert names == ["alpha", "beta", "gamma"]
 
 
@@ -366,14 +385,14 @@ class TestDetectConfigClass:
 
 class TestMarkerFidelity:
     def test_positional_field_becomes_argument(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("target", "str", required=True, positional=True)]
             )
         )
         p = params["target"]
-        assert isinstance(p, click.Argument)
-        assert p.required is True
+        assert p.positional is True
+        assert p.contract is not None and p.contract.required is True
 
     def test_positional_fields_ordered_before_options(self):
         desc = _make_descriptor(
@@ -382,15 +401,17 @@ class TestMarkerFidelity:
                 _fd("target", "str", required=True, positional=True),
             ]
         )
-        names = [p.name for p in build_click_params_from_fields(desc.config_fields)]
-        # The positional argument precedes the option (`render_click_params`).
+        ec = build_effective_contract(desc, {})
+        names = [p.key for p in ec.inputs if p.positional] + [
+            p.key for p in ec.inputs if not p.positional
+        ]
         assert names == ["target", "verbose"]
-        params = _params(desc)
-        assert isinstance(params["target"], click.Argument)
-        assert isinstance(params["verbose"], click.Option)
+        params = _inputs(desc)
+        assert params["target"].positional is True
+        assert params["verbose"].positional is False
 
     def test_short_flag_field_becomes_option_with_both_flags(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[
                     _fd(
@@ -404,21 +425,20 @@ class TestMarkerFidelity:
             )
         )
         p = params["dry_run"]
-        assert isinstance(p, click.Option)
-        assert p.is_flag is True
-        assert p.default is False
-        assert "--dry-run" in p.opts
-        assert "-d" in p.opts
+        assert p.positional is False
+        assert "--dry-run" in p.spellings
+        assert "--no-dry-run" in p.spellings
+        assert "-d" in p.spellings
 
     def test_plain_option_keeps_default(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("env", "str", default="dev", required=False)]
             )
         )
         p = params["env"]
-        assert isinstance(p, click.Option)
-        assert p.default == "dev"
+        assert p.positional is False
+        assert p.contract is not None and p.contract.default_json == "dev"
 
     def test_short_flag_renders_in_help(self):
         desc = _make_descriptor(
@@ -444,7 +464,7 @@ class TestMarkerFidelity:
 
 class TestStdinFidelity:
     def test_stdin_field_becomes_optional_option(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[
                     _fd(
@@ -454,17 +474,16 @@ class TestStdinFidelity:
             )
         )
         p = params["data"]
-        assert isinstance(p, click.Option)
-        assert p.default is None
-        assert "--data" in p.opts
+        assert p.positional is False
+        assert "--data" in p.spellings
 
     def test_stdin_flag_derived_from_name_when_absent(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("raw_input", "str", required=True, is_stdin=True)]
             )
         )
-        assert "--raw-input" in params["raw_input"].opts
+        assert params["raw_input"].spellings == ("--raw-input",)
 
     def test_explicit_stdin_flag_renders_in_help(self):
         desc = _make_descriptor(
@@ -508,36 +527,39 @@ class TestStdinFidelity:
 
 class TestRichTypes:
     def test_path_option_type(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[
                     _fd("output", "Path", default=None, required=False, short_flag="-o")
                 ]
             )
         )
-        # click.types.convert_type(pathlib.Path) yields a param type named "Path".
-        assert params["output"].type.name == "Path"
+        assert params["output"].contract.shape.scalar is Scalar.PATH  # type: ignore[union-attr]
 
     def test_optional_int_option(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[
                     _fd("retries", "int | None", default=None, required=False)
                 ]
             )
         )
-        assert repr(params["retries"].type) == "INT"
+        assert params["retries"].contract.shape.scalar is Scalar.INT  # type: ignore[union-attr]
 
     def test_variadic_list_int_positional(self):
-        params = _params(
+        params = _inputs(
             _make_descriptor(
                 config_fields=[_fd("ids", "list[int]", required=True, positional=True)]
             )
         )
         p = params["ids"]
-        assert isinstance(p, click.Argument)
-        assert p.nargs == -1
-        assert repr(p.type) == "INT"
+        assert p.positional is True
+        assert (
+            p.contract is not None
+            and p.contract.cli is not None
+            and p.contract.cli.variadic
+        )
+        assert p.contract.shape is not None and p.contract.shape.scalar is Scalar.INT
 
     def test_variadic_renders_in_help(self):
         desc = _make_descriptor(

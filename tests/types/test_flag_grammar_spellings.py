@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from typing import Annotated
 
-import click
 from pydantic import BaseModel
 
-from functualize._cli.dispatch import walk_group_path
 from functualize._discovery.providers import extract_signature
 from functualize._primitives.di import Provide
+from functualize._primitives.effective_inputs import build_effective_contract
 from functualize._primitives.parameter_contract import (
     build_contracts,
     build_field_contract,
 )
 from functualize._types.cli_markers import Arg, Option, Stdin
-from functualize._types.descriptors import GroupOptionsSpec
+from functualize._types.descriptors import GroupOptionsSpec, JobDescriptor
+from functualize._types.flag_grammar import accepted_spellings
 from functualize._types.parameter_contract import (
     CliSpelling,
     Container,
@@ -24,11 +24,7 @@ from functualize._types.parameter_contract import (
     ValueShape,
     Verdict,
 )
-from functualize.app.adapters.click_params import (
-    build_click_params_from_fields,
-    render_click_params,
-)
-from functualize.app.utils import build_group_trie
+from functualize.app.utils import build_group_trie, reduce, scan
 from functualize.types import (
     __all__ as types_all,
 )
@@ -44,16 +40,31 @@ def _contract_map(fn: object) -> dict[str, ParameterContract]:
     return {c.name: c for c in build_contracts(fn)}  # type: ignore[arg-type]
 
 
-def _param_spellings(params: list[click.Parameter]) -> dict[str, tuple[str, ...]]:
-    rendered: dict[str, tuple[str, ...]] = {}
-    for param in params:
-        if param.name is None:
-            continue
-        if isinstance(param, click.Option):
-            rendered[param.name] = tuple([*param.opts, *param.secondary_opts])
-        else:
-            rendered[param.name] = ()
-    return rendered
+def _live_spellings(fn: object) -> dict[str, tuple[str, ...]]:
+    contracts = build_contracts(fn)  # type: ignore[arg-type]
+    value_siblings = {
+        c.name
+        for c in contracts
+        if c.json_schema is not None and c.verdict is not Verdict.INJECTED
+    }
+    return {
+        c.name: spellings
+        for c in contracts
+        if (spellings := accepted_spellings(c, value_siblings))
+    }
+
+
+def _warm_spellings(fn: object) -> dict[str, tuple[str, ...]]:
+    extraction = extract_signature(fn)  # type: ignore[arg-type]
+    ec = build_effective_contract(
+        JobDescriptor(
+            name=getattr(fn, "__name__", "job"),
+            group=None,
+            parameters=extraction.parameters,
+        ),
+        {},
+    )
+    return {item.key: item.spellings for item in ec.inputs if item.spellings}
 
 
 def test_accepted_spellings_matches_independent_expectation_table() -> None:
@@ -195,19 +206,8 @@ def test_click_cold_and_warm_rendering_equal_independent_table() -> None:
         "payload": {"--payload"},
     }
 
-    cold_rendered = {
-        k: set(v)
-        for k, v in _param_spellings(
-            render_click_params(build_contracts(deploy))
-        ).items()
-    }
-    extraction = extract_signature(deploy)
-    warm_rendered = {
-        k: set(v)
-        for k, v in _param_spellings(
-            build_click_params_from_fields(extraction.parameters)
-        ).items()
-    }
+    cold_rendered = {k: set(v) for k, v in _live_spellings(deploy).items()}
+    warm_rendered = {k: set(v) for k, v in _warm_spellings(deploy).items()}
 
     assert cold_rendered == expected_table
     assert warm_rendered == expected_table
@@ -219,7 +219,7 @@ def test_click_cold_and_warm_rendering_equal_independent_table() -> None:
     assert "tags" not in warm_rendered
 
 
-def test_click_own_value_no_cache_suppresses_negative_cold_and_warm() -> None:
+def test_own_value_no_cache_suppresses_negative_live_and_warm() -> None:
     def run(cache: bool = True, no_cache: bool = False) -> None:
         pass
 
@@ -227,13 +227,8 @@ def test_click_own_value_no_cache_suppresses_negative_cold_and_warm() -> None:
         "cache": ("--cache",),
         "no_cache": ("--no-cache", "--no-no-cache"),
     }
-    assert _param_spellings(render_click_params(build_contracts(run))) == expected
-    assert (
-        _param_spellings(
-            build_click_params_from_fields(extract_signature(run).parameters)
-        )
-        == expected
-    )
+    assert _live_spellings(run) == expected
+    assert _warm_spellings(run) == expected
 
 
 def test_deprecated_public_wrappers_delegate_without_underscore_aliases() -> None:
@@ -254,7 +249,7 @@ def test_deprecated_public_wrappers_delegate_without_underscore_aliases() -> Non
     assert match_group_flag("--no_dry_run", [spec]) is None
 
 
-def test_walk_group_path_q1_refuses_underscore_with_canonical_hint() -> None:
+def test_scan_q1_refuses_underscore_with_canonical_hint() -> None:
     dry_run = declared("dry_run", "bool", default=False, group=True)
     spec = GroupOptionsSpec(group="deploy", class_name="DeployOpts", fields=[dry_run])
     trie = build_group_trie(
@@ -264,19 +259,32 @@ def test_walk_group_path_q1_refuses_underscore_with_canonical_hint() -> None:
         group_options={"deploy": spec},
     )
 
-    ok_pos = walk_group_path(trie, ["deploy", "--dry-run", "run"])
-    assert ok_pos.bad_flag is None
-    assert ok_pos.options == {"dry_run": True}
+    def _contracts_for(job: str):
+        return build_effective_contract(
+            JobDescriptor(name=job, group="deploy"),
+            {"deploy": spec},
+        )
 
-    ok_neg = walk_group_path(trie, ["deploy", "--no-dry-run", "run"])
-    assert ok_neg.bad_flag is None
-    assert ok_neg.options == {"dry_run": False}
+    ok_pos = scan(trie, _contracts_for, ["deploy", "--dry-run", "run"])
+    assert not ok_pos.findings
+    assert (
+        reduce(ok_pos, _contracts_for("deploy.run")).group_option_values["dry_run"]
+        is True
+    )
+
+    ok_neg = scan(trie, _contracts_for, ["deploy", "--no-dry-run", "run"])
+    assert not ok_neg.findings
+    assert (
+        reduce(ok_neg, _contracts_for("deploy.run")).group_option_values["dry_run"]
+        is False
+    )
 
     for bad_token, canonical in (
         ("--dry_run", "--dry-run"),
         ("--no_dry_run", "--no-dry-run"),
     ):
-        bad = walk_group_path(trie, ["deploy", bad_token, "run"])
-        assert bad.bad_flag == bad_token
-        assert bad.bad_flag_hint is not None
-        assert canonical in bad.bad_flag_hint
+        bad = scan(trie, _contracts_for, ["deploy", bad_token, "run"])
+        assert bad.findings
+        assert bad.findings[0].code == "input_underscore_flag"
+        assert bad.findings[0].name == bad_token
+        assert bad.findings[0].claims[0].field == canonical

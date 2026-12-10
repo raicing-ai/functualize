@@ -1,9 +1,8 @@
 """The surface `tests/group_options/` could not see: an app's own entry point.
 
 Every other probe in this package drives `functualize._cli.main` — the `func`
-command. A standalone app does not go through it. `CliAdapter` builds a real
-nested ``click.Group`` tree and click owns the parse, so mid-path flags never
-reach ``walk_group_path`` at all:
+command. Standalone apps previously diverged on mid-path group flags before both
+entry points converged on ``GrammarGroup`` / ``scan``:
 
     func deploy --env prod web run v1.2   →  env = prod
     glab deploy --env prod web run v1.2   →  Error: No such option '--env'

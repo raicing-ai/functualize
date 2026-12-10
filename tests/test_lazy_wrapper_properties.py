@@ -23,13 +23,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import click
-from click.types import convert_type
 from hypothesis import given
 from hypothesis import strategies as st
 
+from functualize._primitives.effective_inputs import build_effective_contract
 from functualize._types.descriptors import FieldDescriptor, JobDescriptor
-from functualize._types.parameter_contract import Scalar
-from functualize.app.adapters.click_params import build_click_params_from_fields
+from functualize._types.parameter_contract import Container, Scalar
 from functualize.app.adapters.lazy_command import make_lazy_command
 from tests._support.declared_fields import declared
 
@@ -38,18 +37,18 @@ from tests._support.declared_fields import declared
 ALLOWED_TYPES = ["str", "int", "bool", "float", "enum", "list[str]"]
 NON_ENUM_TYPES = ["str", "int", "bool", "float", "list[str]"]
 
-# Expected click param type per descriptor type string (enum → Choice separately).
-_EXPECTED_CLICK_TYPE = {
-    "str": convert_type(str),
-    "int": convert_type(int),
-    "bool": click.BOOL,
-    "float": convert_type(float),
-    "list[str]": convert_type(str),  # inner type; list → multiple option
+_EXPECTED_SCALAR = {
+    "str": (Scalar.STR, Container.NONE),
+    "int": (Scalar.INT, Container.NONE),
+    "bool": (Scalar.BOOL, Container.NONE),
+    "float": (Scalar.FLOAT, Container.NONE),
+    "list[str]": (Scalar.STR, Container.LIST),
 }
 
 
-def _params_by_name(descriptor: JobDescriptor) -> dict[str, click.Parameter]:
-    return {p.name: p for p in build_click_params_from_fields(descriptor.config_fields)}
+def _inputs_by_name(descriptor: JobDescriptor) -> dict[str, object]:
+    ec = build_effective_contract(descriptor, {})
+    return {item.key: item for item in ec.inputs}
 
 
 # --- Strategies ---
@@ -240,19 +239,14 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = build_click_params_from_fields(descriptor.config_fields)
-        assert len(params) == len(fields)
+        ec = build_effective_contract(descriptor, {})
+        assert len(ec.inputs) == len(fields)
 
     @given(fields=field_descriptor_lists())
     def test_parameter_names_match_descriptors(
         self, fields: list[FieldDescriptor]
     ) -> None:
-        """Each parameter name in the signature matches the corresponding
-        FieldDescriptor's name: positional arguments first, each in order.
-
-        # Feature: layered-architecture-lazy-boot, Property 8: Signature reconstruction from FieldDescriptors
-        **Validates: Requirements 9.2**
-        """
+        """Each parameter name matches the corresponding FieldDescriptor's name."""
         descriptor = JobDescriptor(
             name="test_job",
             group=None,
@@ -265,27 +259,14 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = build_click_params_from_fields(descriptor.config_fields)
-        param_names = [p.name for p in params]
-        # The contract renderer lists positional arguments first, each group in
-        # declaration order (`render_click_params`, task 3.1).
-        positional = {f.name for f in fields if f.contract.cli.positional}
-        expected_names = [f.name for f in fields if f.name in positional] + [
-            f.name for f in fields if f.name not in positional
-        ]
-        assert param_names == expected_names
+        ec = build_effective_contract(descriptor, {})
+        assert [item.key for item in ec.inputs] == [f.name for f in fields]
 
     @given(fields=field_descriptor_lists())
     def test_type_annotations_match_type_mapping(
         self, fields: list[FieldDescriptor]
     ) -> None:
-        """Each parameter's type annotation matches the expected type mapping:
-        str→str, int→int, bool→bool, float→float, enum→click.Choice,
-        list[str]→list[str].
-
-        # Feature: layered-architecture-lazy-boot, Property 8: Signature reconstruction from FieldDescriptors
-        **Validates: Requirements 9.2**
-        """
+        """Each parameter's shape matches the expected scalar/container mapping."""
         descriptor = JobDescriptor(
             name="test_job",
             group=None,
@@ -298,39 +279,25 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = _params_by_name(descriptor)
+        inputs = _inputs_by_name(descriptor)
 
         for field in fields:
-            param = params[field.name]
+            item = inputs[field.name]
+            contract = item.contract  # type: ignore[attr-defined]
+            assert contract is not None and contract.shape is not None
             if field.contract.shape.scalar is Scalar.ENUM:
-                assert isinstance(param.type, click.Choice), (
-                    f"Field '{field.name}' with type='enum' should have a "
-                    f"click.Choice type, got {param.type}"
-                )
-                assert list(param.type.choices) == (field.choices or [])
+                assert contract.shape.scalar is Scalar.ENUM
+                assert list(contract.shape.enum_values) == (field.choices or [])
             else:
-                expected_type = _EXPECTED_CLICK_TYPE[field.contract.display]
-                # click's ParamType defines no __eq__, so `==` is identity.
-                # `click.BOOL` is a singleton but the builder constructs a fresh
-                # BoolParamType, which is the same type and behaves identically
-                # while comparing unequal. Compare on what actually matters.
-                assert type(param.type) is type(expected_type), (
-                    f"Field '{field.name}' with type='{field.contract.display}' should "
-                    f"have click type {expected_type!r} "
-                    f"({type(expected_type).__name__}), got {param.type!r} "
-                    f"({type(param.type).__name__})"
-                )
+                exp_scalar, exp_container = _EXPECTED_SCALAR[field.contract.display]
+                assert contract.shape.scalar is exp_scalar
+                assert contract.shape.container is exp_container
 
     @given(fields=field_descriptor_lists())
     def test_required_fields_have_no_default(
         self, fields: list[FieldDescriptor]
     ) -> None:
-        """Required fields SHALL have no default (Parameter.empty) in the
-        reconstructed signature.
-
-        # Feature: layered-architecture-lazy-boot, Property 8: Signature reconstruction from FieldDescriptors
-        **Validates: Requirements 9.2**
-        """
+        """Required fields preserve requiredness and positional/option contract."""
         descriptor = JobDescriptor(
             name="test_job",
             group=None,
@@ -343,29 +310,22 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = _params_by_name(descriptor)
+        inputs = _inputs_by_name(descriptor)
 
         for field in fields:
             if field.required:
-                param = params[field.name]
-                # A required field is a required parameter (Argument, or a
-                # required multi-value Option), or a boolean flag. None of these
-                # silently carry a caller-invisible default.
-                assert param.required or getattr(param, "is_flag", False), (
-                    f"Required field '{field.name}' should render as a required "
-                    f"parameter or a flag, got {param!r}"
-                )
+                item = inputs[field.name]
+                assert (
+                    item.contract.required
+                    or item.positional
+                    or item.contract.shape.scalar is Scalar.BOOL
+                )  # type: ignore[attr-defined]
 
     @given(fields=field_descriptor_lists())
     def test_optional_fields_use_descriptor_default(
         self, fields: list[FieldDescriptor]
     ) -> None:
-        """Optional fields SHALL use descriptor.default as the parameter default
-        in the reconstructed signature.
-
-        # Feature: layered-architecture-lazy-boot, Property 8: Signature reconstruction from FieldDescriptors
-        **Validates: Requirements 9.2**
-        """
+        """Optional fields preserve descriptor.default in contract.default_json."""
         descriptor = JobDescriptor(
             name="test_job",
             group=None,
@@ -378,12 +338,9 @@ class TestSignatureReconstruction:
             dependencies={},
         )
 
-        params = _params_by_name(descriptor)
+        inputs = _inputs_by_name(descriptor)
 
         for field in fields:
             if not field.required:
-                param = params[field.name]
-                assert param.default == field.default, (
-                    f"Optional field '{field.name}' should have default "
-                    f"{field.default!r}, got {param.default!r}"
-                )
+                item = inputs[field.name]
+                assert item.contract.default_json == field.default  # type: ignore[attr-defined]

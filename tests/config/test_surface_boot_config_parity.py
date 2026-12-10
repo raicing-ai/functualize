@@ -125,10 +125,9 @@ def test_config_file_value_survives_both_boots(
 ) -> None:
     """The second invocation must resolve config exactly like the first.
 
-    Sabotage that fails this: revert `build_click_params_from_fields` to
-    `default=field.default`. Only the `app`/warm cells move, which is the
-    evidence that this test exercises the descriptor-built command path and
-    not merely the same call twice.
+    The second invocation reads warm descriptors through the shared grammar
+    scanner rather than live signature defaults. Only the `app`/warm cells move
+    if a cache reader leaks defaults ahead of config resolution.
     """
     cold = _invoke(surface, project, command)
     warm = _invoke(surface, project, command)

@@ -36,7 +36,7 @@ from functualize._types.flag_grammar import (
     GLOBAL_OPTIONS_ALWAYS_VALUE,
     GLOBAL_OPTIONS_WITH_VALUE,
     OPTIONAL_VALUE_VALID_SET,
-    # Deprecated (PD-2): compatibility wrappers kept in public __all__ until 5.6.
+    # Deprecated (PD-2): compatibility wrappers over accepted_spellings; retained for external callers.
     flag_aliases,
     match_group_flag,
     negative_aliases,

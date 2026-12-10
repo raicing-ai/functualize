@@ -214,27 +214,43 @@ def test_unannotated_parameter_is_text_even_for_an_in_process_call() -> None:
 
 
 def test_absent_repeatable_option_uses_its_declared_default() -> None:
-    import click
-
-    from functualize.app.adapters.click_params import render_click_params
+    from functualize._discovery.providers import extract_signature
+    from functualize._types.descriptors import JobDescriptor
+    from functualize.app.utils import (
+        build_effective_contract,
+        build_group_trie,
+        reduce,
+        scan,
+    )
 
     def job(items: list[str] | None = None, other: list[str] = []) -> None:  # noqa: B006
         pass
 
     contracts = build_contracts(job)
-    received: list[dict[str, object]] = []
-    command = click.Command(
-        "job",
-        params=render_click_params(contracts),
-        callback=lambda **kw: received.append(kw),
+    ec = build_effective_contract(
+        JobDescriptor(
+            name="job", group=None, parameters=extract_signature(job).parameters
+        ),
+        {},
     )
-    runner = CliRunner()
-    assert runner.invoke(command, []).exit_code == 0
-    assert received == [{}]
-    bound = ArgumentBinder().bind(job, contracts, received[0], surface="app.cli")
+    trie = build_group_trie([("", "job", "job")], builtin=False)
+
+    empty_parsed = scan(trie, lambda _j: ec, ["job"])
+    assert not empty_parsed.findings
+    empty_reduced = reduce(empty_parsed, ec, include_transitional_defaults=False)
+    assert dict(empty_reduced.kwargs) == {}
+    bound = ArgumentBinder().bind(
+        job, contracts, dict(empty_reduced.kwargs), surface="app.cli"
+    )
     assert bound == {"items": None, "other": []}
-    assert runner.invoke(command, ["--items", "a", "--other", "b"]).exit_code == 0
-    assert received[1] == {"items": ("a",), "other": ("b",)}
+
+    supplied_parsed = scan(trie, lambda _j: ec, ["job", "--items", "a", "--other", "b"])
+    assert not supplied_parsed.findings
+    supplied_reduced = reduce(supplied_parsed, ec, include_transitional_defaults=False)
+    assert {k: tuple(v) for k, v in supplied_reduced.kwargs.items()} == {
+        "items": ("a",),
+        "other": ("b",),
+    }
 
 
 def test_caller_cannot_supply_a_from_step_value() -> None:

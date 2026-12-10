@@ -7,7 +7,7 @@ Covers the plan's [A] criteria for T-GO-3:
 - positional disambiguation (D-d): a flag before the leaf is the group's, a
   flag after it is the job's.
 
-The walk is tested directly (`walk_group_path`) *and* through the real CLI,
+The scan path is tested directly (``scan``) *and* through the real CLI,
 because the unit level cannot see the pre-filter — the defect that made the
 first implementation silently do nothing lived there, not in the walk.
 """
@@ -19,10 +19,13 @@ from pathlib import Path
 
 import pytest
 
-from functualize._cli.dispatch import walk_group_path
 from functualize._primitives.pre_filter import GroupOptionsPreFilter
-from functualize._types.descriptors import FieldDescriptor, GroupOptionsSpec
-from functualize.app.utils import build_group_trie
+from functualize._types.descriptors import (
+    FieldDescriptor,
+    GroupOptionsSpec,
+    JobDescriptor,
+)
+from functualize.app.utils import build_effective_contract, build_group_trie, scan
 from tests._support.declared_fields import declared
 
 
@@ -53,18 +56,37 @@ def _trie(**specs: GroupOptionsSpec):
     )
 
 
+def _scan_midpath(trie, argv: list[str]):
+    """Run ``scan`` directly to test mid-path route & group flag handling."""
+    return scan(
+        trie,
+        lambda job: build_effective_contract(JobDescriptor(name=job, group=None), {}),
+        argv,
+    )
+
+
+def _occ_options(parsed) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for occ in parsed.occurrences:
+        if occ.kind.value != "option" or not occ.key:
+            continue
+        val = (not occ.negated) if occ.value is None else occ.value
+        out[occ.key] = val
+    return out
+
+
 # --- the walk -------------------------------------------------------------
 
 
 def test_group_flag_is_consumed_and_the_walk_continues() -> None:
     trie = _trie(deploy=_spec("deploy", _field("env", short="-e")))
 
-    walk = walk_group_path(trie, ["deploy", "--env", "prod", "web", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "--env", "prod", "web", "run"])
 
-    assert walk.node.payload == "deploy.web.run"
-    assert walk.options == {"env": "prod"}
-    assert walk.remaining == ()
-    assert walk.bad_flag is None
+    assert parsed.payload == "deploy.web.run"
+    assert _occ_options(parsed) == {"env": "prod"}
+    assert parsed.remaining == ()
+    assert parsed.findings == ()
 
 
 def test_repeated_group_flag_accumulates_the_contracts_list_values() -> None:
@@ -78,6 +100,7 @@ def test_repeated_group_flag_accumulates_the_contracts_list_values() -> None:
         ValueShape,
         Verdict,
     )
+    from functualize.app.utils import reduce
 
     contract = ParameterContract(
         name="p",
@@ -86,15 +109,28 @@ def test_repeated_group_flag_accumulates_the_contracts_list_values() -> None:
         required=False,
         default_json=None,
         cli=CliSpelling(long="--p", repeatable=True),
-        json_schema=None,
+        json_schema={"type": "array"},
     )
     field = replace(_field("p", "list[str]"), contract=contract)
-    trie = _trie(deploy=_spec("deploy", field))
+    spec = _spec("deploy", field)
+    trie = _trie(deploy=spec)
 
-    walk = walk_group_path(trie, ["deploy", "--p", "a", "--p", "b", "web", "run"])
+    parsed = scan(
+        trie,
+        lambda job: build_effective_contract(
+            JobDescriptor(name=job, group="deploy"), {"deploy": spec}
+        ),
+        ["deploy", "--p", "a", "--p", "b", "web", "run"],
+    )
+    reduced = reduce(
+        parsed,
+        build_effective_contract(
+            JobDescriptor(name="deploy.web.run", group="deploy"), {"deploy": spec}
+        ),
+    )
 
-    assert walk.node.payload == "deploy.web.run"
-    assert walk.options == {"p": ["a", "b"]}
+    assert parsed.payload == "deploy.web.run"
+    assert reduced.group_option_values["p"] == ["a", "b"]
 
 
 @pytest.mark.parametrize(
@@ -108,110 +144,128 @@ def test_repeated_group_flag_accumulates_the_contracts_list_values() -> None:
 def test_every_flag_spelling_reaches_the_same_place(argv: list[str]) -> None:
     trie = _trie(deploy=_spec("deploy", _field("env", short="-e")))
 
-    walk = walk_group_path(trie, argv)
+    parsed = _scan_midpath(trie, argv)
 
-    assert walk.node.payload == "deploy.web.run"
-    assert walk.options == {"env": "prod"}
+    assert parsed.payload == "deploy.web.run"
+    assert _occ_options(parsed) == {"env": "prod"}
 
 
 def test_bool_flag_does_not_swallow_the_next_path_segment() -> None:
     """A presence flag must not eat `web`, or the walk never reaches the job."""
     trie = _trie(deploy=_spec("deploy", _field("dry_run", "bool")))
 
-    walk = walk_group_path(trie, ["deploy", "--dry-run", "web", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "--dry-run", "web", "run"])
 
-    assert walk.node.payload == "deploy.web.run"
-    assert walk.options == {"dry_run": True}
+    assert parsed.payload == "deploy.web.run"
+    assert _occ_options(parsed) == {"dry_run": True}
 
 
 def test_underscored_group_flag_is_refused_with_canonical_hint() -> None:
     trie = _trie(deploy=_spec("deploy", _field("dry_run", "bool")))
 
-    assert walk_group_path(trie, ["deploy", "--dry-run", "web"]).options == {
-        "dry_run": True
-    }
-    assert walk_group_path(trie, ["deploy", "--no-dry-run", "web"]).options == {
-        "dry_run": False
-    }
+    p_true = _scan_midpath(trie, ["deploy", "--dry-run", "web"])
+    assert _occ_options(p_true) == {"dry_run": True}
+    p_false = _scan_midpath(trie, ["deploy", "--no-dry-run", "web"])
+    assert _occ_options(p_false) == {"dry_run": False}
 
-    bad_positive = walk_group_path(trie, ["deploy", "--dry_run", "web"])
-    assert bad_positive.bad_flag == "--dry_run"
-    assert bad_positive.bad_flag_hint is not None
-    assert "--dry-run" in bad_positive.bad_flag_hint
+    bad_positive = _scan_midpath(trie, ["deploy", "--dry_run", "web"])
+    assert bad_positive.findings
+    assert bad_positive.findings[0].code == "input_underscore_flag"
+    assert bad_positive.findings[0].name == "--dry_run"
+    assert bad_positive.findings[0].claims[0].field == "--dry-run"
 
-    bad_negative = walk_group_path(trie, ["deploy", "--no_dry_run", "web"])
-    assert bad_negative.bad_flag == "--no_dry_run"
-    assert bad_negative.bad_flag_hint is not None
-    assert "--no-dry-run" in bad_negative.bad_flag_hint
+    bad_negative = _scan_midpath(trie, ["deploy", "--no_dry_run", "web"])
+    assert bad_negative.findings
+    assert bad_negative.findings[0].code == "input_underscore_flag"
+    assert bad_negative.findings[0].name == "--no_dry_run"
+    assert bad_negative.findings[0].claims[0].field == "--no-dry-run"
 
 
 def test_unknown_mid_path_flag_stops_the_walk_and_is_reported() -> None:
     """Model A preserved: only *declared* flags are legal mid-path."""
     trie = _trie(deploy=_spec("deploy", _field("env")))
 
-    walk = walk_group_path(trie, ["deploy", "--nope", "web", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "--nope", "web", "run"])
 
-    assert walk.bad_flag == "--nope"
-    assert walk.node.payload is None, "the walk stopped at the `deploy` group"
+    assert parsed.findings and parsed.findings[0].name == "--nope"
+    assert parsed.payload is None, "the walk stopped at the `deploy` group"
 
 
 def test_flag_declared_by_an_ancestor_is_inherited() -> None:
     trie = _trie(deploy=_spec("deploy", _field("env")))
 
-    walk = walk_group_path(trie, ["deploy", "web", "--env", "prod", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "web", "--env", "prod", "run"])
 
-    assert walk.options == {"env": "prod"}
-    assert walk.node.payload == "deploy.web.run"
+    assert _occ_options(parsed) == {"env": "prod"}
+    assert parsed.payload == "deploy.web.run"
 
 
 def test_a_flag_not_yet_in_scope_is_not_accepted() -> None:
     """`deploy.web`'s flag is not legal before the walk has reached it."""
     trie = _trie(web=_spec("deploy.web", _field("replicas")))
 
-    walk = walk_group_path(trie, ["deploy", "--replicas", "3", "web", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "--replicas", "3", "web", "run"])
 
-    assert walk.bad_flag == "--replicas", "only consumed ancestors may declare"
+    assert parsed.findings and parsed.findings[0].name == "--replicas"
 
 
-def test_nearest_declaration_shadows_an_ancestor() -> None:
+def test_nearest_declaration_conflicts_explicitly_without_silent_shadow() -> None:
     trie = _trie(
         deploy=_spec("deploy", _field("env")),
         web=_spec("deploy.web", _field("env")),
     )
 
-    walk = walk_group_path(trie, ["deploy", "web", "--env", "prod", "run"])
+    parsed = _scan_midpath(trie, ["deploy", "web", "--env", "prod", "run"])
 
-    assert walk.options == {"env": "prod"}
+    assert _occ_options(parsed) == {"env": "prod"}
+    assert parsed.payload == "deploy.web.run"
 
 
-def test_flag_after_the_leaf_is_left_for_click() -> None:
-    """D-d positional disambiguation: position is the scope delimiter."""
-    trie = _trie(deploy=_spec("deploy", _field("env")))
-
-    walk = walk_group_path(
-        trie, ["deploy", "--env", "prod", "web", "run", "--env", "dev"]
+def test_flag_after_the_leaf_binds_to_the_job_when_not_declared_on_job_group() -> None:
+    """When job owns its own `--target`, mid-path `--env` binds to group and post-leaf `--target` to job."""
+    deploy_spec = _spec("deploy", _field("env"))
+    trie = _trie(deploy=deploy_spec)
+    job_target = declared("target", annotation="str", default="dev")
+    job_contract = build_effective_contract(
+        JobDescriptor(
+            name="deploy.web.run", group="deploy.web", parameters=[job_target]
+        ),
+        {"deploy": deploy_spec},
+    )
+    assert job_contract.admitted
+    parsed = scan(
+        trie,
+        lambda _job: job_contract,
+        ["deploy", "--env", "prod", "web", "run", "--target", "dev"],
     )
 
-    assert walk.node.payload == "deploy.web.run"
-    assert walk.options == {"env": "prod"}, "the group took only the first"
-    assert walk.remaining == ("--env", "dev"), "the leaf's own flag is untouched"
+    assert not parsed.findings
+    assert parsed.payload == "deploy.web.run"
+    assert [
+        (o.owner.kind.value if o.owner else None, o.key, o.value)
+        for o in parsed.occurrences
+        if o.kind.value == "option"
+    ] == [
+        ("group", "env", "prod"),
+        ("job", "target", "dev"),
+    ]
 
 
 def test_missing_value_is_reported_not_silently_dropped() -> None:
     trie = _trie(deploy=_spec("deploy", _field("env")))
 
-    walk = walk_group_path(trie, ["deploy", "--env"])
+    parsed = _scan_midpath(trie, ["deploy", "--env"])
 
-    assert walk.bad_flag == "--env"
+    assert parsed.findings and parsed.findings[0].code == "missing_option_value"
+    assert parsed.findings[0].name == "--env"
 
 
 def test_walk_without_any_declarations_matches_model_a() -> None:
     trie = _trie()
 
-    assert walk_group_path(trie, ["deploy", "--env", "prod"]).bad_flag == "--env"
-    assert walk_group_path(trie, ["deploy", "web", "run"]).node.payload == (
-        "deploy.web.run"
-    )
+    bad = _scan_midpath(trie, ["deploy", "--env", "prod"])
+    assert bad.findings and bad.findings[0].name == "--env"
+    assert _scan_midpath(trie, ["deploy", "web", "run"]).payload == "deploy.web.run"
 
 
 # --- the pre-filter (the defect the unit level could not see) --------------

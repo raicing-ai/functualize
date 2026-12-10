@@ -5,22 +5,23 @@ command line — the config ladder promises CLI > env > file and for booleans it
 was three-quarters true. There were four boolean shapes rendering three
 different ways, with no rule a reader could infer.
 
-The shape assertions walk the builder's **own output**. A hand-written table of
-expected flags is the thing that stops tracking the builder — the failure mode
-recorded in ADR-009 (a stub that kept passing over a shape the panel no longer
-produced).
+The shape assertions walk the effective grammar's **own output** (``build_effective_contract``
++ ``scan`` + ``reduce``). A hand-written table of expected flags is the thing that
+stops tracking the grammar — the failure mode recorded in ADR-009.
 """
 
 from __future__ import annotations
 
 from typing import Annotated
 
-import click
 import pytest
-from click.testing import CliRunner
 from pydantic import BaseModel, Field
 
-from functualize.app.adapters.click_params import build_click_params
+from functualize._discovery.providers import extract_signature
+from functualize._discovery.schema_extractor import extract_field_descriptors
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
+from functualize.app.utils import build_group_trie, reduce, scan
 from functualize.job import Log, Option
 from functualize.types import negative_flag_for
 
@@ -43,17 +44,21 @@ def every_shape(
     """A job carrying all four boolean shapes the spec names."""
 
 
-def _params(fn, config_class) -> dict:
-    out = build_click_params(fn, job_config_class=config_class)
-    flat: list = []
-    stack = [out]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, (list, tuple)):
-            stack.extend(item)
-        elif hasattr(item, "name"):
-            flat.append(item)
-    return {p.name: p for p in flat}
+def _ec(fn, config_class):
+    cfg = extract_field_descriptors(config_class) if config_class is not None else []
+    return build_effective_contract(
+        JobDescriptor(
+            name=getattr(fn, "__name__", "job"),
+            group=None,
+            parameters=extract_signature(fn).parameters,
+            config_fields=cfg,
+        ),
+        {},
+    )
+
+
+def _items(fn, config_class) -> dict:
+    return {item.key: item for item in _ec(fn, config_class).inputs}
 
 
 class TestEveryBooleanShapeGetsANegativeForm:
@@ -64,14 +69,10 @@ class TestEveryBooleanShapeGetsANegativeForm:
         ["cfg_bool", "cfg_bool_short", "plain_bool", "plain_bool_short"],
     )
     def test_the_shape_emits_a_negative(self, field_name: str) -> None:
-        params = _params(every_shape, AllShapes)
-        param = params[field_name]
+        item = _items(every_shape, AllShapes)[field_name]
 
         expected = f"--no-{field_name.replace('_', '-')}"
-        assert expected in param.secondary_opts, (
-            f"{field_name} rendered opts={tuple(param.opts)} "
-            f"secondary={tuple(param.secondary_opts)}"
-        )
+        assert expected in item.spellings, f"{field_name} rendered {item.spellings}"
 
     def test_a_short_flag_does_not_cost_the_negative_form(self) -> None:
         """B3 — the shape that was the odd one out.
@@ -79,33 +80,33 @@ class TestEveryBooleanShapeGetsANegativeForm:
         A short flag used to replace the pair rather than sit beside it, so
         declaring `-s` silently removed the ability to turn the field off.
         """
-        params = _params(every_shape, AllShapes)
+        items = _items(every_shape, AllShapes)
 
         for name, short in (("cfg_bool_short", "-s"), ("plain_bool_short", "-p")):
-            assert short in params[name].opts, f"{name} lost its short flag"
-            assert params[name].secondary_opts, f"{name} lost its negative form"
+            assert short in items[name].spellings, f"{name} lost its short flag"
+            assert any(s.startswith("--no-") for s in items[name].spellings), (
+                f"{name} lost its negative form"
+            )
 
     def test_absence_still_means_absence(self) -> None:
         """A7 — the ladder is untouched.
 
-        A config field's option carries `default=None` so the resolution chain
-        can supply the value. A pair declared with the wrong default would
-        report `False` for a flag nobody typed, at the highest precedence
-        there is.
+        An absent config field produces no kwarg when ``include_transitional_defaults=False``
+        so the resolution chain can supply the value.
         """
-        params = _params(every_shape, AllShapes)
-
-        assert params["cfg_bool"].default is None
-        assert params["cfg_bool_short"].default is None
+        ec = _ec(every_shape, AllShapes)
+        trie = build_group_trie([("", "every_shape", "job")], builtin=False)
+        reduced = reduce(
+            scan(trie, lambda _j: ec, ["every_shape"]),
+            ec,
+            include_transitional_defaults=False,
+        )
+        assert "cfg_bool" not in reduced.kwargs
+        assert "cfg_bool_short" not in reduced.kwargs
 
 
 class TestTheCollisionRuleIsDeterministic:
-    """A5 — `no_cache` wins, whichever order the two are declared in.
-
-    Click raises nothing for this and binds by declaration order, so the same
-    two fields produce opposite results depending on which was written first.
-    Determinism is the guarantee; detection is deliberately not.
-    """
+    """A5 — `no_cache` wins, whichever order the two are declared in."""
 
     def test_the_rule_itself(self) -> None:
         assert negative_flag_for("cache", {"cache"}) == "--no-cache"
@@ -127,12 +128,12 @@ class TestTheCollisionRuleIsDeterministic:
 
         def target(log: Log, config: Cfg) -> None: ...
 
-        params = _params(target, Cfg)
+        items = _items(target, Cfg)
 
-        assert params["cache"].secondary_opts == [], (
+        assert "--no-cache" not in items["cache"].spellings, (
             "`cache` must yield --no-cache to the field literally named no_cache"
         )
-        assert "--no-cache" in params["no_cache"].opts, (
+        assert "--no-cache" in items["no_cache"].spellings, (
             "the literal field must own --no-cache"
         )
 
@@ -148,36 +149,34 @@ def colliding_boolean(loud: bool | None = None, no_loud: bool = False) -> None:
 @pytest.mark.parametrize(
     "function, flags, expected",
     [
-        (optional_boolean, (), "None"),
-        (optional_boolean, ("--loud",), "True"),
-        (optional_boolean, ("--no-loud",), "False"),
-        (colliding_boolean, (), "None"),
-        (colliding_boolean, ("--loud",), "True"),
-        (colliding_boolean, ("--no-loud",), "None"),
+        (optional_boolean, (), None),
+        (optional_boolean, ("--loud",), True),
+        (optional_boolean, ("--no-loud",), False),
+        (colliding_boolean, (), None),
+        (colliding_boolean, ("--loud",), True),
+        (colliding_boolean, ("--no-loud",), None),
     ],
 )
 def test_optional_boolean_click_values(function, flags, expected) -> None:
-    params = build_click_params(function, None)[0]
-    command = click.Command(
-        "probe",
-        params=params,
-        callback=lambda **kwargs: click.echo(repr(kwargs["loud"])),
+    ec = _ec(function, None)
+    trie = build_group_trie([("", ec.job, "job")], builtin=False)
+    reduced = reduce(
+        scan(trie, lambda _j: ec, [ec.job, *flags]),
+        ec,
+        include_transitional_defaults=False,
     )
-    result = CliRunner().invoke(command, list(flags))
-    assert result.exit_code == 0, result.output
-    assert result.output.strip() == expected
+    assert not reduced.findings
+    assert reduced.kwargs.get("loud") is expected
 
 
 @pytest.mark.parametrize(
     "function, negative",
-    [(optional_boolean, ["--no-loud"]), (colliding_boolean, [])],
+    [(optional_boolean, ("--no-loud",)), (colliding_boolean, ())],
 )
 def test_optional_boolean_option_shape(function, negative) -> None:
-    params = _params(function, None)
-    loud = params["loud"]
-    assert loud.opts == ["--loud"]
-    assert loud.secondary_opts == negative
-    assert loud.is_flag is True
-    assert loud.default is None
+    items = _items(function, None)
+    loud = items["loud"]
+    expected = ("--loud", *negative)
+    assert loud.spellings == expected
     if function is colliding_boolean:
-        assert "--no-loud" in params["no_loud"].opts
+        assert "--no-loud" in items["no_loud"].spellings

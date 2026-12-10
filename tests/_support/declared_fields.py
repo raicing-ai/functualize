@@ -1,8 +1,8 @@
 """Give a hand-built ``FieldDescriptor`` the contract discovery would decide.
 
 Discovery has attached a parameter contract to every field since task 3.2, and
-the click renderer reads only the contract: a field without one has no
-rendering (``build_click_params_from_fields`` refuses it). Tests that build
+the grammar layer reads only the contract: a field without one has no CLI
+spelling. Tests that build
 field records by hand describe a declaration in the record's terms — a type
 string, a default, ``positional``, ``short_flag``, ``from_config_model``.
 :func:`with_contract` writes that declaration as Python, classifies it with the

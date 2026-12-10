@@ -21,8 +21,8 @@ Admission rules (shape "Effective Input Contract"; R7-C):
 * Findings are aggregated, never first-wins, and refuse only the affected job:
   each job is built independently, so siblings may reuse names.
 
-Flag spellings are exactly what ``app/adapters/click_params.render_click_params``
-renders from the same :class:`CliSpelling`, with the negative decided by the
+Flag spellings are exactly what ``_types/flag_grammar.accepted_spellings``
+derives from the same :class:`CliSpelling`, with the negative decided by the
 grammar's ``negative_flag_for``. An input with no CLI spelling — positional,
 invocation-only or contractless — owns no flag.
 """
@@ -98,7 +98,10 @@ def build_effective_contract(
 ) -> EffectiveInputContract:
     """The effective input namespace of ``descriptor`` and its findings."""
     path = CommandPath.of(descriptor.group, descriptor.name).segments
-    site = InputSite(descriptor.source_file, descriptor.module_path)
+    site = InputSite(
+        getattr(descriptor, "source_file", "") or "",
+        getattr(descriptor, "module_path", "") or "",
+    )
     injected, ambiguous = _resolve_injections(
         _injected_declarations(descriptor), group_options
     )
@@ -190,7 +193,7 @@ def unused_group_options(
 
 def _is_value_input(field: FieldDescriptor) -> bool:
     """A caller-suppliable input: not injected, not refused at discovery."""
-    contract = field.contract
+    contract = getattr(field, "contract", None)
     if contract is None:
         return True
     return contract.json_schema is not None and contract.verdict is not (
@@ -209,23 +212,25 @@ def _own_inputs(
     so both reach admission and refuse rather than one silently winning.
     """
     seen: set[tuple[str, bool]] = set()
-    fields = [*descriptor.parameters, *descriptor.config_fields]
+    params = getattr(descriptor, "parameters", ()) or ()
+    cfg_fields = getattr(descriptor, "config_fields", ()) or ()
+    fields = [*params, *cfg_fields]
     own = [f for f in fields if _is_value_input(f)]
     siblings = list(dict.fromkeys(f.name for f in own))
+    owner_class = getattr(descriptor, "owner_class", None)
     for field in own:
-        identity = (field.name, field.from_config_model)
+        from_cfg = bool(getattr(field, "from_config_model", False))
+        identity = (field.name, from_cfg)
         if identity in seen:
             continue
         seen.add(identity)
-        class_field = descriptor.owner_class is not None and field.from_config_model
+        class_field = owner_class is not None and from_cfg
         if class_field:
             section = descriptor.group or ""
-            owner = InputOwner(OwnerKind.CLASS, section, descriptor.owner_class or "")
+            owner = InputOwner(OwnerKind.CLASS, section, owner_class or "")
             address = StorageAddress(OwnerKind.CLASS, section)
         else:
-            owner = InputOwner(
-                OwnerKind.JOB, descriptor.name, descriptor.owner_class or ""
-            )
+            owner = InputOwner(OwnerKind.JOB, descriptor.name, owner_class or "")
             address = StorageAddress(OwnerKind.JOB, descriptor.name)
         yield _input(field, owner, site, address, InputReach.OWN, path, True, siblings)
 
@@ -255,13 +260,12 @@ def _input(
     consumed: bool,
     siblings: Sequence[str],
 ) -> EffectiveInput:
-    contract = field.contract
+    contract = getattr(field, "contract", None)
     cli = contract.cli if contract is not None else None
-    spellings = _accepted_spellings(
-        contract, siblings, from_config=field.from_config_model
-    )
+    from_cfg = bool(getattr(field, "from_config_model", False))
+    spellings = _accepted_spellings(contract, siblings, from_config=from_cfg)
     positional = cli is not None and cli.positional and not spellings
-    secret = field.secret or (
+    secret = bool(getattr(field, "secret", False)) or (
         contract is not None
         and contract.shape is not None
         and contract.shape.scalar is Scalar.SECRET_STR
@@ -304,9 +308,17 @@ def _injected_declarations(
     one. Injecting one declaration twice is one entry.
     """
     contracts = [
-        *descriptor.omitted_contracts,
-        *(f.contract for f in descriptor.parameters if f.contract is not None),
-        *(f.contract for f in descriptor.config_fields if f.contract is not None),
+        *(getattr(descriptor, "omitted_contracts", ()) or ()),
+        *(
+            c
+            for f in (getattr(descriptor, "parameters", ()) or ())
+            if (c := getattr(f, "contract", None)) is not None
+        ),
+        *(
+            c
+            for f in (getattr(descriptor, "config_fields", ()) or ())
+            if (c := getattr(f, "contract", None)) is not None
+        ),
     ]
     return frozenset(
         (c.display, c.injection.declaration if c.injection is not None else None)

@@ -12,11 +12,13 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import click
 from click.testing import CliRunner
 
+from functualize._discovery.providers import extract_signature
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
+from functualize._types.parameter_contract import Scalar
 from functualize.app.adapters.click_params import (
-    build_click_params,
     create_job_click_command,
 )
 from tests._support.engine_storage import engine_storage
@@ -49,7 +51,13 @@ def _command(name, fn, app=None):
 
 
 def _params(fn):
-    return {p.name: p for p in build_click_params(fn, None)[0]}
+    ec = build_effective_contract(
+        JobDescriptor(
+            name=fn.__name__, group=None, parameters=extract_signature(fn).parameters
+        ),
+        {},
+    )
+    return {item.key: item for item in ec.inputs}
 
 
 def _make_app_mock():
@@ -86,10 +94,12 @@ class TestSinglePositionalArg:
 
     def test_param_is_click_argument(self):
         param = _params(single_positional)["target"]
-        assert isinstance(param, click.Argument)
+        assert param.positional is True
 
     def test_param_type_is_base_type(self):
-        assert repr(_params(single_positional)["target"].type) == "STRING"
+        param = _params(single_positional)["target"]
+        assert param.contract is not None and param.contract.shape is not None
+        assert param.contract.shape.scalar is Scalar.STR
 
     def test_cli_invocation_single_positional(self):
         cmd = _command("deploy", single_positional, app=_make_app_mock())
@@ -104,14 +114,24 @@ class TestMultiplePositionalArgs:
     """
 
     def test_order_preserved(self):
-        names = [p.name for p in build_click_params(multi_positional, None)[0]]
+        names = [
+            item.key
+            for item in build_effective_contract(
+                JobDescriptor(
+                    name="multi",
+                    group=None,
+                    parameters=extract_signature(multi_positional).parameters,
+                ),
+                {},
+            ).inputs
+        ]
         assert names == ["env", "region"]
 
     def test_both_are_arguments(self):
         params = _params(multi_positional)
         for name in ("env", "region"):
-            assert isinstance(params[name], click.Argument), (
-                f"Parameter '{name}' should be a click Argument"
+            assert params[name].positional is True, (
+                f"Parameter '{name}' should be positional"
             )
 
     def test_cli_invocation_multiple_positional(self):
@@ -127,11 +147,12 @@ class TestVariadicPositionalArg:
     """
 
     def test_param_is_argument(self):
-        assert isinstance(_params(variadic_positional)["files"], click.Argument)
+        assert _params(variadic_positional)["files"].positional is True
 
     def test_variadic_nargs(self):
         param = _params(variadic_positional)["files"]
-        assert param.nargs == -1
+        assert param.contract is not None and param.contract.cli is not None
+        assert param.contract.cli.variadic is True
 
     def test_cli_invocation_variadic(self):
         cmd = _command("process", variadic_positional, app=_make_app_mock())
@@ -147,9 +168,9 @@ class TestMixedPositionalAndOptions:
 
     def test_positional_is_argument_and_others_are_options(self):
         params = _params(mixed_positional_and_options)
-        assert isinstance(params["target"], click.Argument)
-        assert isinstance(params["replicas"], click.Option)
-        assert isinstance(params["verbose"], click.Option)
+        assert params["target"].positional is True
+        assert params["replicas"].positional is False
+        assert params["verbose"].positional is False
 
     def test_cli_invocation_mixed(self):
         cmd = _command("deploy", mixed_positional_and_options, app=_make_app_mock())
