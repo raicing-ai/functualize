@@ -952,6 +952,28 @@ class JobExecutionEngine:
     ) -> JobResult:
         """Execute ``request`` through the shared input-preparation gate (Q2)."""
         job = self.get_job(request.job_name)
+        declaration = getattr(job.function, "__functualize_workflow__", None)
+        if (
+            prepared_outcome is None
+            and declaration is not None
+            and request.workflow_scope_id
+        ):
+            from functualize._types.persistence import EPILOGUE_STEP_KEY
+
+            recorded = self._runtime_store.workflows.step(
+                request.workflow_scope_id, EPILOGUE_STEP_KEY
+            )
+            if recorded is not None:
+                return JobResult(
+                    status=RunStatus.SUCCESS,
+                    return_value=recorded.result,
+                    duration_ms=0.0,
+                    job_name=request.job_name,
+                    metadata={
+                        "workflow_scope": request.workflow_scope_id,
+                        "workflow_status": "completed",
+                    },
+                )
         effective_gen = (
             generation
             if generation is not None
@@ -1049,6 +1071,7 @@ class JobExecutionEngine:
                     else None
                 ),
                 _prepared_values=prepared_values,
+                _use_prepared_steps=prepared_values is not None,
             )
             self._close_run_record(run_id, result)
             closed = True
@@ -1423,6 +1446,7 @@ class JobExecutionEngine:
         request: RunRequest | None = None,
         run_id: str | None = None,
         _prepared_values: PreparedInputValues | None = None,
+        _use_prepared_steps: bool = False,
     ) -> JobResult:
         """Execute a job with full lifecycle.
 
@@ -1546,6 +1570,7 @@ class JobExecutionEngine:
                 start_time=start_time,
                 request=request,
                 run_id=run_id,
+                use_prepared_steps=_use_prepared_steps,
             )
             if early is not None:
                 return early

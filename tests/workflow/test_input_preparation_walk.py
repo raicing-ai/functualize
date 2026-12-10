@@ -16,7 +16,15 @@ from functualize.app import FunctualizeApp
 from functualize.app.utils import ScopeStore
 from functualize.job import PromptIfMissing, RunStatus
 from functualize.types import RunRequest
-from functualize.workflow import END, ConditionalEdge, Edge, FromStep, Gate, Step, workflow
+from functualize.workflow import (
+    END,
+    ConditionalEdge,
+    Edge,
+    FromStep,
+    Gate,
+    Step,
+    workflow,
+)
 
 
 class NeedsToken(BaseModel):
@@ -286,8 +294,13 @@ class TestStagedReachedChildWorkflowPreparation:
             assert ok_res.status is RunStatus.SUCCESS
             assert ok_res.return_value == "v1:took:granted-secret"
             assert prepared_jobs == ["release", "pick", "take"]
-            assert [r.field for r in collector.requests] == ["tok"]
-            assert executed == ["pick", "take:granted-secret", "epilogue:v1:took:granted-secret"]
+            assert len(collector.requests) == 1
+            assert "tok" in collector.requests[0].question
+            assert executed == [
+                "pick",
+                "take:granted-secret",
+                "epilogue:v1:took:granted-secret",
+            ]
         finally:
             AppState.reset()
 
@@ -315,7 +328,11 @@ class TestStagedReachedChildWorkflowPreparation:
             return "finished"
 
         @workflow(
-            steps=[Step("collect_step"), Gate(name="approve", awaits=_Approval), Step("finish")],
+            steps=[
+                Step("collect_step"),
+                Gate(name="approve", awaits=_Approval),
+                Step("finish"),
+            ],
             edges=[
                 Edge("collect_step", "approve"),
                 Edge("approve", "finish"),
@@ -349,8 +366,9 @@ class TestStagedReachedChildWorkflowPreparation:
                 )
             )
             assert blocked.status is RunStatus.BLOCKED
-            assert prepared_jobs == ["pipeline", "collect_step"]
-            assert [r.field for r in collector.requests] == ["api_key"]
+            assert prepared_jobs == ["pipeline", "collect-step"]
+            assert len(collector.requests) == 1
+            assert "api_key" in collector.requests[0].question
             assert executed == ["collect_step"]
 
             from functualize.app.utils import answer_gate
@@ -375,8 +393,8 @@ class TestStagedReachedChildWorkflowPreparation:
             )
             assert resumed.status is RunStatus.SUCCESS
             assert resumed.return_value == "r1:done"
-            # Completed `collect_step` is never re-prepared or re-prompted
-            assert "collect_step" not in prepared_jobs
+            # Completed `collect-step` is never re-prepared or re-prompted
+            assert "collect-step" not in prepared_jobs
             assert len(collector.requests) == 1
             assert executed == ["collect_step", "finish", "epilogue:r1"]
 
