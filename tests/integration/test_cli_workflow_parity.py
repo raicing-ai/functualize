@@ -619,3 +619,123 @@ class TestTheGateToolVerb:
             ["builtin", "workflow", "gate-tool", "rel-1", "build", "--args", "{oops"],
         )
         assert code == 2
+
+
+class TestTuiRunScopedCollectorBinding:
+    """Task 4.3: tui.inline and tui.shell bind a run-scoped collector and close on exit."""
+
+    def test_execute_job_sync_attaches_marshaled_collector_and_isolates_runs(
+        self, app: FunctualizeApp, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        from functualize._cli.tui.job_execution import execute_job_sync
+        from functualize.plugin import PromptRequest
+
+        captured_requests: list[RunRequest] = []
+        collected_answers: list[tuple[str, object]] = []
+        marshal_calls: list[str] = []
+
+        orig_execute = app.execute
+
+        def fake_execute(req: RunRequest):
+            captured_requests.append(req)
+            assert req.input_collector is not None
+            # Interactive submit path (marshaled onto UI loop)
+            ans = req.input_collector.collect(PromptRequest(question="API key?"))
+            collected_answers.append((ans.source, ans.value))
+            return orig_execute(req)
+
+        monkeypatch.setattr(app, "execute", fake_execute)
+
+        output_log = SimpleNamespace(write=lambda msg: None)
+        modal_responses = [{"value": "secret-1", "source": "user"}, None]
+
+        class _FakeTui:
+            _func_app = app
+            _pending = None
+            _snapshot_store = SimpleNamespace(
+                record=lambda *a, **kw: None, flush=lambda: None
+            )
+            _active_input_run_token: object | None = None
+
+            def query_one(self, selector: str, _cls: object = None):
+                return output_log
+
+            def call_from_thread(self, fn, *args, **kwargs):
+                marshal_calls.append("call_from_thread")
+                return fn(*args, **kwargs)
+
+            def push_screen(self, screen, callback=None):
+                assert callback is not None
+                callback(modal_responses.pop(0))
+
+        fake_tui = _FakeTui()
+        monkeypatch.setattr(
+            "functualize._cli.tui.job_execution._needs_marshal", lambda _app: True
+        )
+        code = execute_job_sync(fake_tui, "build", {})  # type: ignore[arg-type]
+        assert code == 0
+        assert marshal_calls == ["call_from_thread"]
+        assert collected_answers == [("user", "secret-1")]
+
+        collector = captured_requests[0].input_collector
+        assert collector is not None
+        # Closed on exit: later prompt refuses cleanly
+        after = collector.collect(PromptRequest(question="late?"))
+        assert after.source == "cancelled"
+
+        # Another active run's token refuses prompts for this collector too
+        fake_tui._active_input_run_token = object()
+        other = collector.collect(PromptRequest(question="wrong run?"))
+        assert other.source == "cancelled"
+
+        # Dismissal (None) returns cancelled during active run
+        monkeypatch.setattr(
+            app,
+            "execute",
+            lambda req: (
+                collected_answers.append(
+                    (
+                        req.input_collector.collect(  # type: ignore[union-attr]
+                            PromptRequest(question="Cancel?")
+                        ).source,
+                        None,
+                    )
+                ),
+                orig_execute(req),
+            )[1],
+        )
+        execute_job_sync(fake_tui, "build", {})  # type: ignore[arg-type]
+        assert collected_answers[-1] == ("cancelled", None)
+
+    def test_handoff_binds_scoped_collector_on_tty_and_none_off_tty(
+        self, app: FunctualizeApp, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize._cli.inline_tui import _run_handoff
+        from functualize.plugin import PromptRequest
+
+        app.register_dynamic_job("ping", lambda: "pong")
+        captured: list[RunRequest] = []
+        orig_execute = app.execute
+
+        def spy_execute(req: RunRequest):
+            captured.append(req)
+            return orig_execute(req)
+
+        monkeypatch.setattr(app, "execute", spy_execute)
+
+        # Off-TTY -> input_collector is None
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: False)
+        _run_handoff(app, ["ping"])
+        assert captured[-1].surface == "tui.shell"
+        assert captured[-1].input_collector is None
+
+        # On-TTY -> input_collector attached during run, closed after exit
+        monkeypatch.setattr("functualize.app.utils.terminal_available", lambda: True)
+        _run_handoff(app, ["ping"])
+        collector = captured[-1].input_collector
+        assert collector is not None
+        assert (
+            collector.collect(PromptRequest(question="closed?")).source == "cancelled"
+        )
