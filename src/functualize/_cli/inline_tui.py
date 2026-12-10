@@ -250,21 +250,57 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # and the run owns the terminal, so the request names the tui.shell surface
     # (run-request-entry T9). The in-panel worker (tui.job_execution
     # execute_job_sync) is the tui.inline door.
-    from functualize.app.utils import RunRequest
+    from functualize.app.adapters._request_builder import resolve_host_collector
+    from functualize.app.utils import RunRequest, terminal_available
+    from functualize.plugin import PromptResponse
 
-    request = RunRequest(
-        job_name=job_name,
-        surface="tui.shell",
-        kwargs=job_kwargs,
-        group_option_values=group_option_values or None,
-    )
+    class _ScopedHandoffCollector:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self._closed = False
 
+        def close(self) -> None:
+            self._closed = True
+            closer = getattr(self._inner, "close", None)
+            if callable(closer):
+                closer()
+
+        def collect(self, prompt_request: Any) -> Any:
+            if self._closed:
+                return PromptResponse(value=None, source="cancelled")
+            return self._inner.collect(prompt_request)
+
+    handoff_collector: _ScopedHandoffCollector | None = None
     try:
-        with live_ctx:
+        with live_ctx as live_surface:
+            inner_collector: Any = None
+            if (
+                live_surface is not None
+                and callable(getattr(live_surface, "collect", None))
+                and getattr(
+                    getattr(live_surface, "_console", None), "is_terminal", False
+                )
+                is True
+                and terminal_available()
+            ):
+                inner_collector = live_surface
+            else:
+                inner_collector = resolve_host_collector(app, surface="func.job")
+            if inner_collector is not None:
+                handoff_collector = _ScopedHandoffCollector(inner_collector)
+            request = RunRequest(
+                job_name=job_name,
+                surface="tui.shell",
+                kwargs=job_kwargs,
+                group_option_values=group_option_values or None,
+                input_collector=handoff_collector,
+            )
             app.execute(request)
     except Exception as exc:  # pragma: no cover - defensive; job errors surface
         print(f"Error running '{job_name}': {exc}", file=sys.stderr)
     finally:
+        if handoff_collector is not None:
+            handoff_collector.close()
         if log_handler is not None:
             logging.getLogger("functualize.job").removeHandler(log_handler)
         # Soft reset: show cursor + reset attributes (non-destructive).
