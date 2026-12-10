@@ -7,14 +7,16 @@ job directories without reaching into internal packages.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import inspect
 import json
 import os
+import platform
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,7 @@ from functualize._primitives.display_detection import (
     find_display_providers,
     is_display_provider,
 )
+from functualize._primitives.effective_inputs import build_effective_contract
 from functualize._primitives.fresh_format import (
     resolve_fresh_location,
     resolve_fresh_path,
@@ -82,7 +85,12 @@ from functualize._primitives.scope_state_store import scope_state_key
 from functualize._primitives.scope_store import ScopeStore
 from functualize._primitives.shell_history import ShellHistoryStore
 from functualize._types.annotations import resolved_hints
-from functualize._types.descriptors import FieldDescriptor, GroupOptionsSpec
+from functualize._types.descriptors import (
+    FieldDescriptor,
+    GroupOptionsSpec,
+    JobDescriptor,
+)
+from functualize._types.effective_inputs import InputOwner, InputReach, OwnerKind
 from functualize._types.enums import RunStatus
 from functualize._types.errors import (
     GateNotFoundError,
@@ -292,6 +300,10 @@ __all__ = [
     "pending_gates",
     "read_display_modules_from_cache",
     "read_group_options_from_cache",
+    "read_command_projections_from_cache",
+    "project_command_metadata",
+    "ProjectedCommand",
+    "ProjectedOption",
     "suggest_similar_commands",
     "discovery_hash_for",
     "diagnostic_boot",
@@ -1101,9 +1113,288 @@ def build_discovery_cache_provider(
     )
 
 
+_SHA256_HEX_LENGTH = 64
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_sha256_hex(value: str) -> bool:
+    return len(value) == _SHA256_HEX_LENGTH and all(ch in _HEX_CHARS for ch in value)
+
+
+def _cache_entry_sources_fresh(data: Mapping[str, Any]) -> bool:
+    """Verify recorded source files still exist (for real hashes) and match content_hash."""
+    file_hashes: dict[str, str | None] = {}
+    for section_name in ("entries", "group_options", "displays"):
+        section = data.get(section_name)
+        if not isinstance(section, Mapping):
+            continue
+        for record in section.values():
+            if not isinstance(record, Mapping):
+                continue
+            source_file = record.get("source_file")
+            expected_hash = record.get("content_hash") or record.get("source_hash")
+            if not isinstance(source_file, str) or not source_file:
+                continue
+            if not isinstance(expected_hash, str) or not expected_hash:
+                continue
+            if source_file not in file_hashes:
+                try:
+                    content = Path(source_file).read_bytes()
+                except OSError:
+                    file_hashes[source_file] = None
+                else:
+                    file_hashes[source_file] = hashlib.sha256(content).hexdigest()
+            actual_hash = file_hashes[source_file]
+            if actual_hash is None:
+                if _is_sha256_hex(expected_hash):
+                    return False
+                continue
+            if actual_hash != expected_hash:
+                return False
+    return True
+
+
+def _read_validated_cache_payload(
+    cache_path: Path,
+    *,
+    discovery_hash: str | None = None,
+) -> dict[str, Any] | None:
+    """Read cache JSON and enforce generation, runtime, filter, and source-file validity."""
+    from functualize._primitives.cache_format import (
+        CACHE_VERSION,
+        get_functualize_version,
+    )
+
+    if not cache_path.exists():
+        return None
+
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+        return None
+
+    if (
+        "functualize_version" in data
+        and data["functualize_version"] != get_functualize_version()
+    ):
+        return None
+
+    if "python_version" in data and data["python_version"] != platform.python_version():
+        return None
+
+    if discovery_hash is not None and data.get("discovery_hash") != discovery_hash:
+        return None
+
+    if not _cache_entry_sources_fresh(data):
+        return None
+
+    return data
+
+
+def _group_options_from_payload(
+    data: Mapping[str, Any],
+) -> dict[str, GroupOptionsSpec] | None:
+    """Extract validated ``GroupOptionsSpec`` entries from an already-checked cache dict."""
+    section = data.get("group_options")
+    if section is None:
+        return {}
+    if not isinstance(section, Mapping):
+        return None
+
+    specs: dict[str, GroupOptionsSpec] = {}
+    for group, spec_data in section.items():
+        if not isinstance(group, str) or not group:
+            continue
+        try:
+            specs[group] = GroupOptionsSpec.from_dict(dict(spec_data))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return specs
+
+
+def _descriptor_passes_filter(entry: Mapping[str, Any], job_filter: Any) -> bool:
+    if job_filter is None:
+        return True
+    name = entry.get("name")
+    if not isinstance(name, str) or not name:
+        return True
+    from functualize._primitives.job_filter import RawJobCandidate
+
+    raw_decorators = entry.get("decorators") or ()
+    candidate = RawJobCandidate(
+        name=name,
+        decorators=tuple(str(d) for d in raw_decorators),
+        python_name=str(entry.get("python_name") or ""),
+    )
+    return bool(job_filter.should_register(candidate))
+
+
+@dataclass(frozen=True)
+class ProjectedOption:  # TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+    """Click-free command option/flag metadata projected from an admitted contract."""
+
+    key: str
+    owner: InputOwner
+    reach: InputReach
+    earliest: tuple[str, ...]
+    consumed: bool
+    spellings: tuple[str, ...]
+    choices: tuple[str, ...] = ()
+    required: bool = False
+    secret: bool = False
+
+
+@dataclass(frozen=True)
+class ProjectedCommand:  # TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+    """Click-free per-job command metadata projected from ``build_effective_contract``."""
+
+    name: str
+    group: str | None
+    command_path: tuple[str, ...]
+    admitted: bool
+    options: tuple[ProjectedOption, ...] = ()
+    flag_choices: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+def _field_choices_index(
+    descriptor: JobDescriptor,
+    specs: Mapping[str, GroupOptionsSpec],
+) -> dict[tuple[InputOwner, str], tuple[str, ...]]:
+    by_owner_key: dict[tuple[InputOwner, str], tuple[str, ...]] = {}
+    for fd in (*descriptor.parameters, *descriptor.config_fields):
+        if not fd.choices:
+            continue
+        if descriptor.owner_class is not None and fd.from_config_model:
+            owner = InputOwner(
+                OwnerKind.CLASS, descriptor.group or "", descriptor.owner_class or ""
+            )
+        else:
+            owner = InputOwner(
+                OwnerKind.JOB, descriptor.name, descriptor.owner_class or ""
+            )
+        by_owner_key.setdefault(
+            (owner, fd.name), tuple(str(choice) for choice in fd.choices)
+        )
+    for spec in specs.values():
+        owner = InputOwner(OwnerKind.GROUP, spec.group, spec.class_name)
+        for fd in spec.fields:
+            if not fd.choices:
+                continue
+            by_owner_key.setdefault(
+                (owner, fd.name), tuple(str(choice) for choice in fd.choices)
+            )
+    return by_owner_key
+
+
+# TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+def project_command_metadata(
+    descriptors: Iterable[JobDescriptor],
+    group_options: Mapping[str, GroupOptionsSpec] | None = None,
+) -> dict[str, ProjectedCommand]:
+    """Project Click-free command, owner, and accepted-spelling metadata from descriptors."""
+    specs = dict(group_options or {})
+    projected: dict[str, ProjectedCommand] = {}
+    for descriptor in descriptors:
+        contract = build_effective_contract(descriptor, specs)
+        if not contract.admitted:
+            projected[descriptor.name] = ProjectedCommand(
+                name=descriptor.name,
+                group=descriptor.group,
+                command_path=contract.command_path,
+                admitted=False,
+            )
+            continue
+
+        choice_fallback = _field_choices_index(descriptor, specs)
+        options: list[ProjectedOption] = []
+        flag_choices: dict[str, tuple[str, ...]] = {}
+        for item in contract.inputs:
+            if not item.consumed or not item.spellings:
+                continue
+            item_contract = item.contract
+            if (
+                item_contract is not None
+                and item_contract.cli is not None
+                and item_contract.cli.hidden
+            ):
+                continue
+            if (
+                item_contract is not None
+                and item_contract.shape is not None
+                and item_contract.shape.enum_values
+            ):
+                choices = tuple(str(v) for v in item_contract.shape.enum_values)
+            else:
+                choices = choice_fallback.get((item.owner, item.key), ())
+            options.append(
+                ProjectedOption(
+                    key=item.key,
+                    owner=item.owner,
+                    reach=item.reach,
+                    earliest=item.earliest,
+                    consumed=item.consumed,
+                    spellings=item.spellings,
+                    choices=choices,
+                    required=item.required,
+                    secret=item.secret,
+                )
+            )
+            if choices:
+                long_opt = next(
+                    (s for s in item.spellings if s.startswith("--")),
+                    item.spellings[0],
+                )
+                flag_choices[long_opt] = choices
+        projected[descriptor.name] = ProjectedCommand(
+            name=descriptor.name,
+            group=descriptor.group,
+            command_path=contract.command_path,
+            admitted=True,
+            options=tuple(options),
+            flag_choices=flag_choices,
+        )
+    return projected
+
+
+# TRANSITIONAL(5.5): consumed by _cli/completions/data.py in task 5.5
+def read_command_projections_from_cache(
+    cache_path: Path,
+    job_filter: Any = None,
+    *,
+    discovery_hash: str | None = None,
+) -> dict[str, ProjectedCommand] | None:
+    """Read Click-free command projections from a validated cache file."""
+    data = _read_validated_cache_payload(cache_path, discovery_hash=discovery_hash)
+    if data is None:
+        return None
+    entries = data.get("entries")
+    if not isinstance(entries, Mapping):
+        return None
+    specs = _group_options_from_payload(data)
+    if specs is None:
+        return None
+
+    descriptors: list[JobDescriptor] = []
+    for entry in entries.values():
+        if not isinstance(entry, Mapping):
+            continue
+        if not _descriptor_passes_filter(entry, job_filter):
+            continue
+        try:
+            descriptors.append(JobDescriptor.from_dict(dict(entry)))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return project_command_metadata(descriptors, specs)
+
+
 def read_routing_names_from_cache(
     cache_path: Path,
     job_filter: Any = None,
+    *,
+    discovery_hash: str | None = None,
 ) -> tuple[set[str], set[str]] | None:
     """Read job names and group names from an existing cache file.
 
@@ -1116,28 +1407,16 @@ def read_routing_names_from_cache(
             cache is written as a superset — job-level filters are applied on
             read — so routing must apply the same filter, or ``func <name>``
             would route to a job the booted app then refuses to resolve.
+        discovery_hash: Optional discovery filter digest. When supplied, a
+            mismatched cache header is rejected as stale.
 
     Returns:
         Tuple of (job_names, group_names) if cache exists and is valid.
         group_names includes ancestor prefixes for nested groups.
-        Returns None if cache is missing, unreadable, or malformed.
+        Returns None if cache is missing, unreadable, malformed, or stale.
     """
-    from functualize._primitives.cache_format import CACHE_VERSION
-
-    if not cache_path.exists():
-        return None
-
-    try:
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-
-    # Validate structure
-    if not isinstance(data, dict):
-        return None
-
-    # Validate cache format version
-    if data.get("version") != CACHE_VERSION:
+    data = _read_validated_cache_payload(cache_path, discovery_hash=discovery_hash)
+    if data is None:
         return None
 
     entries = data.get("entries")
@@ -1150,21 +1429,11 @@ def read_routing_names_from_cache(
     for entry in entries.values():
         if not isinstance(entry, dict):
             continue
+        if not _descriptor_passes_filter(entry, job_filter):
+            continue
 
         name = entry.get("name")
         group = entry.get("group")
-
-        if job_filter is not None and isinstance(name, str):
-            from functualize._primitives.job_filter import RawJobCandidate
-
-            raw_decorators = entry.get("decorators") or ()
-            candidate = RawJobCandidate(
-                name=name,
-                decorators=tuple(str(d) for d in raw_decorators),
-                python_name=str(entry.get("python_name") or ""),
-            )
-            if not job_filter.should_register(candidate):
-                continue
 
         if isinstance(name, str) and name:
             job_names.add(name)
@@ -1180,6 +1449,8 @@ def read_routing_names_from_cache(
 def read_routing_rows_from_cache(
     cache_path: Path,
     job_filter: Any = None,
+    *,
+    discovery_hash: str | None = None,
 ) -> list[tuple[str | None, str, str]] | None:
     """Read ``(group, name, kind)`` rows from an existing cache file.
 
@@ -1196,12 +1467,14 @@ def read_routing_rows_from_cache(
     Args:
         cache_path: Path to the discovery cache file.
         job_filter: Optional JobFilter (the ``require_job_*`` settings).
+        discovery_hash: Optional discovery filter digest. When supplied, a
+            mismatched cache header is rejected as stale.
 
     Returns:
         One row per cached job — ``(dotted_group_or_None, canonical_name,
         kind)``, where ``canonical_name`` is the descriptor's full dotted name.
-        ``None`` if the cache is missing, unreadable, malformed, or a different
-        format version — callers fall back to a scan.
+        ``None`` if the cache is missing, unreadable, malformed, or stale —
+        callers fall back to a scan.
 
     Note:
         Plugin commands are **not** here and cannot be: they are registered at
@@ -1209,17 +1482,8 @@ def read_routing_rows_from_cache(
         these rows describes job space only; plugin namespaces are added
         post-boot from ``app.extensions.get_plugin_commands()``.
     """
-    from functualize._primitives.cache_format import CACHE_VERSION
-
-    if not cache_path.exists():
-        return None
-
-    try:
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-
-    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+    data = _read_validated_cache_payload(cache_path, discovery_hash=discovery_hash)
+    if data is None:
         return None
 
     entries = data.get("entries")
@@ -1235,17 +1499,8 @@ def read_routing_rows_from_cache(
         if not isinstance(name, str) or not name:
             continue
 
-        if job_filter is not None:
-            from functualize._primitives.job_filter import RawJobCandidate
-
-            raw_decorators = entry.get("decorators") or ()
-            candidate = RawJobCandidate(
-                name=name,
-                decorators=tuple(str(d) for d in raw_decorators),
-                python_name=str(entry.get("python_name") or ""),
-            )
-            if not job_filter.should_register(candidate):
-                continue
+        if not _descriptor_passes_filter(entry, job_filter):
+            continue
 
         group = entry.get("group")
         rows.append(
@@ -1541,45 +1796,11 @@ def read_group_options_from_cache(
         format version, or written under a different discovery filter set —
         callers should fall back to scanning.
     """
-    from functualize._primitives.cache_format import CACHE_VERSION
-
-    if not cache_path.exists():
+    data = _read_validated_cache_payload(cache_path, discovery_hash=discovery_hash)
+    if data is None:
         return None
 
-    try:
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-
-    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
-        return None
-
-    # The header is the same fingerprint the boot path checks before replaying
-    # any of this file (`CachedDirectoryScanProvider._is_globally_invalidated`).
-    # This section carries none of its own, so a reader that does not check the
-    # header serves the flags of a scan that was run under other filters —
-    # which is how an excluded declaration kept answering for one invocation.
-    if discovery_hash is not None and data.get("discovery_hash") != discovery_hash:
-        return None
-
-    section = data.get("group_options")
-    if section is None:
-        # A valid cache written before any group declared options.
-        return {}
-    if not isinstance(section, dict):
-        return None
-
-    specs: dict[str, GroupOptionsSpec] = {}
-    for group, spec_data in section.items():
-        if not isinstance(group, str) or not group:
-            continue
-        try:
-            specs[group] = GroupOptionsSpec.from_dict(spec_data)
-        except (ValueError, TypeError, KeyError):
-            # One malformed record must not blind the caller to the rest.
-            continue
-
-    return specs
+    return _group_options_from_payload(data)
 
 
 def read_display_modules_from_cache(
@@ -1597,17 +1818,8 @@ def read_display_modules_from_cache(
         Returns None if the cache is missing, unreadable, malformed, or a
         different format version — callers should fall back to scanning.
     """
-    from functualize._primitives.cache_format import CACHE_VERSION
-
-    if not cache_path.exists():
-        return None
-
-    try:
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-
-    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+    data = _read_validated_cache_payload(cache_path)
+    if data is None:
         return None
 
     displays = data.get("displays")
