@@ -2,6 +2,76 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## One job, one identity, through every door
+
+**Identity contract.** Every run of a job function takes one name,
+`identity(fn)`, whichever door starts it: the project door, the script door
+(`func <file.py> <job>`, and `func <file.py>` with a PEP 723
+`[tool.functualize] job`), `rc.invoke`, the adapters and the TUI. The name is
+chosen in this order:
+
+1. the registered name of a job defined at the same site, meaning the same
+   resolved file and Python name, never the module spelling;
+2. otherwise, the function's canonical name, which is its declared group joined
+   to the normalized function name, for example `ship_by_string` →
+   `ship-by-string`, `name_` → `name`, and `provision_db` under
+   `JOB_GROUP = "infra"` → `infra.provision-db`;
+3. otherwise, when a job at a different site already holds the canonical name,
+   `normalize_name(<file stem>.<canonical>)`. This collision name runs the
+   file's own code, under its own env prefix and config section
+   (`DEPLOY_DEPLOY_<FIELD>`).
+
+The name does not depend on the working directory, on the spelling typed (the
+script door accepts every spelling `resolve_name` accepts), on the path form
+(relative, `..`, symlink) or on whether the discovery cache is warm. Every
+observable carries it: the registry key and `rc.name`, the run record and
+`--emit-format json`, the validation panel title, the env hint and the variable
+that resolves, the config section, the vault entry read and the key `vault sync`
+writes, the fingerprint, freshness and history keys, hook and event `job_name`,
+`builtin info`, and completion. A class job reads its group's section.
+
+**`invoke(fn)`.** A live registration matches by identity or `__wrapped__`. A
+lazy registration with a filesystem source matches by definition site. Only a
+lazy registration with no filesystem source (`<entry_point>`, `<dynamic>`) falls
+back to module + qualname, and never after a site miss. More than one match in
+either pass raises the existing `AmbiguousJobError`; no match raises
+`JobNotFoundError`.
+
+**Unchanged.** The script door still discovers the project from the working
+directory, and the documents that said it bypassed the project were corrected.
+These stay byte-identical: the `func <file.py>` listing, the unknown-function
+message, the group-crossing and unknown-command refusals, and every project-door
+spelling and alias. Values stored under a name that changed (`deploy.deploy`,
+`ship_by_string`, `provision_db`) are not migrated, and the user re-syncs.
+
+**Evidence.** `tests/surfaces/test_job_identity_parity.py` is the identity
+matrix. One declaration table (`tests/surfaces/_job_identity_project.py`)
+generates one project. The real `func` runs in a subprocess, cold then warm,
+and a probe plugin dumps every observable. One comparison covers the whole
+matrix: doors × working directory × file location × job shape × collision ×
+cache. Each cell is green, a refusal asserted by its exact text, unreachable
+with a stated reason, or the strict xfail for a class method through the script
+door. The observable oracle compares each carrier with an explicit table of
+registered identities, never with another carrier. Its negative cases (a wrong
+but internally consistent identity, missing or raised carriers, a missing or
+unexpected registration) are red against a checker that compares carriers with
+each other.
+
+With redirected streams, a missing required value shows the field validation
+panel (`Validation failed for push-release`, `PUSH_RELEASE_<FIELD>`), as the
+terminal-eligibility contract above requires. The resolving variable,
+`PUSH_RELEASE_API_KEY`, is proven by a resolved value. Further evidence:
+`tests/execution/test_lazy_materialization.py` and
+`tests/execution/test_get_job_fallback.py` cover the `invoke(fn)` site and
+provenance passes, including a still-lazy entry-point registration.
+`tests/cli/test_single_file_name_collision.py`,
+`tests/cli/test_single_file_cwd_isolation.py`,
+`tests/cli/test_single_file_in_own_directory.py`,
+`tests/config/test_env_name_rule_parity.py`, `tests/config/test_vault_identity.py`
+and `tests/discovery/test_class_identity.py` cover the remaining rules. Seven
+recorded sabotages each turned their named rows red. The feature artifacts are
+recoverable from the parent of the pull request's final cleanup commit.
+
 ## functualize-secrets-aws Tier 1 contracts
 
 **Clause inventory.** The archived `contracts.md` (revision 2) carries nine
