@@ -1128,12 +1128,15 @@ def _dispatch_group(
                 run_tags=run_tags,
             )
             _warn_collisions(app, job_descriptor)
-            return invoke_command_capturing(
-                command,
-                remaining,
-                output_format,
-                prog_name=f"func {job_descriptor.command_path}",
-            )
+            from functualize.app.adapters._request_builder import host_collector_scope
+
+            with host_collector_scope(app, output_format=output_format):
+                return invoke_command_capturing(
+                    command,
+                    remaining,
+                    output_format,
+                    prog_name=f"func {job_descriptor.command_path}",
+                )
 
         plugin_cmd = plugins_by_path.get(node.payload or "")
         if plugin_cmd is not None:
@@ -1620,14 +1623,17 @@ def _handle_job(
     )
 
     _warn_collisions(app, job_descriptor)
-    return invoke_command_capturing(
-        command,
-        remaining_args,
-        output_format,
-        prog_name=f"func {job_descriptor.command_path}",
-        on_start=lambda: app.perf_timeline.mark("job.execute.start"),
-        on_end=lambda: app.perf_timeline.mark("job.execute.end"),
-    )
+    from functualize.app.adapters._request_builder import host_collector_scope
+
+    with host_collector_scope(app, output_format=output_format):
+        return invoke_command_capturing(
+            command,
+            remaining_args,
+            output_format,
+            prog_name=f"func {job_descriptor.command_path}",
+            on_start=lambda: app.perf_timeline.mark("job.execute.start"),
+            on_end=lambda: app.perf_timeline.mark("job.execute.end"),
+        )
 
 
 # ─── Main entry point ────────────────────────────────────────────────────
@@ -1929,9 +1935,12 @@ def _handle_single_file(
         run_tags=run_tags,
     )
 
-    return invoke_command_capturing(
-        command, remaining_args, output_format, prog_name=function_name
-    )
+    from functualize.app.adapters._request_builder import host_collector_scope
+
+    with host_collector_scope(app, output_format=output_format):
+        return invoke_command_capturing(
+            command, remaining_args, output_format, prog_name=function_name
+        )
 
 
 @contextlib.contextmanager

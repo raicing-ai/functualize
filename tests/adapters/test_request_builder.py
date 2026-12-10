@@ -587,6 +587,7 @@ class TestHostCollectorBinding:
         home = tmp_path / "home"
         home.mkdir(exist_ok=True)
         monkeypatch.setenv("HOME", str(home))
+        (tmp_path / ".functualize.toml").write_text('jobs_directories = ["jobs"]\n')
         jobs = tmp_path / "jobs"
         jobs.mkdir()
         (jobs / "ping.py").write_text(
