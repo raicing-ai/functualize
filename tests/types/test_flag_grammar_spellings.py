@@ -94,7 +94,7 @@ def test_accepted_spellings_matches_independent_expectation_table() -> None:
 
     stdin_only = ParameterContract(
         name="raw",
-        verdict=Verdict.STDIN_ONLY,
+        verdict=Verdict.ACCEPTED_FLAG,
         shape=ValueShape(Scalar.STR, Container.NONE),
         required=False,
         default_json="",

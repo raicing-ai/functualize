@@ -33,6 +33,9 @@ from click.types import convert_type
 from functualize._primitives.config_class_detection import detect_config_class
 from functualize._types.enums import RunStatus
 from functualize._types.exit_codes import ExitCode, exit_code_for_status
+from functualize._types.flag_grammar import (
+    accepted_spellings as _accepted_spellings,
+)
 from functualize._types.outcome import Family, is_failure, raised_by_job, report_line
 from functualize._types.parameter_contract import (
     Container,
@@ -41,7 +44,6 @@ from functualize._types.parameter_contract import (
     ValueShape,
     Verdict,
 )
-from functualize.types import negative_flag_for
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -193,7 +195,11 @@ def render_click_params(
     """Render every Click command from the cached parameter decisions."""
     arguments: list[click.Parameter] = []
     options: list[click.Parameter] = []
-    names = {contract.name for contract in contracts}
+    value_siblings = {
+        contract.name
+        for contract in contracts
+        if contract.json_schema is not None and contract.verdict is not Verdict.INJECTED
+    }
     for contract in contracts:
         cli = contract.cli
         shape = contract.shape
@@ -225,16 +231,17 @@ def render_click_params(
                 )
             )
             continue
-        long = cli.stdin_flag or cli.long or f"--{contract.name.replace('_', '-')}"
-        negative = (
-            cli.negative
-            if is_flag and negative_flag_for(contract.name, names) is not None
-            else None
+        spellings = _accepted_spellings(
+            contract, value_siblings, from_config=contract.name in config_names
         )
+        if not spellings:
+            continue
+        long = spellings[0]
+        negative = cli.negative if cli.negative and cli.negative in spellings else None
         if cli.short and not _validate_short_flag(cli.short):
             raise ValueError(f"Invalid short flag {cli.short!r} for {contract.name!r}")
         decls = [f"{long}/{negative}" if negative else long]
-        if cli.short:
+        if cli.short and cli.short in spellings:
             decls.append(cli.short)
         decls.append(contract.name)
         required = contract.required and not (is_flag or is_config or cli.stdin)
