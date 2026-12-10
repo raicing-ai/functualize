@@ -5,13 +5,22 @@ from __future__ import annotations
 from typing import Annotated
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from functualize._app.state import AppState
 from functualize._types.errors import WorkflowDeclarationError
 from functualize.app.core import FunctualizeApp, request_for
-from functualize.job import FromJob
-from functualize.workflow import END, Edge, FromStep, Gate, Step, Tool, workflow
+from functualize.job import FromJob, PromptIfMissing
+from functualize.workflow import (
+    END,
+    ConditionalEdge,
+    Edge,
+    FromStep,
+    Gate,
+    Step,
+    Tool,
+    workflow,
+)
 
 
 class Answer(BaseModel):
@@ -129,3 +138,148 @@ def test_mixed_sources_are_refused() -> None:
         _run(plan=plan, act=act, walk=walk)
     assert "value" in str(caught.value)
     assert "FromJob and FromStep" in str(caught.value)
+
+
+def test_skipped_branch_from_step_with_prompt_if_missing_is_refused_before_side_effects() -> (
+    None
+):
+    effects: list[str] = []
+
+    def decide() -> str:
+        effects.append("decide")
+        return "skip"
+
+    def skipped(value: Annotated[str, FromStep("decide"), PromptIfMissing()]) -> str:
+        effects.append("skipped")
+        return value
+
+    def done() -> str:
+        effects.append("done")
+        return "done"
+
+    @workflow(
+        steps=[Step(decide), Step(skipped), Step(done)],
+        edges=[
+            ConditionalEdge(
+                source="decide",
+                condition=lambda _: "done",
+                targets={"done": "done", "skipped": "skipped"},
+            ),
+            Edge("skipped", "done"),
+            Edge("done", END),
+        ],
+    )
+    def walk() -> None:
+        pass
+
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        _run(decide=decide, skipped=skipped, done=done, walk=walk)
+    assert effects == []
+    message = str(caught.value)
+    assert "skipped" in message
+    assert "value" in message
+    assert "FromStep" in message and "PromptIfMissing" in message
+
+
+def test_epilogue_from_step_with_prompt_if_missing_is_refused_before_side_effects() -> (
+    None
+):
+    effects: list[str] = []
+
+    def plan() -> str:
+        effects.append("plan")
+        return "plan"
+
+    @workflow(steps=[Step(plan)], edges=[Edge("plan", END)])
+    def walk(
+        value: Annotated[str, FromStep("plan"), PromptIfMissing()] = "default",
+    ) -> str:
+        effects.append("walk")
+        return value
+
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        _run(plan=plan, walk=walk)
+    assert effects == []
+    message = str(caught.value)
+    assert "walk" in message
+    assert "value" in message
+    assert "FromStep" in message and "PromptIfMissing" in message
+
+
+def test_eager_from_step_with_prompt_if_missing_is_refused_before_side_effects() -> (
+    None
+):
+    effects: list[str] = []
+
+    def decide() -> str:
+        effects.append("decide")
+        return "skip"
+
+    namespace: dict[str, object] = {
+        "Annotated": Annotated,
+        "FromStep": FromStep,
+        "PromptIfMissing": PromptIfMissing,
+        "effects": effects,
+    }
+    exec(
+        compile(
+            "def skipped(value: Annotated[str, FromStep('decide'), PromptIfMissing()]) -> str:\n"
+            "    effects.append('skipped')\n"
+            "    return value\n",
+            "<eager>",
+            "exec",
+            dont_inherit=True,
+        ),
+        namespace,
+    )
+    skipped = namespace["skipped"]
+    assert not isinstance(skipped.__annotations__["value"], str)  # type: ignore[attr-defined]
+
+    def done() -> str:
+        effects.append("done")
+        return "done"
+
+    @workflow(
+        steps=[Step(decide), Step(skipped), Step(done)],  # type: ignore[arg-type]
+        edges=[
+            ConditionalEdge(
+                source="decide",
+                condition=lambda _: "done",
+                targets={"done": "done", "skipped": "skipped"},
+            ),
+            Edge("skipped", "done"),
+            Edge("done", END),
+        ],
+    )
+    def walk() -> None:
+        pass
+
+    with pytest.raises(WorkflowDeclarationError) as caught:
+        _run(decide=decide, skipped=skipped, done=done, walk=walk)
+    assert effects == []
+    assert "FromStep" in str(caught.value)
+    assert "PromptIfMissing" in str(caught.value)
+
+
+def test_step_field_metadata_is_still_allowed() -> None:
+    effects: list[str] = []
+
+    def plan() -> str:
+        effects.append("plan")
+        return "plan"
+
+    def act(
+        value: Annotated[str, FromStep("plan"), Field(description="Step value")],
+    ) -> str:
+        effects.append("act")
+        return value
+
+    @workflow(
+        steps=[Step(plan), Step(act)],
+        edges=[Edge("plan", "act"), Edge("act", END)],
+    )
+    def walk() -> None:
+        pass
+
+    _run(plan=plan, act=act, walk=walk)
+    assert effects == ["plan", "act"]
