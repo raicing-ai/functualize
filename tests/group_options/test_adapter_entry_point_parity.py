@@ -278,3 +278,22 @@ class TestARefusalIsStillARefusal:
         result = app_cli(["deploy", "--nonsense", "x", "web", "run", "v1.2"])
         assert result.exit_code != 0
         assert "No such option" in result.output
+
+    def test_group_flag_after_job_and_repeat_conflict_embedded(self, app_cli) -> None:
+        accepted = app_cli(["deploy", "web", "run", "v1.2", "--env", "prod"])
+        assert accepted.exit_code == 0, accepted.output
+        assert "env=prod" in accepted.output
+
+        conflict = app_cli(
+            ["deploy", "--env", "prod", "web", "run", "--env", "staging", "v1.2"]
+        )
+        assert conflict.exit_code == 2, conflict.output
+        assert "Error:" in conflict.output
+        assert "image=" not in conflict.output
+
+        underscore = app_cli(["deploy", "--dry_run", "web", "run", "v1.2"])
+        assert underscore.exit_code == 2, underscore.output
+        assert "Error:" in underscore.output
+        assert "--dry-run" in underscore.output
+        assert "image=" not in underscore.output
+
