@@ -691,28 +691,36 @@ class EngineHost(Protocol):
         """The app's structured event bus, for ``RunContext.emit``/``on_event``."""
         ...
 
-    def live_zone(self) -> Surface | None:
-        """The surface that should host ``Live`` constructs, or None.
+    def live_zone(self, request: Any) -> Surface | None:
+        """The surface that should host ``Live`` constructs for ``request``.
 
-        Top of the pushed stack wins, then the first registered live-capable
-        surface. None means ``Live`` no-ops, which is the correct answer in the
-        kernel and on any surface without a live region.
+        Top of the pushed stack wins among surfaces bound to the request's
+        lineage, then the first registered live-capable surface. None means
+        ``Live`` no-ops, which is the correct answer in the kernel and on any
+        surface without a live region.
+
+        ``request`` is the run's ``RunRequest``; ``None`` (no run) sees
+        registered zones only.
         """
         ...
 
-    def collector(self) -> PromptCollector | None:
-        """The one surface that should answer a prompt, or None.
+    def collector(self, request: Any) -> PromptCollector | None:
+        """The one surface that should answer ``request``'s prompts, or None.
 
         None is not an error: it is what turns a would-be hang into a typed
-        ``InputNotAvailable`` at the call site.
+        ``InputNotAvailable`` at the call site. ``request`` is the run's
+        ``RunRequest``, whose interaction grant decides eligibility; ``None``
+        (no run) means headless collectors only.
         """
         ...
 
-    def push_surface(self, surface: Surface) -> None:
-        """Push a phase-scoped surface onto the stack, for a ``TTY`` window.
+    def push_surface(self, surface: Surface, *, lineage: object) -> None:
+        """Push a phase-scoped surface onto the stack, bound to a run lineage.
 
+        Only runs of ``lineage`` select it to answer prompts or host ``Live``.
         Paired with :meth:`pop_surface` so a crashing phase still unwinds
-        before the next one starts.
+        before the next one starts. ``lineage=None`` records an unbound entry
+        that answers no run.
         """
         ...
 

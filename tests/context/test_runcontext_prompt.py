@@ -62,7 +62,7 @@ def _make_rc(
     if input_provider is not None:
         plugins.append(input_provider)
     app._surfaces = plugins
-    app.collector.side_effect = lambda: active_collector(app)
+    app.collector.side_effect = lambda request=None: active_collector(app, request)
 
     # Build a mock execution engine whose host is that app
     engine = MagicMock()
@@ -125,9 +125,6 @@ class TestPrompt:
         assert result.source == "default"
 
     def test_unflagged_provider_off_terminal_refuses_or_defaults(self, monkeypatch):
-        from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
         monkeypatch.delattr(FakeInputProvider, "needs_terminal")
         provider = FakeInputProvider()
         rc = _make_rc(input_provider=provider)
@@ -190,42 +187,15 @@ class TestPrompt:
 # --- Tests for the default stdin fallback (no interactivity plugin) ---
 
 
-class TestStdinFallback:
-    """RunContext.prompt() falls back to the kernel stdin collector at a TTY.
+class TestNoRunMeansHeadlessOnly:
+    """A prompt with no run request behind it never reaches a terminal.
 
-    _get_input_provider() imports get_stdin_collector lazily from
-    functualize._engine.capabilities.stdin_collector, so patching it there
-    patches the call site. A non-TTY (returns None) preserves the historical
-    default / InputNotAvailable behavior.
+    The terminal fallback is built per run, on that run's pair; a context with
+    no request (as here) has no grant, so only headless collectors may answer.
+    The terminal path itself is ``TestPromptAsksWithTheRunsRequest`` below.
     """
 
-    def test_bare_app_at_tty_prompts_instead_of_raising(self, monkeypatch):
-        """Zero surfaces + TTY fallback available → real answer."""
-        from functualize._engine.capabilities import stdin_collector
-
-        monkeypatch.setattr(
-            stdin_collector,
-            "get_stdin_collector",
-            lambda: FakeInputProvider(PromptResponse(value="typed", source="user")),
-        )
-        monkeypatch.setattr(
-            stdin_collector.StdinCollector, "is_available", lambda: True
-        )
-        rc = _make_rc(input_provider=None)
-
-        # required + no default would have raised before the fallback existed.
-        result = rc.prompts.ask(
-            PromptRequest(question="Name?", required=True, default=None)
-        )
-
-        assert result.value == "typed"
-        assert result.source == "user"
-
-    def test_bare_app_non_tty_still_raises(self, monkeypatch):
-        """Zero surfaces + non-TTY (None) → InputNotAvailable as before."""
-        from functualize._engine.capabilities import stdin_collector
-
-        monkeypatch.setattr(stdin_collector, "get_stdin_collector", lambda: None)
+    def test_bare_context_without_a_request_raises(self):
         rc = _make_rc(input_provider=None)
 
         with pytest.raises(InputNotAvailable):
@@ -457,3 +427,106 @@ class TestPromptText:
         result = rc.prompts.text("Name:", default="fallback")
 
         assert result == "fallback"
+
+
+# --- The run's own request decides who may answer (T7.1) ---
+
+
+class TestPromptAsksWithTheRunsRequest:
+    """``rc.prompts`` routes with the asking run's request, not app-wide state."""
+
+    @pytest.fixture
+    def terminal(self, monkeypatch):
+        import os
+        import sys
+
+        if os.name != "posix":
+            pytest.skip("pty-driven")
+        master, slave = os.openpty()
+        reader = os.fdopen(os.dup(slave), "r")
+        writer = os.fdopen(os.dup(slave), "w")
+
+        def attach() -> None:
+            for name, stream in (("stdin", reader), ("stdout", writer)):
+                monkeypatch.setattr(sys, name, stream)
+
+        yield attach, master
+        reader.close()
+        writer.close()
+        os.close(master)
+        os.close(slave)
+
+    def _app(self, tmp_path, monkeypatch, job):
+        from functualize._app.state import AppState
+        from functualize.app.core import FunctualizeApp
+
+        (tmp_path / ".functualize").mkdir()
+        monkeypatch.chdir(tmp_path)
+        AppState.reset()
+        app = FunctualizeApp(name="prompting")
+        app.register_dynamic_job("ask", job)
+        return app
+
+    @pytest.mark.parametrize("door", ["http", "mcp.tool"])
+    def test_a_wire_door_run_never_reads_the_process_terminal(
+        self, tmp_path, monkeypatch, terminal, door
+    ):
+        from functualize.types import RunRequest
+
+        attach, _ = terminal
+
+        def ask(rc: RunContext):
+            defaulted = rc.prompts.ask(PromptRequest(question="Q?", default="d"))
+            with pytest.raises(InputNotAvailable, match="no terminal owner"):
+                rc.prompts.ask(PromptRequest(question="Q?"))
+            return defaulted
+
+        app = self._app(tmp_path, monkeypatch, ask)
+        attach()
+        result = app._execution_engine.run(RunRequest(job_name="ask", surface=door))
+        assert result.exception is None
+        assert result.return_value == PromptResponse(value="d", source="default")
+
+    def test_a_terminal_run_answers_through_the_shared_table(
+        self, tmp_path, monkeypatch, terminal
+    ):
+        import os
+
+        from functualize.types import RunRequest
+
+        attach, master = terminal
+
+        def ask(rc: RunContext):
+            return rc.prompts.ask(
+                PromptRequest(
+                    question="Region?",
+                    intent=PromptIntent.SELECT,
+                    choices=[PromptChoice(value="eu"), PromptChoice(value="us")],
+                )
+            )
+
+        app = self._app(tmp_path, monkeypatch, ask)
+        attach()
+        os.write(master, b"2\n")
+        result = app._execution_engine.run(
+            RunRequest(job_name="ask", surface="func.job")
+        )
+        assert result.return_value == PromptResponse(value="us", source="user")
+
+    def test_an_invalid_choice_default_raises_value_error(
+        self, tmp_path, monkeypatch, terminal
+    ):
+        from functualize.types import RunRequest
+
+        attach, _ = terminal
+
+        def ask(rc: RunContext):
+            rc.prompts.choice("Region?", ["eu", "us"], default="mars")
+
+        app = self._app(tmp_path, monkeypatch, ask)
+        attach()
+        result = app._execution_engine.run(
+            RunRequest(job_name="ask", surface="func.job")
+        )
+        assert isinstance(result.exception, ValueError)
+        assert "not an enabled choice" in str(result.exception)

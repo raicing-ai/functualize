@@ -107,21 +107,11 @@ def make_lazy_command(
         # self-rendering surface). Falls back to a no-op when the [cli] extra
         # (rich) is absent — the job then runs with Live degraded, never broken.
         # Shared with create_job_click_command via adapters/surface_gate.py.
-        from functualize.app.adapters.surface_gate import wants_stdout_surface
-
-        live_ctx: Any = contextlib.nullcontext()
-        if wants_stdout_surface(
-            app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
-        ):
-            with contextlib.suppress(ImportError):
-                from functualize.ui import stdout_live_session
-
-                live_ctx = stdout_live_session(app, descriptor)
-
         from functualize.app.adapters.click_params import (
             deliver_job_result,
             prelude_refusal,
         )
+        from functualize.app.adapters.surface_gate import wants_stdout_surface
 
         engine = app.execution_engine
         try:
@@ -167,7 +157,7 @@ def make_lazy_command(
         # contract). Neither path holds a job function any more.
         from functualize.app.adapters._request_builder import build_request
 
-        with live_ctx, prelude_refusal():
+        with prelude_refusal():
             # The `--wf-*` family resolves here, inside the refusal mapping: it
             # can end the invocation (`--wf-status`/`--wf-show`) and it reads the
             # selected store, so a scope whose route cannot be read must map to
@@ -195,7 +185,19 @@ def make_lazy_command(
                 force=force,
                 app=app,
             )
-            result = engine.run(request)
+            # The surface opens from the built request — its stream from the
+            # run's resolved format, its push bound to the run's lineage — and
+            # the same request goes to the engine (F3).
+            live_ctx: Any = contextlib.nullcontext()
+            if wants_stdout_surface(
+                app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
+            ):
+                with contextlib.suppress(ImportError):
+                    from functualize.ui import stdout_live_session
+
+                    live_ctx = stdout_live_session(app, descriptor, request=request)
+            with live_ctx:
+                result = engine.run(request)
 
         return deliver_job_result(result, descriptor.name, app)
 

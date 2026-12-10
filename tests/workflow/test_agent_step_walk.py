@@ -84,7 +84,9 @@ def _single_agent_step_app(surface: _Surface) -> FunctualizeApp:
     covers the walk once something is there to do the work.
     """
     app = FunctualizeApp(name="testapp")
-    app.push_surface(surface)
+    # Registered, not pushed: a pushed surface answers only the run that
+    # pushed it (its lineage), and this one stands in for the whole app.
+    app.extensions.register_surface(surface)
     app.extensions.register_agent_step_executor(_CliPromptExecutor(app))
 
     @workflow(
@@ -148,8 +150,9 @@ class TestAnAgentStepRuns:
         self,
     ) -> None:
         """Headless: the executor cannot ask, and says so. It is not skipped."""
-        app = _single_agent_step_app(_Surface())
-        app.pop_surface()
+        surface = _Surface()
+        app = _single_agent_step_app(surface)
+        app._surfaces.remove(surface)
 
         result = app.execute(request_for("release"))
 
@@ -163,9 +166,6 @@ class TestAnAgentStepRuns:
     def test_unflagged_surface_off_terminal_cannot_answer_step(
         self, monkeypatch
     ) -> None:
-        from functualize._engine.capabilities.stdin_collector import StdinCollector
-
-        monkeypatch.setattr(StdinCollector, "is_available", lambda: False)
         monkeypatch.delattr(_Surface, "needs_terminal")
         surface = _Surface()
         app = _single_agent_step_app(surface)
@@ -213,7 +213,7 @@ class TestAnAgentStepInsideAGraph:
     def test_a_conditional_edge_branches_on_what_the_agent_returned(self) -> None:
         surface = _Surface("ship it")
         app = FunctualizeApp(name="testapp")
-        app.push_surface(surface)
+        app.extensions.register_surface(surface)
         # Registered explicitly: core no longer ships a default executor.
         app.extensions.register_agent_step_executor(_CliPromptExecutor(app))
         ran: list[str] = []
