@@ -280,7 +280,6 @@ def test_no_internal_module_imports_deprecated_grammar_wrappers() -> None:
             "_types/flag_grammar.py",
             "types/__init__.py",
             "app/utils.py",
-            "_cli/dispatch.py",
         }
     )
     offenders: list[tuple[str, str]] = []

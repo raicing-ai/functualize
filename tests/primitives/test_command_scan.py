@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Annotated
 
 from functualize._discovery.group_options_extractor import extract_group_options_spec
 from functualize._discovery.providers import extract_signature
@@ -13,8 +14,11 @@ from functualize._types.cli_markers import Arg, Option, Stdin
 from functualize._types.descriptors import GroupOptionsSpec, JobDescriptor
 from functualize._types.group_options import GroupOptions
 from functualize._types.invocation import OccurrenceKind, PendingKind
-from functualize._types.naming import GroupTrie
+from functualize.app.utils import build_group_trie
 from functualize.job import PromptIfMissing
+
+if TYPE_CHECKING:
+    from functualize._types.naming import GroupTrie
 
 
 class EnvOpts(GroupOptions, group="deploy"):
@@ -47,9 +51,9 @@ def _setup() -> tuple[GroupTrie, dict[str, JobDescriptor], dict[str, GroupOption
         target: Annotated[str, Arg()],
         env_opts: EnvOpts,
         auth_opts: OffPathOpts,
-        verbose: Annotated[bool, Option("--verbose", short="-v")] = False,
-        quiet: Annotated[bool, Option("--quiet", short="-q")] = False,
-        name: Annotated[str, Option("--name", short="-n")] = "",
+        verbose: Annotated[bool, Option("-v", "--verbose")] = False,
+        quiet: Annotated[bool, Option("-q", "--quiet")] = False,
+        name: Annotated[str, Option("-n", "--name")] = "",
         label: Annotated[str, Option("--label")] = "",
         count: Annotated[int, Option("--count")] = 1,
         tags: Annotated[list[str], Option("--tags")] = [],  # noqa: B006
@@ -73,8 +77,8 @@ def _setup() -> tuple[GroupTrie, dict[str, JobDescriptor], dict[str, GroupOption
         pass
 
     def stream(
-        data: Annotated[str, Stdin()] = "",
-        bare_stdin: Annotated[str, Stdin("--from-file")] = "",
+        data: Annotated[Iterator[str], Stdin()],
+        bare_stdin: Annotated[str, Stdin(flag="--from-file")] = "",
     ) -> None:
         pass
 
@@ -85,8 +89,8 @@ def _setup() -> tuple[GroupTrie, dict[str, JobDescriptor], dict[str, GroupOption
         pass
 
     group_specs = {
-        "deploy": extract_group_options_spec(EnvOpts, group="deploy"),
-        "auth": extract_group_options_spec(OffPathOpts, group="auth"),
+        "deploy": extract_group_options_spec(EnvOpts),
+        "auth": extract_group_options_spec(OffPathOpts),
     }
     descriptors = {
         "deploy.ship": _descriptor(ship, name="deploy.ship", group="deploy"),
@@ -96,7 +100,7 @@ def _setup() -> tuple[GroupTrie, dict[str, JobDescriptor], dict[str, GroupOption
         "stream": _descriptor(stream, name="stream", group=None),
         "factory-job": _descriptor(default_factory_job, name="factory-job"),
     }
-    trie = GroupTrie.build(
+    trie = build_group_trie(
         [(d.group, d.name, "job") for d in descriptors.values()],
         [],
         group_options=group_specs,
@@ -240,10 +244,45 @@ def test_approved_refusals_and_dual_node_child_outrank() -> None:
     assert p_dual.path == ("deploy",) and p_dual.payload == "deploy"
     assert r_dual is not None and r_dual.kwargs == {"env": "prod"}
 
-    # Stdin-only accepts no CLI flag while granted stdin flag parses as long option
+    # Granted stdin flag parses as long option; stdin-only (long=None, stdin_flag=None) accepts no CLI flag
     _, r_stdin = _scan_and_reduce(["stream", "--from-file", "in.txt"])
     assert r_stdin is not None and r_stdin.kwargs == {"bare_stdin": "in.txt"}
-    p_bad_stdin, _ = _scan_and_reduce(["stream", "--data", "x"])
+
+    from functualize._types.descriptors import FieldDescriptor
+    from functualize._types.parameter_contract import (
+        CliSpelling,
+        Container,
+        ParameterContract,
+        Scalar,
+        ValueShape,
+        Verdict,
+    )
+
+    stdin_only_c = ParameterContract(
+        name="raw",
+        verdict=Verdict.ACCEPTED_FLAG,
+        shape=ValueShape(Scalar.STR, Container.NONE),
+        required=False,
+        default_json="",
+        cli=CliSpelling(long=None, stdin=True, stdin_flag=None),
+        json_schema={"type": "string"},
+    )
+    raw_fd = FieldDescriptor(
+        name="raw",
+        default="",
+        description="",
+        required=False,
+        is_stdin=True,
+        contract=stdin_only_c,
+    )
+    ec_stdin = build_effective_contract(
+        JobDescriptor(
+            name="stdin-only", group=None, parameters=(raw_fd,), config_fields=()
+        ),
+        {},
+    )
+    t_stdin = build_group_trie([(None, "stdin-only", "job")], [])
+    p_bad_stdin = scan(t_stdin, lambda _j: ec_stdin, ["stdin-only", "--raw", "x"])
     assert any(f.code == "unknown_option" for f in p_bad_stdin.findings)
 
 
@@ -268,8 +307,8 @@ def test_partial_mode_and_unadmitted_contract_never_picks_winner() -> None:
         pass
 
     desc = _descriptor(clash, name="clash.run", group="clash")
-    specs = {"clash": extract_group_options_spec(ClashOpts, group="clash")}
-    trie = GroupTrie.build([(desc.group, desc.name, "job")], [], group_options=specs)
+    specs = {"clash": extract_group_options_spec(ClashOpts)}
+    trie = build_group_trie([(desc.group, desc.name, "job")], [], group_options=specs)
     contract = build_effective_contract(desc, specs)
     parsed = scan(trie, lambda _j: contract, ["clash", "run", "--target", "x"])
     assert any(f.code == "input_name_conflict" for f in parsed.findings)
@@ -295,7 +334,7 @@ def test_pd3_variadic_arg_remains_absent_through_reduce_and_unmarked_bool() -> N
     d_nonempty = _descriptor(with_nonempty_var, name="nonempty-var")
     c_empty = build_effective_contract(d_empty, {})
     c_nonempty = build_effective_contract(d_nonempty, {})
-    trie = GroupTrie.build(
+    trie = build_group_trie(
         [(None, "empty-var", "job"), (None, "nonempty-var", "job")], []
     )
 
@@ -303,8 +342,8 @@ def test_pd3_variadic_arg_remains_absent_through_reduce_and_unmarked_bool() -> N
     r1 = reduce(p1, c_empty)
     assert "items" not in r1.kwargs, "PD-3: omitted variadic must stay absent"
     assert "marked_req_bool" not in r1.kwargs, "PromptIfMissing bool stays absent"
-    assert r1.kwargs.get("pure_req_bool") is False, (
-        "unmarked bare bool transitional False"
+    assert "pure_req_bool" not in r1.kwargs, (
+        "omitted bool kept absent for binder default"
     )
 
     p2 = scan(trie, lambda _n: c_nonempty, ["nonempty-var"])
