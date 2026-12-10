@@ -72,9 +72,9 @@ INPUT_NAME_CONFLICT = "input_name_conflict"
 UNUSED_GROUP_OPTION = "unused_group_option"
 
 
-# TRANSITIONAL(2.3): no production caller yet. G1 is a pure-contract
-# checkpoint; task 2.3 routes the published job schema through this builder and
-# 5.2 routes CLI placement through ``may_appear_at``.
+# TRANSITIONAL(5.2): ``build_effective_contract`` is wired into the published
+# job schema (task 2.3); ``build_effective_contracts`` and ``may_appear_at``
+# remain transitional until task 5.2 routes CLI placement through them.
 def build_effective_contracts(
     descriptors: Iterable[JobDescriptor],
     group_options: Mapping[str, GroupOptionsSpec],
