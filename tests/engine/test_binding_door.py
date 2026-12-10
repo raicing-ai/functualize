@@ -726,3 +726,49 @@ def test_legacy_execute_unchanged_while_preparation_seam_is_staged(
     )
     assert res.status is RunStatus.SUCCESS
     assert res.return_value == 10
+
+
+def test_engine_run_routes_through_preparation_and_resolves_pd3_variadic_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import inspect
+
+    from functualize._primitives.occurrence_reduction import reduce
+
+    assert "include_transitional_defaults" not in inspect.signature(reduce).parameters
+
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def empty_tuple(items: tuple[str, ...] = ()) -> tuple[str, ...]:
+        return items
+
+    def defaulted_tuple(items: tuple[str, ...] = ("a", "b")) -> tuple[str, ...]:
+        return items
+
+    def required_tuple(items: tuple[str, ...]) -> tuple[str, ...]:
+        return items
+
+    app.register_dynamic_job("empty-tuple", empty_tuple)
+    app.register_dynamic_job("defaulted-tuple", defaulted_tuple)
+    app.register_dynamic_job("required-tuple", required_tuple)
+
+    r_empty = app.execute(RunRequest(job_name="empty-tuple", surface="app.execute"))
+    assert r_empty.status is RunStatus.SUCCESS
+    assert r_empty.return_value == ()
+
+    r_def = app.execute(RunRequest(job_name="defaulted-tuple", surface="app.execute"))
+    assert r_def.status is RunStatus.SUCCESS
+    assert r_def.return_value == ("a", "b")
+
+    r_over = app.execute(
+        RunRequest(
+            job_name="defaulted-tuple",
+            surface="app.execute",
+            kwargs={"items": ("x",)},
+        )
+    )
+    assert r_over.status is RunStatus.SUCCESS
+    assert r_over.return_value == ("x",)
+
+    r_req = app.execute(RunRequest(job_name="required-tuple", surface="app.execute"))
+    assert r_req.status is RunStatus.INVALID

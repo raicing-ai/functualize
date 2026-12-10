@@ -116,7 +116,6 @@ class _Collector:
         return PromptResponse(value="Kyoto")
 
 
-@pytest.mark.xfail(reason="T45 still accepts an ambient app surface", strict=True)
 def test_ambient_collector_does_not_authorize_unmarked_missing_config() -> None:
     class Config(BaseModel):
         city: str
@@ -130,7 +129,7 @@ def test_ambient_collector_does_not_authorize_unmarked_missing_config() -> None:
     collector = _Collector()
     app.extensions.register_surface(collector)
     result = app.execute(request_for("job"))
-    assert result.status is RunStatus.FAILURE
+    assert result.status is RunStatus.INVALID
     assert collector.requests == []
 
 
