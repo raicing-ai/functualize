@@ -687,7 +687,12 @@ class TestSameNameDeclarations:
             for c in repair.jobs["ops.deploy"].omitted_contracts
             if c.injection is not None
         }
-        assert injections["prod"].declaration == "eirepair_prod.DeployOptions"
+        declaration = injections["prod"].declaration
+        assert declaration is not None
+        assert declaration.endswith("/eirepair_prod.py:DeployOptions")
+        assert declaration.rpartition(":")[0] == (
+            repair.group_options["prod"].source_file
+        )
 
     @pytest.mark.parametrize("job", ["ops.deploy", "ops.mirror"])
     def test_unknown_identity_still_refuses(self, repair: Catalog, job: str) -> None:
