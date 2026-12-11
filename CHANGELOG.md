@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — single preparation gate, canonical script/class routing, and flag grammar (0.5.0)
+
+- **Class jobs on the script door & retired legacy selectors:** Class-job methods
+  now resolve through `func <file>.py <group> <method>` (`func jobs/db.py pg
+  start-up`) with the same identity and config/vault scope as project mode
+  (`tests/surfaces/test_script_class_job_door.py::test_canonical_c01_class_method_and_bare_refusal`).
+  Retired non-canonical script selectors (`snake_case` Python names,
+  `camelCase`, bare method names on class-job files) refuse exit `2` with
+  canonical command guidance
+  (`tests/surfaces/test_script_class_job_door.py::test_retired_file_selectors_refuse_with_canonical_guidance`).
+  Re-sync secrets whose identity changed with `func builtin vault sync`.
+- **Bare dual nodes execute when ready (`--help` to list):** Invoking a ready
+  group/job dual node (`func deploy`) runs its own job; use `--help` for
+  combined job + child listing
+  (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`).
+- **Explicit missing-input opt-in (`PromptIfMissing` + `RunRequest.input_collector`):**
+  Automatic ambient config/group prompting (`T45`) is retired. Unmarked missing
+  inputs refuse upfront (`RunStatus.INVALID`, `BindRefusal`, zero body/factory
+  side effects). Interactive collection requires `functualize.job.PromptIfMissing`
+  on every missing target plus an explicit `RunRequest.input_collector`
+  (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`,
+  `tests/surfaces/test_input_collection_adapters.py`).
+- **Unique input ownership, flexible group-flag placement, and strict repeats:**
+  One owner per effective wire/flag key (silent field-clash winners removed;
+  unconsumed `group_option_values` refuse with `unused_group_option`). Group
+  options are accepted at their declaring group, any deeper node, or after the
+  job token (`tests/cli/test_group_dispatch_trie.py::test_nested_group_runs_its_job`);
+  underscore group flags (`--dry_run`) refuse with a G-1 hint naming `--dry-run`
+  (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`);
+  conflicting scalar repeats refuse with `input_repeat_conflict`
+  (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`);
+  and G-3 usage-error wording is standardized by finding code (`unknown_option`,
+  `option_misplaced`, `option_value_missing`, `input_repeat_conflict`,
+  `surplus_argument`, `input_underscore_flag`).
+
 ### Deprecated — legacy grammar spelling helpers (PD-2)
 
 - ``functualize.types.flag_aliases``, ``functualize.types.negative_aliases``, and
