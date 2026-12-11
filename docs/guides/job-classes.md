@@ -5,8 +5,10 @@ method of the class becomes one job, and the class's typed fields become the
 configuration every one of those jobs reads.
 
 Nothing else about a job changes. A class job is invoked with
-`func <group> <method>`, with `invoke(...)`, and with `app.execute(...)`, and it
-appears in `func builtin info`, `--help` and the run records exactly where a
+`func <group> <method>` (or via script file with `func <file>.py <group>
+<method>`, e.g. `func jobs/pg.py pg start`), with `invoke(...)`, and with
+`app.execute(RunRequest(...))`, and it appears in `func builtin info`,
+`--help`, `func builtin info schema`, and the run records exactly where a
 function job appears. The class is a different way to *declare* a job, not a
 different way to run one.
 
@@ -271,6 +273,7 @@ configuration section are identical whichever way the class arrives.
 - [Group Options](group-options.md) — flags for a group instead of a job, and the vault identity a secret field uses
 - [Composing Capabilities](composition.md) — the injected parameters a method receives
 - [JobConfig with Pydantic](job-config.md) — the same field resolution on a function job's config model
+- Explicit opt-in prompting (`PromptIfMissing` + `RunRequest.input_collector`) — see `examples/standalone/input_collection/input_collection.py` and [ADR-049](../../contributor/adr/049-explicit-input-collection.md)
 
 `examples/standalone/job_classes_lab` is the runnable form of this page: a job
 class with merged tags, a second class grouped by its own name, and a collision

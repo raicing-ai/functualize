@@ -199,6 +199,11 @@ A correct function may not appear, because discovery is narrowed by file and
 job filters (`require_file_import`, `require_job_prefix`,
 `require_job_decorators`, `exclude`, scan depth) from config or flags. Job and
 group names are canonical: lowercase, hyphenated, normalized on resolution.
+When invoking by script file (`<prefix> func path/to/file.py ...`), pass the
+same canonical group/job path (including class-job groups, e.g.
+`func jobs/db.py pg start-up`); legacy underscore/camel script selectors and
+underscore group flags (`--dry_run`) are retired in favor of kebab-case
+(`--dry-run`).
 
 When a job does not show up, do not edit the function hoping to fix it:
 
@@ -213,8 +218,10 @@ See [references/discovery.md](references/discovery.md).
 ## 3. Config and secrets
 
 Job config resolves through a layered chain (defaults → user XDG → project →
-env → CLI). Credentials come from the **environment or `.env`**, never from a
-config file.
+env → CLI). Missing required fields refuse upfront (`RunStatus.INVALID`) unless
+annotated with `PromptIfMissing` from `functualize.job` and supplied an
+explicit `RunRequest.input_collector`. Credentials come from the **vault,
+environment, or `.env`**, never from a config file.
 
 **A credential is a field on a config model, not a job parameter.** The shape:
 
