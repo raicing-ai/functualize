@@ -1271,3 +1271,86 @@ def test_cross_owner_same_name_preserves_own_field_metadata(cli_run, project_tre
     cli_out = cli_run(["builtin", "info", "schema", "extra.shadow"], cwd=project)
     assert cli_out.exit_code == 0, cli_out.stderr
     assert json.loads(cli_out.stdout)["inputSchema"] == expected
+
+
+def test_ai_mcp_info_schema_parity_for_path_and_off_path_groups_without_live_reads(
+    cli_run, project_tree, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 7.2 (D15/D22): AI ToolScope, MCP, info schema, and core agree cleanly."""
+    pytest.importorskip("functualize_mcp")
+    pytest.importorskip("functualize_ai")
+    import json
+
+    from functualize_ai import ToolScope
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize.app import FunctualizeApp, JobSources
+
+    marker_file = tmp_path / "factory_calls.txt"
+    project = project_tree(
+        jobs={
+            "deploy.py": (
+                "from pathlib import Path\n"
+                "from pydantic import BaseModel, Field\n"
+                "from functualize.job import GroupOptions, job\n"
+                f"_MARKER = Path({str(marker_file)!r})\n"
+                "def _factory() -> str:\n"
+                "    _MARKER.write_text('called')\n"
+                "    return 'dyn'\n"
+                "class DeployOpts(GroupOptions, group='deploy'):\n"
+                "    env: str = 'staging'\n"
+                "class NotifyOpts(GroupOptions, group='notify'):\n"
+                "    webhook: str = 'https://hooks.invalid/ok'\n"
+                "class UninjectedOpts(GroupOptions, group='other'):\n"
+                "    unused_flag: bool = False\n"
+                "@job(group='deploy')\n"
+                "class Release(BaseModel):\n"
+                "    tag: str\n"
+                "    token: str = Field(default_factory=_factory)\n"
+                "    def ship(\n"
+                "        self,\n"
+                "        dry_run: bool = False,\n"
+                "        opts: DeployOpts = None,\n"
+                "        notify: NotifyOpts = None,\n"
+                "    ) -> str:\n"
+                "        return f'{self.tag}:{dry_run}:{opts.env}:{notify.webhook}'\n"
+            )
+        }
+    )
+    (project / "config.base.toml").write_text("[deploy]\ntag = 'from-config'\n")
+    monkeypatch.setenv("DEPLOY__TAG", "from-env")
+
+    app = FunctualizeApp(
+        name="ai-parity",
+        job_sources=JobSources(directories=[str(project / ".functualize" / "jobs")]),
+    )
+    specs = {
+        group: spec
+        for group in ("deploy", "notify", "other")
+        if (spec := app.get_group_options_spec(group)) is not None
+    }
+    desc = app.get_job("deploy.ship")
+    assert desc is not None
+
+    core_schema = job_input_schema(
+        desc,
+        group_options_class_names=[s.class_name for s in specs.values()],
+        group_options=specs,
+    )
+    mcp_schema = JobToolTranslator(specs).translate(desc).input_schema
+    ai_tools = ToolScope.only(["deploy.ship"]).to_tool_defs(
+        app.job_registry, group_context=specs
+    )
+    assert len(ai_tools) == 1
+    ai_schema = ai_tools[0].parameters_schema
+
+    cli_out = cli_run(["builtin", "info", "schema", "deploy.ship"], cwd=project)
+    assert cli_out.exit_code == 0, cli_out.stderr
+    info_schema = json.loads(cli_out.stdout)["inputSchema"]
+
+    assert ai_schema == core_schema == mcp_schema == info_schema
+    assert {"tag", "token", "dry_run", "env", "webhook"} == set(ai_schema["properties"])
+    assert "unused_flag" not in ai_schema["properties"]
+    assert "from-config" not in json.dumps(ai_schema)
+    assert "from-env" not in json.dumps(ai_schema)
+    assert not marker_file.exists()

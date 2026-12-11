@@ -262,3 +262,90 @@ class _FakeJobRegistry:
 
     def get_descriptors(self) -> list[_FakeDescriptor]:
         return self._descriptors
+
+
+class TestAISchemaAuditD15D22:
+    """D15/D22: AI ToolScope matches shared contract, off-path ownership, and zero live reads."""
+
+    def test_tool_scope_with_app_context_and_descriptor_only_fallback(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize._app.state import AppState
+        from functualize.app import FunctualizeApp, JobSources
+        from functualize.app.utils import job_input_schema
+
+        project = tmp_path / "ai-audit"
+        jobs_dir = project / "jobs"
+        jobs_dir.mkdir(parents=True)
+        home = tmp_path / "ai-home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.chdir(project)
+        AppState.reset()
+        try:
+            marker_file = project / "factory_calls.txt"
+            (jobs_dir / "catalog.py").write_text(
+                "from pathlib import Path\n"
+                "from pydantic import BaseModel, Field\n"
+                "from functualize.job import GroupOptions, job\n"
+                f"_MARKER = Path({str(marker_file)!r})\n"
+                "def _spy_default() -> str:\n"
+                "    _MARKER.write_text('called')\n"
+                "    return 'from-factory'\n"
+                "class OpsOptions(GroupOptions, group='ops'):\n"
+                "    env: str = 'staging'\n"
+                "class NotifyOptions(GroupOptions, group='notify'):\n"
+                "    channel: str = 'slack'\n"
+                "class UnusedOptions(GroupOptions, group='unused'):\n"
+                "    noise: str = 'ignore-me'\n"
+                "@job(group='ops')\n"
+                "class Shipper(BaseModel):\n"
+                "    target: str = Field(default_factory=_spy_default)\n"
+                "    def ship(self, ops: OpsOptions = None, notify: NotifyOptions = None) -> str:\n"
+                "        return f'{self.target}:{ops.env}:{notify.channel}'\n"
+            )
+            (project / "config.base.toml").write_text(
+                "[ops]\ntarget = 'from-config'\nenv = 'prod'\n"
+            )
+            monkeypatch.setenv("OPS__TARGET", "from-env")
+
+            app = FunctualizeApp(
+                name="ai-audit-app",
+                job_sources=JobSources(directories=[str(jobs_dir)]),
+            )
+            specs = {
+                group: spec
+                for group in ("ops", "notify", "unused")
+                if (spec := app.get_group_options_spec(group)) is not None
+            }
+            tool_defs = ToolScope.only(["ops.ship"]).to_tool_defs(
+                app.job_registry, group_context=specs
+            )
+            assert len(tool_defs) == 1
+            desc = app.get_job("ops.ship")
+            assert desc is not None
+            expected = job_input_schema(
+                desc,
+                group_options_class_names=[s.class_name for s in specs.values()],
+                group_options=specs,
+            )
+            assert tool_defs[0].parameters_schema == expected
+            props = tool_defs[0].parameters_schema["properties"]
+            assert {"target", "env", "channel"} <= set(props)
+            assert "noise" not in props
+            assert "ops" not in props and "notify" not in props
+            assert not marker_file.exists(), (
+                "default_factory executed during schema gen"
+            )
+
+            descriptor_only = ToolScope.only(["plain"]).to_tool_defs(
+                _FakeJobRegistry(["plain"])
+            )
+            assert len(descriptor_only) == 1
+            assert descriptor_only[0].parameters_schema == {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            }
+        finally:
+            AppState.reset()
