@@ -22,10 +22,10 @@ Mode A activates when the first argument is a path to an existing `.py` file.
 
 ### Behavior
 
-- The named file is imported and its own public functions are candidates for the target; a supplied name accepts Python, canonical, or camel-case spelling
-- The app also discovers configured project job directories from the working directory; the implicit working-directory scan is omitted unless that directory was explicitly declared
-- An already registered function at the same definition site keeps its registered name; a different-file collision uses a file-qualified canonical name
-- Without a function name, the command lists the file's public functions, unless PEP 723 metadata declares a job to run
+- The named file is scanned using the same canonical discovery rules as project mode, scoped to definitions in that file: `func script.py deploy`, `func jobs/db.py pg start-up`, or `func copy.py copy.deploy`.
+- Legacy non-canonical script selectors (`func jobs/deploy.py ship_by_string`, `func jobs/deploy.py shipByString`, bare `func jobs/db.py start_up`) are retired and fail exit 2 with guidance naming the canonical `func <file> <canonical-path>` command (`tests/surfaces/test_script_class_job_door.py::test_retired_file_selectors_refuse_with_canonical_guidance`, `tests/surfaces/test_script_class_job_door.py::test_canonical_c01_class_method_and_bare_refusal`).
+- When a job's identity changes (for example a grouped script job moving from `<job>` to `<group>.<job>`), re-sync stored secrets under the new group/job vault identity via `func builtin vault sync`.
+- Without a job path, `func script.py` lists the file's canonical commands, unless PEP 723 metadata declares an entry-point job to run.
 
 ### Use Cases
 
@@ -126,28 +126,25 @@ Mode C activates when:
 
 ---
 
-## Group Options: Flags Before the Group Name
+## Group Options: Flexible Placement and Canonical Spellings
 
-A job group can declare flags that every job beneath it accepts. They are typed
-**before** the group segment that owns them:
+A job group can declare flags that jobs injecting its `GroupOptions` class accept. Once the declaring group segment is reached, its flags may appear at that segment, at any deeper segment, **or after** the selected job token (`tests/cli/test_group_dispatch_trie.py::test_nested_group_runs_its_job`):
 
 ```console
-func deploy --env prod web run --image custom
-     └─ group ─┘└─ group flag ─┘└─ path ─┘└── the job's own flags ──┘
+func deploy --env prod web run --image custom   # at declaring group
+func deploy web --env prod run --image custom   # at deeper segment
+func deploy web run --env prod --image custom   # after job token
 ```
 
-Position is the scope delimiter. A flag after the job name binds to the *job*,
-even if a group declares the same name — the `docker` / `kubectl` / `gh`
-convention. A group's flags are inherited down the whole path, so `--env` may be
-given at any point before its command is reached.
+Placement, ownership, and grammar rules enforced across CLI, TUI, and adapters:
 
-`func <group>` (or `func <group> --help`) lists the options available at that
-node, inherited ones included. Values resolve as
-`flag > DEPLOY__ENV > [deploy] in the config file > default`.
-
-Everything else mid-path is still an error: a misplaced global option says
-"must come before the group name", an undeclared flag says "unknown option
-before a command", and both exit 2.
+- **No flags before owner & no unconsumed group options (B6):** flags typed before their declaring group segment fail with `option_misplaced` (`Error: Option '--env' must appear after 'deploy'`), and supplied group flags that the selected job does not inject refuse with `unused_group_option` (`tests/group_options/test_group_options_dispatch.py::test_a_flag_not_yet_in_scope_is_not_accepted`, `tests/engine/test_binding_door.py`).
+- **One owner per input:** same-field collisions across own, path `GroupOptions`, and off-path injected `GroupOptions` refuse admission rather than letting one silently override another (`tests/surfaces/test_parameter_surface_parity.py`).
+- **Canonical hyphenated spellings only (G-1):** underscore group flags like `--dry_run` are retired and refuse with a usage hint naming `--dry-run` (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`).
+- **Repeated scalar overrides (R7-B):** multiple occurrences of one scalar flag are accepted only when their typed values match; conflicting values refuse with `input_repeat_conflict` (`tests/primitives/test_command_scan.py`).
+- **Positional boundary (`--`, R7-A):** a token matching a registered child selects that child before positional parsing; `--` stops command/option routing so trailing tokens are literal positional arguments (`tests/primitives/test_command_scan.py::test_approved_refusals_and_dual_node_child_outrank`).
+- **Explicit missing-input collection (`PromptIfMissing`):** unmarked missing fields never trigger ambient prompts (`RunStatus.INVALID`); only parameters/fields annotated with `PromptIfMissing` collect when `RunRequest.input_collector` is supplied (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`).
+- **Usage errors (G-3):** grammar and parse errors format deterministically by finding code (`unknown_option`, `option_misplaced`, `option_value_missing`, `input_repeat_conflict`, `surplus_argument`, `input_underscore_flag`) and exit `2`.
 
 See the [Group Options guide](../guides/group-options.md) for declaring them.
 
