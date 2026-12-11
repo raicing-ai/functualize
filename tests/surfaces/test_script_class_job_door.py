@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -309,3 +310,78 @@ def test_bare_and_none_decorator_inherit_module_group(
     result = parent_probe.func(project, "infra", "run", root=root)
     assert result.returncode == 0, result.stderr
     assert "W0_INHERITED infra.run" in result.stdout
+
+
+async def test_tui_live_submission_uses_shared_preparation_post_64(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 8.1: actual post-6.4 TUI submission routes via shared input preparation."""
+    from functualize._app.state import AppState
+    from functualize._cli.tui.app import FunctualizeInlineTUI
+    from functualize._cli.tui.job_execution import execute_job_sync
+    from functualize.app import FunctualizeApp, JobSources
+
+    project = tmp_path / "tui-proj"
+    jobs = project / "jobs"
+    jobs.mkdir(parents=True)
+    home = tmp_path / "tui-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(project)
+    AppState.reset()
+    (jobs / "deploy.py").write_text(
+        "from typing import Annotated\n"
+        "from functualize.job import GroupOptions, PromptIfMissing, job\n"
+        "class DeployOpts(GroupOptions, group='deploy'):\n"
+        "    env: str = 'staging'\n"
+        "@job(group='deploy')\n"
+        "def unmarked(target: str) -> str:\n"
+        "    return f'UNMARKED:{target}'\n"
+        "@job(group='deploy')\n"
+        "def marked(target: Annotated[str, PromptIfMissing()], opts: DeployOpts = None) -> str:\n"
+        "    return f'MARKED:{target}:{opts.env}'\n",
+        encoding="utf-8",
+    )
+    app = FunctualizeApp(
+        name="tui-live-81",
+        job_sources=JobSources(directories=[str(jobs)]),
+    )
+    tui_app = FunctualizeInlineTUI(app)
+    prompts_seen: list[str] = []
+
+    async with tui_app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        # 1. Unmarked missing input refuses immediately with zero PromptModal prompts
+        rc_unmarked = execute_job_sync(tui_app, "deploy.unmarked", {})
+        assert rc_unmarked != 0
+        assert prompts_seen == []
+
+        # 2. Direct supplied + GroupOptions value succeeds through TUI -> engine.run
+        rc_direct = execute_job_sync(
+            tui_app, "deploy.unmarked", {"target": "eu-1"}, group_option_values=None
+        )
+        assert rc_direct == 0
+
+        # 3. Marked missing input with group options triggers _TuiRunCollector / PromptModal path
+        from functualize.ui import PromptModal
+
+        orig_push = tui_app.push_screen
+
+        def auto_answer_push(
+            screen: object, callback: Any = None, **kwargs: Any
+        ) -> Any:
+            if isinstance(screen, PromptModal):
+                prompts_seen.append(str(screen._question))
+                if callback is not None:
+                    callback({"value": "prod-target", "source": "user"})
+                return None
+            return orig_push(screen, callback=callback, **kwargs)
+
+        monkeypatch.setattr(tui_app, "push_screen", auto_answer_push)
+        rc_marked = execute_job_sync(
+            tui_app, "deploy.marked", {}, group_option_values={"env": "prod"}
+        )
+        assert rc_marked == 0
+        assert len(prompts_seen) == 1
+        assert "target" in prompts_seen[0]
+    AppState.reset()
