@@ -13,13 +13,22 @@ deletion itself: the registry must serve tasks without touching the host.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
 
 pytest.importorskip("functualize_tasks")
 
 from functualize_mcp._task_tools import MCPTaskToolRegistry  # noqa: E402
+
+from functualize._discovery.group_options_extractor import (  # noqa: E402
+    extract_group_options_fields,
+)
+from functualize.job import GroupOptions, PromptIfMissing, Stdout  # noqa: E402
+
+
+class _OffPathOpts(GroupOptions, group="offpath"):
+    env: Annotated[str, PromptIfMissing()] = "staging"
 
 
 class HostileApp:
@@ -85,3 +94,81 @@ async def test_update_reports_a_missing_task_rather_than_raising() -> None:
     result = await registry._update_task("no-such-task", status="done")
 
     assert result.get("error") is not None, result
+
+
+def test_mcp_schema_and_execution_enforce_explicit_input_collection(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D13-D17: MCP schema reflects admitted contract and tool execution never prompts."""
+    import asyncio
+
+    from functualize_mcp._server import JobTool
+    from functualize_mcp._translator import JobToolTranslator
+
+    from functualize._app.state import AppState
+    from functualize.app.core import FunctualizeApp
+    from functualize.app.utils import GroupOptionsSpec
+
+    project = tmp_path / "mcp-proj"
+    (project / ".functualize").mkdir(parents=True)
+    home = tmp_path / "mcp-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(project)
+    AppState.reset()
+    try:
+        ran: list[str] = []
+        app = FunctualizeApp(name="mcp-door")
+
+        def ship(
+            out: Stdout,
+            no_cache: Stdout,
+            target: Annotated[str, PromptIfMissing()],
+            cache: bool = False,
+            opts: _OffPathOpts = None,  # type: ignore[assignment]
+        ) -> str:
+            ran.append(target)
+            return f"{target}:{cache}:{opts.env}"
+
+        app.register_dynamic_job("ship", ship)
+        descriptor = app.job_registry.get_descriptor("ship")
+        assert descriptor is not None
+
+        group_spec = GroupOptionsSpec(
+            group="offpath",
+            class_name="_OffPathOpts",
+            fields=extract_group_options_fields(_OffPathOpts),
+            module_path=_OffPathOpts.__module__,
+        )
+        translator = JobToolTranslator(group_options={"offpath": group_spec})
+        tool_def = translator.translate(descriptor)
+
+        props = tool_def.input_schema["properties"]
+        assert "target" in props
+        assert "cache" in props
+        assert "env" in props
+        assert "no_cache" not in props
+        assert "out" not in props
+        assert "target" in tool_def.input_schema.get("required", [])
+        assert "env" in tool_def.group_option_names
+
+        tool = JobTool.for_job(tool_def, app)
+        missing_res = asyncio.run(tool.run({}))
+        assert missing_res.is_error is True
+        assert missing_res.structured_content["status"] == "invalid"
+        assert ran == []
+
+        rejected_wire_key = asyncio.run(
+            tool.run({"target": "eu-1", "input_collector": "bad"})
+        )
+        assert rejected_wire_key.is_error is True
+        assert rejected_wire_key.structured_content["status"] == "invalid"
+        assert ran == []
+
+        ok_res = asyncio.run(tool.run({"target": "eu-1", "cache": True, "env": "prod"}))
+        assert ok_res.is_error is False
+        assert ok_res.structured_content["status"] == "success"
+        assert ok_res.structured_content["return_value"] == "eu-1:True:prod"
+        assert ran == ["eu-1"]
+    finally:
+        AppState.reset()
