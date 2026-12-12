@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 15454 nodes · 34828 edges · 468 communities (447 shown, 21 thin omitted)
+- 15454 nodes · 34830 edges · 468 communities (447 shown, 21 thin omitted)
 - Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 5064 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `dce08999`
+- Built from commit: `6fc2240e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -784,24 +784,24 @@ Cohesion: 0.05
 Nodes (41): Configuration, Development, functualize-flow-viz, Installation, FlowVizConfig, BaseModel, Configuration model for the flow visualization plugin., Read from the project's ``[flow-viz]`` configuration section. (+33 more)
 
 ### Community 68 - "Community 68"
+Cohesion: 0.07
+Nodes (55): Return the group's declared options from discovery or runtime jobs., Look up a group's cached declaration through capable providers., _ambiguity_findings(), build_effective_contract(), build_effective_contracts(), _conflicts(), _group_inputs(), _injected_declarations() (+47 more)
+
+### Community 69 - "Community 69"
 Cohesion: 0.05
 Nodes (34): PanelLiveHandle, PanelLiveZone, Any, Static, Pre-mount the ambient constructs eligible for this job. Goes through the app…, Drop a mounted ambient construct by name (``live.suppress``)., Drop every mounted ambient construct (``live.suppress_all``)., Mount a passive construct (a Rich renderable) in the live zone. (+26 more)
 
-### Community 69 - "Community 69"
+### Community 70 - "Community 70"
 Cohesion: 0.04
 Nodes (47): 11. Mid-path flags work on an app's own entry point, not only on `func`, Build & CI Wiring, CLI/Textual Dependency Isolation, Cross-Layer Communication Pattern, Dependency Graph, External Dependency Graph, Delivery Adapter Entry Points, Python Module Invocation (+39 more)
 
-### Community 70 - "Community 70"
+### Community 71 - "Community 71"
 Cohesion: 0.04
 Nodes (55): [0.1.1] - 2026-08-29, [0.1.3] - 2026-09-03, [0.2.0] - 2026-09-04, [0.2.1] - 2026-09-04, [0.2.2] - 2026-09-04, [0.2.3] - 2026-09-04, Added, Added — a standalone binary, and installations that manage themselves (+47 more)
 
-### Community 71 - "Community 71"
+### Community 72 - "Community 72"
 Cohesion: 0.06
 Nodes (52): Register all discovered jobs on a click.Group. Panel grouping is derived from…, ``(path, command name)`` for every plugin command a job displaces. Reported…, register_discovered_jobs(), shadowed_plugin_commands(), job_trie_path(), plugin_command_path(), Any, The dotted path a job occupies in the namespace trie. Normally just… (+44 more)
-
-### Community 72 - "Community 72"
-Cohesion: 0.08
-Nodes (53): Return the group's declared options from discovery or runtime jobs., Look up a group's cached declaration through capable providers., _ambiguity_findings(), build_effective_contract(), build_effective_contracts(), _conflicts(), _group_inputs(), _input() (+45 more)
 
 ### Community 73 - "Community 73"
 Cohesion: 0.06
@@ -924,52 +924,52 @@ Cohesion: 0.05
 Nodes (36): Fixed — a Lambda event with a key the adapter does not read is refused, Adapter Mode, Comparison Table, Decision Guide, Directory Mode, Example, Example with custom presets, Example with DI and plugins (+28 more)
 
 ### Community 103 - "Community 103"
-Cohesion: 0.08
-Nodes (37): `OPTIONAL_VALUE_VALID_SET`, _config_field_help(), _DurationParamType, _make_argument(), Argument, timedelta, Choose Click's parser from the discovery contract's value shape., Render every Click command from the cached parameter decisions. (+29 more)
-
-### Community 104 - "Community 104"
 Cohesion: 0.07
 Nodes (30): Added — decision gates: a provider proposes, the workflow decides, What it measures, Extending to a third question, Running it, Skill router evaluation — the selection instrument, The catalog and the corpus freeze, The comparators and the arms, The measurements (+22 more)
 
-### Community 105 - "Community 105"
+### Community 104 - "Community 104"
 Cohesion: 0.07
 Nodes (25): Neutral, A note on the acceptance gate, ADR-012: A job reads its resolved inputs through a `Sources` capability, Alternatives Considered, Consequences, Decision, Negative, Neutral (+17 more)
 
-### Community 106 - "Community 106"
+### Community 105 - "Community 105"
 Cohesion: 0.07
 Nodes (23): A.2 Two state files with deliberately opposite failure modes, A.3 History, and the gate that excludes most runs, A.4 Atomicity is solved; mutual exclusion is not, A.5 There is no lease, and the codebase says so, A. What exists, measured, FreshStore, _apply(), Any (+15 more)
 
-### Community 107 - "Community 107"
+### Community 106 - "Community 106"
 Cohesion: 0.08
 Nodes (30): Internal fields (for tooling/CLI/caching), job(), apply(), _make_global_only_decorator(), _make_hook_decorator(), _make_middleware_decorator(), decorator(), Any (+22 more)
 
-### Community 108 - "Community 108"
+### Community 107 - "Community 107"
 Cohesion: 0.11
 Nodes (19): _error(), Any, Turn an unknown gate reference into an error envelope, not a traceback. Applied…, MCP tools over persisted workflow scopes. Args: app: The FunctualizeApp, used…, The legacy scope helper for tools outside the operator slice., The selected store for list, show, answer, draft, resume, cancel and reclaim., The run log, resolved from the cwd on first use. Separate from `store` because…, Register the workflow tools with a FastMCP server instance. (+11 more)
 
-### Community 109 - "Community 109"
+### Community 108 - "Community 108"
 Cohesion: 0.09
 Nodes (34): declared_flag_settings(), early_setting_flags(), The ``phase="early"`` flags ``argv`` passes, keyed by declared setting name.…, Every setting the declaration makes reachable from a root flag., _config_path_locations(), Path, List the walk's layers and expected candidates in display order. Resolution…, config_path() (+26 more)
 
-### Community 110 - "Community 110"
+### Community 109 - "Community 109"
 Cohesion: 0.07
 Nodes (36): _build_dormant_vault_source(), build_vault_source(), _lazy_vault_source(), Build the vault-backed config source for this app, or None. Two reasons a…, One ``VaultSource`` per app over a key that is resolved on first need.…, A vault source for an ordinary app that has a vault, else None. "Dormant"…, _fetch_first(), What one ``func builtin vault sync`` did. Attributes: synced: ``(encoded scoped… (+28 more)
 
-### Community 111 - "Community 111"
+### Community 110 - "Community 110"
 Cohesion: 0.06
 Nodes (28): Changed — an interrupted effecting step stops in doubt instead of re-running, ADR-024: Functualize Is Apache-2.0, and the Copyright Lives in NOTICE, Alternatives considered, Consequences, Context, Decision, Every first-party package, and the licence text travels with each, Inbound stays inbound=outbound (+20 more)
 
-### Community 112 - "Community 112"
+### Community 111 - "Community 111"
 Cohesion: 0.08
 Nodes (31): 2. Who receives what — the framework/domain split, active_collector(), eligible(), selected(), active_live_zone(), _Arbitrated, _is_live_zone(), _isatty() (+23 more)
 
-### Community 113 - "Community 113"
+### Community 112 - "Community 112"
 Cohesion: 0.06
 Nodes (21): Keybinding map, DisplaySlot, ComposeResult, Widget, Compose an empty container — content is mounted dynamically., Notify the slot that the recognized job has changed. Triggers auto-switch…, Navigate to the next visible display (Ctrl+I)., Navigate to the previous visible display (Ctrl+U). (+13 more)
 
-### Community 114 - "Community 114"
+### Community 113 - "Community 113"
 Cohesion: 0.06
 Nodes (28): Event Emission, `rc.events.emit(event_name, resource="", **payload)`, Any, Emit a structured event to all matching subscribers. Implements a zero-cost…, Immutable structured event emitted through the EventBus. Attributes:…, StructuredEvent, current_run_id(), pop_run() (+20 more)
+
+### Community 114 - "Community 114"
+Cohesion: 0.09
+Nodes (35): `OPTIONAL_VALUE_VALID_SET`, _config_field_help(), _DurationParamType, _make_argument(), Argument, timedelta, Choose Click's parser from the discovery contract's value shape., Render every Click command from the cached parameter decisions. (+27 more)
 
 ### Community 115 - "Community 115"
 Cohesion: 0.07
@@ -2307,11 +2307,11 @@ Nodes (3): Exception, The request's budget elapsed before a full line arrived., 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `FunctualizeApp` connect `Community 14` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 8`, `Community 9`, `Community 11`, `Community 12`, `Community 13`, `Community 15`, `Community 16`, `Community 21`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 30`, `Community 31`, `Community 35`, `Community 36`, `Community 45`, `Community 46`, `Community 50`, `Community 54`, `Community 58`, `Community 59`, `Community 63`, `Community 64`, `Community 65`, `Community 69`, `Community 70`, `Community 71`, `Community 72`, `Community 75`, `Community 80`, `Community 82`, `Community 84`, `Community 90`, `Community 92`, `Community 100`, `Community 102`, `Community 109`, `Community 113`, `Community 123`, `Community 126`, `Community 130`, `Community 134`, `Community 142`, `Community 155`, `Community 156`, `Community 158`, `Community 163`, `Community 165`, `Community 172`, `Community 183`, `Community 185`, `Community 188`, `Community 191`, `Community 201`, `Community 206`, `Community 209`, `Community 216`, `Community 220`, `Community 232`, `Community 236`, `Community 238`, `Community 241`, `Community 254`, `Community 256`, `Community 281`, `Community 303`, `Community 310`, `Community 311`, `Community 325`, `Community 331`, `Community 345`, `Community 368`, `Community 370`, `Community 384`, `Community 425`, `Community 452`?**
+- **Why does `FunctualizeApp` connect `Community 14` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 8`, `Community 9`, `Community 11`, `Community 12`, `Community 13`, `Community 15`, `Community 16`, `Community 21`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 30`, `Community 31`, `Community 35`, `Community 36`, `Community 45`, `Community 46`, `Community 50`, `Community 54`, `Community 58`, `Community 59`, `Community 63`, `Community 64`, `Community 65`, `Community 68`, `Community 70`, `Community 71`, `Community 72`, `Community 75`, `Community 80`, `Community 82`, `Community 84`, `Community 90`, `Community 92`, `Community 100`, `Community 102`, `Community 108`, `Community 112`, `Community 123`, `Community 126`, `Community 130`, `Community 134`, `Community 142`, `Community 155`, `Community 156`, `Community 158`, `Community 163`, `Community 165`, `Community 172`, `Community 183`, `Community 185`, `Community 188`, `Community 191`, `Community 201`, `Community 206`, `Community 209`, `Community 216`, `Community 220`, `Community 232`, `Community 236`, `Community 238`, `Community 241`, `Community 254`, `Community 256`, `Community 281`, `Community 303`, `Community 310`, `Community 311`, `Community 325`, `Community 331`, `Community 345`, `Community 368`, `Community 370`, `Community 384`, `Community 425`, `Community 452`?**
   _High betweenness centrality (0.098) - this node is a cross-community bridge._
-- **Why does `FunctualizeInlineTUI` connect `Community 4` to `Community 130`, `Community 9`, `Community 12`, `Community 14`, `Community 15`, `Community 143`, `Community 19`, `Community 25`, `Community 29`, `Community 31`, `Community 32`, `Community 287`, `Community 291`, `Community 164`, `Community 38`, `Community 41`, `Community 43`, `Community 44`, `Community 50`, `Community 454`, `Community 198`, `Community 76`, `Community 82`, `Community 84`, `Community 98`, `Community 100`, `Community 113`, `Community 115`, `Community 116`, `Community 250`, `Community 379`?**
+- **Why does `FunctualizeInlineTUI` connect `Community 4` to `Community 130`, `Community 9`, `Community 12`, `Community 14`, `Community 15`, `Community 143`, `Community 19`, `Community 25`, `Community 29`, `Community 31`, `Community 32`, `Community 287`, `Community 291`, `Community 164`, `Community 38`, `Community 41`, `Community 43`, `Community 44`, `Community 50`, `Community 454`, `Community 198`, `Community 76`, `Community 82`, `Community 84`, `Community 98`, `Community 100`, `Community 112`, `Community 115`, `Community 116`, `Community 250`, `Community 379`?**
   _High betweenness centrality (0.059) - this node is a cross-community bridge._
-- **Why does `ScopeStore` connect `Community 20` to `Community 0`, `Community 3`, `Community 133`, `Community 138`, `Community 269`, `Community 16`, `Community 144`, `Community 148`, `Community 154`, `Community 27`, `Community 36`, `Community 292`, `Community 37`, `Community 49`, `Community 62`, `Community 191`, `Community 214`, `Community 88`, `Community 89`, `Community 91`, `Community 223`, `Community 106`, `Community 108`?**
+- **Why does `ScopeStore` connect `Community 20` to `Community 0`, `Community 3`, `Community 133`, `Community 138`, `Community 269`, `Community 16`, `Community 144`, `Community 148`, `Community 154`, `Community 27`, `Community 36`, `Community 292`, `Community 37`, `Community 49`, `Community 62`, `Community 191`, `Community 214`, `Community 88`, `Community 89`, `Community 91`, `Community 223`, `Community 105`, `Community 107`?**
   _High betweenness centrality (0.037) - this node is a cross-community bridge._
 - **Are the 172 inferred relationships involving `FunctualizeApp` (e.g. with `Mandatory reading by task` and `Added — `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout``) actually correct?**
   _`FunctualizeApp` has 172 INFERRED edges - model-reasoned connections that need verification._
