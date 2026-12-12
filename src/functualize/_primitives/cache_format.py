@@ -181,7 +181,9 @@ from functualize._primitives.project_root import (
 # signature parameters `parameters` omits (capabilities, FromJob, GroupOptions).
 # v28: a choice set's `enum_values` keep their declared type (all str or all
 # int), so an int choice set reads `[1, 2]`, not `["1", "2"]`.
-CACHE_VERSION = 28
+# v29: parameter contracts retain their declared default kind and opt-in
+# prompt marker, which earlier entries lost on warm boot.
+CACHE_VERSION = 29
 
 # Cache file name within the resolved cache directory.
 CACHE_FILENAME = "cache.json"

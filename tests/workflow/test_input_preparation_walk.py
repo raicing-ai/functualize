@@ -128,6 +128,8 @@ def test_cancelled_collection_never_starts_effecting_attempt(
         return "done"
 
     class Canceller:
+        needs_terminal = False
+
         def collect(self, request: PromptRequest) -> PromptResponse:
             questions.append(request)
             return PromptResponse(value=None, source="cancelled")

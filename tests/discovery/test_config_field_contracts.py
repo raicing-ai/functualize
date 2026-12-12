@@ -16,15 +16,17 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
+from pydantic import BaseModel
 
 from functualize._discovery.group_options_extractor import (
     extract_group_options_fields,
 )
 from functualize._discovery.schema_extractor import extract_field_descriptors
 from functualize._types.descriptors import _field_from_dict, _field_to_dict
+from functualize.job import PromptIfMissing
 from tests._support.parameter_matrix import ROWS, module_source
 
 CONFIG_ROWS = [row for row in ROWS if row["axis"] == "config"]
@@ -88,6 +90,18 @@ def test_field_contracts_survive_the_cache_codec(row: dict[str, Any]) -> None:
     for field in fields:
         encoded = json.loads(json.dumps(_field_to_dict(field)))
         assert _field_from_dict(encoded).contract == field.contract
+
+
+def test_prompt_marker_survives_the_cache_codec() -> None:
+    class Config(BaseModel):
+        zone: Annotated[str, PromptIfMissing()]
+
+    (field,) = extract_field_descriptors(Config)
+    assert field.contract is not None
+    assert field.contract.prompt_if_missing is True
+
+    restored = _field_from_dict(json.loads(json.dumps(_field_to_dict(field))))
+    assert restored.contract == field.contract
 
 
 def test_an_option_marker_on_a_config_field_spells_its_short_flag() -> None:

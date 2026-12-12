@@ -21,6 +21,7 @@ from functualize._types.outcome import Family, is_failure
 from functualize._types.parameter_contract import (
     CliSpelling,
     Container,
+    DefaultKind,
     Injection,
     ParameterContract,
     Scalar,
@@ -713,6 +714,8 @@ def _contract_to_dict(contract: ParameterContract) -> dict[str, Any]:
         "reject_reason": contract.reject_reason,
         "display": contract.display,
         "description": contract.description,
+        "prompt_if_missing": contract.prompt_if_missing,
+        "default_kind": contract.default_kind.value,
     }
 
 
@@ -731,6 +734,8 @@ def _contract_from_dict(data: dict[str, Any]) -> ParameterContract:
         reject_reason=data["reject_reason"],
         display=data["display"],
         description=data["description"],
+        prompt_if_missing=data["prompt_if_missing"],
+        default_kind=DefaultKind(data["default_kind"]),
     )
 
 
