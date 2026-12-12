@@ -1657,34 +1657,34 @@ def _register_single_file_peers(
     app: Any,
     *,
     module_name: str = "",
+    discovered: tuple[Any, ...] = (),
 ) -> None:
     import inspect
     import sys
 
-    from functualize.app.utils import normalize_segment
+    from functualize.app.utils import identity_for, own_job_canonicals
 
     module = sys.modules.get(module_name)
     if module is None:
         return
+    # The file's own public jobs, Python name -> canonical name, so each peer's
+    # identity is decided from the same group-aware canonical the target uses.
+    own_canonical = own_job_canonicals(module)
     for fn_name, fn in inspect.getmembers(module, inspect.isfunction):
         if fn_name.startswith("_") or fn.__module__ != module_name:
             continue
         if fn is target_fn:
             continue
-        peer_name = normalize_segment(fn_name)
-        # Already registered — skip rather than raise.
-        #
-        # Running a file that lives in the *current directory* meant directory
-        # discovery had already registered its peers, and this loop then
-        # registered them a second time: `func weather.py trip_planner` from
-        # inside `weather.py`'s own directory died with an unhandled
-        # `ValueError` and a traceback, while the identical command from one
-        # directory up worked. The common case was the broken one.
-        #
-        # This is **one job registered twice**, not two jobs contending for a
-        # name, so the tolerance belongs here and not in
-        # `register_dynamic_job` — that check is what catches a genuine
-        # collision, and loosening it would hide the case it exists for.
+        canonical = own_canonical.get(fn_name, fn_name)
+        # The shared site rule: reuse an existing same-site descriptor's
+        # registered name, keep the canonical when it is free, and qualify with
+        # the file stem only on a genuine collision with a different site.
+        # A colliding peer is **never skipped** — skipping ran the wrong code
+        # under the peer's name. Running a file that lives in the current
+        # directory meant discovery had already registered its peers; the site
+        # rule now recognizes those as the same definition and reuses their
+        # registered name instead of raising or double-registering.
+        peer_name = identity_for(fn, canonical, file_path, discovered)
         if app.get_job(peer_name) is not None:
             continue
         config_cls = _detect_config_class(fn)
@@ -1720,7 +1720,7 @@ def _handle_single_file(
         Exit code (0 = success).
     """
     from functualize._cli.pep723 import maybe_delegate_to_uv, parse_script_metadata
-    from functualize.app.utils import import_job
+    from functualize.app.utils import import_job, own_job_canonicals
 
     file_path = Path(file_args[0]).resolve()
     # Parsed once and threaded through: a second parse would re-print any
@@ -1753,9 +1753,12 @@ def _handle_single_file(
 
     try:
         if function_name is not None:
-            result = import_job(file_path, function_name)
-            assert callable(result)
-            target_fn = result
+            target_fn = import_job(file_path, function_name)
+            assert callable(target_fn)
+            module = sys.modules.get(target_fn.__module__)
+            target_canonical = own_job_canonicals(module).get(
+                target_fn.__name__, target_fn.__name__
+            )
         else:
             result = import_job(file_path)
             assert isinstance(result, list)
@@ -1852,21 +1855,34 @@ def _handle_single_file(
     if _app_ref is not None:
         _app_ref.append(app)
 
+    # Snapshot the descriptors discovery registered **before** any dynamic
+    # registration. The site rule decides each identity against what was
+    # already discovered, not against peers this file is about to register:
+    # the target and its peers are all of the file's own jobs, and they must
+    # be reconciled against the surrounding project exactly once, from one
+    # frozen view. Registering the target first would make a peer look like a
+    # collision with its own sibling.
+    from functualize.app.utils import identity_for
+
+    discovered = tuple(app.get_jobs())
+
     # Register peer functions from the single-file module so rc.invoke()
     # can cross-call within the same file.
-    _register_single_file_peers(file_path, target_fn, app, module_name=file_path.stem)
+    _register_single_file_peers(
+        file_path, target_fn, app, module_name=file_path.stem, discovered=discovered
+    )
 
     # The target itself. The peer loop above skips it deliberately, and before
     # `run-request-entry`/T11 that was fine: the click command held the
     # function. `engine.run()` resolves by **name**, so an unregistered target
     # now fails with "not found in engine registry".
     #
-    # **The guard is on identity, not on the name being free**, and that
-    # distinction cost a working example. This app still discovers the
-    # surrounding project, so a file whose function shares a name with a
-    # project job found that job already registered, skipped registering its
-    # own, and ran *somebody else's* under the name the user typed. Measured on
-    # `examples/standalone/showcase`, where `scripts/hello.py` and
+    # **The identity is decided by the shared site rule, not by the name being
+    # free**, and that distinction cost a working example. This app still
+    # discovers the surrounding project, so a file whose function shares a name
+    # with a project job found that job already registered, skipped registering
+    # its own, and ran *somebody else's* under the name the user typed. Measured
+    # on `examples/standalone/showcase`, where `scripts/hello.py` and
     # `jobs/surfaces.py` both define `greet`:
     #
     #     func scripts/hello.py greet --name World
@@ -1876,14 +1892,14 @@ def _handle_single_file(
     # collapsed into a model. Silent in the other direction: two jobs with
     # compatible signatures would simply have run the wrong one.
     #
-    # The file the user named wins, under a file-qualified identity when the
-    # bare one is taken. Only the registry key moves — the command keeps its
-    # spelling, and a job with no collision keeps its config prefix too, so
-    # nothing changes for the case that was already right.
-    existing = app.get_job(function_name)
-    run_name = function_name
-    if existing is not None and existing.function is not target_fn:
-        run_name = f"{file_path.stem}.{function_name}"
+    # `identity_for` returns the canonical name when it is free, an existing
+    # descriptor's registered name when this callable is the same definition
+    # site (reuse, preserving that name), and a file-qualified name only for a
+    # genuine collision with a *different* site holding the canonical. Only the
+    # registry key moves — the command keeps its spelling, and a job with no
+    # collision keeps its config prefix too, so nothing changes for the case
+    # that was already right.
+    run_name = identity_for(target_fn, target_canonical, file_path, discovered)
     if app.get_job(run_name) is None:
         app.register_dynamic_job(
             name=run_name,

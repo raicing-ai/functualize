@@ -6,12 +6,14 @@ The `func` CLI operates in three distinct execution modes, automatically determi
 
 ## Mode A: Single-File Execution
 
-Run a specific Python file directly, bypassing project-level discovery.
+Run a specific Python file directly. The named file supplies the target job;
+`func` still discovers the surrounding project from the working directory for
+configuration and already registered jobs.
 
 ```bash
-func script.py              # Execute the default job in script.py
+func script.py              # List its public functions (or run a PEP 723 declared job)
 func script.py deploy       # Execute the 'deploy' function in script.py
-func deploy.py --dry-run    # Pass flags to the job
+func deploy.py run --dry-run # Pass flags to the named job
 ```
 
 ### When It Triggers
@@ -20,15 +22,15 @@ Mode A activates when the first argument is a path to an existing `.py` file.
 
 ### Behavior
 
-- Only the specified file is scanned for jobs — no directory discovery
-- Discovery filters (`--require-file-import`, `--exclude`, etc.) still apply to determine which functions in the file qualify as jobs
-- If the file contains exactly one qualifying job, it runs immediately
-- If the file contains multiple qualifying jobs, you must specify which one to run
+- The named file is imported and its own public functions are candidates for the target; a supplied name accepts Python, canonical, or camel-case spelling
+- The app also discovers configured project job directories from the working directory; the implicit working-directory scan is omitted unless that directory was explicitly declared
+- An already registered function at the same definition site keeps its registered name; a different-file collision uses a file-qualified canonical name
+- Without a function name, the command lists the file's public functions, unless PEP 723 metadata declares a job to run
 
 ### Use Cases
 
 - Quick one-off scripts
-- Testing a job file in isolation
+- Running a specific job file while retaining project configuration
 - Running a file that lives outside the configured jobs directory
 
 > **See also:** [`examples/standalone/showcase/scripts/`](https://github.com/raicing-ai/functualize/tree/master/examples/standalone/showcase/scripts/) for working examples.
@@ -187,7 +189,7 @@ All modes share the same configuration resolution and filter construction pipeli
 
 The difference is **scope**:
 
-- **Mode A** — filters apply to a single file
+- **Mode A** — the target comes from the named file's public functions; filters govern discovery of configured project directories
 - **Mode B/C** — filters apply to all files in configured directories
 
 See [Discovery Filtering](discovery.md) for the full filter system and [Configuration](config.md) for how settings are resolved.

@@ -16,6 +16,6 @@ Public API:
 
 from __future__ import annotations
 
-from functualize._types.cli_markers import Arg, Option, Stdin
+from functualize._types.cli_markers import Arg, Option, PromptIfMissing, Stdin
 
-__all__ = ["Arg", "Option", "Stdin"]
+__all__ = ["Arg", "Option", "PromptIfMissing", "Stdin"]

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — one job identity through the script and project doors
+
+Running a job by file now uses its registered canonical name when the file is
+already discovered: for example, `deploy.ship_by_string` becomes
+`ship-by-string`, and `rotate_keys` becomes `ops.rotate-keys`. Only a different
+file claiming the same name is qualified; its name is canonicalized, so
+`copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. Outside
+a project, grouped jobs also take their canonical name: `provision_db` becomes
+`infra.provision-db`, changing the environment prefix from `PROVISION_DB_` to
+`INFRA_PROVISION_DB_`. Config sections and vault entries follow the new
+identity. Values under old vault names are not migrated; re-sync the affected
+secrets with `func builtin vault sync`.
+
 ### Fixed — terminal prompts answer by intent, once, for the run that asked
 
 A `live: Live` job run as `func <job>` asked every prompt through one generic

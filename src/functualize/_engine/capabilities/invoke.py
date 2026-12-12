@@ -704,6 +704,25 @@ class WiredInvoke(Invoke):
             content_hash="",
         )
 
+    def _lazy_descriptor(self, name: str, fn: Any) -> Any | None:
+        """The ``JobDescriptor`` behind a still-lazy entry, without importing it.
+
+        A ``LazyJobFunction`` wraps the descriptor it was registered from, so
+        its fields (``source_file``, ``python_name``, ``owner_class``) are
+        readable without materializing the entry. The engine host's descriptor
+        lookup is the same non-materializing read and stands in when the entry
+        does not carry its own descriptor. Returns ``None`` when neither yields
+        one; the caller then treats the entry as having no comparable site.
+        """
+        descriptor = getattr(fn, "descriptor", None)
+        if descriptor is not None:
+            return descriptor
+        host = getattr(self._engine, "host", None)
+        if host is None:
+            return None
+        get_descriptor = getattr(host, "get_descriptor", None)
+        return get_descriptor(name) if get_descriptor is not None else None
+
     def _resolve_job_name(self, job_or_fn: str | Callable[..., Any]) -> str:
         """Resolve job_or_fn using the engine's job registry.
 
@@ -731,26 +750,63 @@ class WiredInvoke(Invoke):
                 if caller_original is not None and caller_original is entry.function:
                     return name
 
-            # Metadata fallback: an unmaterialized LazyJobFunction entry can
-            # never match the caller's imported function by identity, but its
-            # module/qualname mirror the real function's. Only lazy entries
-            # participate so live registrations keep strict identity.
+            # Lazy fallback, two passes over lazy entries only (live
+            # registrations keep strict identity above). A lazy entry whose
+            # descriptor names a real file is matched by definition site, never
+            # by module/qualname; only a lazy entry with no filesystem source
+            # (a discovery provenance marker) takes the module/qualname pass.
+            # The one-way rule — a real-source entry never falls through to the
+            # module pass after a site miss — is what stops one file's lazy job
+            # from resolving another same-named file's entry (UC-4). Neither
+            # pass materializes an entry: the descriptor fields it reads are
+            # present on a still-lazy registration.
+            from functualize._primitives.job_identity import (
+                callable_site,
+                descriptor_site,
+                real_source_path,
+            )
+            from functualize._types.errors import AmbiguousJobError
+
+            fn_site = callable_site(job_or_fn)
             fn_module = getattr(job_or_fn, "__module__", None)
             fn_qualname = getattr(job_or_fn, "__qualname__", None)
-            if fn_module and fn_qualname:
-                metadata_matches = [
-                    name
-                    for name, entry in self._engine._registered_jobs.items()
-                    if getattr(entry.function, "__functualize_lazy__", False)
-                    and entry.function.__module__ == fn_module
-                    and entry.function.__qualname__ == fn_qualname
-                ]
-                if len(metadata_matches) == 1:
-                    return metadata_matches[0]
-                if len(metadata_matches) > 1:
-                    from functualize._types.errors import AmbiguousJobError
+            fn_label = str(fn_qualname or getattr(job_or_fn, "__name__", job_or_fn))
 
-                    raise AmbiguousJobError(fn_qualname, sorted(metadata_matches))
+            site_matches: list[str] = []
+            module_matches: list[str] = []
+            for name, entry in self._engine._registered_jobs.items():
+                fn = entry.function
+                if not getattr(fn, "__functualize_lazy__", False):
+                    continue
+                descriptor = self._lazy_descriptor(name, fn)
+                if (
+                    descriptor is not None
+                    and real_source_path(descriptor.source_file) is not None
+                ):
+                    # Real filesystem source: site pass only. A site miss is a
+                    # miss — never a module/qualname match (the one-way rule).
+                    if fn_site is not None and descriptor_site(descriptor) == fn_site:
+                        site_matches.append(name)
+                    continue
+                # Source-less lazy entry: module/qualname pass (entry points).
+                if (
+                    fn_module
+                    and fn_qualname
+                    and fn.__module__ == fn_module
+                    and fn.__qualname__ == fn_qualname
+                ):
+                    module_matches.append(name)
+
+            # Site pass first: real-file lazy entries.
+            if len(site_matches) == 1:
+                return site_matches[0]
+            if len(site_matches) > 1:
+                raise AmbiguousJobError(fn_label, sorted(site_matches))
+            # Module/qualname pass, reachable only for source-less entries.
+            if len(module_matches) == 1:
+                return module_matches[0]
+            if len(module_matches) > 1:
+                raise AmbiguousJobError(fn_label, sorted(module_matches))
             raise JobNotFoundError(job_or_fn)
 
         raise TypeError(

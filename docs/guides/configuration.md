@@ -137,7 +137,7 @@ Only the boolean `true` stops a walk; `root = "true"` is a string and does not.
 | 8 | Environment variables `FUNCTUALIZE_<SECTION>_<KEY>` and CLI flags | `FUNCTUALIZE_CLI_OUTPUT=json` | The invocation | still applies, highest priority |
 | 9 | Job config files `config.base.toml`, `config.<env>.toml` | `[greeter.greet]` `greeting = "hi"` | Walk B | not read, even for a key the nested file omits |
 | 10 | Python API: `JobSources`, `ConfigSources`, a supplied resolution chain | `JobSources(children={...})` | Code | unchanged: explicit |
-| 11 | Single-file mode `func file.py job` | `func deploy.py run` | The named file | no project involved |
+| 11 | Single-file mode `func file.py job` | `func deploy.py run` | Target from the named file; project settings and configured job directories discovered from the working directory | project walks stop at `root = true`; the implicit working-directory job scan is omitted unless explicitly declared |
 
 ### The four walks, and where each stops
 

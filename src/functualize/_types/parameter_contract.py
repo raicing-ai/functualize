@@ -42,6 +42,13 @@ class Container(Enum):
     FIXED_TUPLE = "fixed_tuple"
 
 
+class DefaultKind(Enum):
+    REQUIRED = "required"
+    LITERAL = "literal"
+    NONE = "none"
+    FACTORY = "factory"
+
+
 @dataclass(frozen=True)
 class ValueShape:
     scalar: Scalar
@@ -86,3 +93,7 @@ class ParameterContract:
     reject_reason: str | None = None
     display: str = ""
     description: str = ""
+    # TRANSITIONAL(2.1): descriptor cache fidelity for these declared fields
+    # is completed with the discovery codec, before any live input cutover.
+    prompt_if_missing: bool = False
+    default_kind: DefaultKind = DefaultKind.REQUIRED

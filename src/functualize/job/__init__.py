@@ -54,7 +54,7 @@ from functualize.job.decorators import (
     suppress_live,
     surface_hint,
 )
-from functualize.job.markers import Arg, Option, Stdin
+from functualize.job.markers import Arg, Option, PromptIfMissing, Stdin
 
 if TYPE_CHECKING:
     from functualize._types.group_options import GroupOptions
@@ -110,6 +110,7 @@ __all__ = [
     "Arg",
     "Option",
     "Stdin",
+    "PromptIfMissing",
     # Per-group declared flags (S6a)
     "GroupOptions",
     # Job declaration decorator + value objects

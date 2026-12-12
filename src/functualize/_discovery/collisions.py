@@ -33,6 +33,14 @@ from __future__ import annotations
 import inspect
 from typing import TYPE_CHECKING
 
+from functualize._primitives.job_identity import (
+    PROVENANCE_MARKERS as _PROVENANCE_MARKERS,
+)
+from functualize._primitives.job_identity import (
+    callable_site,
+    descriptor_site,
+    real_source_path,
+)
 from functualize._types.discovery_report import (
     class_job_name_collision,
     job_name_collision,
@@ -72,9 +80,15 @@ def claim_order(descriptor: JobDescriptor) -> tuple[str, str]:
       alphabetically, and this key sorts them the same way — so preserving
       "last claimant wins" preserves the function a project already runs.
     """
-    identity = descriptor.python_name or descriptor.name
-    if descriptor.owner_class:
-        identity = f"{descriptor.owner_class}.{identity}"
+    site = descriptor_site(descriptor)
+    identity = (
+        site.python_name
+        if site is not None
+        else (descriptor.python_name or descriptor.name)
+    )
+    owner_class = site.owner_class if site is not None else descriptor.owner_class
+    if owner_class:
+        identity = f"{owner_class}.{identity}"
     return (descriptor.source_file or "", identity)
 
 
@@ -186,21 +200,21 @@ def _source_of(claimant: JobDescriptor) -> str:
     with neither stays blank rather than guessed.
     """
     recorded = claimant.source_file or ""
-    if recorded and recorded not in _PROVENANCE_MARKERS:
+    if recorded not in _PROVENANCE_MARKERS and real_source_path(recorded) is not None:
         return recorded
     if claimant.function is not None:
         try:
-            located = inspect.getsourcefile(inspect.unwrap(claimant.function))
+            site = callable_site(claimant.function)
+            located = (
+                inspect.getsourcefile(inspect.unwrap(claimant.function))
+                if site is not None
+                else None
+            )
         except (TypeError, ValueError):
             located = None
         if located:
             return located
     return recorded
-
-
-#: ``source_file`` values that say where a descriptor came from, not which file
-#: defines it. Spelled as ``lazy_wrapper._import_real_function`` spells them.
-_PROVENANCE_MARKERS = frozenset({"<entry_point>", "<dynamic>"})
 
 
 def _last_claimant_wins(name: str, claimants: list[JobDescriptor]) -> JobDescriptor:
