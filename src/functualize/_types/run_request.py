@@ -373,14 +373,6 @@ class RunRequest:
     #: transitive. A live object, so it is outside equality and the hash.
     capture: EmissionRecord | None = field(default=None, compare=False)
 
-    #: A live, explicitly granted run capability, never part of identity or
-    #: persisted records. Generic ``dataclasses.asdict`` is not a request codec:
-    #: it walks every field (including this one), so persistence must use an
-    #: explicit allowlist. No production request serializer calls ``asdict``.
-    input_collector: InputCollectorPort | None = field(
-        default=None, compare=False, repr=False, metadata={"persist": False}
-    )
-
     #: The run's interaction grant (terminal eligibility + lineage), resolved by
     #: :func:`resolve_interaction` at the door and again at ``engine.run``.
     #: Internal: outside equality, the hash and ``repr``; never set by
@@ -388,6 +380,14 @@ class RunRequest:
     #: :func:`nested_request`, which is how nested doors inherit it.
     interaction: InteractionGrant | None = field(
         default=None, compare=False, repr=False
+    )
+
+    #: A live, explicitly granted run capability, never part of identity or
+    #: persisted records. Generic ``dataclasses.asdict`` is not a request codec:
+    #: it walks every field (including this one), so persistence must use an
+    #: explicit allowlist. No production request serializer calls ``asdict``.
+    input_collector: InputCollectorPort | None = field(
+        default=None, compare=False, repr=False, metadata={"persist": False}
     )
 
     def __post_init__(self) -> None:
