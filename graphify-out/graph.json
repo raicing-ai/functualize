@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "802e415cefd79291c386be973bedb88f8c99ee4455861818ec9c0b15750d3c27",
+  "source_fingerprint": "498d25255c8a87ff8d36a16563ff73cc329807460d08705a7c425f0619f0aab5",
   
   "directed": false,
   "multigraph": false,
@@ -178613,6 +178613,7 @@
     {
       "id": "collections_abc",
       "label": "collections_abc",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178624,6 +178625,7 @@
     {
       "id": "contextlib",
       "label": "contextlib",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178635,6 +178637,7 @@
     {
       "id": "dataclasses",
       "label": "dataclasses",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178646,6 +178649,7 @@
     {
       "id": "functools",
       "label": "functools",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178657,6 +178661,7 @@
     {
       "id": "hashlib",
       "label": "hashlib",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178668,6 +178673,7 @@
     {
       "id": "importlib",
       "label": "importlib",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178679,6 +178685,7 @@
     {
       "id": "importlib_util",
       "label": "importlib_util",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178690,6 +178697,7 @@
     {
       "id": "inspect",
       "label": "inspect",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178701,6 +178709,7 @@
     {
       "id": "json",
       "label": "json",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178712,6 +178721,7 @@
     {
       "id": "logging",
       "label": "logging",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178723,6 +178733,7 @@
     {
       "id": "os",
       "label": "os",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178734,6 +178745,7 @@
     {
       "id": "packaging_specifiers",
       "label": "packaging_specifiers",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178745,6 +178757,7 @@
     {
       "id": "packaging_version",
       "label": "packaging_version",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178756,6 +178769,7 @@
     {
       "id": "pathlib",
       "label": "pathlib",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178767,6 +178781,7 @@
     {
       "id": "pkgutil",
       "label": "pkgutil",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178778,6 +178793,7 @@
     {
       "id": "re",
       "label": "re",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178789,6 +178805,7 @@
     {
       "id": "src_functualize_types_init",
       "label": "src_functualize_types_init",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178800,6 +178817,7 @@
     {
       "id": "stat",
       "label": "stat",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178811,6 +178829,7 @@
     {
       "id": "subprocess",
       "label": "subprocess",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178822,6 +178841,7 @@
     {
       "id": "sys",
       "label": "sys",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178833,6 +178853,7 @@
     {
       "id": "tarfile",
       "label": "tarfile",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178844,6 +178865,7 @@
     {
       "id": "tempfile",
       "label": "tempfile",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178855,6 +178877,7 @@
     {
       "id": "time",
       "label": "time",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178866,6 +178889,7 @@
     {
       "id": "typing",
       "label": "typing",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178877,6 +178901,7 @@
     {
       "id": "unicodedata",
       "label": "unicodedata",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178888,6 +178913,7 @@
     {
       "id": "zipfile",
       "label": "zipfile",
+      "_origin": "semantic",
       "community": 1,
       "community_name": "Community 1",
       "external": true,
@@ -178899,6 +178925,7 @@
     {
       "id": "collections",
       "label": "collections",
+      "_origin": "semantic",
       "community": 10,
       "community_name": "Community 10",
       "external": true,
@@ -178910,6 +178937,7 @@
     {
       "id": "importlib_metadata",
       "label": "importlib_metadata",
+      "_origin": "semantic",
       "community": 11,
       "community_name": "Community 11",
       "external": true,
@@ -178921,6 +178949,7 @@
     {
       "id": "functualize_tasks_testing_mock_tasks",
       "label": "functualize_tasks_testing_mock_tasks",
+      "_origin": "semantic",
       "community": 131,
       "community_name": "Community 131",
       "external": true,
@@ -178932,6 +178961,7 @@
     {
       "id": "plugins_domains_functualize_tasks_src_functualize_tasks_testing_mock_tasks",
       "label": "plugins_domains_functualize_tasks_src_functualize_tasks_testing_mock_tasks",
+      "_origin": "semantic",
       "community": 131,
       "community_name": "Community 131",
       "external": true,
@@ -178943,6 +178973,7 @@
     {
       "id": "select",
       "label": "select",
+      "_origin": "semantic",
       "community": 135,
       "community_name": "Community 135",
       "external": true,
@@ -178954,6 +178985,7 @@
     {
       "id": "weakref",
       "label": "weakref",
+      "_origin": "semantic",
       "community": 16,
       "community_name": "Community 16",
       "external": true,
@@ -178965,6 +178997,7 @@
     {
       "id": "email_message",
       "label": "email_message",
+      "_origin": "semantic",
       "community": 174,
       "community_name": "Community 174",
       "external": true,
@@ -178976,6 +179009,7 @@
     {
       "id": "http_client",
       "label": "http_client",
+      "_origin": "semantic",
       "community": 174,
       "community_name": "Community 174",
       "external": true,
@@ -178987,6 +179021,7 @@
     {
       "id": "urllib_error",
       "label": "urllib_error",
+      "_origin": "semantic",
       "community": 174,
       "community_name": "Community 174",
       "external": true,
@@ -178998,6 +179033,7 @@
     {
       "id": "urllib_request",
       "label": "urllib_request",
+      "_origin": "semantic",
       "community": 174,
       "community_name": "Community 174",
       "external": true,
@@ -179009,6 +179045,7 @@
     {
       "id": "difflib",
       "label": "difflib",
+      "_origin": "semantic",
       "community": 179,
       "community_name": "Community 179",
       "external": true,
@@ -179020,6 +179057,7 @@
     {
       "id": "urllib_parse",
       "label": "urllib_parse",
+      "_origin": "semantic",
       "community": 179,
       "community_name": "Community 179",
       "external": true,
@@ -179031,6 +179069,7 @@
     {
       "id": "uuid",
       "label": "uuid",
+      "_origin": "semantic",
       "community": 179,
       "community_name": "Community 179",
       "external": true,
@@ -179042,6 +179081,7 @@
     {
       "id": "click",
       "label": "click",
+      "_origin": "semantic",
       "community": 18,
       "community_name": "Community 18",
       "external": true,
@@ -179053,6 +179093,7 @@
     {
       "id": "jinja2",
       "label": "jinja2",
+      "_origin": "semantic",
       "community": 18,
       "community_name": "Community 18",
       "external": true,
@@ -179064,6 +179105,7 @@
     {
       "id": "platform",
       "label": "platform",
+      "_origin": "semantic",
       "community": 18,
       "community_name": "Community 18",
       "external": true,
@@ -179075,6 +179117,7 @@
     {
       "id": "shutil",
       "label": "shutil",
+      "_origin": "semantic",
       "community": 18,
       "community_name": "Community 18",
       "external": true,
@@ -179086,6 +179129,7 @@
     {
       "id": "contextvars",
       "label": "contextvars",
+      "_origin": "semantic",
       "community": 2,
       "community_name": "Community 2",
       "external": true,
@@ -179097,6 +179141,7 @@
     {
       "id": "copy",
       "label": "copy",
+      "_origin": "semantic",
       "community": 2,
       "community_name": "Community 2",
       "external": true,
@@ -179108,6 +179153,7 @@
     {
       "id": "src_functualize_app_init",
       "label": "src_functualize_app_init",
+      "_origin": "semantic",
       "community": 22,
       "community_name": "Community 22",
       "external": true,
@@ -179119,6 +179165,7 @@
     {
       "id": "dotenv",
       "label": "dotenv",
+      "_origin": "semantic",
       "community": 24,
       "community_name": "Community 24",
       "external": true,
@@ -179130,6 +179177,7 @@
     {
       "id": "rich_panel",
       "label": "rich_panel",
+      "_origin": "semantic",
       "community": 24,
       "community_name": "Community 24",
       "external": true,
@@ -179141,6 +179189,7 @@
     {
       "id": "rich_syntax",
       "label": "rich_syntax",
+      "_origin": "semantic",
       "community": 24,
       "community_name": "Community 24",
       "external": true,
@@ -179152,6 +179201,7 @@
     {
       "id": "rich_table",
       "label": "rich_table",
+      "_origin": "semantic",
       "community": 24,
       "community_name": "Community 24",
       "external": true,
@@ -179163,6 +179213,7 @@
     {
       "id": "math",
       "label": "math",
+      "_origin": "semantic",
       "community": 240,
       "community_name": "Community 240",
       "external": true,
@@ -179174,6 +179225,7 @@
     {
       "id": "shlex",
       "label": "shlex",
+      "_origin": "semantic",
       "community": 25,
       "community_name": "Community 25",
       "external": true,
@@ -179185,6 +179237,7 @@
     {
       "id": "textual_autocomplete",
       "label": "textual_autocomplete",
+      "_origin": "semantic",
       "community": 25,
       "community_name": "Community 25",
       "external": true,
@@ -179196,6 +179249,7 @@
     {
       "id": "textual_autocomplete_autocomplete",
       "label": "textual_autocomplete_autocomplete",
+      "_origin": "semantic",
       "community": 25,
       "community_name": "Community 25",
       "external": true,
@@ -179207,6 +179261,7 @@
     {
       "id": "base64",
       "label": "base64",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179218,6 +179273,7 @@
     {
       "id": "cryptography_hazmat_primitives",
       "label": "cryptography_hazmat_primitives",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179229,6 +179285,7 @@
     {
       "id": "cryptography_hazmat_primitives_asymmetric",
       "label": "cryptography_hazmat_primitives_asymmetric",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179240,6 +179297,7 @@
     {
       "id": "cryptography_hazmat_primitives_ciphers_aead",
       "label": "cryptography_hazmat_primitives_ciphers_aead",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179251,6 +179309,7 @@
     {
       "id": "cryptography_hazmat_primitives_kdf_hkdf",
       "label": "cryptography_hazmat_primitives_kdf_hkdf",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179262,6 +179321,7 @@
     {
       "id": "secrets",
       "label": "secrets",
+      "_origin": "semantic",
       "community": 26,
       "community_name": "Community 26",
       "external": true,
@@ -179273,6 +179333,7 @@
     {
       "id": "tomllib",
       "label": "tomllib",
+      "_origin": "semantic",
       "community": 27,
       "community_name": "Community 27",
       "external": true,
@@ -179284,6 +179345,7 @@
     {
       "id": "concurrent_futures",
       "label": "concurrent_futures",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179295,6 +179357,7 @@
     {
       "id": "textual",
       "label": "textual",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179306,6 +179369,7 @@
     {
       "id": "textual_app",
       "label": "textual_app",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179317,6 +179381,7 @@
     {
       "id": "textual_binding",
       "label": "textual_binding",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179328,6 +179393,7 @@
     {
       "id": "textual_containers",
       "label": "textual_containers",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179339,6 +179405,7 @@
     {
       "id": "textual_css_query",
       "label": "textual_css_query",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179350,6 +179417,7 @@
     {
       "id": "textual_message",
       "label": "textual_message",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179361,6 +179429,7 @@
     {
       "id": "textual_message_pump",
       "label": "textual_message_pump",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179372,6 +179441,7 @@
     {
       "id": "textual_reactive",
       "label": "textual_reactive",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179383,6 +179453,7 @@
     {
       "id": "textual_screen",
       "label": "textual_screen",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179394,6 +179465,7 @@
     {
       "id": "textual_timer",
       "label": "textual_timer",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179405,6 +179477,7 @@
     {
       "id": "textual_widget",
       "label": "textual_widget",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179416,6 +179489,7 @@
     {
       "id": "textual_widgets",
       "label": "textual_widgets",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179427,6 +179501,7 @@
     {
       "id": "textual_widgets_data_table",
       "label": "textual_widgets_data_table",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179438,6 +179513,7 @@
     {
       "id": "textual_widgets_option_list",
       "label": "textual_widgets_option_list",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179449,6 +179525,7 @@
     {
       "id": "textual_widgets_tree",
       "label": "textual_widgets_tree",
+      "_origin": "semantic",
       "community": 31,
       "community_name": "Community 31",
       "external": true,
@@ -179460,6 +179537,7 @@
     {
       "id": "argparse",
       "label": "argparse",
+      "_origin": "semantic",
       "community": 33,
       "community_name": "Community 33",
       "external": true,
@@ -179471,6 +179549,7 @@
     {
       "id": "sqlite3",
       "label": "sqlite3",
+      "_origin": "semantic",
       "community": 33,
       "community_name": "Community 33",
       "external": true,
@@ -179482,6 +179561,7 @@
     {
       "id": "binascii",
       "label": "binascii",
+      "_origin": "semantic",
       "community": 34,
       "community_name": "Community 34",
       "external": true,
@@ -179493,6 +179573,7 @@
     {
       "id": "cryptography_exceptions",
       "label": "cryptography_exceptions",
+      "_origin": "semantic",
       "community": 34,
       "community_name": "Community 34",
       "external": true,
@@ -179504,6 +179585,7 @@
     {
       "id": "signal",
       "label": "signal",
+      "_origin": "semantic",
       "community": 38,
       "community_name": "Community 38",
       "external": true,
@@ -179515,6 +179597,7 @@
     {
       "id": "warnings",
       "label": "warnings",
+      "_origin": "semantic",
       "community": 39,
       "community_name": "Community 39",
       "external": true,
@@ -179526,6 +179609,7 @@
     {
       "id": "configparser",
       "label": "configparser",
+      "_origin": "semantic",
       "community": 405,
       "community_name": "Community 405",
       "external": true,
@@ -179537,6 +179621,7 @@
     {
       "id": "io",
       "label": "io",
+      "_origin": "semantic",
       "community": 405,
       "community_name": "Community 405",
       "external": true,
@@ -179548,6 +179633,7 @@
     {
       "id": "types",
       "label": "types",
+      "_origin": "semantic",
       "community": 5,
       "community_name": "Community 5",
       "external": true,
@@ -179559,6 +179645,7 @@
     {
       "id": "asyncio",
       "label": "asyncio",
+      "_origin": "semantic",
       "community": 51,
       "community_name": "Community 51",
       "external": true,
@@ -179570,6 +179657,7 @@
     {
       "id": "pydantic_ai",
       "label": "pydantic_ai",
+      "_origin": "semantic",
       "community": 51,
       "community_name": "Community 51",
       "external": true,
@@ -179581,6 +179669,7 @@
     {
       "id": "pydantic_ai_usage",
       "label": "pydantic_ai_usage",
+      "_origin": "semantic",
       "community": 51,
       "community_name": "Community 51",
       "external": true,
@@ -179592,6 +179681,7 @@
     {
       "id": "glob",
       "label": "glob",
+      "_origin": "semantic",
       "community": 55,
       "community_name": "Community 55",
       "external": true,
@@ -179603,6 +179693,7 @@
     {
       "id": "fastmcp",
       "label": "fastmcp",
+      "_origin": "semantic",
       "community": 57,
       "community_name": "Community 57",
       "external": true,
@@ -179614,6 +179705,7 @@
     {
       "id": "fastmcp_tools",
       "label": "fastmcp_tools",
+      "_origin": "semantic",
       "community": 57,
       "community_name": "Community 57",
       "external": true,
@@ -179625,6 +179717,7 @@
     {
       "id": "click_types",
       "label": "click_types",
+      "_origin": "semantic",
       "community": 6,
       "community_name": "Community 6",
       "external": true,
@@ -179636,6 +179729,7 @@
     {
       "id": "datetime",
       "label": "datetime",
+      "_origin": "semantic",
       "community": 6,
       "community_name": "Community 6",
       "external": true,
@@ -179647,6 +179741,7 @@
     {
       "id": "enum",
       "label": "enum",
+      "_origin": "semantic",
       "community": 6,
       "community_name": "Community 6",
       "external": true,
@@ -179658,6 +179753,7 @@
     {
       "id": "socket",
       "label": "socket",
+      "_origin": "semantic",
       "community": 6,
       "community_name": "Community 6",
       "external": true,
@@ -179669,6 +179765,7 @@
     {
       "id": "sysconfig",
       "label": "sysconfig",
+      "_origin": "semantic",
       "community": 61,
       "community_name": "Community 61",
       "external": true,
@@ -179680,6 +179777,7 @@
     {
       "id": "rich_console",
       "label": "rich_console",
+      "_origin": "semantic",
       "community": 65,
       "community_name": "Community 65",
       "external": true,
@@ -179691,6 +179789,7 @@
     {
       "id": "rich_live",
       "label": "rich_live",
+      "_origin": "semantic",
       "community": 65,
       "community_name": "Community 65",
       "external": true,
@@ -179702,6 +179801,7 @@
     {
       "id": "decimal",
       "label": "decimal",
+      "_origin": "semantic",
       "community": 66,
       "community_name": "Community 66",
       "external": true,
@@ -179713,6 +179813,7 @@
     {
       "id": "pydantic_fields",
       "label": "pydantic_fields",
+      "_origin": "semantic",
       "community": 66,
       "community_name": "Community 66",
       "external": true,
@@ -179724,6 +179825,7 @@
     {
       "id": "ast",
       "label": "ast",
+      "_origin": "semantic",
       "community": 7,
       "community_name": "Community 7",
       "external": true,
@@ -179735,6 +179837,7 @@
     {
       "id": "fnmatch",
       "label": "fnmatch",
+      "_origin": "semantic",
       "community": 7,
       "community_name": "Community 7",
       "external": true,
@@ -179746,6 +179849,7 @@
     {
       "id": "keyword",
       "label": "keyword",
+      "_origin": "semantic",
       "community": 76,
       "community_name": "Community 76",
       "external": true,
@@ -179757,6 +179861,7 @@
     {
       "id": "pydantic",
       "label": "pydantic",
+      "_origin": "semantic",
       "community": 8,
       "community_name": "Community 8",
       "external": true,
@@ -179768,6 +179873,7 @@
     {
       "id": "fcntl",
       "label": "fcntl",
+      "_origin": "semantic",
       "community": 83,
       "community_name": "Community 83",
       "external": true,
@@ -179779,6 +179885,7 @@
     {
       "id": "graphlib",
       "label": "graphlib",
+      "_origin": "semantic",
       "community": 86,
       "community_name": "Community 86",
       "external": true,
@@ -179790,6 +179897,7 @@
     {
       "id": "threading",
       "label": "threading",
+      "_origin": "semantic",
       "community": 88,
       "community_name": "Community 88",
       "external": true,
@@ -582274,5 +582382,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "0ca677add829679c32a584da49e1776b7c9d084a"
+  "built_at_commit": "dce08999a8f329dd9e95b41c75a052ace5d0c19d"
 }
