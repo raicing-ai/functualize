@@ -2337,7 +2337,10 @@ def main() -> None:
     to sit outside all of them rather than at one chosen write site.
     """
     with _quiet_broken_pipe():
-        _run_cli()
+        try:
+            _run_cli()
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
 
 
 #: The one-time nudge after an installation first registers.
