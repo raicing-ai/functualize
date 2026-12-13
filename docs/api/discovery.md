@@ -206,7 +206,7 @@ The conflicting method is refused at discovery. Class instance config belongs to
 Custom providers and explicit transforms (e.g. GroupByModuleTransform) may intentionally supply different registered identities; preserve their public contracts. Default filesystem discovery uses the above precedence. Both standard doors consume the effective registered descriptor, not a competing interpretation of decorators or module globals. Explicit static wiring is not silently converted to filesystem discovery.
 
 
-For the complete conformance obligations see [ADR-049](../../contributor/adr/049-explicit-input-collection.md) and the surface parity tests in `tests/surfaces/test_script_class_job_door.py`. The grouping combinations work identically through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
+For the complete conformance obligations see [ADR-049](https://github.com/raicing-ai/functualize/blob/17d373a4b32bd77d37d02d0f15e4bb59e6d0b285/contributor/adr/049-explicit-input-collection.md) and the surface parity tests in `tests/surfaces/test_script_class_job_door.py`. The grouping combinations work identically through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
 
 ## Nested group/job duality and configuration ownership
 
@@ -465,7 +465,7 @@ Catalog registration validation uses a separate rule set; consumers use shared s
 
 ### Explicit missing-input collection and canonical grammar
 
-Interactive missing-input collection is governed by [ADR-049](../../contributor/adr/049-explicit-input-collection.md):
+Interactive missing-input collection is governed by [ADR-049](https://github.com/raicing-ai/functualize/blob/17d373a4b32bd77d37d02d0f15e4bb59e6d0b285/contributor/adr/049-explicit-input-collection.md):
 
 - Annotate opt-in promptable parameters or Pydantic config/group fields with `PromptIfMissing` (`functualize.job.PromptIfMissing`); unmarked missing inputs never prompt (`tests/primitives/test_prompt_marker_contract.py`, `tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`).
 - Collection runs once inside shared `InputPreparationService` when the caller supplies `RunRequest.input_collector`, every missing target is marked eligible, and no structural findings exist. Wire adapters (`http`, `lambda`, `mcp`) refuse missing inputs immediately (`tests/surfaces/test_input_collection_adapters.py`).

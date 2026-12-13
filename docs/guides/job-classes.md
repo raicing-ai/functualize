@@ -273,7 +273,7 @@ configuration section are identical whichever way the class arrives.
 - [Group Options](group-options.md) — flags for a group instead of a job, and the vault identity a secret field uses
 - [Composing Capabilities](composition.md) — the injected parameters a method receives
 - [JobConfig with Pydantic](job-config.md) — the same field resolution on a function job's config model
-- Explicit opt-in prompting (`PromptIfMissing` + `RunRequest.input_collector`) — see `examples/standalone/input_collection/input_collection.py` and [ADR-049](../../contributor/adr/049-explicit-input-collection.md)
+- Explicit opt-in prompting (`PromptIfMissing` + `RunRequest.input_collector`) — see `examples/standalone/input_collection/input_collection.py` and [ADR-049](https://github.com/raicing-ai/functualize/blob/17d373a4b32bd77d37d02d0f15e4bb59e6d0b285/contributor/adr/049-explicit-input-collection.md)
 
 `examples/standalone/job_classes_lab` is the runnable form of this page: a job
 class with merged tags, a second class grouped by its own name, and a collision
