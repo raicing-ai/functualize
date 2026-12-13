@@ -126,6 +126,7 @@ def resolve_job_fields(
     *,
     scope: Literal["group", "job"] = "job",
     evaluate_defaults: bool = True,
+    strict_sources: bool = False,
 ) -> list[ResolvedField]:
     """Resolve every field of ``config_class`` with its provenance.
 
@@ -148,6 +149,13 @@ def resolve_job_fields(
     model_fields = getattr(config_class, "model_fields", {})
     for name, info in model_fields.items():
         secret = is_secret_field(info)
+        if strict_sources and secret:
+            from functualize._config.job_config import InlineProviderDeclarationError
+
+            try:
+                config_view.reject_inline_provider(name)
+            except ValueError as exc:
+                raise InlineProviderDeclarationError(str(exc)) from exc
         required = bool(getattr(info, "is_required", lambda: False)())
         env_name = (
             group_env_name_for(job_name, name)
@@ -170,7 +178,11 @@ def resolve_job_fields(
             )
             continue
 
-        resolved = _chain_resolve(config_view, name, job_name)
+        resolved = (
+            config_view.resolve_with_source(name, job_name, strict_sources=True)
+            if strict_sources
+            else _chain_resolve(config_view, name, job_name)
+        )
         if resolved is not None:
             source_type, source_id, value = resolved
             coerced = (

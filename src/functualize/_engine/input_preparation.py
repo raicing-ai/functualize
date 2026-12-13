@@ -272,6 +272,7 @@ class InputPreparationService:
         input_collector: PromptCollector | None = None,
         step_name: str | None = None,
         generation: Any = None,
+        strict_sources: bool = False,
     ) -> PreparationOutcome:
         """Evaluate, validate, optionally collect, and store prepared inputs."""
         raw_kwargs = dict(kwargs)
@@ -403,6 +404,7 @@ class InputPreparationService:
                 provenance=provenance,
                 missing_targets=missing_targets,
                 group_name=None,
+                strict_sources=strict_sources,
             )
 
         group_values_map: dict[str, dict[str, Any]] = {}
@@ -425,6 +427,7 @@ class InputPreparationService:
                     provenance=provenance,
                     missing_targets=missing_targets,
                     group_name=group_name,
+                    strict_sources=strict_sources,
                 )
 
         if effective_contract is None and raw_group_vals:
@@ -628,6 +631,7 @@ class InputPreparationService:
         provenance: list[InputProvenance],
         missing_targets: list[_MissingTarget],
         group_name: str | None,
+        strict_sources: bool,
     ) -> dict[str, Any]:
         """Resolve and validate one Pydantic config or group model without firing factories."""
         assert self._field_resolver is not None
@@ -638,6 +642,7 @@ class InputPreparationService:
             scope=scope,
             cli_values=cli_values,
             evaluate_defaults=False,
+            **({"strict_sources": True} if strict_sources else {}),
         )
         values: dict[str, Any] = {}
         for rf in resolved_fields:
