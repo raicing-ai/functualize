@@ -104,7 +104,9 @@ class NeedsOptionalCity(BaseModel):
 
 
 class _Collector:
-    """An interactive surface that answers, recording what it was asked."""
+    """A scripted headless surface that records what it was asked."""
+
+    needs_terminal = False
 
     def __init__(self, *answers: str | None, source: str = "prompt") -> None:
         self._answers = list(answers)
@@ -150,6 +152,16 @@ class TestNoSurfaceToAsk:
             f.get("field") == "city" and f.get("code") == "input_missing"
             for f in result.metadata.get("preparation_findings", ())
         )
+
+    def test_unflagged_collector_cannot_answer_off_terminal(self, monkeypatch) -> None:
+        monkeypatch.delattr(_Collector, "needs_terminal")
+        collector = _Collector("Kyoto")
+
+        result = _app(collector=collector).execute(request_for("report"))
+
+        assert result.status is RunStatus.INVALID
+        assert isinstance(result.exception, BindRefusal)
+        assert collector.requests == []
 
     def test_it_fails_rather_than_waiting_for_an_answer(self) -> None:
         assert _app().execute(_req()).status is RunStatus.INVALID
@@ -290,3 +302,60 @@ class TestDeclining:
 
         assert result.status is RunStatus.INVALID
         assert len(collector.requests) == 1
+
+
+class TestTheRunsRequestDecidesWhoIsAsked:
+    """Missing-config prompting routes with the asking run's own request (T7.2)."""
+
+    @pytest.fixture
+    def attach_terminal(self, monkeypatch):
+        import os
+        import sys
+
+        if os.name != "posix":
+            pytest.skip("pty-driven")
+        master, slave = os.openpty()
+        reader = os.fdopen(os.dup(slave), "r")
+        writer = os.fdopen(os.dup(slave), "w")
+
+        def attach() -> None:
+            monkeypatch.setattr(sys, "stdin", reader)
+            monkeypatch.setattr(sys, "stdout", writer)
+
+        yield attach
+        reader.close()
+        writer.close()
+        os.close(master)
+        os.close(slave)
+
+    @pytest.mark.parametrize(
+        ("surface", "asked"), [("func.job", True), ("http", False), ("lambda", False)]
+    )
+    def test_a_terminal_collector_is_asked_only_for_a_terminal_door(
+        self, attach_terminal, monkeypatch, surface: str, asked: bool
+    ) -> None:
+        from functualize.app.adapters._request_builder import build_request
+
+        ambient = _Collector("must not be used")
+        ambient.needs_terminal = True
+        app = _app(collector=ambient)
+        attach_terminal()
+        reads: list[str] = []
+
+        def answer() -> str:
+            reads.append("tty")
+            return "Kyoto"
+
+        monkeypatch.setattr("builtins.input", answer)
+        request = build_request("report", kwargs={}, surface=surface, app=app)  # type: ignore[arg-type]
+        result = app.execute(request)
+
+        assert ambient.requests == []
+        if asked:
+            assert result.status is RunStatus.SUCCESS
+            assert "Kyoto" in result.return_value
+            assert reads == ["tty"]
+        else:
+            assert result.status is RunStatus.INVALID
+            assert isinstance(result.exception, BindRefusal)
+            assert reads == []

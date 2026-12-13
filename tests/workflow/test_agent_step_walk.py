@@ -50,6 +50,8 @@ def _isolated_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generato
 class _Surface:
     """A surface that answers prompts, so `cli-prompt` has someone to ask."""
 
+    needs_terminal = False
+
     def __init__(self, answer: object = "done") -> None:
         self.answer = answer
         self.questions: list[str] = []
@@ -82,7 +84,9 @@ def _single_agent_step_app(surface: _Surface) -> FunctualizeApp:
     covers the walk once something is there to do the work.
     """
     app = FunctualizeApp(name="testapp")
-    app.push_surface(surface)
+    # Registered, not pushed: a pushed surface answers only the run that
+    # pushed it (its lineage), and this one stands in for the whole app.
+    app.extensions.register_surface(surface)
     app.extensions.register_agent_step_executor(_CliPromptExecutor(app))
 
     @workflow(
@@ -146,8 +150,9 @@ class TestAnAgentStepRuns:
         self,
     ) -> None:
         """Headless: the executor cannot ask, and says so. It is not skipped."""
-        app = _single_agent_step_app(_Surface())
-        app.pop_surface()
+        surface = _Surface()
+        app = _single_agent_step_app(surface)
+        app._surfaces.remove(surface)
 
         result = app.execute(request_for("release"))
 
@@ -157,6 +162,20 @@ class TestAnAgentStepRuns:
         scope = _store().get_scope(str(result.metadata["workflow_scope"]))
         assert scope is not None
         assert scope["steps"]["draft::"]["status"] == "failed"
+
+    def test_unflagged_surface_off_terminal_cannot_answer_step(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.delattr(_Surface, "needs_terminal")
+        surface = _Surface()
+        app = _single_agent_step_app(surface)
+
+        result = app.execute(request_for("release"))
+
+        assert result.status is RunStatus.FAILURE
+        assert result.exception is not None
+        assert "InputNotAvailable" in str(result.exception)
+        assert surface.questions == []
 
     def test_an_executor_that_is_not_registered_refuses_before_anything_runs(
         self,
@@ -194,7 +213,7 @@ class TestAnAgentStepInsideAGraph:
     def test_a_conditional_edge_branches_on_what_the_agent_returned(self) -> None:
         surface = _Surface("ship it")
         app = FunctualizeApp(name="testapp")
-        app.push_surface(surface)
+        app.extensions.register_surface(surface)
         # Registered explicitly: core no longer ships a default executor.
         app.extensions.register_agent_step_executor(_CliPromptExecutor(app))
         ran: list[str] = []

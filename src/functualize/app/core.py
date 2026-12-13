@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from functualize._app.environment import DEFAULT_ENVIRONMENT
+from functualize._primitives.terminal_owner import TerminalOwner
 from functualize._types.enums import EnvironmentSource
 from functualize._types.run_request import RunRequest, RunSurface
 from functualize.app.config import (
@@ -179,6 +180,7 @@ class FunctualizeApp:
         from functualize._app.boot import boot_standard, boot_static
 
         self.name = name
+        self._terminal_owner = TerminalOwner()
 
         # --- Resolve grouped configs ---
         self._job_sources = job_sources if job_sources is not None else JobSources()
@@ -467,25 +469,31 @@ class FunctualizeApp:
             return resolved
         return self._execution_config.max_invoke_depth
 
-    def live_zone(self) -> Any | None:
-        """The surface that should host ``Live`` constructs, or None.
+    def live_zone(self, request: Any) -> Any | None:
+        """The surface that should host ``Live`` constructs for ``request``.
 
         Top of the pushed stack wins, then the first registered live-capable
         surface. None is the kernel's answer, where ``Live`` no-ops.
+
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_live_zone
 
-        return active_live_zone(self)
+        return active_live_zone(self, request)
 
-    def collector(self) -> Any | None:
-        """The one surface that should answer a prompt, or None.
+    def collector(self, request: Any) -> Any | None:
+        """The one surface that should answer ``request``'s prompts, or None.
 
         None is not an error: it is what turns a would-be hang into a typed
         ``InputNotAvailable`` at the job's call site.
+
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_collector
 
-        return active_collector(self)
+        return active_collector(self, request)
 
     @property
     def domain_registry(self) -> Any:
@@ -714,7 +722,7 @@ class FunctualizeApp:
 
     # ─── Plugin Commands ─────────────────────────────────────────────────
 
-    def push_surface(self, surface: Any) -> None:
+    def push_surface(self, surface: Any, *, lineage: object) -> None:
         """Push a phase-scoped surface onto the surface stack.
 
         Used by ``TTY.run`` and the orchestrator to make a job-owned app the
@@ -723,10 +731,14 @@ class FunctualizeApp:
         before the shell resumes. Top-of-stack answers prompts, and while a
         terminal-owning surface is on the stack the fan-out skips other
         terminal surfaces (see ``_engine/surface_routing``).
+
+        The entry is bound to ``lineage`` (the run's interaction grant lineage):
+        only runs of that lineage select it to answer prompts or host ``Live``.
+        ``None`` records an unbound entry that answers no run.
         """
-        if not hasattr(self, "_surface_stack"):
-            self._surface_stack = []
-        self._surface_stack.append(surface)
+        from functualize._app.impl import push_surface
+
+        push_surface(self, surface, lineage)
 
     def pop_surface(self, surface: Any = None) -> None:
         """Pop the top surface (or ``surface`` if given) off the stack.

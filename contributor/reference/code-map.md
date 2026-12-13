@@ -109,6 +109,7 @@
 | `NoopPerf` | `testing/doubles.py` | Accepts all calls silently |
 | `FakeShell` | `testing/shell.py` | Scripted, recording `Shell` capability double — matches a pattern→`ShellResult` table, raises loudly on an unmapped command |
 | `FakeShellCall` | `testing/shell.py` | Frozen dataclass: one recorded `FakeShell` invocation (`argv`, `command`, `kwargs`) — appended to `FakeShell.calls` |
+| `FakeKeyring`, `FakeKeyringState` | `testing/fake_keyring.py` | Stand-in Linux Secret Service for testing each keyring state — `env()` for a `func` child, `activate()` in-process, `calls()`, `locked`; the stand-in `secretstorage` module itself is `testing/_secretstorage.py` (ADR-047) |
 | `FakeStdout` | `testing/stdout.py` | In-memory `Stdout` capability double — `emitted` (objects passed to `emit()`), `writes` (raw `write()` payloads), `text` (rendered stream) |
 
 ---

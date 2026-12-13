@@ -42,14 +42,22 @@ class TTY:
         caps: The per-invocation capability map; ``ctx`` resolves the
             RunContext from it lazily (so declaration order does not matter).
         available: Whether terminal ownership can be granted in this context.
+        request: The run's request; a pushed app is bound to its lineage, so
+            only this run's prompts and ``Live`` constructs use it.
     """
 
     def __init__(
-        self, *, caps: dict[type, Any], available: bool, funcapp: Any = None
+        self,
+        *,
+        caps: dict[type, Any],
+        available: bool,
+        funcapp: Any = None,
+        request: Any = None,
     ) -> None:
         self._caps = caps
         self._available = available
         self._funcapp = funcapp
+        self._request = request
 
     @property
     def ctx(self) -> RunContext | None:
@@ -93,7 +101,9 @@ class TTY:
 
         pushed = False
         if self._funcapp is not None and isinstance(app, Surface):
-            self._funcapp.push_surface(app)
+            grant = getattr(self._request, "interaction", None)
+            lineage = grant.lineage if grant is not None else None
+            self._funcapp.push_surface(app, lineage=lineage)
             pushed = True
         try:
             return run()
@@ -130,5 +140,6 @@ CAPABILITY = CapabilitySpec(
         caps=ctx.caps,
         available=terminal_available(),
         funcapp=ctx.engine.host,
+        request=getattr(ctx.context, "request", None),
     ),
 )

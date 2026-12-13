@@ -60,10 +60,15 @@ class FormatProvider(Protocol):
 class RemoteProvider(Protocol):
     """Protocol for remote secret/configuration providers.
 
-    Implementations fetch configuration values from external systems
-    such as HashiCorp Vault, AWS Secrets Manager, or Infisical.
-    Credentials MUST be resolved from environment variables only,
-    following 12-Factor App principles.
+    Implementations fetch configuration values from external systems such as
+    AWS Secrets Manager or Bitwarden. Only ``func builtin vault sync`` calls a
+    provider; a job run reads the local vault and never the network (ADR-016).
+
+    Where a provider's credentials come from is the provider's business: the
+    environment, a per-value override inside the reference (``?profile=…``), or
+    a local CLI session. Whatever the source, a provider never writes a
+    credential to disk or into the vault, and never puts one in an exception
+    message.
     """
 
     def identifier(self) -> str:
@@ -74,9 +79,16 @@ class RemoteProvider(Protocol):
         ...
 
     def is_ready(self) -> bool:
-        """Check if the provider is properly configured with credentials.
+        """Whether this provider can attempt a fetch at all.
 
-        Credentials MUST be resolved from environment variables only.
+        Asked before every fetch, so answer cheaply and without a network call.
+        Return ``False`` only when no fetch could succeed, such as a required
+        token being absent. When readiness depends on the reference (a
+        per-value profile, a CLI session that may be locked), return ``True``
+        and let :meth:`fetch` raise a specifically named exception: ``vault
+        sync`` reports a failure by its exception class name only, so a
+        ``False`` here would hide which problem it was behind one generic "not
+        ready" reason.
         """
         ...
 
@@ -94,6 +106,10 @@ class RemoteProvider(Protocol):
             RemoteKeyNotFoundError: If the key does not exist.
             RemoteConnectionError: If network/auth fails.
             RemoteTimeoutError: If fetch exceeds 30 seconds.
+
+            A provider may raise its own, more specifically named exceptions
+            instead. ``vault sync`` shows only the class name, never the
+            message, so the name is what tells the user what went wrong.
         """
         ...
 

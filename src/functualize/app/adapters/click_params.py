@@ -276,35 +276,39 @@ def build_job_engine_callback(
 
             from functualize.app.adapters.surface_gate import wants_stdout_surface
 
-            _descriptor = (
+            job_desc = (
                 app_ref.get_job(name)
                 if app_ref is not None and getattr(app_ref, "get_job", None)
                 else None
             )
-            live_ctx: Any = contextlib.nullcontext()
-            if wants_stdout_surface(app_ref, _descriptor, uses_live=uses_live):
-                with contextlib.suppress(ImportError):
-                    from functualize.ui import stdout_live_session
+            from functualize.app.adapters._request_builder import (
+                build_request,
+                request_stdout_session,
+            )
 
-                    live_ctx = stdout_live_session(app_ref, _descriptor)
-
-            with live_ctx:
-                from functualize.app.adapters._request_builder import build_request
-
-                request = build_request(
-                    job_name=name,
-                    kwargs=kw,
-                    group_option_values=(
-                        dict(resolved_group_values) if resolved_group_values else None
-                    ),
-                    workflow_scope_id=scope_id,
-                    surface=surface,
-                    prompt_gates=prompt_gates,
-                    output_format=output_format,
-                    force=force,
-                    run_tags=run_tags,
-                    app=app_ref,
-                )
+            # The format is resolved once, here, before any surface opens (P5):
+            # the surface takes its stream and lineage from this request, and
+            # the same request goes to the engine (F3).
+            request = build_request(
+                job_name=name,
+                kwargs=kw,
+                group_option_values=(
+                    dict(resolved_group_values) if resolved_group_values else None
+                ),
+                workflow_scope_id=scope_id,
+                surface=surface,
+                prompt_gates=prompt_gates,
+                output_format=output_format,
+                force=force,
+                run_tags=run_tags,
+                app=app_ref,
+            )
+            with request_stdout_session(
+                app_ref,
+                job_desc,
+                request,
+                enabled=wants_stdout_surface(app_ref, job_desc, uses_live=uses_live),
+            ):
                 result = app_ref.execution_engine.run(request)  # type: ignore[union-attr]
         return deliver_job_result(result, name, app_ref)
 
@@ -415,6 +419,7 @@ def deliver_job_result(result: Any, name: str, app_ref: Any = None) -> Any:
         # (B-26). It is a usage refusal like click's own: one line, exit 2,
         # never frames (pitfalls §25).
         _report_invalid(result.exception)
+        _report_missing_config_hint(result, name, app_ref)
         raise SystemExit(exit_code_for_status(result.status)) from result.exception
 
     if result.exception is not None:
@@ -517,6 +522,33 @@ def _report_invalid(refusal: Any) -> None:
     """One ``Error:`` line for a refused call: the binder's reason, as click words it."""
     reason = getattr(refusal, "reason", None) or str(refusal or "") or "invalid call"
     click.echo(f"Error: {reason.rstrip('.')}.", err=True)
+
+
+def _report_missing_config_hint(result: Any, name: str, app: Any) -> None:
+    """Keep the CLI config locator hint for a preparation-time refusal."""
+    findings = (result.metadata or {}).get("preparation_findings", ())
+    missing = {
+        finding.get("field")
+        for finding in findings
+        if finding.get("code") == "input_missing"
+        and finding.get("scope") == "job"
+        and finding.get("owner") == name
+    }
+    if not missing or app is None:
+        return
+    descriptor = app.get_job(name)
+    if descriptor is None or not any(
+        field.from_config_model and field.name in missing
+        for field in descriptor.config_fields
+    ):
+        return
+
+    from functualize.app.adapters.cli import _config_source_hint
+
+    click.echo(f"Validation failed for {name}", err=True)
+    hint = _config_source_hint(app, name)
+    if hint:
+        click.echo(hint, err=True)
 
 
 def _refused_parameter(app: Any, name: str) -> Any:

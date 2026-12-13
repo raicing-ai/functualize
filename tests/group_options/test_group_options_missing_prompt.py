@@ -56,6 +56,8 @@ class DeployOptions(GroupOptions, group="deploy"):
 
 
 class _Collector:
+    needs_terminal = False
+
     def __init__(self, answer: str) -> None:
         self.answer = answer
         self.requests: list[PromptRequest] = []
@@ -110,6 +112,19 @@ def test_with_nothing_to_ask_the_bind_refusal_is_preserved() -> None:
         f.get("field") == "token" and f.get("code") == "input_missing"
         for f in result.metadata.get("preparation_findings", ())
     )
+
+
+def test_unflagged_collector_cannot_answer_off_terminal(monkeypatch) -> None:
+    monkeypatch.delattr(_Collector, "needs_terminal")
+    collector = _Collector("t0ken")
+
+    app = _app()
+    app.extensions.register_surface(collector)
+    result = app.execute(request_for("run"))
+
+    assert result.status is RunStatus.INVALID
+    assert isinstance(result.exception, BindRefusal)
+    assert collector.requests == []
 
 
 def test_a_group_option_the_chain_supplied_is_not_asked_for(tmp_path: Path) -> None:

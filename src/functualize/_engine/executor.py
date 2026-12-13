@@ -53,12 +53,12 @@ from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types import AmbiguousJobError, JobResult, RunStatus
+from functualize._types import run_request as _rr
 from functualize._types.annotations import resolved_hints
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
 from functualize._types.redaction import redacted_snapshot
-from functualize._types.run_request import SURFACE_POLICY
 
 NoneType = type(None)
 
@@ -1002,6 +1002,8 @@ class JobExecutionEngine:
         prepared_values: PreparedInputValues | None = None,
     ) -> JobResult:
         owns_scope = request.parent_scope is None and not request.workflow_scope_id
+        # The run's interaction grant: explicit request, ambient only lowers.
+        request = _rr.resolve_interaction(request, ambient=_rr.current_interaction())
         request = self._ensure_scope(request)
         kwargs = (
             dict(prepared_values.kwargs)
@@ -1013,30 +1015,31 @@ class JobExecutionEngine:
         closed = False
         outcome = "failed"
         try:
-            result = self._execute_lifecycle(
-                request.job_name,
-                job.function,
-                request=request,
-                run_id=run_id,
-                kwargs=kwargs,
-                invoke_depth=request.invoke_depth,
-                cwd=request.cwd,
-                job_directory=request.job_directory,
-                config_class=job.config_class,
-                method_name=job.method_name,
-                parent_scope=request.parent_scope,
-                workflow_scope_id=request.workflow_scope_id,
-                run_dependencies=request.run_dependencies,
-                force_fresh=request.force_fresh,
-                force=request.force,
-                group_option_values=(
-                    dict(request.group_option_values)
-                    if request.group_option_values is not None
-                    else None
-                ),
-                _prepared_values=prepared_values,
-                _use_prepared_steps=prepared_values is not None,
-            )
+            with _rr.interaction_scope(request.interaction):
+                result = self._execute_lifecycle(
+                    request.job_name,
+                    job.function,
+                    request=request,
+                    run_id=run_id,
+                    kwargs=kwargs,
+                    invoke_depth=request.invoke_depth,
+                    cwd=request.cwd,
+                    job_directory=request.job_directory,
+                    config_class=job.config_class,
+                    method_name=job.method_name,
+                    parent_scope=request.parent_scope,
+                    workflow_scope_id=request.workflow_scope_id,
+                    run_dependencies=request.run_dependencies,
+                    force_fresh=request.force_fresh,
+                    force=request.force,
+                    group_option_values=(
+                        dict(request.group_option_values)
+                        if request.group_option_values is not None
+                        else None
+                    ),
+                    _prepared_values=prepared_values,
+                    _use_prepared_steps=prepared_values is not None,
+                )
             self._close_run_record(run_id, result)
             closed = True
             outcome = "completed" if result.status is RunStatus.SUCCESS else "failed"
@@ -1347,7 +1350,7 @@ class JobExecutionEngine:
         # answered `False` for a door nobody had classified, which is the
         # majority answer given silently; `SURFACE_POLICY[...]` raises instead
         # (rre F6).
-        if not SURFACE_POLICY[request.surface].owns_stdin:
+        if not _rr.SURFACE_POLICY[request.surface].owns_stdin:
             return kwargs
 
         from functualize._engine.stdin_reader import (
@@ -2151,7 +2154,7 @@ class JobExecutionEngine:
         except Exception:
             logger.warning("Deferred shell unwind failed", exc_info=True)
 
-    def _resolve_prompt_capability(self) -> Any:
+    def _resolve_prompt_capability(self, request: Any = None) -> Any:
         """A ``Prompt`` bound to the active collector, or ``None``.
 
         ``None`` when nothing can collect — which is the non-interactive
@@ -2161,7 +2164,7 @@ class JobExecutionEngine:
         from functualize._engine.capabilities.prompt import Prompt as _Prompt
 
         host = self._host
-        collector = host.collector() if host is not None else None
+        collector = host.collector(request) if host is not None else None
         if collector is None:
             return None
         return _Prompt(_provider=collector)

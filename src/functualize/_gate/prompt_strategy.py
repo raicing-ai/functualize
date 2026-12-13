@@ -49,20 +49,21 @@ class PromptGateResolver:
     def __init__(
         self,
         app: Any = None,
-        collector_factory: Callable[[Any], PromptCollector | None] | None = None,
+        collector_factory: Callable[[Any, Any], PromptCollector | None] | None = None,
     ) -> None:
         self._app = app
         # Injected rather than imported: "which surface answers a prompt right
         # now" is `_engine`'s knowledge, and `_gate` is its peer — importing it
         # here broke the peer-layer independence contract. The composition root
         # (`_app.boot`) is the one place allowed to know both, so it supplies
-        # `_engine.surface_routing.active_collector`.
+        # `_engine.surface_routing.active_collector`, called with the gate's
+        # run request so the run's own grant decides who may answer.
         self._collector_factory = collector_factory
 
-    def _collector(self) -> PromptCollector | None:
+    def _collector(self, ctx: GateContext) -> PromptCollector | None:
         if self._collector_factory is None:
             return None
-        return self._collector_factory(self._app)
+        return self._collector_factory(self._app, ctx.run_request)
 
     def resolve(self, ctx: GateContext) -> BaseModel:
         """Resolve gate fields by prompting the user via the Surface.
@@ -77,7 +78,7 @@ class PromptGateResolver:
             InputNotAvailable: If no Surface is available.
             ValueError: If the model cannot be constructed from collected values.
         """
-        provider = self._collector()
+        provider = self._collector(ctx)
         if provider is None:
             raise InputNotAvailable(
                 "No Surface is available to collect input. The 'prompt' gate "
@@ -140,12 +141,13 @@ class PromptGateResolver:
 
 def register_prompt_gate_strategy(
     app: Any,
-    collector_factory: Callable[[Any], PromptCollector | None] | None = None,
+    collector_factory: Callable[[Any, Any], PromptCollector | None] | None = None,
 ) -> None:
     """Register the prompt gate strategy on ``app``.
 
-    ``collector_factory`` resolves the surface that should answer a prompt;
-    the composition root passes ``_engine.surface_routing.active_collector``.
+    ``collector_factory(app, run_request)`` resolves the surface that should
+    answer a prompt for that run; the composition root passes
+    ``_engine.surface_routing.active_collector``.
     Omitting it leaves the resolver with no collector, which is the same
     "no surface available" path as an unanswerable prompt.
     """

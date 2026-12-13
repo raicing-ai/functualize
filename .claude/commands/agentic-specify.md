@@ -52,3 +52,9 @@ approach — a spec whose only clean implementation trades *middle man* for
 *shotgun surgery* is a spec asking for the wrong decomposition, and the fix
 belongs in `spec.md`. Expect to be handed that finding, and revise rather than
 absorb it downstream.
+
+**Product alignment preflight:** before writing the spec, apply the product
+alignment rule in `.claude/rules/spec-workflow.md`. Retrieve the actual relevant
+reference sections, accepted design and repository evidence, including adjacent
+surfaces. Record conflicts, gaps and their explicit disposition; material shape
+changes return for maintainer approval. Do not commit private source material.

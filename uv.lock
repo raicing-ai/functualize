@@ -1391,6 +1391,7 @@ version = "0.1.0"
 source = { editable = "plugins/domains/functualize-decision-jev" }
 dependencies = [
     { name = "functualize" },
+    { name = "pydantic" },
 ]
 
 [package.optional-dependencies]
@@ -1402,6 +1403,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "functualize", editable = "." },
+    { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1.0" },
 ]
