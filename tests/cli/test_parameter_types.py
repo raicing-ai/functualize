@@ -244,7 +244,7 @@ class TestAMalformedValueIsAUsageError:
         assert result.exit_code != 0
         combined = result.stdout + result.stderr
         assert "notadate" in combined
-        assert "ISO-8601" in combined
+        assert "is not a valid date" in combined
         assert "Traceback" not in combined
 
 

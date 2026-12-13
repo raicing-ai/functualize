@@ -563,6 +563,18 @@ def _refused_parameter(app: Any, name: str) -> Any:
     )
 
 
+def discovery_refusal_message(app: Any, name: str) -> str | None:
+    """The job's admitted declaration refusal, independent of argv errors."""
+    refused = _refused_parameter(app, name)
+    if refused is None:
+        return None
+    reason = (refused.reject_reason or "").rstrip(".")
+    return (
+        f"job {name!r} cannot run: parameter {refused.name!r} "
+        f"was refused at discovery. {reason}."
+    )
+
+
 def _refused_job_command(
     command_name: str, name: str, refused: Any, help_text: str | None
 ) -> click.Command:
@@ -949,14 +961,11 @@ def _invoke_grammar(
         if parsed.remaining:
             raise click.UsageError(f"No such command '{parsed.remaining[0]}'.", ctx=ctx)
         _echo_resolved_help(ctx, target, parsed, group)
-    if (refused := _refused_parameter(gctx.app, parsed.payload)) is not None:
-        reason = (refused.reject_reason or "").rstrip(".")
-        click.echo(
-            f"Error: job {parsed.payload!r} cannot run: parameter {refused.name!r} was refused at discovery. {reason}.",
-            err=True,
-        )
-        raise SystemExit(exit_code_for_status(RunStatus.INVALID))
     reduced = reduce(parsed, gctx.contract_for(parsed.payload))
+    if (refusal := discovery_refusal_message(gctx.app, parsed.payload)) is not None:
+        details = " ".join(_format_grammar_error(f, desc) for f in reduced.findings)
+        click.echo(f"Error: {refusal} {details}".rstrip(), err=True)
+        raise SystemExit(exit_code_for_status(RunStatus.INVALID))
     if reduced.findings:
         raise click.UsageError(
             _format_grammar_error(reduced.findings[0], desc), ctx=ctx

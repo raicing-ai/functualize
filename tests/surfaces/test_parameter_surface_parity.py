@@ -286,7 +286,9 @@ def check_row(row: dict[str, Any], seen: dict[str, Any]) -> list[str]:
                 required
                 and not group
                 and verdict != "CONFIG_FIELD"
-                and not _refused(absent, surface, "Missing required argument")
+                and not _refused(
+                    absent, surface, f"Required input {probe!r} is missing"
+                )
             ):
                 bad(surface, f"a required input absent was not refused: {absent}")
             if not required and not _accepted(absent, surface):

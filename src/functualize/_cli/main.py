@@ -1137,6 +1137,7 @@ def _execute_scanned_job(
     on_end: Callable[[], None] | None = None,
 ) -> int:
     from functualize.app.adapters._request_builder import execute_reduced_invocation
+    from functualize.app.adapters.click_params import discovery_refusal_message
     from functualize.app.utils import reduce
 
     if parsed.help_requested:
@@ -1150,6 +1151,15 @@ def _execute_scanned_job(
             entries_by_path=entries_by_path,
         )
     reduced = reduce(parsed, contract)
+    if (refusal := discovery_refusal_message(app, descriptor.name)) is not None:
+        details = " ".join(
+            _format_grammar_finding(finding, descriptor, consumed=parsed.consumed)[0]
+            .removeprefix("Error: ")
+            .replace("\n", " ")
+            for finding in reduced.findings
+        )
+        print(f"Error: {refusal} {details}".rstrip(), file=sys.stderr)
+        return 2
     if reduced.findings:
         msg, code = _format_grammar_finding(
             reduced.findings[0], descriptor, consumed=parsed.consumed

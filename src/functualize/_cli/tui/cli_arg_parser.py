@@ -168,6 +168,10 @@ def _convert_scalar_value(item: Any, raw_val: Any) -> Any:
         return raw_val
     if scalar_val == "timedelta":
         text = str(raw_val).strip()
+        if text.lstrip("+-").startswith("P"):
+            from pydantic import TypeAdapter
+
+            return TypeAdapter(timedelta).validate_python(text)
         units = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
         if len(text) > 1 and text[-1] in units:
             return timedelta(seconds=float(text[:-1]) * units[text[-1]])
