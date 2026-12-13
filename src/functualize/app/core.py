@@ -334,6 +334,11 @@ class FunctualizeApp:
     # `tests/engine/test_engine_is_sealed.py` is what holds the two ends
     # together.
 
+    @property
+    def catalog_generation(self) -> int:
+        """The current generation of admitted definitions, used by preparation."""
+        return getattr(self, "_catalog_generation", 0)
+
     def get_descriptor(self, name: str) -> JobDescriptor | None:
         """The descriptor for ``name``, or None when nothing is registered."""
         try:

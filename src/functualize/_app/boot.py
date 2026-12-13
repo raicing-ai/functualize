@@ -2376,6 +2376,15 @@ def adopt_descriptor_declaration(descriptor: Any, live_fn: Any) -> None:
         )
 
 
+def catalog_definition(descriptor: Any) -> dict[str, Any]:
+    """Compare admitted metadata without cache timestamps or lazy bindings."""
+    definition = descriptor.to_dict()
+    definition.pop("source_mtime", None)
+    if not descriptor.source_file or descriptor.source_file == "<dynamic>":
+        definition["in_memory_function"] = descriptor.function
+    return definition
+
+
 def register_descriptors(app: Any, descriptors: list[Any]) -> None:
     """Register job descriptors in the registry for programmatic access.
 
@@ -2404,6 +2413,7 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
     )
     from functualize._engine.result import RegisteredJob
 
+    advance_generation = False
     for descriptor in descriptors:
         live_fn = getattr(descriptor, "function", None)
         # A class job registers its method's proxy, cold or warm, and takes no
@@ -2441,6 +2451,11 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
                 getattr(descriptor, "from_job_deps", ()),
             ),
         )
+        if not advance_generation and not getattr(app, "_refreshing_catalog", False):
+            previous = app.get_descriptor(descriptor.name)
+            advance_generation = previous is None or catalog_definition(
+                previous
+            ) != catalog_definition(descriptor)
         app.job_registry._registered_jobs[descriptor.name] = entry
         app.job_registry._job_descriptors.append(descriptor)
 
@@ -2452,6 +2467,9 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
         app.job_registry._registered_commands[registry_key] = (
             descriptor.module_path or ""
         )
+
+    if advance_generation:
+        app._catalog_generation = app.catalog_generation + 1
 
 
 def validate_job_deps(app: Any) -> None:

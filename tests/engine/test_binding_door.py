@@ -29,7 +29,7 @@ from functualize._types.enums import RunStatus
 from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize._types.parameter_contract import Verdict
 from functualize.app.config import JobSources
-from functualize.app.core import FunctualizeApp
+from functualize.app.core import FunctualizeApp, request_for
 from functualize.job import GroupOptions, PromptIfMissing, RunContext
 from functualize.types import RunRequest, Secret  # noqa: TC001
 from functualize.workflow import FromStep
@@ -509,6 +509,10 @@ class _DoorRichConfig(BaseModel):
     stamp: str = Field(default_factory=_door_stamp)
 
 
+class _DoorGenerationConfig(_DoorRichConfig):
+    region: Annotated[str, PromptIfMissing()]
+
+
 class _DoorDeployGroup(GroupOptions, group="deploy"):
     region: str
     dry_run: bool = False
@@ -710,6 +714,121 @@ def test_staged_q2_stale_generation_refuses_without_reread_or_execution(
         f.get("code") == "prepared_token_invalid"
         for f in stale.metadata.get("preparation_findings", ())
     )
+
+
+def test_catalog_change_refuses_normal_ingress_without_repreparing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_HOST", "before-change")
+    monkeypatch.setenv("WORK_API_KEY", "private-sentinel")
+    _DOOR_FACTORY_CALLS.clear()
+    body_calls = []
+
+    def work(config: _DoorGenerationConfig) -> str:
+        body_calls.append(config.region)
+        return config.host
+
+    def newcomer() -> None:
+        pass
+
+    app.register_dynamic_job("work", work, config_class=_DoorGenerationConfig)
+    engine = app.execution_engine
+    service = engine._input_preparation
+    prepared = engine.prepare_request
+    resolver = service._field_resolver
+    assert resolver is not None
+    reads = []
+    generations = []
+
+    def count_reads(*args: Any, **kwargs: Any):
+        fields = resolver(*args, **kwargs)
+        reads.extend(field.name for field in fields)
+        return fields
+
+    def prepare_then_register(request: RunRequest, *, generation: Any = None):
+        outcome = prepared(request, generation=generation)
+        assert outcome.ready and outcome.token is not None
+        generations.append(generation)
+        app.register_dynamic_job("newcomer", newcomer)
+        return outcome
+
+    monkeypatch.setattr(service, "_field_resolver", count_reads)
+    monkeypatch.setattr(engine, "prepare_request", prepare_then_register)
+    collector = _DoorCollector("collected-region")
+    request = request_for("work").replace(input_collector=collector)
+    stale = app.execute(request)
+    assert stale.status is RunStatus.INVALID
+    assert [finding["code"] for finding in stale.metadata["preparation_findings"]] == [
+        "prepared_token_invalid"
+    ]
+    assert generations[0] is not None and generations[0] < app.catalog_generation
+    assert sorted(reads) == ["api_key", "host", "region", "stamp"]
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+    assert len(collector.requests) == 1
+    assert body_calls == []
+    assert service._store == {}
+    assert "private-sentinel" not in repr(stale.metadata)
+    assert "collected-region" not in repr(stale.metadata)
+
+    monkeypatch.setattr(engine, "prepare_request", prepared)
+    monkeypatch.setenv("WORK_HOST", "after-change")
+    fresh_generation = app.catalog_generation
+    reads.clear()
+    fresh = app.execute(request)
+    assert fresh.status is RunStatus.SUCCESS
+    assert fresh.return_value == "after-change"
+    assert sorted(reads) == ["api_key", "host", "region", "stamp"]
+    assert _DOOR_FACTORY_CALLS == ["ran", "ran"]
+    assert len(collector.requests) == 2
+    assert body_calls == ["collected-region"]
+    assert app.catalog_generation == fresh_generation
+    assert service._store == {}
+
+
+def test_catalog_generation_advances_only_for_semantic_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = tmp_path / "project" / "jobs"
+    jobs.mkdir(parents=True)
+    source = jobs / "count.py"
+    source.write_text("def count(value: int = 1) -> int: return value\n")
+    sources = JobSources(directories=["jobs"], lazy=True)
+    _boot_isolated_app(tmp_path, monkeypatch, job_sources=sources)
+    app = _boot_isolated_app(tmp_path, monkeypatch, job_sources=sources)
+    generation = app.catalog_generation
+
+    assert app.execute(request_for("count")).return_value == 1
+    assert app.catalog_generation == generation
+    with pytest.raises(ValueError, match="already exists"):
+        app.register_dynamic_job("count", lambda: None)
+    assert app.catalog_generation == generation
+
+    app.refresh()
+    assert app.catalog_generation == generation
+    source.write_text("def count(value: int = 20) -> int: return value\n")
+    app.refresh()
+    assert app.catalog_generation > generation
+    assert app.execute(request_for("count")).return_value == 20
+
+
+def test_failed_refresh_leaving_catalog_in_place_keeps_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    app.register_dynamic_job("keep", lambda: 23)
+    generation = app.catalog_generation
+
+    def fail_before_discovery(_app: FunctualizeApp) -> None:
+        raise OSError("provider unavailable")
+
+    monkeypatch.setattr(
+        "functualize._app.boot.resolve_and_register_jobs", fail_before_discovery
+    )
+    with pytest.raises(OSError, match="provider unavailable"):
+        app.refresh()
+    assert app.catalog_generation == generation
+    assert app.execute(request_for("keep")).return_value == 23
 
 
 def test_legacy_execute_unchanged_while_preparation_seam_is_staged(
