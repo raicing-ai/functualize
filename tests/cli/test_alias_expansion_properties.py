@@ -138,6 +138,12 @@ class TestAliasExpansionCorrectness:
         # Create a mock job descriptor for the TARGET job
         mock_job = MagicMock()
         mock_job.name = target_job
+        mock_job.group = None
+        mock_job.parameters = ()
+        mock_job.config_fields = ()
+        mock_job.omitted_contracts = ()
+        mock_job.workflow = None
+        mock_job.docstring = ""
         mock_job.function = lambda: None
 
         # Mock FunctualizeApp to return the target job
@@ -165,35 +171,30 @@ class TestAliasExpansionCorrectness:
                 return_value=mock_app,
             ),
             patch(
-                "functualize.app.adapters.click_params.create_job_click_command",
-                return_value=MagicMock(),
-            ) as mock_create_cmd,
+                "functualize.app.adapters._request_builder.execute_reduced_invocation",
+                return_value=0,
+            ) as mock_exec,
             patch(
                 "functualize._cli.main._apply_import_libs",
             ),
         ):
-            with patch(
-                "functualize.app.adapters.click_params.invoke_command_capturing",
-                return_value=0,
-            ):
-                from functualize._cli.main import _handle_job
+            from functualize._cli.main import _handle_job
 
-                _handle_job(
-                    args=[alias_name],
-                    anchor=tmp_path,
-                    merged_config=merged_config,
-                    effective=effective,
-                    cli_flags={},
-                )
+            _handle_job(
+                args=[alias_name],
+                anchor=tmp_path,
+                merged_config=merged_config,
+                effective=effective,
+                cli_flags={},
+            )
 
-            # Verify create_job_command was called with the TARGET job name
+            # Verify execution dispatcher was called with the TARGET job name
             # (not the alias name)
-            mock_create_cmd.assert_called_once()
-            call_kwargs = mock_create_cmd.call_args
-            # create_job_command is called with name=target_job
+            mock_exec.assert_called_once()
+            call_kwargs = mock_exec.call_args
             called_name = call_kwargs.kwargs.get("name")
             assert called_name == target_job, (
-                f"Expected create_job_command to be called with "
+                f"Expected execute_reduced_invocation to be called with "
                 f"name='{target_job}' (target), but got name='{called_name}'. "
                 f"Alias '{alias_name}' should have been expanded."
             )
@@ -223,10 +224,22 @@ class TestAliasExpansionCorrectness:
         # Create job descriptors for BOTH alias-named and target jobs
         mock_alias_job = MagicMock()
         mock_alias_job.name = alias_name
+        mock_alias_job.group = None
+        mock_alias_job.parameters = ()
+        mock_alias_job.config_fields = ()
+        mock_alias_job.omitted_contracts = ()
+        mock_alias_job.workflow = None
+        mock_alias_job.docstring = ""
         mock_alias_job.function = lambda: "alias_job_executed"
 
         mock_target_job = MagicMock()
         mock_target_job.name = target_job
+        mock_target_job.group = None
+        mock_target_job.parameters = ()
+        mock_target_job.config_fields = ()
+        mock_target_job.omitted_contracts = ()
+        mock_target_job.workflow = None
+        mock_target_job.docstring = ""
         mock_target_job.function = lambda: "target_job_executed"
 
         # Return both jobs from the registry
@@ -254,35 +267,31 @@ class TestAliasExpansionCorrectness:
                 return_value=mock_app,
             ),
             patch(
-                "functualize.app.adapters.click_params.create_job_click_command",
-                return_value=MagicMock(),
-            ) as mock_create_cmd,
+                "functualize.app.adapters._request_builder.execute_reduced_invocation",
+                return_value=0,
+            ) as mock_exec,
             patch(
                 "functualize._cli.main._apply_import_libs",
             ),
         ):
-            with patch(
-                "functualize.app.adapters.click_params.invoke_command_capturing",
-                return_value=0,
-            ):
-                from functualize._cli.main import _handle_job
+            from functualize._cli.main import _handle_job
 
-                _handle_job(
-                    args=[alias_name],
-                    anchor=tmp_path,
-                    merged_config=merged_config,
-                    effective=effective,
-                    cli_flags={},
-                )
+            _handle_job(
+                args=[alias_name],
+                anchor=tmp_path,
+                merged_config=merged_config,
+                effective=effective,
+                cli_flags={},
+            )
 
-            # The key assertion: create_job_command MUST be called with
+            # The key assertion: execute_reduced_invocation MUST be called with
             # the target job name, NOT the alias name
-            mock_create_cmd.assert_called_once()
-            call_kwargs = mock_create_cmd.call_args
+            mock_exec.assert_called_once()
+            call_kwargs = mock_exec.call_args
             called_name = call_kwargs.kwargs.get("name")
             assert called_name == target_job, (
                 f"Alias expansion failed: expected target '{target_job}' "
-                f"but create_job_command was called with name='{called_name}'. "
+                f"but execute_reduced_invocation was called with name='{called_name}'. "
                 f"Alias '{alias_name}' should expand to '{target_job}'."
             )
 

@@ -2237,27 +2237,15 @@ class FunctualizeInlineTUI(App[int]):
         return trie
 
     def resolve_command(self, tokens: list[str]) -> Any:
-        """Resolve SmartBar tokens to a job by **space-separated path walk** (S6b).
-
-        The shell navigates groups the way the CLI does — ``deploy web run`` —
-        so this delegates to the CLI's own walk. Group flags are consumed
-        *mid-path* (``deploy --env prod web run``), which is why there is no
-        post-name job/group split: after the command, position makes every flag
-        the job's own (D-d), exactly as on the command line.
-
-        Returns a ``TuiCommandResolution`` carrying the resolved job name, the
-        job's own remaining argument tokens, the mid-path group values, and the
-        two refusal reasons (a dotted path token, an undeclared mid-path flag).
-        """
-        return resolve_tui_command(self._group_trie, tokens)
+        """Resolve SmartBar tokens to a job by shared command-grammar scan (S6b / K4)."""
+        return resolve_tui_command(
+            self._group_trie,
+            tokens,
+            descriptor_for=self._find_job_descriptor,
+        )
 
     def job_kwargs_for(self, job_name: str, args: list[str]) -> dict[str, Any]:
-        """Parse a resolved job's own tokens to run it, as ``func <job>`` would.
-
-        The job's rendered click command parses them (D8, B-18): values arrive
-        with the CLI's types, a repeated flag as a list, and tokens the CLI
-        refuses raise the same ``click.UsageError``, for the caller to render.
-        """
+        """Parse a resolved job's own tokens with the shared grammar (D8 / K4)."""
         return parse_job_args(args, self._get_job_fields(job_name))
 
     def bar_values_for(self, job_name: str, args: list[str]) -> dict[str, Any]:
@@ -2415,15 +2403,9 @@ class FunctualizeInlineTUI(App[int]):
             # `deploy web run` the same way execution does.
             _preflight_resolution = self.resolve_command(tokens)
             if _preflight_resolution.dotted_token is not None:
-                # The shell navigates by spaces. Say so here rather than falling
-                # back to the dotted name, which would render a full pre-flight
-                # panel for a spelling execution then refuses.
-                from functualize._cli.dispatch import walk_group_path
-
-                rejected = walk_group_path(self._group_trie, tokens)
                 spaced = (
-                    " ".join(rejected.bad_path)
-                    if rejected.bad_path is not None
+                    " ".join(_preflight_resolution.dotted_path)
+                    if _preflight_resolution.dotted_path is not None
                     else _preflight_resolution.dotted_token
                 )
                 log.write(

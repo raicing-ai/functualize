@@ -183,7 +183,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-02",
         "script",
-        ("jobs/deploy.py", "ship_by_string"),
+        ("jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "script door, multi-word, inside jobs_directories",
@@ -199,7 +199,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-04",
         "script",
-        ("jobs/deploy.py", "name_kwarg"),
+        ("jobs/deploy.py", "name-kwarg"),
         "name-kwarg",
         "fixed-here",
         "script door, trailing underscore",
@@ -207,7 +207,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-05",
         "script",
-        ("jobs/decorated.py", "rotate_keys"),
+        ("jobs/decorated.py", "ops", "rotate-keys"),
         "ops.rotate-keys",
         "fixed-here",
         "script door, @job(group=)",
@@ -215,7 +215,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-06",
         "script",
-        ("jobs/infra.py", "provision_db"),
+        ("jobs/infra.py", "infra", "provision-db"),
         "infra.provision-db",
         "fixed-here",
         "script door, JOB_GROUP module",
@@ -232,14 +232,14 @@ CELLS: list[Cell] = [
         "S-08",
         "script",
         ("jobs/deploy.py", "shipByString"),
-        "ship-by-string",
-        "fixed-here",
-        "script door, camel spelling",
+        None,
+        "refusal",
+        "script door, retired camel spelling",
     ),
     Cell(
         "S-09",
         "script",
-        ("scripts/copy_of_deploy.py", "ship_by_string"),
+        ("scripts/copy_of_deploy.py", "ship-by-string"),
         "copy-of-deploy.ship-by-string",
         "fixed-here",
         "byte-identical copy, qualified canonical",
@@ -247,7 +247,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-10",
         "script",
-        ("jobs/deploy.py", "name_"),
+        ("jobs/deploy.py", "name"),
         "name",
         "fixed-here",
         "actual trailing-underscore Python job",
@@ -255,7 +255,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-11",
         "script",
-        ("proj/jobs/deploy.py", "ship_by_string"),
+        ("proj/jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "parent cwd",
@@ -264,7 +264,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-12",
         "script",
-        ("../jobs/deploy.py", "ship_by_string"),
+        ("../jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "project subdirectory cwd",
@@ -273,7 +273,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-13",
         "script",
-        ("linked.py", "ship_by_string"),
+        ("linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "unrelated cwd, symlink",
@@ -282,7 +282,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-14",
         "script",
-        ("../elsewhere/linked.py", "ship_by_string"),
+        ("../elsewhere/linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "project cwd, symlink and dot-dot",
@@ -290,7 +290,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-15",
         "script",
-        ("tool_kit.py", "make_thing"),
+        ("tool_kit.py", "make-thing"),
         "make-thing",
         "fixed-here",
         "loose file without project",
@@ -299,7 +299,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-16",
         "script",
-        ("proj/jobs/infra.py", "provision_db"),
+        ("proj/jobs/infra.py", "infra", "provision-db"),
         "infra.provision-db",
         "fixed-here",
         "group outside project",
@@ -308,7 +308,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-17",
         "script",
-        ("proj/jobs/decorated.py", "rotate_keys"),
+        ("proj/jobs/decorated.py", "ops", "rotate-keys"),
         "ops.rotate-keys",
         "fixed-here",
         "decorator group outside project",
@@ -317,7 +317,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-21",
         "script",
-        ("jobs/nested.py", "backup_now"),
+        ("jobs/nested.py", "infra", "db", "backup-now"),
         "infra.db.backup-now",
         "fixed-here",
         "nested declared group",
@@ -325,7 +325,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-22",
         "script",
-        ("proj/jobs/nested.py", "backup_now"),
+        ("proj/jobs/nested.py", "infra", "db", "backup-now"),
         "infra.db.backup-now",
         "fixed-here",
         "nested group outside project",
@@ -334,7 +334,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-01",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "actual resolved env value",
@@ -343,7 +343,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-02",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "validation title and environment hint",
@@ -351,7 +351,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-03",
         "script",
-        ("--emit-format", "json", "jobs/deploy.py", "emit_identity"),
+        ("--emit-format", "json", "jobs/deploy.py", "emit-identity"),
         "emit-identity",
         "fixed-here",
         "JSON emission carries rc.name",
@@ -359,7 +359,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-04",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "actual config section read",
@@ -369,7 +369,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-18",
         "script",
-        ("jobs/deploy.py", "ship_by_string"),
+        ("jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "cold project script",
@@ -387,7 +387,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-20",
         "script",
-        ("../elsewhere/linked.py", "ship_by_string"),
+        ("../elsewhere/linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "cold symlink and dot-dot",
@@ -482,7 +482,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-23",
         "script",
-        ("jobs/fresh.py", "build_report"),
+        ("jobs/fresh.py", "build-report"),
         "build-report",
         "fixed-here",
         "script freshness identity",
@@ -540,7 +540,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-05",
         "invoke.fn",
-        ("scripts/deploy.py", "ship_by_ref"),
+        ("scripts/deploy.py", "ship-by-ref"),
         "deploy.deploy",
         "fixed-here",
         "rc.invoke callable in collision file",
@@ -550,7 +550,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-06",
         "invoke.fn",
-        ("scripts/deploy.py", "ship_by_ref"),
+        ("scripts/deploy.py", "ship-by-ref"),
         "deploy.deploy",
         "fixed-here",
         "rc.invoke callable in collision file, warm",
@@ -559,7 +559,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-07",
         "invoke.fn",
-        ("scripts/copy_of_deploy.py", "ship_by_ref"),
+        ("scripts/copy_of_deploy.py", "ship-by-ref"),
         "copy-of-deploy.deploy",
         "fixed-here",
         "rc.invoke callable in copied file",
@@ -582,15 +582,14 @@ CELLS: list[Cell] = [
         "green",
         "programmatic JobSources child mount",
     ),
-    # --- class / subject-method job (xfail MCH-343) ---
+    # --- class / subject-method job ---
     Cell(
         "C-01",
         "script",
-        ("jobs/db.py", "start_up"),
+        ("jobs/db.py", "pg", "start-up"),
         "pg.start-up",
-        "xfail",
+        "green",
         "script door, class method",
-        issue="MCH-343",
     ),
     Cell(
         "C-02",
@@ -1043,6 +1042,7 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
     expected = {
         "P-07": "Error: 'infra.provision-db' crosses a group; navigate groups with spaces: func infra provision-db",
         "P-08": "Error: Unknown command 'provision-db'.",
+        "S-08": "func jobs/deploy.py ship-by-string",
     }
     for cell in _cells_by_status("refusal"):
         measured = _run_door(project, root, cell)
@@ -1053,15 +1053,89 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
         )
 
 
-@pytest.mark.xfail(
-    reason="MCH-343: class method is not a script-door target", strict=True
-)
-def test_class_method_script_cell(g8_project: tuple[Path, Path]) -> None:
-    """Keep the reachable C-01 attempt as a strict filed-issue xfail."""
-    root, project = g8_project
+def test_class_method_script_cell(tmp_path: Path) -> None:
+    """The registered path runs on both boots; the legacy selector refuses."""
+    project = proj.write_project(tmp_path)
     cell = next(cell for cell in CELLS if cell.id == "C-01")
-    measured = _run_door(project, root, cell)
-    assert measured["code"] == 0 and measured["job"] == cell.expect
+    for phase in ("cold", "warm"):
+        measured = _run_door(project, tmp_path, cell)
+        assert measured["code"] == 0 and measured["job"] == cell.expect, (
+            phase,
+            measured,
+        )
+    before = set(proj.run_ids(project, tmp_path))
+    bare = proj.func(project, "jobs/db.py", "start_up", root=tmp_path)
+    assert bare.returncode == 2
+    assert "func jobs/db.py pg start-up" in bare.stderr
+    listing = proj.func(project, "jobs/db.py", root=tmp_path)
+    assert listing.returncode == 0 and "pg" in listing.stdout
+    assert set(proj.run_ids(project, tmp_path)) == before
+
+
+def test_file_listing_and_unknown_selector_publish_canonical_routes_only(
+    g8_project: tuple[Path, Path],
+) -> None:
+    """AC-14 replacements: both file-only responses avoid execution."""
+    root, project = g8_project
+    before = set(proj.run_ids(project, root))
+    listing = proj.func(project, "jobs/deploy.py", root=root)
+    assert listing.returncode == 0
+    assert "Usage: func jobs/deploy.py <command>" in listing.stdout
+    assert "ship-by-string" in listing.stdout
+    assert "ship_by_string" not in listing.stdout
+    assert "provision-db" not in listing.stdout
+    unknown = proj.func(project, "jobs/deploy.py", "no_such_job", root=root)
+    assert unknown.returncode == 1
+    assert "Unknown command 'no_such_job' in 'jobs/deploy.py'" in unknown.stderr
+    assert "func jobs/deploy.py ship-by-string" in unknown.stderr
+    assert set(proj.run_ids(project, root)) == before
+
+
+def test_missing_config_keeps_its_identity_and_source_hint(tmp_path: Path) -> None:
+    project = proj.write_project(tmp_path)
+    cell = next(cell for cell in CELLS if cell.id == "O-02")
+    before = set(proj.run_ids(project, tmp_path))
+    measured = _run_door(project, tmp_path, cell)
+    assert measured["code"] == 2, measured
+    assert "Validation failed for push-release" in measured["stderr"]
+    assert "PUSH_RELEASE_<FIELD>" in measured["stderr"]
+    assert set(proj.run_ids(project, tmp_path)) == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
+@pytest.mark.parametrize("file_door", [False, True], ids=["project", "file"])
+def test_marked_omission_reaches_the_terminal_collector(
+    tmp_path: Path, file_door: bool
+) -> None:
+    """A missing marked argument must survive reduction to reach preparation."""
+    pexpect = pytest.importorskip("pexpect")
+    project = proj.write_project(tmp_path)
+    source = "jobs/prompt_probe.py"
+    (project / source).write_text(
+        "from typing import Annotated\n"
+        "from functualize.job import PromptIfMissing, job\n"
+        "@job\n"
+        "def prompt_probe(target: Annotated[str, PromptIfMissing()]):\n"
+        "    print(f'COLLECTED={target}')\n",
+        encoding="utf-8",
+    )
+    argv = ["-m", "functualize"]
+    if file_door:
+        argv.append(source)
+    argv.append("prompt-probe")
+    with pexpect.spawn(
+        sys.executable,
+        argv,
+        cwd=str(project),
+        env={**proj.environment(project, tmp_path), "TERM": "xterm-256color"},
+        encoding="utf-8",
+        timeout=20,
+    ) as child:
+        child.expect_exact("Enter value for target")
+        child.sendline("eu-test")
+        child.expect_exact("COLLECTED=eu-test")
+        child.expect(pexpect.EOF)
+    assert child.exitstatus == 0
 
 
 @pytest.mark.surfaces("app")
@@ -1219,7 +1293,7 @@ def test_callable_peer_keeps_its_own_file_cold_and_warm(
     project = proj.write_project(tmp_path)
     for phase in ("cold", "warm"):
         before = set(proj.run_ids(project, tmp_path))
-        result = proj.func(project, script, "ship_by_ref", root=tmp_path)
+        result = proj.func(project, script, "ship-by-ref", root=tmp_path)
         assert result.returncode == 0, f"{script} {phase}: {result.stderr}"
         new_ids = [
             run_id for run_id in proj.run_ids(project, tmp_path) if run_id not in before

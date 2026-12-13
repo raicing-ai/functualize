@@ -19,9 +19,10 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from functualize._app.state import AppState
+from functualize._primitives.argument_binding import BindRefusal
 from functualize.app.adapters.cli import _config_source_hint
 from functualize.app.core import FunctualizeApp, request_for
 from functualize.job import RunStatus
@@ -65,19 +66,16 @@ def _app() -> FunctualizeApp:
 
 class TestFailureShape:
     def test_missing_config_returns_a_result_instead_of_raising(self) -> None:
-        """The regression this guards. A raise skips the CLI's error panel,
-        which can only render an exception carried on a returned JobResult."""
         result = _app().execute(request_for("report"))
 
-        assert result.status is RunStatus.FAILURE
-        assert isinstance(result.exception, ValidationError)
+        assert result.status is RunStatus.INVALID
+        assert isinstance(result.exception, BindRefusal)
 
-    def test_the_exception_names_the_missing_field(self) -> None:
+    def test_the_finding_names_the_missing_field(self) -> None:
         result = _app().execute(request_for("report"))
 
-        assert result.exception is not None
-        fields = {err["loc"][0] for err in result.exception.errors()}
-        assert fields == {"city"}
+        findings = result.metadata.get("preparation_findings", ())
+        assert {f.get("field") for f in findings} == {"city"}
 
     def test_a_config_failure_does_not_run_the_job(self) -> None:
         app = FunctualizeApp(name="cfgtest")
@@ -102,7 +100,7 @@ class TestFailureShape:
         except Exception as exc:  # pragma: no cover - the regression itself
             pytest.fail(f"execute() raised {type(exc).__name__} instead of returning")
 
-        assert result.status is RunStatus.FAILURE
+        assert result.status is RunStatus.INVALID
 
     def test_satisfying_the_config_lets_the_job_run(self) -> None:
         """The failure path must not have broken the success path."""
@@ -166,7 +164,7 @@ class TestDiscoveryAnchoring:
         AppState.reset()
 
         result = _app().execute(request_for("report"))
-        assert result.status is RunStatus.FAILURE, (
+        assert result.status is RunStatus.INVALID, (
             "an unslotted config.toml must neither anchor nor be read; if this "
             "passes, the slot rule regressed and the hint text is now a lie"
         )
@@ -187,7 +185,7 @@ class TestDiscoveryAnchoring:
 
         result = _app().execute(request_for("report"))
 
-        assert result.status is RunStatus.FAILURE
+        assert result.status is RunStatus.INVALID
         assert _config_source_hint(_app(), "report").count("config.toml") == 0
 
     def test_the_reader_filter_is_a_slot_check_not_an_extension_check(self) -> None:
@@ -224,7 +222,7 @@ class TestDiscoveryAnchoring:
         (Path.cwd() / "config.base.cfg").write_text("[report]\ncity = Osaka\n")
         AppState.reset()
 
-        assert _app().execute(request_for("report")).status is RunStatus.FAILURE
+        assert _app().execute(request_for("report")).status is RunStatus.INVALID
 
     def test_an_extension_no_provider_handles_does_not_anchor(self) -> None:
         """The extension check is delegated to the registered providers, not
@@ -243,4 +241,4 @@ class TestDiscoveryAnchoring:
         (Path.cwd() / ".functualize.toml").write_text('[report]\ncity = "Nara"\n')
         AppState.reset()
 
-        assert _app().execute(request_for("report")).status is RunStatus.FAILURE
+        assert _app().execute(request_for("report")).status is RunStatus.INVALID

@@ -21,14 +21,15 @@ Admission rules (shape "Effective Input Contract"; R7-C):
 * Findings are aggregated, never first-wins, and refuse only the affected job:
   each job is built independently, so siblings may reuse names.
 
-Flag spellings are exactly what ``app/adapters/click_params.render_click_params``
-renders from the same :class:`CliSpelling`, with the negative decided by the
+Flag spellings are exactly what ``_types/flag_grammar.accepted_spellings``
+derives from the same :class:`CliSpelling`, with the negative decided by the
 grammar's ``negative_flag_for``. An input with no CLI spelling — positional,
 invocation-only or contractless — owns no flag.
 """
 
 from __future__ import annotations
 
+import posixpath
 from typing import TYPE_CHECKING
 
 from functualize._types.effective_inputs import (
@@ -42,9 +43,11 @@ from functualize._types.effective_inputs import (
     OwnerKind,
     StorageAddress,
 )
-from functualize._types.flag_grammar import negative_flag_for as _negative_flag_for
+from functualize._types.flag_grammar import (
+    accepted_spellings as _accepted_spellings,
+)
 from functualize._types.naming import CommandPath
-from functualize._types.parameter_contract import Container, Scalar, Verdict
+from functualize._types.parameter_contract import Scalar, Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -71,9 +74,9 @@ INPUT_NAME_CONFLICT = "input_name_conflict"
 UNUSED_GROUP_OPTION = "unused_group_option"
 
 
-# TRANSITIONAL(2.3): no production caller yet. G1 is a pure-contract
-# checkpoint; task 2.3 routes the published job schema through this builder and
-# 5.2 routes CLI placement through ``may_appear_at``.
+# TRANSITIONAL(5.2): ``build_effective_contract`` is wired into the published
+# job schema (task 2.3); ``build_effective_contracts`` and ``may_appear_at``
+# remain transitional until task 5.2 routes CLI placement through them.
 def build_effective_contracts(
     descriptors: Iterable[JobDescriptor],
     group_options: Mapping[str, GroupOptionsSpec],
@@ -95,7 +98,10 @@ def build_effective_contract(
 ) -> EffectiveInputContract:
     """The effective input namespace of ``descriptor`` and its findings."""
     path = CommandPath.of(descriptor.group, descriptor.name).segments
-    site = InputSite(descriptor.source_file, descriptor.module_path)
+    site = InputSite(
+        getattr(descriptor, "source_file", "") or "",
+        getattr(descriptor, "module_path", "") or "",
+    )
     injected, ambiguous = _resolve_injections(
         _injected_declarations(descriptor), group_options
     )
@@ -107,7 +113,7 @@ def build_effective_contract(
     for spec, segments in _specs_on_path(descriptor.group, group_options):
         claimed.add(spec.group)
         earliest = path[: offset + len(segments)]
-        consumed = spec.class_name in injected
+        consumed = spec.group in injected
         inputs.extend(_group_inputs(spec, InputReach.PATH, earliest, consumed))
     for spec in _off_path_specs(injected, group_options, claimed):
         inputs.extend(_group_inputs(spec, InputReach.OFF_PATH, path, True))
@@ -187,7 +193,7 @@ def unused_group_options(
 
 def _is_value_input(field: FieldDescriptor) -> bool:
     """A caller-suppliable input: not injected, not refused at discovery."""
-    contract = field.contract
+    contract = getattr(field, "contract", None)
     if contract is None:
         return True
     return contract.json_schema is not None and contract.verdict is not (
@@ -206,23 +212,25 @@ def _own_inputs(
     so both reach admission and refuse rather than one silently winning.
     """
     seen: set[tuple[str, bool]] = set()
-    fields = [*descriptor.parameters, *descriptor.config_fields]
+    params = getattr(descriptor, "parameters", ()) or ()
+    cfg_fields = getattr(descriptor, "config_fields", ()) or ()
+    fields = [*params, *cfg_fields]
     own = [f for f in fields if _is_value_input(f)]
     siblings = list(dict.fromkeys(f.name for f in own))
+    owner_class = getattr(descriptor, "owner_class", None)
     for field in own:
-        identity = (field.name, field.from_config_model)
+        from_cfg = bool(getattr(field, "from_config_model", False))
+        identity = (field.name, from_cfg)
         if identity in seen:
             continue
         seen.add(identity)
-        class_field = descriptor.owner_class is not None and field.from_config_model
+        class_field = owner_class is not None and from_cfg
         if class_field:
             section = descriptor.group or ""
-            owner = InputOwner(OwnerKind.CLASS, section, descriptor.owner_class or "")
+            owner = InputOwner(OwnerKind.CLASS, section, owner_class or "")
             address = StorageAddress(OwnerKind.CLASS, section)
         else:
-            owner = InputOwner(
-                OwnerKind.JOB, descriptor.name, descriptor.owner_class or ""
-            )
+            owner = InputOwner(OwnerKind.JOB, descriptor.name, owner_class or "")
             address = StorageAddress(OwnerKind.JOB, descriptor.name)
         yield _input(field, owner, site, address, InputReach.OWN, path, True, siblings)
 
@@ -252,11 +260,12 @@ def _input(
     consumed: bool,
     siblings: Sequence[str],
 ) -> EffectiveInput:
-    contract = field.contract
+    contract = getattr(field, "contract", None)
     cli = contract.cli if contract is not None else None
-    spellings = _spellings(field, siblings)
+    from_cfg = bool(getattr(field, "from_config_model", False))
+    spellings = _accepted_spellings(contract, siblings, from_config=from_cfg)
     positional = cli is not None and cli.positional and not spellings
-    secret = field.secret or (
+    secret = bool(getattr(field, "secret", False)) or (
         contract is not None
         and contract.shape is not None
         and contract.shape.scalar is Scalar.SECRET_STR
@@ -278,42 +287,6 @@ def _input(
     )
 
 
-_RENDERED = frozenset(
-    {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL, Verdict.CONFIG_FIELD}
-)
-
-
-def _spellings(field: FieldDescriptor, siblings: Sequence[str]) -> tuple[str, ...]:
-    """The exact option spellings the CLI renders for ``field``, either sign.
-
-    Mirrors ``render_click_params``: no contract, no CLI spelling, an
-    unrendered verdict or a (non-config) positional renders no option; the
-    long is the stdin flag or the declared long; the negative exists only for
-    a single bool whose ``no_<name>`` is not a sibling's own name.
-    """
-    contract = field.contract
-    if contract is None or contract.cli is None or contract.shape is None:
-        return ()
-    if contract.verdict not in _RENDERED:
-        return ()
-    cli, shape = contract.cli, contract.shape
-    is_config = contract.verdict is Verdict.CONFIG_FIELD or field.from_config_model
-    if cli.positional and not is_config:
-        return ()
-    names = [cli.stdin_flag or cli.long or f"--{field.name.replace('_', '-')}"]
-    multiple = cli.repeatable or shape.container in {Container.LIST, Container.TUPLE}
-    is_flag = shape.scalar is Scalar.BOOL and not multiple
-    if (
-        is_flag
-        and cli.negative
-        and _negative_flag_for(field.name, siblings) is not None
-    ):
-        names.append(cli.negative)
-    if cli.short:
-        names.append(cli.short)
-    return tuple(dict.fromkeys(names))
-
-
 def _normalize(spelling: str) -> str:
     """``--dry_run`` and ``--dry-run`` are one long spelling; shorts are exact."""
     if spelling.startswith("--"):
@@ -324,36 +297,81 @@ def _normalize(spelling: str) -> str:
 # ── group declarations ───────────────────────────────────────────────────
 
 
-def _injected_declarations(descriptor: JobDescriptor) -> frozenset[str]:
-    """Class names of the ``GroupOptions`` declarations the job injects.
+def _injected_declarations(
+    descriptor: JobDescriptor,
+) -> frozenset[tuple[str, str | None]]:
+    """``(class name, file:qualname or None)`` of every engine-filled model.
 
     The injection point is an ``INJECTED`` contract whose ``display`` is the
-    declaring class name — the same match ``job_input_schema`` uses.
+    declaring class name — the same match ``job_input_schema`` uses — and
+    whose ``Injection.declaration`` is its identity when discovery recorded
+    one. Injecting one declaration twice is one entry.
     """
     contracts = [
-        *descriptor.omitted_contracts,
-        *(f.contract for f in descriptor.parameters if f.contract is not None),
-        *(f.contract for f in descriptor.config_fields if f.contract is not None),
+        *(getattr(descriptor, "omitted_contracts", ()) or ()),
+        *(
+            c
+            for f in (getattr(descriptor, "parameters", ()) or ())
+            if (c := getattr(f, "contract", None)) is not None
+        ),
+        *(
+            c
+            for f in (getattr(descriptor, "config_fields", ()) or ())
+            if (c := getattr(f, "contract", None)) is not None
+        ),
     ]
     return frozenset(
-        c.display for c in contracts if c.verdict is Verdict.INJECTED and c.display
+        (c.display, c.injection.declaration if c.injection is not None else None)
+        for c in contracts
+        if c.verdict is Verdict.INJECTED and c.display
     )
 
 
-# TRANSITIONAL(2.1): an injection point records only the declaring class
-# name, so two GroupOptions classes sharing a name cannot be told apart here.
-# Until 2.1 carries a durable declaration identity through discovery and the
-# descriptor codec, such an injection refuses instead of guessing an owner.
 def _resolve_injections(
-    injected: frozenset[str], group_options: Mapping[str, GroupOptionsSpec]
+    injected: frozenset[tuple[str, str | None]],
+    group_options: Mapping[str, GroupOptionsSpec],
 ) -> tuple[frozenset[str], dict[str, list[GroupOptionsSpec]]]:
-    """Split injected class names into unique ones and ambiguous candidates."""
-    candidates: dict[str, list[GroupOptionsSpec]] = {}
-    for _group, spec in sorted(group_options.items()):
-        if spec.class_name and spec.class_name in injected:
-            candidates.setdefault(spec.class_name, []).append(spec)
-    ambiguous = {name: specs for name, specs in candidates.items() if len(specs) > 1}
-    return injected - frozenset(ambiguous), ambiguous
+    """The group paths a job injects, and the class names it cannot resolve.
+
+    A declaration is identified by ``<declaring file>:<qualname>``. A candidate
+    spec whose source file is recorded must match it; a candidate whose file
+    is unknown (the eager annotation fallback records none) stays a candidate. One
+    remaining candidate is the declaration; more than one is refused as
+    ambiguous rather than guessed; none means the declaration is not in the
+    catalog, so nothing is attributed.
+    """
+    resolved: set[str] = set()
+    ambiguous: dict[str, list[GroupOptionsSpec]] = {}
+    for name, declaration in sorted(
+        injected, key=lambda item: (item[0], item[1] or "")
+    ):
+        candidates = [
+            spec
+            for _group, spec in sorted(group_options.items())
+            if spec.class_name == name
+        ]
+        if declaration is not None:
+            candidates = [
+                spec
+                for spec in candidates
+                if not spec.source_file or _declares(spec, declaration)
+            ]
+        if len(candidates) == 1:
+            resolved.add(candidates[0].group)
+        elif candidates:
+            ambiguous.setdefault(name, []).extend(
+                spec for spec in candidates if spec not in ambiguous.get(name, [])
+            )
+    return frozenset(resolved), ambiguous
+
+
+def _declares(spec: GroupOptionsSpec, declaration: str) -> bool:
+    """Whether ``spec`` is the class ``declaration`` (``file:qualname``) names."""
+    source, _, qualname = declaration.rpartition(":")
+    return (
+        posixpath.normpath(source) == posixpath.normpath(spec.source_file)
+        and qualname.rsplit(".", 1)[-1] == spec.class_name
+    )
 
 
 def _ambiguity_findings(
@@ -401,11 +419,11 @@ def _off_path_specs(
     group_options: Mapping[str, GroupOptionsSpec],
     on_path: set[str],
 ) -> list[GroupOptionsSpec]:
-    """Injected declarations outside the path, each declaration once."""
+    """Resolved injected declarations outside the path, each declaration once."""
     return [
         spec
         for group, spec in sorted(group_options.items())
-        if spec.class_name and spec.class_name in injected and group not in on_path
+        if spec.class_name and spec.group in injected and group not in on_path
     ]
 
 

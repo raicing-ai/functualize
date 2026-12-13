@@ -436,6 +436,7 @@ def build_engine(
     from functualize._app.vault_reader import LocalVaultReaderFactory
     from functualize._config.chain import ResolutionChain
     from functualize._config.job_config import JobConfigView, resolve_job_config
+    from functualize._config.resolved_field import resolve_job_fields
     from functualize._engine.executor import JobExecutionEngine
 
     app: Any = host
@@ -451,6 +452,24 @@ def build_engine(
             resolution_chain=chain,
             default_section_prefix=section_prefix,
             scope=scope,
+        )
+
+    def _field_resolver(
+        config_class: type,
+        job_name: str,
+        *,
+        scope: Literal["group", "job"] = "job",
+        cli_values: dict[str, Any] | None = None,
+        evaluate_defaults: bool = False,
+    ) -> list[Any]:
+        view = _config_view_factory(section_prefix=job_name, scope=scope)
+        return resolve_job_fields(
+            config_class=config_class,
+            job_name=job_name,
+            config_view=view,
+            cli_values=cli_values,
+            scope=scope,
+            evaluate_defaults=evaluate_defaults,
         )
 
     engine = JobExecutionEngine(
@@ -472,6 +491,7 @@ def build_engine(
         notifier_registry=app._notifier_registry,
         config_view_factory=_config_view_factory,
         config_resolver=resolve_job_config,
+        field_resolver=_field_resolver,
         runtime_store=runtime_store,
         substrate=substrate,
         # The reader behind an injected `Vault`. Built here because the vault

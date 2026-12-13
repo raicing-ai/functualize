@@ -206,13 +206,11 @@ The conflicting method is refused at discovery. Class instance config belongs to
 Custom providers and explicit transforms (e.g. GroupByModuleTransform) may intentionally supply different registered identities; preserve their public contracts. Default filesystem discovery uses the above precedence. Both standard doors consume the effective registered descriptor, not a competing interpretation of decorators or module globals. Explicit static wiring is not silently converted to filesystem discovery.
 
 
-For the complete conformance obligations see the [MCH-343 shape, §11b](https://github.com/raicing-ai/functualize/blob/21cd992f74dca1df50b2c08f560696900b6dee11/.spec/features/script-class-job-door/shape.md). The 18 grouping combinations must be verified through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
+For the complete conformance obligations see [ADR-049](../../contributor/adr/049-explicit-input-collection.md) and the surface parity tests in `tests/surfaces/test_script_class_job_door.py`. The grouping combinations work identically through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
 
-## Nested group/job duality and configuration ownership (historical group-first baseline)
+## Nested group/job duality and configuration ownership
 
-The approved 0.5.0 target below supersedes group-first routing and shadowed flags; the examples in this baseline section are retained for identity/configuration ownership, not final CLI behavior.
-
-A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision. The registry contains three distinct jobs, plus two GroupOptions declarations in this example. Default filesystem discovery supports this structure today. The current project CLI gives navigation precedence at dual nodes (ADR-004, tests/cli/test_group_dispatch_trie.py::test_a_duality_node_lists_rather_than_runs); do not silently change it in this child. The trie unit resolver can return a payload at a dual node, but the actual CLI chooses group listing. Making dual nodes directly executable using a new CLI syntax is a separate product decision, not implicit in canonical-only selection.
+A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision: the registry holds distinct jobs alongside any `GroupOptions` declarations. In 0.5.0, invoking a ready bare dual node executes its own job while `func <dual> --help` shows combined job options, config, and subcommands (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`, `tests/surfaces/test_script_class_job_door.py::test_dual_node_project_and_file_execute_when_ready_and_list_on_help`).
 
 ```python
 # jobs/deployments.py
@@ -432,11 +430,11 @@ Equivalent resolved values (image default nginx); repeat with optional file scop
 | Group only, no child selected | group listing |
 | Explicit child path | select child regardless of readiness of ancestor payload |
 | Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
-| Dual, missing/invalid required inputs | non-interactive diagnostic + combined help; interactive prompting remains open |
+| Dual, missing/invalid required inputs | `RunStatus.INVALID` + structured findings + combined help; opt-in collection only via `PromptIfMissing` + explicit `RunRequest.input_collector` |
 | Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
 | Exact-name API | selected job or structured validation failure, never namespace listing |
 
-Bare dual node becomes executable when all required inputs resolve, even if supplied by defaults/config/env/vault, so old scripts using bare group listing must migrate to --help. For example deploy.version required and absent yields error + combined help; deploy --version v1, DEPLOY_VERSION=v1 func deploy, or config.base.toml with [deploy] version="v1" executes. func deploy app web selects only web; missing deploy.version or deploy.app.revision (if job-owned rather than consumed group field) cannot block web. Group flags can bind on a dual node's own job if it consumes those GroupOptions. Interactive missing-input prompting remains open; non-interactive incomplete dual gives error and combined help; previews/help never prompt. Explicit execution authorization, runtime Guards/Fingerprint, dependencies and workflow Gates are separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+A bare dual node executes when all required inputs resolve (whether supplied by defaults, config, environment, vault, or CLI), so scripts that used bare group listing should pass `--help` (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`). For example, when `deploy.version` is required and absent, `func deploy` exits 2 with the missing-input diagnostic and combined help; `func deploy --version v1`, `DEPLOY_VERSION=v1 func deploy`, or `[deploy]\nversion = "v1"` in `config.base.toml` executes `deploy`. `func deploy app web` selects only `web`; missing `deploy.version` or `deploy.app.revision` (if job-owned rather than consumed group field) does not block `web`. Group flags can bind on a dual node's own job if it consumes those `GroupOptions`. Ambient missing-config prompting (T45) is retired: missing required fields refuse unless every missing target carries `PromptIfMissing` and the caller passes `RunRequest.input_collector` (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`, `tests/surfaces/test_input_collection_adapters.py`). Explicit execution, runtime Guards/Fingerprint, dependencies, and workflow Gates remain separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
 
 ### Additive implementation requirement
 
@@ -465,44 +463,13 @@ Catalog registration validation uses a separate rule set; consumers use shared s
 | D18 | independent positive/negative matrix across placements (declaring/deeper/end, before-owner, wrong sibling, unused, aliases, bool, collection); equal resolved input values, status and site; no repeated dependency/model/secret reads by rules |
 | D19 | mutation/red-restore proof: duplicate admitted, ignored input, wrong scope, stale cache, readiness causing execution on help, silently executing ancestor, dropped diagnostic, falsey values treated missing |
 
-Keep historical group-first tests and old MCP shadow behavior as retrospective baseline; replace those expectations in final tests with approved outcomes. Document migration and exact supported/refused forms. No claims of runtime implementation or passing tests.
+### Explicit missing-input collection and canonical grammar
 
-### Binding revision 7 refinements — member approval 2026-12-07
+Interactive missing-input collection is governed by [ADR-049](../../contributor/adr/049-explicit-input-collection.md):
 
-**R7-A — Positional boundary.** At each node, a token matching a registered child selects that child before positional interpretation. An explicit `--` stops navigation and option interpretation; remaining tokens are literal positional argv of the current selected payload. It is not a new selector alias. `func deploy app` selects deploy.app; `func deploy -- app` selects deploy and supplies the positional string app. A group-only node cannot execute using this boundary. Honor option arity: `--target app` consumes app as the flag value, not a child. Keep PEP 723 fixed entry-point argv and normal leaf parser contracts. Diagnose invalid or surplus literal arguments without falling back to another job. Verify both file/project doors, nested dual nodes, option values matching children, help before vs after boundary, and refusal at group-only nodes.
-
-**R7-B — Repeated scalar overrides.** Multiple occurrences of one scalar input, including normalized long/short/boolean aliases and mixed legal positions, are accepted only when their validated typed values are equal. Conflicting occurrences refuse before execution with a redacted field/owner diagnostic; never silently last-wins. Compare normalized typed values using the existing parameter contract (e.g. integer 01 and 1), not raw token spelling; invalid values remain invalid. Keep repeatable collection accumulation/order and established collection parsing semantics, and do not confuse a CLI override of a lower-priority configuration source with repeated explicit values. Preserve duplicate occurrences through parsing until checked; do not lose them by flattening early. Exact-name APIs use their existing request maps, validate input ownership and never silently resolve ambiguous aliases; duplicate wire-object-key parsing is a separate transport concern, not new public wire syntax. Test identical and conflicting repeats across placements/aliases, positive/negative booleans, typed equivalence, invalid input, repeatable collections and no execution on conflict.
-
-**R7-C — Off-path GroupOptions.** Explicitly injected GroupOptions whose declared group is outside the selected path remain supported. Their flag names participate in the selected job's unique effective input namespace, with ownership and config/vault/env scope remaining the original group. CLI exposes these flags only after selection of the job token; do not invent a namespace node or permit them on ancestors. Consumed off-path fields appear in the selected job's schema/help/completion and MCP flat per-job tool, generic MCP/HTTP/Lambda/Invoke/RunRequest group_option_values uses the same keys. Unconsumed supplied fields refuse; colliding off-path vs own/path/other injected fields refuse registration of affected executable contract. Multiple parameters injecting the very same declaration refer to one owner, not independent claims. Example:
-
-```python
-class DeployOptions(GroupOptions, group="deploy"):
-    target: str = "staging"
-
-@job(group="monitoring")
-def check(options: DeployOptions):
-    return options.target
-```
-
-```console
-func monitoring check --target prod
-func jobs/monitor.py monitoring check --target prod
-# both return prod; func monitoring --target prod check refuses
-```
-
-`invoke("monitoring.check", group_option_values={"target": "prod"})`; HTTP `POST /jobs/monitoring.check/execute` with `{"arguments":{},"group_option_values":{"target":"prod"}}`; per-job MCP `{"name":"monitoring.check","arguments":{"target":"prod"}}` (if exposed). Config remains [deploy], DEPLOY__TARGET and group vault scope deploy for secret fields; no monitoring.check-derived second group address. Workflow Step still resolves its own values and does not implicitly inherit caller overrides.
-
-| Obligation | Required evidence |
-| --- | --- |
-| D20 | Child vs literal positional and --; arity-safe routing, group-only refusal, same project/file cold/warm semantics, help never executes except literal help token is ordinary positional |
-| D21 | Same/conflicting scalar repetitions, mixed placements and aliases, typed equality, boolean negation, preserved repeatable collection ordering, rejected conflicts never execute |
-| D22 | Off-path consumed field accepted after job, before-job and unused refused; unique ownership vs path/own/other injected models; actual config/env/vault and all exact-name/per-job schema paths; cold/warm and file/project parity |
-
-### Remaining product decision — interactive prompting (open)
-
-Member deliberately left this decision unapproved. Existing interactive missing-input prompting versus incomplete readiness is unresolved: whether a bare incomplete dual node always reports error+combined help without prompting, and whether an explicitly invoked incomplete dual or leaf job retains prompting, requires reporter direction. Readiness preview, explicit --help, listing and completion never prompt or execute (binding). A non-interactive request lacking required inputs must fail structurally; a runtime workflow Gate is separate. Do not infer permission to remove existing interactive prompting or to auto-prompt on a bare dual node. Specify/Plan can proceed on settled scope, characterize existing prompting by surface and propose a precise interaction contract; affected implementation/acceptance requires explicit disposition. The earlier §11d missing-input no-prompt language and examples express the recommended non-interactive behavior, not a settled interactive policy.
-
-[Normative shape revision 7](https://github.com/raicing-ai/functualize/blob/18f384a21c0bdc70f3584487c311802ff872b1d5/.spec/features/script-class-job-door/shape.md). Implementation and conformance verification pending.
+- Annotate opt-in promptable parameters or Pydantic config/group fields with `PromptIfMissing` (`functualize.job.PromptIfMissing`); unmarked missing inputs never prompt (`tests/primitives/test_prompt_marker_contract.py`, `tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`).
+- Collection runs once inside shared `InputPreparationService` when the caller supplies `RunRequest.input_collector`, every missing target is marked eligible, and no structural findings exist. Wire adapters (`http`, `lambda`, `mcp`) refuse missing inputs immediately (`tests/surfaces/test_input_collection_adapters.py`).
+- Canonical flag spelling (`_types/flag_grammar.py::accepted_spellings`) uses kebab-case longs (`--dry-run`); legacy underscore group flags (`--dry_run`) refuse with a hint naming `--dry-run` (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`), and conflicting scalar flag repeats refuse with `input_repeat_conflict` (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`).
 
 ## Internal Location
 
