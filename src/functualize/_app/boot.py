@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping
 
     from functualize._engine.executor import JobExecutionEngine
+    from functualize._types.descriptors import JobDescriptor
     from functualize._types.persistence import RuntimeStore, StoreProfile
     from functualize._types.protocols import EngineHost, StoreSubstrate
 
@@ -2376,7 +2377,7 @@ def adopt_descriptor_declaration(descriptor: Any, live_fn: Any) -> None:
         )
 
 
-def catalog_definition(descriptor: Any) -> dict[str, Any]:
+def catalog_definition(descriptor: JobDescriptor) -> dict[str, Any]:
     """Compare admitted metadata without cache timestamps or lazy bindings."""
     definition = descriptor.to_dict()
     definition.pop("source_mtime", None)
