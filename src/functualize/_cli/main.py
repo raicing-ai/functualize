@@ -1067,18 +1067,20 @@ def _render_job_help(
     plugins_by_path: Mapping[str, Any] | None = None,
     entries_by_path: Mapping[tuple[str, ...], Any] | None = None,
 ) -> int:
-    from functualize.app.utils import InputReach, grammar_help_rows
+    from functualize.app.utils import grammar_argument_rows, grammar_help_rows
 
-    pos = [it for it in contract.inputs if it.positional and it.reach is InputReach.OWN]
-    arg_str = " ".join(
-        f"{it.key.upper()}{'...' if (it.contract and it.contract.cli and it.contract.cli.variadic) else ''}"
-        for it in pos
-    )
+    arguments = grammar_argument_rows(contract)
+    arg_str = " ".join(label.split()[0] for label, _ in arguments)
     suffix = f" [OPTIONS]{' ' + arg_str if arg_str else ''}"
     print(f"Usage: {prog_label}{suffix}")
     doc = (getattr(descriptor, "docstring", None) or "").strip()
     if doc:
         print(f"\n{doc}")
+    if arguments:
+        print("\nArguments:")
+        width = max(len(label) for label, _ in arguments)
+        for label, description in arguments:
+            print(f"  {label.ljust(width)}  {description}".rstrip())
     rows = grammar_help_rows(
         contract,
         include_workflow_flags=getattr(descriptor, "workflow", None) is not None,

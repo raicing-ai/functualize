@@ -64,6 +64,19 @@ _DELIVERED_AS = {"Path": {"PosixPath", "WindowsPath", "Path"}}
 # ─── reading a cell ──────────────────────────────────────────────────────────
 
 
+def _help_section(text: str, heading: str) -> list[tuple[str, str]]:
+    """Read rendered labels and descriptions from one help section."""
+    _, _, section = text.partition(f"\n{heading}:\n")
+    rows = []
+    for line in section.splitlines():
+        if line and not line.startswith(" "):
+            break
+        if line.startswith("  ") and not line.startswith("   "):
+            label, _, details = line.strip().partition("  ")
+            rows.append((label, details.strip()))
+    return rows
+
+
 def _accepted(cell: Any, surface: str = "") -> bool:
     """The job ran and succeeded; on MCP the tool result says so too."""
     if not isinstance(cell, dict) or "raised" in cell:
@@ -194,40 +207,52 @@ def check_row(row: dict[str, Any], seen: dict[str, Any]) -> list[str]:
         if "raised" in helped:
             bad("help", helped["raised"])
         else:
-            params = {p["name"]: p for p in helped["params"] if p["name"] != "help"}
+            text = helped["text"]
             name = row["probe"]
-            param = params.get(name)
-            if spelling and param is None:
+            arguments = _help_section(text, "Arguments")
+            options = _help_section(text, "Options")
+            positional = not spelling or not spelling[0].startswith("-")
+            if positional:
+                match = next(
+                    (
+                        details
+                        for label, details in arguments
+                        if label.split()[0].rstrip(".") == name.upper()
+                    ),
+                    None,
+                )
+            else:
+                match = next(
+                    (
+                        details
+                        for label, details in options
+                        if spelling[0] in label.replace(",", " ").split()
+                    ),
+                    None,
+                )
+            if spelling and not row["hidden"] and match is None:
                 bad("help", f"{name!r} not rendered")
-            elif not spelling and param is not None:
-                bad("help", f"{name!r} rendered for a {verdict} parameter")
-            elif param is not None:
-                positional = not spelling[0].startswith("-")
-                if positional != (param["kind"] == "Argument"):
-                    bad(
-                        "help",
-                        f"{name!r} is a {param['kind']}, verdict says {spelling}",
-                    )
-                elif not positional and spelling[0] not in param["opts"]:
-                    bad("help", f"{spelling[0]} not among {param['opts']}")
-                if verdict == "CONFIG_FIELD":
-                    shown = (
-                        "[required]" in helped["text"]
-                        or "\\[required]" in helped["text"]
-                    )
-                    if required and not shown:
-                        bad("help", "required config field not marked [required]")
-                elif "Stdin(" in row["declaration"]:
-                    pass  # stdin may supply it: never click-required (B-14)
-                elif param["required"] != required and not (
-                    param["kind"] == "Option" and not required
-                ):
-                    bad(
-                        "help",
-                        f"{name!r} required={param['required']}, verdict says {required}",
-                    )
-                if param["hidden"] != row["hidden"]:
-                    bad("help", f"{name!r} hidden={param['hidden']}")
+            if (not spelling or row["hidden"]) and match is not None:
+                bad("help", f"{name!r} unexpectedly rendered for {verdict}")
+            if not spelling and any(
+                f"--{name.replace('_', '-')}" in label.replace(",", " ").split()
+                for label, _ in options
+            ):
+                bad("help", f"{name!r} unexpectedly rendered as an option")
+            if (
+                match is not None
+                and required
+                and "Stdin(" not in row["declaration"]
+                and "required" not in match
+            ):
+                bad("help", f"{name!r} is missing the required marker")
+            if (
+                positional
+                and match is not None
+                and not required
+                and "[default" not in match
+            ):
+                bad("help", f"{name!r} is missing declared default metadata")
 
     # Completion and the SmartBar offer exactly the visible flags.
     flag = spelling[0] if spelling and spelling[0].startswith("-") else None

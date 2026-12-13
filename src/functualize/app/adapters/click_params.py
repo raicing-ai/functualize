@@ -773,21 +773,17 @@ def _format_grammar_error(finding: Any, desc: Any | None) -> str:
 
 def _help_parts(
     target: _GrammarTarget, desc: Any | None, group: click.Group | None
-) -> tuple[list[str], list[tuple[str, str]]]:
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     from functualize._types.descriptors import JobDescriptor
     from functualize.app.utils import (
-        InputReach,
         build_effective_contract,
+        grammar_argument_rows,
         grammar_help_rows,
     )
 
     if target.job_name:
         contract = target.context.contract_for(target.job_name)
-        pos = [
-            f"{it.key.upper()}{'...' if (it.contract and it.contract.cli and it.contract.cli.variadic) else ''}"
-            for it in contract.inputs
-            if it.positional and it.reach is InputReach.OWN
-        ]
+        pos = grammar_argument_rows(contract)
         rows = grammar_help_rows(
             contract, include_workflow_flags=getattr(desc, "workflow", None) is not None
         )
@@ -810,7 +806,8 @@ def _format_grammar_help(
     group: click.Group | None,
 ) -> None:
     desc = target.context.descriptor_for(target.job_name)
-    pos_parts, rows = _help_parts(target, desc, group)
+    arguments, rows = _help_parts(target, desc, group)
+    pos_parts = [label.split()[0] for label, _ in arguments]
     if group is not None:
         pos_parts.append("COMMAND [ARGS]...")
     formatter.write_usage(ctx.command_path, " ".join(["[OPTIONS]", *pos_parts]))
@@ -819,6 +816,9 @@ def _format_grammar_help(
     ).strip():
         formatter.write_paragraph()
         formatter.write_text(help_text)
+    if arguments:
+        with formatter.section("Arguments"):
+            formatter.write_dl(arguments)
     with formatter.section("Options"):
         formatter.write_dl([*rows, ("-h, --help", "Show this message and exit.")])
     if group is not None:
@@ -913,8 +913,8 @@ def _echo_resolved_help(
     for seg in parsed.path[len(target.start) :]:
         sub = sub.commands.get(seg) if isinstance(sub, click.Group) else None
     if sub is not None and parsed.path != target.start:
-        info = " ".join([ctx.find_root().info_name or "", *parsed.path]).strip()
-        with click.Context(sub, info_name=info, parent=ctx.parent) as hctx:
+        info = " ".join(parsed.path[len(target.start) :])
+        with click.Context(sub, info_name=info, parent=ctx) as hctx:
             click.echo(sub.get_help(hctx), color=ctx.color)
     else:
         click.echo(ctx.get_help(), color=ctx.color)

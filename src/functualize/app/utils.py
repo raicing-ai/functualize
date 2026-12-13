@@ -2525,6 +2525,40 @@ def _contract_metavar(contract: Any) -> str:
     return "TEXT"
 
 
+def grammar_argument_rows(contract: Any) -> list[tuple[str, str]]:
+    """Render visible positional parameters from the admitted input contract."""
+    from functualize._types.parameter_contract import DefaultKind
+
+    rows = []
+    for item in contract.inputs:
+        if not item.positional or item.reach is not InputReach.OWN:
+            continue
+        declaration = item.contract
+        if declaration is None or declaration.cli is None or declaration.cli.hidden:
+            continue
+        label = item.key.upper()
+        if declaration.cli.variadic:
+            label += "..."
+        shape = declaration.shape
+        if shape is not None:
+            kind = (
+                _contract_metavar(declaration)
+                if shape.enum_values
+                else shape.scalar.value.upper()
+            )
+            label = f"{label} {kind}"
+        description = declaration.description
+        if item.required:
+            description = f"{description} [required]"
+        elif not item.secret:
+            if declaration.default_kind in (DefaultKind.LITERAL, DefaultKind.NONE):
+                description = f"{description} [default: {declaration.default_json!r}]"
+            elif declaration.default_kind is DefaultKind.FACTORY:
+                description = f"{description} [default factory]"
+        rows.append((label, description.strip()))
+    return rows
+
+
 def grammar_help_rows(
     contract: Any,
     *,
