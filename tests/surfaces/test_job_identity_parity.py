@@ -1102,6 +1102,42 @@ def test_missing_config_keeps_its_identity_and_source_hint(tmp_path: Path) -> No
     assert set(proj.run_ids(project, tmp_path)) == before
 
 
+@pytest.mark.skipif(os.name != "posix", reason="requires a PTY")
+@pytest.mark.parametrize("file_door", [False, True], ids=["project", "file"])
+def test_marked_omission_reaches_the_terminal_collector(
+    tmp_path: Path, file_door: bool
+) -> None:
+    """A missing marked argument must survive reduction to reach preparation."""
+    pexpect = pytest.importorskip("pexpect")
+    project = proj.write_project(tmp_path)
+    source = "jobs/prompt_probe.py"
+    (project / source).write_text(
+        "from typing import Annotated\n"
+        "from functualize.job import PromptIfMissing, job\n"
+        "@job\n"
+        "def prompt_probe(target: Annotated[str, PromptIfMissing()]):\n"
+        "    print(f'COLLECTED={target}')\n",
+        encoding="utf-8",
+    )
+    argv = ["-m", "functualize"]
+    if file_door:
+        argv.append(source)
+    argv.append("prompt-probe")
+    with pexpect.spawn(
+        sys.executable,
+        argv,
+        cwd=str(project),
+        env={**proj.environment(project, tmp_path), "TERM": "xterm-256color"},
+        encoding="utf-8",
+        timeout=20,
+    ) as child:
+        child.expect_exact("Enter value for target")
+        child.sendline("eu-test")
+        child.expect_exact("COLLECTED=eu-test")
+        child.expect(pexpect.EOF)
+    assert child.exitstatus == 0
+
+
 @pytest.mark.surfaces("app")
 def test_identity_matrix_agrees(
     g8_project: tuple[Path, Path], g8_probe_pair: dict, tmp_path: Path, cli_run
