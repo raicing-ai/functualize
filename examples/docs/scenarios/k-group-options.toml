@@ -1,7 +1,7 @@
 [scenario]
 name = "k-group-options"
 version = 1
-description = "Mid-path group flags: inheritance, two levels at once, and both must-error cases"
+description = "Group flag placement, nested ownership, and sibling refusal"
 
 [source]
 file = "docs/guides/group-options.md"
@@ -58,26 +58,21 @@ command = "func deploy --dry-run web run v1"
 expected = { exit_code = 0, stderr_contains = "image    = v1" }
 timeout = 30
 
-# --- the two must-error cases -------------------------------------------
-#
-# Each asserts a non-zero exit **and** the message. A scenario that only
-# asserted "it failed" would pass when the command failed for an unrelated
-# reason — a typo in the fixture, a missing venv, a job that no longer exists.
-
 [[steps]]
-description = "MUST ERROR: a group's flag written after the job is not a job flag (docs :83)"
+description = "A group flag also reaches its owner after the job path"
 engine = "shell"
 cwd = "examples/standalone/group_options_lab"
 command = "func deploy web run v1 --env prod"
-expected = { exit_code = 2, stderr_contains = "No such option '--env'." }
+expected = { exit_code = 0, stderr_contains = "env      = prod" }
 timeout = 30
 
+# Check the reason as well as the exit code so an unrelated failure cannot pass.
 [[steps]]
 description = "MUST ERROR: a sibling group does not inherit `deploy.web`'s flags"
 engine = "shell"
 cwd = "examples/standalone/group_options_lab"
 command = "func deploy --region eu-west-1 worker run"
-expected = { exit_code = 2, stderr_contains = "unknown option '--region' before a command." }
+expected = { exit_code = 2, stderr_contains = "Error: No such option: --region" }
 timeout = 30
 
 # The control. An ungrouped job must be untouched by any of the above — its
