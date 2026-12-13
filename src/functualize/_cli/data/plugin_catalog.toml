@@ -93,7 +93,7 @@ recommended = true
 name = "jev"
 distribution = "functualize-decision-jev"
 group = "functualize.plugins"
-description = "Experimental: a gate's choice proposed by Jev (needs OPENCODE_API_KEY)"
+description = "Jev proposes a gate choice; configure the secret [jev] api_key (JEV_API_KEY)"
 recommended = true
 
 # ── Domains: the capability protocols jobs are written against ───────────────

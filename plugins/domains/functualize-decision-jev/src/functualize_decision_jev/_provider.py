@@ -10,17 +10,17 @@ The transport is a port so that everything above the socket is tested with a
 fake that records what it was sent; ``UrllibTransport`` is the production
 implementation, standard library only.
 
-**The credential is read at call time**, through a zero-argument supplier that
-defaults to the ``OPENCODE_API_KEY`` environment variable — never at
-construction, at import, or from a config file — so nothing this module
-constructs holds it, and no ``repr`` can show it.
+**The credential is the secret ``[jev] api_key`` setting** (environment spelling
+``JEV_API_KEY``), resolved with the rest of ``JevConfig`` at ``APP_READY``. It is
+held as a ``Secret[str]``, so no ``str``, ``repr`` or log line shows it, and it
+is unwrapped only inside ``choose``, through a zero-argument supplier. Tests may
+pass their own supplier; the default reads ``config.api_key``.
 """
 
 from __future__ import annotations
 
 import http.client
 import json
-import os
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +37,7 @@ from functualize.plugin import (
     DecisionUnavailableError,
 )
 from functualize_decision_jev import _wire
+from functualize_decision_jev._config import JevConfig
 
 __all__ = [
     "JevConfig",
@@ -48,7 +49,8 @@ __all__ = [
 
 _PROVIDER = "jev"
 _DISTRIBUTION = "functualize-decision-jev"
-_CREDENTIAL_VARIABLE = "OPENCODE_API_KEY"
+#: The key's environment spelling: the chain reads ``[jev] api_key`` from it.
+_KEY_VARIABLE = "JEV_API_KEY"
 
 
 @runtime_checkable
@@ -104,15 +106,6 @@ class UrllibTransport:
             ) from error
 
 
-@dataclass(frozen=True)
-class JevConfig:
-    """The provider's settings, resolved from config section ``[jev]``."""
-
-    model: str = "jev-1.13-free"
-    endpoint: str = "https://opencode.ai/zen/v1/systemone"
-    timeout_seconds: float = 30.0
-
-
 class JevDecisionProvider:
     """A ``DecisionProvider`` that proposes a choice through Jev."""
 
@@ -127,9 +120,11 @@ class JevDecisionProvider:
     ) -> None:
         self._config = config
         self._transport = transport if transport is not None else UrllibTransport()
-        # A supplier, not a value: it is called inside `choose`, so the key is
-        # read at call time and never held by this object.
-        self._credential = credential if credential is not None else _from_environment
+        # A supplier, not a value: the key is unwrapped from its `Secret` only
+        # inside `choose`, so this object never holds it as a plain string.
+        self._credential = (
+            credential if credential is not None else _configured_key(config)
+        )
         self._user_agent = f"{_DISTRIBUTION}/{version(_DISTRIBUTION)}"
 
     def __repr__(self) -> str:
@@ -141,7 +136,7 @@ class JevDecisionProvider:
             raise DecisionUnavailableError(
                 kind=DecisionFailure.NOT_CONFIGURED,
                 provider=_PROVIDER,
-                detail=f"{_CREDENTIAL_VARIABLE} is not set",
+                detail=f"{_KEY_VARIABLE} is not set",
             )
         config = self._config
         model = request.model or config.model
@@ -219,8 +214,14 @@ def _scrubbed(error: DecisionUnavailableError, key: str) -> DecisionUnavailableE
     )
 
 
-def _from_environment() -> str | None:
-    return os.environ.get(_CREDENTIAL_VARIABLE)
+def _configured_key(config: JevConfig) -> Callable[[], str | None]:
+    """The default supplier: the secret ``api_key`` setting, unwrapped on call."""
+
+    def supply() -> str | None:
+        key = config.api_key
+        return None if key is None else key.get_secret_value()
+
+    return supply
 
 
 def _response(

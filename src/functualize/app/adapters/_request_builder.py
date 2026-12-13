@@ -27,12 +27,19 @@ from typing import Any, cast
 
 from functualize._types.enums import RunStatus
 from functualize._types.exit_codes import exit_code_for_status
-from functualize._types.interactivity import PromptIntent, PromptRequest, PromptResponse
+from functualize._types.interactivity import (
+    PromptCollector,
+    PromptIntent,
+    PromptRequest,
+    PromptResponse,
+)
 from functualize._types.run_request import (
     CONSOLE_SURFACES,
     InputCollectorPort,
     RunRequest,
     RunSurface,
+    current_interaction,
+    resolve_interaction,
 )
 
 # The default surface: the app's own CLI door (contracts.md §5). The eager
@@ -113,13 +120,17 @@ class _ConsoleHostCollector:
     def __init__(self, *, output_format: str = "auto") -> None:
         self._output_format = output_format
         self._closed = False
+        self._surface: PromptCollector | None = None
 
     def close(self) -> None:
         self._closed = True
+        self._surface = None
 
     def collect(self, request: PromptRequest) -> PromptResponse:
         if self._closed or not _terminal_ok():
             return PromptResponse(value=None, source="cancelled")
+        if self._surface is not None:
+            return self._surface.collect(request)
 
         stream = sys.stderr if self._output_format != "auto" else sys.stdout
         prompt_text = request.question
@@ -180,25 +191,22 @@ def resolve_host_collector(
     surface: RunSurface,
     output_format: str = "auto",
     input_collector: InputCollectorPort | None = None,
+    lineage: object = None,
 ) -> InputCollectorPort | None:
     """Return the owning host's run-scoped collector, or None off-TTY/non-console."""
     if input_collector is not None:
         return input_collector
-    if surface not in CONSOLE_SURFACES:
+    if surface not in CONSOLE_SURFACES and surface != "tui.shell":
         return None
     if not _terminal_ok():
         return None
 
-    if app is not None and output_format == "auto":
-        stack = getattr(app, "_surface_stack", None)
-        if stack:
-            top = stack[-1]
-            if (
-                callable(getattr(top, "collect", None))
-                and getattr(getattr(top, "_console", None), "is_terminal", False)
-                is True
-            ):
-                return cast("InputCollectorPort", top)
+    if app is not None and lineage is not None and output_format == "auto":
+        from functualize._app.impl import pushed_surfaces
+
+        for pushed, owner in reversed(pushed_surfaces(app)):
+            if owner is lineage and _is_terminal_collector(pushed):
+                return cast("InputCollectorPort", pushed)
 
     collector = _ConsoleHostCollector(output_format=output_format)
     scope = _HOST_COLLECTOR_SCOPE.get()
@@ -207,6 +215,37 @@ def resolve_host_collector(
         if app is None or scope_app is app:
             minted.append(collector)
     return collector
+
+
+def _is_terminal_collector(surface: Any) -> bool:
+    return (
+        callable(getattr(surface, "collect", None))
+        and getattr(getattr(surface, "_console", None), "is_terminal", False) is True
+    )
+
+
+@contextlib.contextmanager
+def request_stdout_session(
+    app: Any, descriptor: Any, request: RunRequest, *, enabled: bool
+) -> Iterator[None]:
+    """Open the run's surface and bind its console collector for that lifetime."""
+    collector = request.input_collector
+    live_ctx: Any = contextlib.nullcontext()
+    if enabled:
+        with contextlib.suppress(ImportError):
+            from functualize.ui import stdout_live_session
+
+            live_ctx = stdout_live_session(app, descriptor, request=request)
+    try:
+        with live_ctx as surface:
+            if isinstance(collector, _ConsoleHostCollector) and _is_terminal_collector(
+                surface
+            ):
+                collector._surface = surface
+            yield
+    finally:
+        if isinstance(collector, _ConsoleHostCollector):
+            collector.close()
 
 
 def build_request(
@@ -257,13 +296,7 @@ def build_request(
         if output_format is None
         else output_format
     )
-    resolved_collector = resolve_host_collector(
-        app,
-        surface=surface,
-        output_format=resolved_output_format,
-        input_collector=input_collector,
-    )
-    return RunRequest(
+    request = RunRequest(
         job_name=job_name,
         surface=surface,
         kwargs=kwargs,
@@ -279,8 +312,20 @@ def build_request(
         run_tags=MappingProxyType(
             dict((ambient.get("run_tags") if run_tags is None else run_tags) or {})
         ),
-        input_collector=resolved_collector,
+        input_collector=input_collector,
     )
+    request = resolve_interaction(request, ambient=current_interaction())
+    grant = request.interaction
+    if input_collector is None and grant is not None and grant.terminal:
+        collector = resolve_host_collector(
+            app,
+            surface=surface,
+            output_format=resolved_output_format,
+            lineage=grant.lineage,
+        )
+        if collector is not None:
+            request = request.replace(input_collector=collector)
+    return request
 
 
 def execute_reduced_invocation(
@@ -332,18 +377,8 @@ def execute_reduced_invocation(
                 if scope_id is None:
                     scope_id = getattr(app, "_workflow_scope_id", None)
 
-                live_ctx: Any = contextlib.nullcontext()
-                if wants_stdout_surface(app, descriptor, uses_live=True):
-                    with contextlib.suppress(ImportError):
-                        from functualize.ui import stdout_live_session
-
-                        live_ctx = stdout_live_session(app, descriptor)
-
                 resolved_fmt = output_format or "none"
-                with (
-                    live_ctx,
-                    host_collector_scope(app, output_format=resolved_fmt),
-                ):
+                with host_collector_scope(app, output_format=resolved_fmt):
                     request = build_request(
                         job_name=name,
                         kwargs=dict(reduced.kwargs),
@@ -356,7 +391,17 @@ def execute_reduced_invocation(
                         surface=surface,
                         app=app,
                     )
-                    result = app.execution_engine.run(request)
+                    with request_stdout_session(
+                        app,
+                        descriptor,
+                        request,
+                        enabled=wants_stdout_surface(
+                            app,
+                            descriptor,
+                            uses_live=bool(getattr(descriptor, "uses_live", False)),
+                        ),
+                    ):
+                        result = app.execution_engine.run(request)
                 deliver_job_result(result, name, app)
         except SystemExit as exc:
             return exc.code if isinstance(exc.code, int) else 0

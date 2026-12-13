@@ -183,7 +183,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-02",
         "script",
-        ("jobs/deploy.py", "ship_by_string"),
+        ("jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "script door, multi-word, inside jobs_directories",
@@ -199,7 +199,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-04",
         "script",
-        ("jobs/deploy.py", "name_kwarg"),
+        ("jobs/deploy.py", "name-kwarg"),
         "name-kwarg",
         "fixed-here",
         "script door, trailing underscore",
@@ -207,7 +207,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-05",
         "script",
-        ("jobs/decorated.py", "rotate_keys"),
+        ("jobs/decorated.py", "ops", "rotate-keys"),
         "ops.rotate-keys",
         "fixed-here",
         "script door, @job(group=)",
@@ -215,7 +215,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-06",
         "script",
-        ("jobs/infra.py", "provision_db"),
+        ("jobs/infra.py", "infra", "provision-db"),
         "infra.provision-db",
         "fixed-here",
         "script door, JOB_GROUP module",
@@ -232,14 +232,14 @@ CELLS: list[Cell] = [
         "S-08",
         "script",
         ("jobs/deploy.py", "shipByString"),
-        "ship-by-string",
-        "fixed-here",
-        "script door, camel spelling",
+        None,
+        "refusal",
+        "script door, retired camel spelling",
     ),
     Cell(
         "S-09",
         "script",
-        ("scripts/copy_of_deploy.py", "ship_by_string"),
+        ("scripts/copy_of_deploy.py", "ship-by-string"),
         "copy-of-deploy.ship-by-string",
         "fixed-here",
         "byte-identical copy, qualified canonical",
@@ -247,7 +247,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-10",
         "script",
-        ("jobs/deploy.py", "name_"),
+        ("jobs/deploy.py", "name"),
         "name",
         "fixed-here",
         "actual trailing-underscore Python job",
@@ -255,7 +255,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-11",
         "script",
-        ("proj/jobs/deploy.py", "ship_by_string"),
+        ("proj/jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "parent cwd",
@@ -264,7 +264,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-12",
         "script",
-        ("../jobs/deploy.py", "ship_by_string"),
+        ("../jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "project subdirectory cwd",
@@ -273,7 +273,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-13",
         "script",
-        ("linked.py", "ship_by_string"),
+        ("linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "unrelated cwd, symlink",
@@ -282,7 +282,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-14",
         "script",
-        ("../elsewhere/linked.py", "ship_by_string"),
+        ("../elsewhere/linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "project cwd, symlink and dot-dot",
@@ -290,7 +290,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-15",
         "script",
-        ("tool_kit.py", "make_thing"),
+        ("tool_kit.py", "make-thing"),
         "make-thing",
         "fixed-here",
         "loose file without project",
@@ -299,7 +299,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-16",
         "script",
-        ("proj/jobs/infra.py", "provision_db"),
+        ("proj/jobs/infra.py", "infra", "provision-db"),
         "infra.provision-db",
         "fixed-here",
         "group outside project",
@@ -308,7 +308,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-17",
         "script",
-        ("proj/jobs/decorated.py", "rotate_keys"),
+        ("proj/jobs/decorated.py", "ops", "rotate-keys"),
         "ops.rotate-keys",
         "fixed-here",
         "decorator group outside project",
@@ -317,7 +317,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-21",
         "script",
-        ("jobs/nested.py", "backup_now"),
+        ("jobs/nested.py", "infra", "db", "backup-now"),
         "infra.db.backup-now",
         "fixed-here",
         "nested declared group",
@@ -325,7 +325,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-22",
         "script",
-        ("proj/jobs/nested.py", "backup_now"),
+        ("proj/jobs/nested.py", "infra", "db", "backup-now"),
         "infra.db.backup-now",
         "fixed-here",
         "nested group outside project",
@@ -334,7 +334,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-01",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "actual resolved env value",
@@ -343,7 +343,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-02",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "validation title and environment hint",
@@ -351,7 +351,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-03",
         "script",
-        ("--emit-format", "json", "jobs/deploy.py", "emit_identity"),
+        ("--emit-format", "json", "jobs/deploy.py", "emit-identity"),
         "emit-identity",
         "fixed-here",
         "JSON emission carries rc.name",
@@ -359,7 +359,7 @@ CELLS: list[Cell] = [
     Cell(
         "O-04",
         "script",
-        ("jobs/needs.py", "push_release"),
+        ("jobs/needs.py", "push-release"),
         "push-release",
         "fixed-here",
         "actual config section read",
@@ -369,7 +369,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-18",
         "script",
-        ("jobs/deploy.py", "ship_by_string"),
+        ("jobs/deploy.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "cold project script",
@@ -387,7 +387,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-20",
         "script",
-        ("../elsewhere/linked.py", "ship_by_string"),
+        ("../elsewhere/linked.py", "ship-by-string"),
         "ship-by-string",
         "fixed-here",
         "cold symlink and dot-dot",
@@ -482,7 +482,7 @@ CELLS: list[Cell] = [
     Cell(
         "S-23",
         "script",
-        ("jobs/fresh.py", "build_report"),
+        ("jobs/fresh.py", "build-report"),
         "build-report",
         "fixed-here",
         "script freshness identity",
@@ -540,7 +540,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-05",
         "invoke.fn",
-        ("scripts/deploy.py", "ship_by_ref"),
+        ("scripts/deploy.py", "ship-by-ref"),
         "deploy.deploy",
         "fixed-here",
         "rc.invoke callable in collision file",
@@ -550,7 +550,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-06",
         "invoke.fn",
-        ("scripts/deploy.py", "ship_by_ref"),
+        ("scripts/deploy.py", "ship-by-ref"),
         "deploy.deploy",
         "fixed-here",
         "rc.invoke callable in collision file, warm",
@@ -559,7 +559,7 @@ CELLS: list[Cell] = [
     Cell(
         "I-07",
         "invoke.fn",
-        ("scripts/copy_of_deploy.py", "ship_by_ref"),
+        ("scripts/copy_of_deploy.py", "ship-by-ref"),
         "copy-of-deploy.deploy",
         "fixed-here",
         "rc.invoke callable in copied file",
@@ -582,15 +582,14 @@ CELLS: list[Cell] = [
         "green",
         "programmatic JobSources child mount",
     ),
-    # --- class / subject-method job (xfail MCH-343) ---
+    # --- class / subject-method job ---
     Cell(
         "C-01",
         "script",
-        ("jobs/db.py", "start_up"),
+        ("jobs/db.py", "pg", "start-up"),
         "pg.start-up",
-        "xfail",
+        "green",
         "script door, class method",
-        issue="MCH-343",
     ),
     Cell(
         "C-02",
@@ -1043,6 +1042,7 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
     expected = {
         "P-07": "Error: 'infra.provision-db' crosses a group; navigate groups with spaces: func infra provision-db",
         "P-08": "Error: Unknown command 'provision-db'.",
+        "S-08": "func jobs/deploy.py ship-by-string",
     }
     for cell in _cells_by_status("refusal"):
         measured = _run_door(project, root, cell)
@@ -1053,15 +1053,53 @@ def test_refusal_cells_refuse(g8_project: tuple[Path, Path]) -> None:
         )
 
 
-@pytest.mark.xfail(
-    reason="MCH-343: class method is not a script-door target", strict=True
-)
-def test_class_method_script_cell(g8_project: tuple[Path, Path]) -> None:
-    """Keep the reachable C-01 attempt as a strict filed-issue xfail."""
-    root, project = g8_project
+def test_class_method_script_cell(tmp_path: Path) -> None:
+    """The registered path runs on both boots; the legacy selector refuses."""
+    project = proj.write_project(tmp_path)
     cell = next(cell for cell in CELLS if cell.id == "C-01")
-    measured = _run_door(project, root, cell)
-    assert measured["code"] == 0 and measured["job"] == cell.expect
+    for phase in ("cold", "warm"):
+        measured = _run_door(project, tmp_path, cell)
+        assert measured["code"] == 0 and measured["job"] == cell.expect, (
+            phase,
+            measured,
+        )
+    before = set(proj.run_ids(project, tmp_path))
+    bare = proj.func(project, "jobs/db.py", "start_up", root=tmp_path)
+    assert bare.returncode == 2
+    assert "func jobs/db.py pg start-up" in bare.stderr
+    listing = proj.func(project, "jobs/db.py", root=tmp_path)
+    assert listing.returncode == 0 and "pg" in listing.stdout
+    assert set(proj.run_ids(project, tmp_path)) == before
+
+
+def test_file_listing_and_unknown_selector_publish_canonical_routes_only(
+    g8_project: tuple[Path, Path],
+) -> None:
+    """AC-14 replacements: both file-only responses avoid execution."""
+    root, project = g8_project
+    before = set(proj.run_ids(project, root))
+    listing = proj.func(project, "jobs/deploy.py", root=root)
+    assert listing.returncode == 0
+    assert "Usage: func jobs/deploy.py <command>" in listing.stdout
+    assert "ship-by-string" in listing.stdout
+    assert "ship_by_string" not in listing.stdout
+    assert "provision-db" not in listing.stdout
+    unknown = proj.func(project, "jobs/deploy.py", "no_such_job", root=root)
+    assert unknown.returncode == 1
+    assert "Unknown command 'no_such_job' in 'jobs/deploy.py'" in unknown.stderr
+    assert "func jobs/deploy.py ship-by-string" in unknown.stderr
+    assert set(proj.run_ids(project, root)) == before
+
+
+def test_missing_config_keeps_its_identity_and_source_hint(tmp_path: Path) -> None:
+    project = proj.write_project(tmp_path)
+    cell = next(cell for cell in CELLS if cell.id == "O-02")
+    before = set(proj.run_ids(project, tmp_path))
+    measured = _run_door(project, tmp_path, cell)
+    assert measured["code"] == 2, measured
+    assert "Validation failed for push-release" in measured["stderr"]
+    assert "PUSH_RELEASE_<FIELD>" in measured["stderr"]
+    assert set(proj.run_ids(project, tmp_path)) == before
 
 
 @pytest.mark.surfaces("app")
@@ -1145,11 +1183,16 @@ def test_identity_matrix_agrees(
                 )
             continue
         if cell.id == "O-02":
+            # Off a terminal a missing value surfaces the field validation
+            # panel (redirected streams never select a prompt collector), so
+            # O-02 asserts C2's panel-title and env-hint rows verbatim. The
+            # concrete variable that resolves, PUSH_RELEASE_API_KEY, is
+            # witnessed by O-01's resolved value, not by this hint.
             panel = measured["stdout"] + measured["stderr"]
             if (
                 measured["code"] != 2
-                or "push-release: api_key:" not in panel
-                or "PUSH_RELEASE_API_KEY" not in panel
+                or "Validation failed for push-release" not in panel
+                or "PUSH_RELEASE_<FIELD>" not in panel
             ):
                 failures.append(f"{cell.id} ({cell.note}): {measured!r}")
             continue
@@ -1214,7 +1257,7 @@ def test_callable_peer_keeps_its_own_file_cold_and_warm(
     project = proj.write_project(tmp_path)
     for phase in ("cold", "warm"):
         before = set(proj.run_ids(project, tmp_path))
-        result = proj.func(project, script, "ship_by_ref", root=tmp_path)
+        result = proj.func(project, script, "ship-by-ref", root=tmp_path)
         assert result.returncode == 0, f"{script} {phase}: {result.stderr}"
         new_ids = [
             run_id for run_id in proj.run_ids(project, tmp_path) if run_id not in before
@@ -1228,52 +1271,274 @@ def test_callable_peer_keeps_its_own_file_cold_and_warm(
         )
 
 
-def _observable_divergences(dump: dict) -> list[str]:
-    """Collect actual identity carriers for the matrix's cold and warm boots.
+#: The canonical identity of every job the generated project registers, read
+#: off its definition site (spec B1, contracts C1/C2), with the config
+#: ``(section, scope)`` that identity owns. This is the oracle the probe's
+#: carriers are compared against — never the carriers against each other.
+#: A class job reads its group's section (``_config_section``); every function
+#: job reads its own name.
+REGISTERED_IDENTITIES: dict[str, tuple[str, str]] = {
+    # jobs/deploy.py — bare, multi-word, trailing-underscore and caller jobs.
+    "deploy": ("deploy", "job"),
+    "ship-by-string": ("ship-by-string", "job"),
+    "ship-by-ref": ("ship-by-ref", "job"),
+    "name-kwarg": ("name-kwarg", "job"),
+    "name": ("name", "job"),
+    "by-name-dependency": ("by-name-dependency", "job"),
+    "by-ref-dependency": ("by-ref-dependency", "job"),
+    "parallel-invoke": ("parallel-invoke", "job"),
+    "emit-identity": ("emit-identity", "job"),
+    # jobs/infra.py and jobs/nested.py — JOB_GROUP module grouping.
+    "infra.provision-db": ("infra.provision-db", "job"),
+    "infra.db.backup-now": ("infra.db.backup-now", "job"),
+    # jobs/decorated.py — @job(group="ops").
+    "ops.rotate-keys": ("ops.rotate-keys", "job"),
+    # jobs/db.py — class job in group "pg": one section, the group's.
+    "pg.start-up": ("pg", "group"),
+    # jobs/needs.py, jobs/callers.py, jobs/workflow.py, jobs/fresh.py.
+    "push-release": ("push-release", "job"),
+    "call-bare": ("call-bare", "job"),
+    "call-dotted": ("call-dotted", "job"),
+    "release-flow": ("release-flow", "job"),
+    "build-report": ("build-report", "job"),
+    # .functualize/plugins/widget.py — source-less JobProvider job.
+    "plugin-widget": ("plugin-widget", "job"),
+}
 
-    The probe dumped, per job, the registry/``builtin info`` name, the config
-    section, the resolving env var, the vault key and the fingerprint key — all
-    derived from the door-assigned identity. They must agree with each other
-    and with the registry key.
+#: The one job carrying a vault-backed field (``config.base.toml``).
+VAULT_IDENTITY = "push-release"
+EXPECTED_VAULT_KEY = '["job","push-release","api_key"]'
+
+
+def _env_prefix(section: str) -> str:
+    return section.upper().replace("-", "_").replace(".", "_")
+
+
+def _expected_env_var(section: str, scope: str) -> str:
+    """The probe's ``api_key`` spelling for the expected section.
+
+    For a function job this is the resolving ``JOB_FIELD`` variable (the rule
+    pinned by ``tests/config/test_env_name_rule_parity.py``). The probe builds
+    every row with that job rule, so for the group-scoped class job it carries
+    ``PG_API_KEY`` rather than the resolving ``PG__API_KEY``; there the oracle
+    checks the identity prefix, which is what Axis 3 compares.
+    """
+    return f"{_env_prefix(section)}_API_KEY"
+
+
+def _observable_divergences(dump: dict) -> list[str]:
+    """Compare each probe carrier with the registered job's canonical identity.
+
+    Axis 3 (shape §11) and contract C2: for every job the generated project
+    registers, the registry key, ``builtin info`` name, completion entry, config
+    section, resolving env spelling, fingerprint key and vault identity each
+    equal ``identity(fn)`` taken from :data:`REGISTERED_IDENTITIES` — never
+    from another carrier, so carriers that agree with each other on a wrong
+    identity are still red. A carrier the probe did not produce (absent, not a
+    string, or a ``raised`` record) is a divergence, not a skip. The set of
+    registered identities must equal the oracle's: a missing job and an
+    unexpected registration (for example a qualified ``<stem>.<job>`` spelling)
+    are both red.
     """
     divergences: list[str] = []
-    for name, obs in dump.items():
-        if not isinstance(obs, dict) or not obs.get("registered"):
+    jobs = {
+        name: obs
+        for name, obs in dump.items()
+        if not (isinstance(name, str) and name.startswith("__"))
+    }
+    for name in sorted(set(jobs) - set(REGISTERED_IDENTITIES)):
+        divergences.append(f"{name}: registered, but not a canonical identity")
+    for identity, (section, scope) in REGISTERED_IDENTITIES.items():
+        obs = jobs.get(identity)
+        if not isinstance(obs, dict) or obs.get("registered") is not True:
+            divergences.append(f"{identity}: not registered under its identity")
             continue
-        info_name = obs.get("info_name")
-        section = obs.get("config_section")
-        env_var = obs.get("env_var")
-        fingerprint = obs.get("fingerprint")
-        # info name is the registry identity.
-        if info_name != obs.get("descriptor_name"):
-            divergences.append(
-                f"{name}: info_name {info_name!r} != registry {obs.get('descriptor_name')!r}"
-            )
-        if not obs.get("in_completion"):
-            divergences.append(f"{name}: missing from shell completion tree")
-        # the resolving env var is derived from the config section + field.
-        if isinstance(env_var, str) and isinstance(section, str):
-            expected_var = (
-                f"{section}_API_KEY".upper().replace("-", "_").replace(".", "_")
-            )
-            if env_var != expected_var:
+        expected = {
+            "descriptor_name": identity,
+            "info_name": identity,
+            "config_section": section,
+            "config_scope": scope,
+            "fingerprint": f"{identity}::HASH::run",
+        }
+        if scope == "job":
+            expected["env_var"] = _expected_env_var(section, scope)
+        for carrier, value in expected.items():
+            observed = obs.get(carrier)
+            if not isinstance(observed, str):
+                divergences.append(f"{identity}: {carrier} missing ({observed!r})")
+            elif observed != value:
                 divergences.append(
-                    f"{name}: env var {env_var!r} != derived {expected_var!r}"
+                    f"{identity}: {carrier} {observed!r} != expected {value!r}"
                 )
-        # the fingerprint key is keyed by the registered name.
-        if isinstance(fingerprint, str) and not fingerprint.startswith(
-            f"{obs.get('descriptor_name')}::"
-        ):
-            divergences.append(
-                f"{name}: fingerprint {fingerprint!r} not keyed by registry name"
+        env_var = obs.get("env_var")
+        if scope == "group":
+            # The identity prefix of the group-scoped spelling (see
+            # _expected_env_var): ``PG`` + one or two separators + the field.
+            prefix = (
+                env_var.removesuffix("API_KEY") if isinstance(env_var, str) else None
             )
-        if name == "push-release":
-            expected_vault = '["job","push-release","api_key"]'
-            if obs.get("vault") != expected_vault:
+            if not isinstance(env_var, str):
+                divergences.append(f"{identity}: env_var missing ({env_var!r})")
+            elif not env_var.endswith("_API_KEY") or prefix.rstrip("_") != _env_prefix(
+                section
+            ):
                 divergences.append(
-                    f"{name}: vault key {obs.get('vault')!r} != {expected_vault!r}"
+                    f"{identity}: env_var {env_var!r} not prefixed by "
+                    f"{_env_prefix(section)!r}"
+                )
+        if obs.get("in_completion") is not True:
+            divergences.append(f"{identity}: missing from shell completion tree")
+        vault = obs.get("vault")
+        if identity == VAULT_IDENTITY:
+            if vault != EXPECTED_VAULT_KEY:
+                divergences.append(
+                    f"{identity}: vault key {vault!r} != expected {EXPECTED_VAULT_KEY!r}"
+                )
+        else:
+            # No vault-backed field (UNREACHABLE "no-vault-field × vault-entry"):
+            # the resolver must still refuse under this identity.
+            raised = vault.get("raised") if isinstance(vault, dict) else None
+            if not isinstance(raised, str) or not raised.startswith(
+                f"VaultPathError: '{identity}' has no field 'api_key'"
+            ):
+                divergences.append(
+                    f"{identity}: vault refusal {vault!r} does not name the identity"
                 )
     return divergences
+
+
+def _conforming_observables(identity: str) -> dict:
+    """The probe record a correct boot produces for one registered identity."""
+    section, scope = REGISTERED_IDENTITIES[identity]
+    return {
+        "registered": True,
+        "descriptor_name": identity,
+        "info_name": identity,
+        "config_section": section,
+        "config_scope": scope,
+        "env_var": _expected_env_var(section, scope),
+        "vault": (
+            EXPECTED_VAULT_KEY
+            if identity == VAULT_IDENTITY
+            else {
+                "raised": f"VaultPathError: '{identity}' has no field 'api_key'. "
+                "Run `func builtin info jobs` to see its inputs."
+            }
+        ),
+        "fingerprint": f"{identity}::HASH::run",
+        "in_completion": True,
+    }
+
+
+def _conforming_dump() -> dict:
+    return {
+        identity: _conforming_observables(identity)
+        for identity in REGISTERED_IDENTITIES
+    }
+
+
+def _with(identity: str, **carriers: object) -> dict:
+    dump = _conforming_dump()
+    dump[identity] = {**dump[identity], **carriers}
+    return dump
+
+
+def _without(identity: str) -> dict:
+    dump = _conforming_dump()
+    del dump[identity]
+    return dump
+
+
+def _with_extra(identity: str) -> dict:
+    dump = _conforming_dump()
+    dump[identity] = {**_conforming_observables("deploy"), "descriptor_name": identity}
+    dump[identity]["info_name"] = identity
+    return dump
+
+
+#: Inputs the oracle must reject. Each one is a boot whose carriers disagree
+#: with the registered job's canonical identity, or whose carrier is absent.
+#: Several are internally coherent on purpose: a check that only compares the
+#: carriers with each other accepts them.
+NEGATIVE_ORACLE_CASES: dict[str, tuple[dict, str]] = {
+    # The review's exact read-only probe of the committed checker.
+    "wrong-section-env-fingerprint": (
+        _with(
+            "deploy",
+            config_section="wrong",
+            env_var="WRONG_API_KEY",
+            fingerprint="deploy::x",
+        ),
+        "deploy",
+    ),
+    # Coherent but wrong: the collision spelling on a job that has no collision.
+    "coherent-wrong-identity": (
+        _with(
+            "deploy",
+            config_section="deploy.deploy",
+            env_var="DEPLOY_DEPLOY_API_KEY",
+            fingerprint="deploy.deploy::HASH::run",
+        ),
+        "deploy",
+    ),
+    "all-carriers-missing": (
+        _with("deploy", config_section=None, env_var=None, fingerprint=None),
+        "deploy",
+    ),
+    "section-missing": (_with("deploy", config_section=None), "deploy"),
+    "env-missing": (_with("deploy", env_var=None), "deploy"),
+    "fingerprint-missing": (_with("deploy", fingerprint=None), "deploy"),
+    "carriers-raised": (
+        _with(
+            "push-release",
+            config_section={"raised": "KeyError: 'push-release'"},
+            env_var={"raised": "KeyError: 'push-release'"},
+            fingerprint={"raised": "KeyError: 'push-release'"},
+        ),
+        "push-release",
+    ),
+    "class-job-reads-method-section": (
+        _with(
+            "pg.start-up",
+            config_section="pg.start-up",
+            config_scope="job",
+            env_var="PG_START_UP_API_KEY",
+        ),
+        "pg.start-up",
+    ),
+    "job-env-uses-group-separator": (
+        _with("infra.provision-db", env_var="INFRA_PROVISION_DB__API_KEY"),
+        "infra.provision-db",
+    ),
+    "info-name-coherent-wrong": (
+        _with(
+            "ship-by-string",
+            descriptor_name="deploy.ship-by-string",
+            info_name="deploy.ship-by-string",
+        ),
+        "ship-by-string",
+    ),
+    "vault-key-missing": (_with("push-release", vault=None), "push-release"),
+    "registered-job-absent": (_without("deploy"), "deploy"),
+    "registered-job-unregistered": (_with("deploy", registered=False), "deploy"),
+    "unexpected-registration": (_with_extra("deploy.deploy"), "deploy.deploy"),
+}
+
+
+def test_observable_oracle_accepts_the_conforming_boot() -> None:
+    """The oracle is not vacuously red: the registry's own boot passes it."""
+    assert _observable_divergences(_conforming_dump()) == []
+
+
+@pytest.mark.parametrize("case", sorted(NEGATIVE_ORACLE_CASES))
+def test_observable_oracle_rejects_wrong_or_missing_carriers(case: str) -> None:
+    """Negative regression: the oracle is red for each wrong or absent carrier."""
+    dump, identity = NEGATIVE_ORACLE_CASES[case]
+    divergences = _observable_divergences(dump)
+    assert divergences, f"{case}: oracle accepted a boot it must reject"
+    assert any(item.startswith(f"{identity}:") for item in divergences), (
+        f"{case}: divergence does not name {identity!r}: {divergences!r}"
+    )
 
 
 def test_observables_agree_on_the_registry(g8_probe_pair: dict) -> None:

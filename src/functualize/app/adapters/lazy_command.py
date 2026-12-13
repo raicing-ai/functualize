@@ -13,7 +13,6 @@ _detect_config_class) stays in ``functualize._discovery.lazy_wrapper``.
 
 from __future__ import annotations
 
-import contextlib
 import importlib
 import sys
 from typing import TYPE_CHECKING, Any
@@ -91,21 +90,11 @@ def make_lazy_command(
             )
 
             refuse_without_terminal(descriptor.name)
-        from functualize.app.adapters.surface_gate import wants_stdout_surface
-
-        live_ctx: Any = contextlib.nullcontext()
-        if wants_stdout_surface(
-            app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
-        ):
-            with contextlib.suppress(ImportError):
-                from functualize.ui import stdout_live_session
-
-                live_ctx = stdout_live_session(app, descriptor)
-
         from functualize.app.adapters.click_params import (
             deliver_job_result,
             prelude_refusal,
         )
+        from functualize.app.adapters.surface_gate import wants_stdout_surface
 
         engine = app.execution_engine
         try:
@@ -137,9 +126,16 @@ def make_lazy_command(
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
 
-        from functualize.app.adapters._request_builder import build_request
+        from functualize.app.adapters._request_builder import (
+            build_request,
+            request_stdout_session,
+        )
 
-        with live_ctx, prelude_refusal():
+        with prelude_refusal():
+            # The `--wf-*` family resolves here, inside the refusal mapping: it
+            # can end the invocation (`--wf-status`/`--wf-show`) and it reads the
+            # selected store, so a scope whose route cannot be read must map to
+            # the usage exit both doors agree on.
             scope_id = None
             if getattr(descriptor, "workflow", None) is not None:
                 from functualize.app.adapters.workflow_flags import (
@@ -163,7 +159,18 @@ def make_lazy_command(
                 force=force,
                 app=app,
             )
-            result = engine.run(request)
+            # The surface opens from the built request — its stream from the
+            # run's resolved format, its push bound to the run's lineage — and
+            # the same request goes to the engine (F3).
+            with request_stdout_session(
+                app,
+                descriptor,
+                request,
+                enabled=wants_stdout_surface(
+                    app, descriptor, uses_live=getattr(descriptor, "uses_live", False)
+                ),
+            ):
+                result = engine.run(request)
 
         return deliver_job_result(result, descriptor.name, app)
 

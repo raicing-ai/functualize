@@ -189,6 +189,50 @@ def build_cached_provider(
     )
 
 
+def push_surface(app: Any, surface: Any, lineage: object) -> None:
+    """Push ``surface`` onto the app's stack, bound to ``lineage``.
+
+    The stack keeps the surfaces (event fan-out reads it unchanged) and a
+    parallel list keeps each entry's lineage; :func:`pop_surface` removes both
+    at the same index, so they cannot drift.
+    """
+    if not hasattr(app, "_surface_stack"):
+        app._surface_stack = []
+    lineages = _surface_lineages(app)
+    app._surface_stack.append(surface)
+    lineages.append(lineage)
+
+
+def _surface_lineages(app: Any) -> list[object]:
+    """The lineage list kept beside ``app._surface_stack``, padded to its length.
+
+    Padding with ``None`` (unbound) covers a stack someone assigned directly.
+    """
+    lineages: list[object] | None = getattr(app, "_surface_lineages", None)
+    if lineages is None:
+        lineages = []
+        app._surface_lineages = lineages
+    stack = getattr(app, "_surface_stack", [])
+    if len(lineages) < len(stack):
+        lineages[:0] = [None] * (len(stack) - len(lineages))
+    del lineages[: max(0, len(lineages) - len(stack))]
+    return lineages
+
+
+def pushed_surfaces(app: Any) -> list[tuple[Any, object]]:
+    """The pushed stack as ``(surface, lineage)`` pairs, bottom first.
+
+    The read side of the bookkeeping this module writes, for tests and
+    diagnostics. The router does **not** call it: ``_engine`` may not import
+    ``_app`` (import-linter, "Peer layers are independent"), so
+    ``_engine/surface_routing._pushed`` reads the same two lists itself with the
+    same pad-then-align rule. That second copy is a declared surviving smell
+    (*duplicate code*, ADR-048); a change to how lineages are stored changes both.
+    """
+    stack = list(getattr(app, "_surface_stack", []))
+    return list(zip(stack, _surface_lineages(app), strict=False))
+
+
 def pop_surface(app: Any, surface: Any = None) -> None:
     """Pop the top surface (or ``surface`` if given) off the app's stack.
 
@@ -198,10 +242,15 @@ def pop_surface(app: Any, surface: Any = None) -> None:
     stack = getattr(app, "_surface_stack", None)
     if not stack:
         return
+    lineages = _surface_lineages(app)
     if surface is None or stack[-1] is surface:
-        stack.pop()
-    elif surface in stack:
-        stack.remove(surface)
+        index = len(stack) - 1
+    else:
+        if surface not in stack:
+            return
+        index = stack.index(surface)
+    del stack[index]
+    del lineages[index]
 
 
 def shutdown_plugins(plugin_loader: Any, app: Any) -> None:
@@ -1474,6 +1523,11 @@ def execute_parallel(
     from pathlib import Path
 
     from functualize._engine.capabilities.invoke import WiredInvoke
+    from functualize._types.run_request import (
+        RunRequest,
+        current_interaction,
+        resolve_interaction,
+    )
 
     # Under lazy boot nothing is in the engine registry until something
     # asks, and `parallel` resolves names on a worker thread where a miss
@@ -1482,9 +1536,20 @@ def execute_parallel(
     # command never builds one, so it has to ask here.
     app.get_jobs()
 
+    # The batch's one grant, which every item inherits (`app.parallel` is an
+    # `inherit` door). From a caller outside any run this is a root program
+    # door with the `app.execute` policy and a fresh lineage; from inside a
+    # run on this thread it takes that run's grant and lineage and can only
+    # lower it, so a headless job cannot mint terminal items. The items share
+    # one lineage and contend for the terminal through the app's owner.
+    batch = resolve_interaction(
+        RunRequest(job_name="app.execute_parallel", surface="app.execute"),
+        ambient=current_interaction(),
+    )
     invoke = WiredInvoke(
         execution_engine=app.execution_engine,
         gate_registry=getattr(app, "_gate_registry", None),
+        parent_request=batch,
         invoke_depth=0,
         # This door is a caller who is *not* a job — `func builtin
         # parallel`, or an embedder. Its items are top-level work the user
