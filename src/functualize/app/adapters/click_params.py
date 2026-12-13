@@ -563,33 +563,36 @@ def build_job_engine_callback(
 
             from functualize.app.adapters.surface_gate import wants_stdout_surface
 
-            _descriptor = (
+            job_desc = (
                 app_ref.get_job(name)
                 if app_ref is not None and getattr(app_ref, "get_job", None)
                 else None
             )
+            from functualize.app.adapters._request_builder import build_request
+
+            # The format is resolved once, here, before any surface opens (P5):
+            # the surface takes its stream and lineage from this request, and
+            # the same request goes to the engine (F3).
+            request = build_request(
+                job_name=name,
+                kwargs=kwargs,
+                group_option_values=group_option_values,
+                workflow_scope_id=scope_id,
+                surface=surface,
+                prompt_gates=prompt_gates,
+                output_format=output_format,
+                force=force,
+                run_tags=run_tags,
+                app=app_ref,
+            )
             live_ctx: Any = contextlib.nullcontext()
-            if wants_stdout_surface(app_ref, _descriptor, uses_live=uses_live):
+            if wants_stdout_surface(app_ref, job_desc, uses_live=uses_live):
                 with contextlib.suppress(ImportError):
                     from functualize.ui import stdout_live_session
 
-                    live_ctx = stdout_live_session(app_ref, _descriptor)
+                    live_ctx = stdout_live_session(app_ref, job_desc, request=request)
 
             with live_ctx:
-                from functualize.app.adapters._request_builder import build_request
-
-                request = build_request(
-                    job_name=name,
-                    kwargs=kwargs,
-                    group_option_values=group_option_values,
-                    workflow_scope_id=scope_id,
-                    surface=surface,
-                    prompt_gates=prompt_gates,
-                    output_format=output_format,
-                    force=force,
-                    run_tags=run_tags,
-                    app=app_ref,
-                )
                 result = app_ref.execution_engine.run(request)  # type: ignore[union-attr]
         return deliver_job_result(result, name, app_ref)
 

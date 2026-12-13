@@ -16,23 +16,26 @@ cadence, and Rich's own ``Live`` handles non-TTY degradation by printing final
 state only. That deletes the daemon thread, the cursor math, and the two-renderer
 split in one move.
 
-It registers as an **ambient construct**: it renders by default for jobs that
-invoke children (where a tree has something to show), with no job-author code.
-Users turn it off with ``[flow-viz] enabled = false``, ``[live] suppress``,
-``@job(suppress_live=["flow-viz"])``, or ``live.suppress("flow-viz")``.
+It registers as an **ambient construct**: it renders by default for jobs with
+branched workflows (where a tree has something to show), with no job-author code.
+Users turn it off with ``[flow-viz] enabled = false`` in ``config.base.toml``
+or ``FLOW_VIZ_ENABLED=false``. A job may also use
+``@job(suppress_live=["flow-viz"])`` or ``live.suppress("flow-viz")``.
 """
 
 from __future__ import annotations
 
-import contextlib
+import logging
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from functualize.plugin import PluginHost
 
 __all__ = ["FlowVizConstruct", "FlowVizPlugin", "TreeNode"]
+
+logger = logging.getLogger(__name__)
 
 
 # ─── Status Icons ─────────────────────────────────────────────────────
@@ -335,40 +338,52 @@ class FlowVizPlugin:
     description: str = "Inline flow visualization for job execution"
 
     def __call__(self, app: PluginHost) -> None:
-        """Register the construct as an ambient default, unless disabled."""
+        """Wait until configuration resolution is ready before reading the switch."""
+        app.hooks.on_ready(self._on_app_ready)
+
+    def _on_app_ready(self, app: PluginHost) -> None:
+        """Register the ambient construct when the resolved switch permits it."""
         if not _enabled(app):
             return
-        with contextlib.suppress(Exception):
+        try:
             app.extensions.register_ambient_construct(
                 FlowVizConstruct,
                 name="flow-viz",
                 predicate=_renders_for,
             )
+        except Exception as exc:
+            logger.warning(
+                "FlowVizPlugin: Failed to register ambient construct: %s", exc
+            )
 
 
 def _renders_for(descriptor: Any) -> bool:
-    """Only render for jobs that invoke children — a tree needs branches.
+    """Render when the descriptor records a branched workflow.
 
-    A single-step job's tree is one line that repeats what the log already
-    says, so the default stays out of the way.
+    A single-step job's tree repeats the log. The descriptor's ``workflow``
+    topology survives both eager and cached discovery.
     """
     if descriptor is None:
         return False
     if getattr(descriptor, "uses_invoke", False):
         return True
+    workflow = getattr(descriptor, "workflow", None)
+    if workflow is not None:
+        nodes = getattr(workflow, "nodes", None)
+        return nodes is not None and len(nodes) > 1
     steps = getattr(descriptor, "workflow_steps", None)
-    return bool(steps) and len(steps) > 1
+    return steps is not None and len(steps) > 1
 
 
 def _enabled(app: PluginHost) -> bool:
     """Whether ``[flow-viz] enabled`` permits registration (default True)."""
     try:
-        settings = getattr(app, "settings", None)
-        if settings is None:
-            return True
-        value = settings.get("flow-viz.enabled", True)
-        if isinstance(value, str):
-            return value.strip().lower() not in {"false", "0", "no", "off"}
-        return bool(value)
-    except Exception:
+        from functualize_flow_viz._config import FlowVizConfig
+
+        config = cast(
+            "FlowVizConfig", app.configuration.resolve_model("flow-viz", FlowVizConfig)
+        )
+        return config.enabled
+    except Exception as exc:
+        logger.warning("FlowVizPlugin: Failed to resolve [flow-viz] config: %s", exc)
         return True

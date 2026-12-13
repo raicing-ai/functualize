@@ -219,13 +219,6 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # live constructs bind to a live zone (mirrors the direct `func <job>`
     # path). A `tty: TTY` (EXCLUSIVE) job owns the terminal via tty.run and
     # must not get a competing surface, so gate on "live and not tty".
-    live_ctx: Any = contextlib.nullcontext()
-    if uses_live and not requires_tty:
-        with contextlib.suppress(ImportError):
-            from functualize.ui import stdout_live_session
-
-            live_ctx = stdout_live_session(app)
-
     # The bare-`func` TTY path strips stdout/stderr log handlers so log lines
     # don't corrupt the inline TUI's line tracking (main._run). During a STDOUT
     # handoff the shell has stepped aside and we *want* the job's logs on the
@@ -250,14 +243,25 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # and the run owns the terminal, so the request names the tui.shell surface
     # (run-request-entry T9). The in-panel worker (tui.job_execution
     # execute_job_sync) is the tui.inline door.
-    from functualize.app.utils import RunRequest
+    from functualize.app.utils import RunRequest, with_interaction
 
-    request = RunRequest(
-        job_name=job_name,
-        surface="tui.shell",
-        kwargs=job_kwargs,
-        group_option_values=group_option_values or None,
+    # Resolved before the surface opens, so the surface is bound to this run's
+    # lineage and the same request runs. The handoff has no machine-format
+    # grammar, so its stream is always stdout (P6).
+    request = with_interaction(
+        RunRequest(
+            job_name=job_name,
+            surface="tui.shell",
+            kwargs=job_kwargs,
+            group_option_values=group_option_values or None,
+        )
     )
+    live_ctx: Any = contextlib.nullcontext()
+    if uses_live and not requires_tty:
+        with contextlib.suppress(ImportError):
+            from functualize.ui import stdout_live_session
+
+            live_ctx = stdout_live_session(app, request=request)
 
     try:
         with live_ctx:

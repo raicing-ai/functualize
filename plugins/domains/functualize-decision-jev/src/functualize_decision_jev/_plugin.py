@@ -6,10 +6,10 @@ registers ``DecisionGateResolver(JevDecisionProvider(config))`` as the
 ``decision`` strategy, so a ``Gate(decide=...)`` in any workflow of the app can
 be answered by a proposal that clears the workflow's own thresholds.
 
-It registers nothing else: no preset, no DI provider, and no credential. The
-key is read by the provider at call time, from the environment, never here —
-so an app with the plugin installed and no key still boots, and a decision gate
-records ``not_configured`` and falls through to a person.
+It registers nothing else: no preset and no DI provider. The key is the secret
+``[jev] api_key`` setting (``JEV_API_KEY`` in the environment), resolved with
+the rest of the section. An app with the plugin installed and no key still
+boots, and a decision gate records ``not_configured`` and takes its fallback.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from functualize.plugin import DecisionGateResolver
 
 if TYPE_CHECKING:
     from functualize.plugin import PluginHost
-    from functualize_decision_jev._provider import JevConfig
+    from functualize_decision_jev._config import JevConfig
 
 __all__ = ["JevPlugin"]
 
@@ -36,9 +36,7 @@ class JevPlugin:
 
     name: str = "jev"
     version: str = "0.1.0"
-    description: str = (
-        "Experimental decision provider — proposes a gate's choice through Jev"
-    )
+    description: str = "Decision provider — proposes a gate's choice through Jev"
 
     def __call__(self, app: PluginHost) -> None:
         """Defer registration to ``APP_READY``.
@@ -64,28 +62,42 @@ class JevPlugin:
     def _resolve_config(self, app: PluginHost) -> JevConfig:
         """``[jev]`` as a ``JevConfig``, or the defaults when it cannot be used.
 
-        An absent section resolves to the defaults without an error. A section
-        that is present but unusable — an unknown key, a timeout that is not a
-        number — falls back to the defaults as the sibling plugins do, but says
-        so at warning level: a misconfiguration that silently changed nothing
-        would be indistinguishable from one that worked.
-        """
-        from functualize_decision_jev._provider import JevConfig
+        ``JevConfig`` declares four fields and ignores every other key, so a
+        stray ``JEV_*`` variable or a typo in a config file changes nothing and
+        says nothing. A declared value that cannot be used, such as a
+        ``timeout_seconds`` that is not a number, falls back to the defaults for
+        the whole section and says so at warning level: a misconfiguration that
+        silently changed nothing would be indistinguishable from one that
+        worked.
 
+        The warning names fields, never values. A Pydantic error's text quotes
+        the input it refused, and the section carries the secret ``api_key``,
+        so the message is built from each error's location alone, and an error
+        of any other kind is named by its type. The fallback is returned outside
+        the ``except`` block, so the failure is not chained onto anything that
+        might be logged later.
+        """
+        from pydantic import ValidationError
+
+        from functualize_decision_jev._config import JevConfig
+
+        problem: str
         try:
             resolved = app.configuration.resolve_model(_SECTION, JevConfig)
-            if not isinstance(resolved, JevConfig):
-                raise TypeError(f"resolved {type(resolved).__name__}, not JevConfig")
-            return JevConfig(
-                model=str(resolved.model),
-                endpoint=str(resolved.endpoint),
-                timeout_seconds=float(resolved.timeout_seconds),
+            if isinstance(resolved, JevConfig):
+                return resolved
+            problem = f"resolved {type(resolved).__name__}, not JevConfig"
+        except ValidationError as error:
+            fields = sorted(
+                {".".join(str(part) for part in item["loc"]) for item in error.errors()}
             )
-        except Exception as exc:
-            logger.warning(
-                "JevPlugin: the [%s] config section could not be used (%s); "
-                "using the defaults",
-                _SECTION,
-                exc,
-            )
-            return JevConfig()
+            problem = f"invalid {', '.join(fields)}"
+        except Exception as error:
+            problem = type(error).__name__
+        logger.warning(
+            "JevPlugin: the [%s] config section could not be used (%s); "
+            "using the defaults",
+            _SECTION,
+            problem,
+        )
+        return JevConfig()

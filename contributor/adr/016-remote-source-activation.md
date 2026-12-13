@@ -161,6 +161,15 @@ its own entry-point group. Two implementations ship:
   environment variables only."*
 - **Keychain** — the first *interactive* implementation.
 
+> **Note (later): the `RemoteProvider` mandate quoted above no longer exists.**
+> The protocol's docstring (`src/functualize/_config/protocols.py`) now leaves
+> where a provider's credentials come from to the provider (environment, a
+> per-value override such as `?profile=`, or a CLI session), and defines
+> `is_ready()` as "can this provider attempt a fetch at all". Both shipped
+> credential plugins needed that: the AWS one resolves a different identity per
+> value, and Bitwarden's Password Manager provider reads a CLI session. The
+> environment key provider described here is unaffected.
+
 > **Amended by [ADR-023](023-local-vault-access.md) §4.** The keychain provider
 > was project-scoped here and the environment provider user-scoped, so which
 > scope applied depended on whether `$FUNCTUALIZE_VAULT_KEY` happened to be

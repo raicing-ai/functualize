@@ -1,4 +1,4 @@
-"""The engine receives its storage; it never goes looking for one (FUN-17 · T12).
+"""The engine receives its storage; it never goes looking for one (runtime-persistence-ports · T12).
 
 Four claims, each with the edit that would falsify it:
 

@@ -18,7 +18,7 @@ complete without either. The contract and the reasoning are in
      `zg` CLI **may or may not be on the default PATH, and where it lives
      differs per machine** — observed at `/usr/local/bin/zg` (on PATH) on one
      host and under mise's node install
-     (`~/.local/share/mise/installs/node/24.14.1/bin/zg`, v0.2.2, *not* on
+     (`$(mise where node)/bin/zg`, v0.2.2, *not* on
      PATH) on another. The MCP server is also frequently refused with a
      connection error. **None of that means absent.** Resolve it with
      `command -v zg`, then `mise which zg`, then a `find`, and call it by
@@ -43,9 +43,15 @@ complete without either. The contract and the reasoning are in
      `graphify get-neighbors` exits `unknown command`). Trust it for
      relationship *shape* and distrust it for line numbers and method lists:
      the committed `graphify-out/graph.json` goes stale between rebuilds. Check
-     before relying on it —
-     `git rev-list --count "$(python3 -c 'import json;print(json.load(open("graphify-out/graph.json"))["built_at_commit"])')"..HEAD`
-     — measured 126 commits behind HEAD on 2026-09-11.
+     before relying on it — `python3 scripts/index-preflight.py . --checks graph
+     --mode report`, which prints `fresh`, `stale` or `missing` from the
+     artifact's recorded `source_fingerprint` (falling back to a names-only
+     comparison against `built_at_commit` for artifacts finalized before that
+     contract). `--mode gate` makes it exit non-zero on anything but fresh, so
+     it can gate a handoff or a CI run. Rebuild and publish the portable
+     artifacts with `python3 scripts/index-finalize.py . --targets graph
+     --commit`, which stamps the fingerprint and commits exactly `graph.json`
+     and `GRAPH_REPORT.md`.
    - *What is already wrong here?* — **name the existing smells**, by catalogue
      name from the refactoring skills (step 5), with the file or symbol each
      lives on: *long method*, *feature envy*, *shotgun surgery*, *divergent

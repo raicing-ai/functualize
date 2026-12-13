@@ -230,7 +230,7 @@ def _combines_a_revision(tree: ast.AST) -> list[ast.AST]:
 class TestARevisionIsAnOpaqueToken:
     """Compare it, pass it back — ordering one is a backend-specific assumption.
 
-    `Stored.revision` was an `int` until FUN-24 made it `Revision`, a `str`: a hash
+    `Stored.revision` was an `int` until runtime-persistence-defects made it `Revision`, a `str`: a hash
     here and a version there are both tokens, and code that ordered one would work
     on the backend whose revision is a counter and quietly stop working on the
     next. These are that property's two falsifiers.

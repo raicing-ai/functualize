@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 FIXTURE = Path(__file__).parent / "fixtures" / "plugin_host_conformance.py"
 
 #: The thirteen members: `contracts.md` §1's eleven, in that document's order,
-#: then §2.1's `offer_substrate` (FUN-17/T12), then the runtime store
+#: then §2.1's `offer_substrate` (runtime-persistence-ports/T12), then the runtime store
 #: registration every backend selected by `runtime_store.url` arrives through.
 PORT_MEMBERS = {
     "di",

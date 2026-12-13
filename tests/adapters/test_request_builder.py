@@ -427,3 +427,56 @@ class TestOnlyThisAppsAmbientDictIsTrusted:
 
         app, _ = _app_with_spy()
         assert _click_obj(app) == {}
+
+
+class TestTheSurfaceOpensFromTheRunsRequest:
+    """F3/C5: the surface's stream and lineage come from the request the engine runs."""
+
+    @pytest.fixture
+    def opened(self, monkeypatch: pytest.MonkeyPatch) -> list:
+        import contextlib
+
+        from functualize.app.adapters import surface_gate
+
+        sessions: list = []
+
+        @contextlib.contextmanager
+        def session(app, descriptor=None, *, request):  # type: ignore[no-untyped-def]
+            sessions.append(request)
+            yield None
+
+        monkeypatch.setattr(surface_gate, "wants_stdout_surface", lambda *a, **k: True)
+        monkeypatch.setattr("functualize.ui.stdout_live_session", session)
+        return sessions
+
+    @pytest.mark.parametrize("path", ["warm", "cold"])
+    def test_one_request_opens_the_surface_and_runs(
+        self, opened: list, path: str
+    ) -> None:
+        from functualize.app.adapters.click_params import create_job_click_command
+        from functualize.app.adapters.lazy_command import make_lazy_command
+
+        app, captured = _app_with_spy()
+        if path == "warm":
+            command = create_job_click_command(
+                name="deploy", function=deploy, app=app, surface="func.job"
+            )
+        else:
+            command = make_lazy_command(_descriptor(), app, surface="func.job")
+        command.callback(env="prod")  # type: ignore[misc]
+
+        assert len(opened) == 1 and len(captured) == 1
+        assert opened[0] is captured[0]
+        grant = captured[0].interaction
+        assert grant is not None and grant.terminal is True
+
+    def test_build_request_resolves_the_grant_per_door(self) -> None:
+        from functualize.app.adapters._request_builder import build_request
+
+        terminal = build_request(
+            "deploy", kwargs={}, surface="func.job", output_format="json"
+        )
+        wire = build_request("deploy", kwargs={}, surface="http")
+        assert terminal.interaction is not None and terminal.interaction.terminal
+        assert wire.interaction is not None and not wire.interaction.terminal
+        assert terminal.output_format == "json"

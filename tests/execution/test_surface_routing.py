@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 from types import SimpleNamespace
+
+import pytest  # noqa: TC002 - fixtures annotate with it
 
 from functualize._engine.capabilities.tty import TTY
 from functualize._engine.surface_routing import active_collector, iter_fanout_surfaces
+from functualize.app.core import FunctualizeApp
 
 
 class _Render:
@@ -60,17 +64,45 @@ def test_fanout_no_exclusive_window_delivers_to_all() -> None:
 
 
 # --- collect resolution -----------------------------------------------------
+#
+# The run-scoped matrix (grant, pair, lineage, owner) is
+# `tests/execution/test_prompt_eligibility.py`. These pin what a caller with
+# no run request gets: headless collectors only.
 
 
-def test_active_collector_prefers_registered_collector() -> None:
-    coll = _Collector("bar")
-    assert active_collector(_app([_Render("panel"), coll], [])) is coll
+def test_no_request_sees_registered_headless_collectors_only() -> None:
+    registered_terminal = _Collector("registered-terminal")
+    registered_headless = _Collector("registered-headless", terminal=False)
+    stacked_headless = _Collector("stacked-headless", terminal=False)
+    app = _app([registered_terminal, registered_headless], [stacked_headless])
+    assert active_collector(app, None) is registered_headless
 
 
-def test_active_collector_top_of_stack_wins() -> None:
-    registered = _Collector("registered")
-    stacked = _Collector("stacked")
-    assert active_collector(_app([registered], [stacked])) is stacked
+def test_no_request_never_gets_a_terminal_collector() -> None:
+    class Unflagged:
+        def collect(self, request: object) -> object:
+            return None
+
+    assert active_collector(_app([Unflagged(), _Collector("t")], []), None) is None
+
+
+def test_the_probe_errors_of_a_custom_stream_refuse_terminal_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from functualize._types.run_request import RunRequest, resolve_interaction
+
+    def broken_probe() -> bool:
+        raise RuntimeError("embedded stream probe failed")
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=broken_probe))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(isatty=lambda: True))
+    app = FunctualizeApp(name="routing")
+    app.extensions.register_surface(_Collector("terminal"))
+    request = resolve_interaction(RunRequest(job_name="j", surface="func.job"))
+    assert app.collector(request) is None
+    headless = _Collector("headless", terminal=False)
+    app.extensions.register_surface(headless)
+    assert app.collector(request) is headless
 
 
 # --- TTY.run pushes the app as the active surface ---------------------------
@@ -81,7 +113,7 @@ def test_tty_run_pushes_and_pops_surface_app() -> None:
     funcapp = SimpleNamespace(
         _surfaces=[],
         _surface_stack=stack,
-        push_surface=lambda s: stack.append(s),
+        push_surface=lambda s, lineage=None: stack.append(s),
         pop_surface=lambda s=None: stack.pop(),
     )
 
@@ -107,7 +139,7 @@ def test_tty_run_pops_on_exception() -> None:
     funcapp = SimpleNamespace(
         _surfaces=[],
         _surface_stack=stack,
-        push_surface=lambda s: stack.append(s),
+        push_surface=lambda s, lineage=None: stack.append(s),
         pop_surface=lambda s=None: stack.pop(),
     )
 

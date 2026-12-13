@@ -1,7 +1,7 @@
 # 14 · Decision register
 
 Every accepted decision for this set, numbered clean. Decisions inherited from
-`~/code/raicing-ai/pi-workflow-parity/14-decisions.md` (ids `A1`–`A9`, `B1`–`B8`, `C1`–`C9`,
+the pi-workflow-parity notes' `14-decisions.md` (ids `A1`–`A9`, `B1`–`B8`, `C1`–`C9`,
 `D1`–`D6`, `E1`–`E6`, `F1`–`F6`) are **not restated** — they stand, and are cited by id where
 this set builds on them.
 

@@ -10,10 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from functualize_ai._approval import evaluate_tool_approval
-from pydantic_ai import Tool
 
 if TYPE_CHECKING:
     from functualize_ai._types import ToolDef
+    from pydantic_ai import Tool
 
 __all__ = ["ToolScopeTranslator"]
 
@@ -92,6 +92,9 @@ class ToolScopeTranslator:
         # Give the wrapper a useful name for debugging
         _wrapper.__name__ = tool_def.name
         _wrapper.__qualname__ = tool_def.name
+
+        # Imported here, not at module level: see `_provider.py`.
+        from pydantic_ai import Tool
 
         return Tool.from_schema(
             function=_wrapper,

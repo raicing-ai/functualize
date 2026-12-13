@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from functualize._app.environment import DEFAULT_ENVIRONMENT
+from functualize._primitives.terminal_owner import TerminalOwner
 from functualize._types.enums import EnvironmentSource
 from functualize._types.run_request import RunRequest, RunSurface
 from functualize.app.config import (
@@ -179,6 +180,7 @@ class FunctualizeApp:
         from functualize._app.boot import boot_standard, boot_static
 
         self.name = name
+        self._terminal_owner = TerminalOwner()
 
         # --- Resolve grouped configs ---
         self._job_sources = job_sources if job_sources is not None else JobSources()
@@ -328,7 +330,7 @@ class FunctualizeApp:
     # They are declared for the port, not as a facade: delivery code should
     # reach the job facade above. `_app/boot.build_engine(host, *,
     # runtime_store, substrate)` is the caller of record — it passes the
-    # store and the substrate boot step 6.5 selected (FUN-17/T11) — and
+    # store and the substrate boot step 6.5 selected (runtime-persistence-ports/T11) — and
     # `tests/engine/test_engine_is_sealed.py` is what holds the two ends
     # together.
 
@@ -376,7 +378,7 @@ class FunctualizeApp:
         Never ``None`` on a booted app: boot step 6.5 resolved the answer (the
         override a plugin installed, otherwise the filesystem default) and built
         the engine with it, so there is exactly one decision and this reads it
-        (FUN-17/T11, T12). That is the whole reason this name moved — it used to
+        (runtime-persistence-ports/T11, T12). That is the whole reason this name moved — it used to
         mean the *install slot*, which is ``None`` in the ordinary case, and ten
         call sites wanting the storage in effect had to say
         ``app.execution_engine.substrate`` to get it. Two meanings under one
@@ -394,7 +396,7 @@ class FunctualizeApp:
         The :class:`~functualize._types.protocols.EngineHost` member **boot**
         reads (`store-substrate`/T5, renamed by `plugin-host-protocol`/T3): step
         6.5 takes this or the filesystem default and hands the result to the
-        engine. Until FUN-17/T12 the *engine* read it, lazily on first use,
+        engine. Until runtime-persistence-ports/T12 the *engine* read it, lazily on first use,
         which made an ordinary read of :attr:`substrate` decide where documents
         live and made the winner depend on hook order.
 
@@ -408,7 +410,7 @@ class FunctualizeApp:
 
         A method rather than a setter because installing is an *event* with an
         ordering rule, not an assignment: once step 6.5 has selected the store
-        the engine was built with (FUN-17/T12), a second substrate would leave
+        the engine was built with (runtime-persistence-ports/T12), a second substrate would leave
         some of a run's documents in one backend and some in the other. The
         guard that refuses it lives in ``_app/impl.py`` — real logic, and this
         class has a line budget.
@@ -421,7 +423,7 @@ class FunctualizeApp:
         """Offer a backend boot asks for at step 6.5, once config has resolved.
 
         The door for a storage plugin whose choice reads its own configuration
-        (FUN-17/T12): registration on the standard path runs before config
+        (runtime-persistence-ports/T12): registration on the standard path runs before config
         resolves, so :meth:`install_substrate` there reads nothing. Recorded
         here, invoked by ``_app/boot._select_runtime_store``, refused once that
         step has run — the same window and the same guard as an install.
@@ -467,25 +469,31 @@ class FunctualizeApp:
             return resolved
         return self._execution_config.max_invoke_depth
 
-    def live_zone(self) -> Any | None:
-        """The surface that should host ``Live`` constructs, or None.
+    def live_zone(self, request: Any) -> Any | None:
+        """The surface that should host ``Live`` constructs for ``request``.
 
         Top of the pushed stack wins, then the first registered live-capable
         surface. None is the kernel's answer, where ``Live`` no-ops.
+
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_live_zone
 
-        return active_live_zone(self)
+        return active_live_zone(self, request)
 
-    def collector(self) -> Any | None:
-        """The one surface that should answer a prompt, or None.
+    def collector(self, request: Any) -> Any | None:
+        """The one surface that should answer ``request``'s prompts, or None.
 
         None is not an error: it is what turns a would-be hang into a typed
         ``InputNotAvailable`` at the job's call site.
+
+        ``request=None`` (no run) sees headless collectors and registered
+        zones only.
         """
         from functualize._engine.surface_routing import active_collector
 
-        return active_collector(self)
+        return active_collector(self, request)
 
     @property
     def domain_registry(self) -> Any:
@@ -714,7 +722,7 @@ class FunctualizeApp:
 
     # ─── Plugin Commands ─────────────────────────────────────────────────
 
-    def push_surface(self, surface: Any) -> None:
+    def push_surface(self, surface: Any, *, lineage: object) -> None:
         """Push a phase-scoped surface onto the surface stack.
 
         Used by ``TTY.run`` and the orchestrator to make a job-owned app the
@@ -723,10 +731,14 @@ class FunctualizeApp:
         before the shell resumes. Top-of-stack answers prompts, and while a
         terminal-owning surface is on the stack the fan-out skips other
         terminal surfaces (see ``_engine/surface_routing``).
+
+        The entry is bound to ``lineage`` (the run's interaction grant lineage):
+        only runs of that lineage select it to answer prompts or host ``Live``.
+        ``None`` records an unbound entry that answers no run.
         """
-        if not hasattr(self, "_surface_stack"):
-            self._surface_stack = []
-        self._surface_stack.append(surface)
+        from functualize._app.impl import push_surface
+
+        push_surface(self, surface, lineage)
 
     def pop_surface(self, surface: Any = None) -> None:
         """Pop the top surface (or ``surface`` if given) off the stack.

@@ -8,7 +8,7 @@ from typing import Literal
 
 VaultScope = Literal["group", "job"]
 
-#: The environment name that addresses **shared** entries (SD/12779576): as
+#: The environment name that addresses **shared** entries (the vault identity design): as
 #: ``config.base.*`` applies to every environment, an entry written under
 #: ``FUNCTUALIZE_ENV=base`` serves every environment. Matches
 #: ``_config.roles.BASE_SLOT`` by rule, not by import — ``_primitives`` imports

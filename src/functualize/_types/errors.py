@@ -665,7 +665,7 @@ class SubstrateUnreadableError(Exception):
 class CrossAggregateRefusedError(Exception):
     """A transaction spanned two aggregates on a store that cannot commit two.
 
-    FUN-17/T8, acceptance criterion 2. Raised **before the unit's second
+    runtime-persistence-ports/T8, acceptance criterion 2. Raised **before the unit's second
     aggregate is written**: a store declaring
     ``cross_aggregate_atomicity=False`` refuses a spanning unit rather than
     applying it in parts, because a partial apply is defect B3 under a new
@@ -734,7 +734,7 @@ class RuntimeStoreSelectionError(Exception):
 class RuntimeStoreCapabilityError(Exception):
     """A required capability is absent from the selected store's profile.
 
-    FUN-17/T13, acceptance criterion 3. Raised at selection time, in boot
+    runtime-persistence-ports/T13, acceptance criterion 3. Raised at selection time, in boot
     step 6.5, before the engine is built: boot refuses rather than degrading
     to a weaker store, because a silent downgrade is the failure mode
     :class:`~functualize._types.persistence.StoreProfile` exists to make

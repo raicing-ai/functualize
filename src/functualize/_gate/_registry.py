@@ -95,6 +95,7 @@ class GateRegistry:
         workflow_context: dict[str, Any] | None = None,
         force_gate: bool = False,
         decision: ChoiceDecision | None = None,
+        run_request: Any = None,
     ) -> LadderOutcome:
         """Run the resolution ladder, recording one rung per strategy.
 
@@ -202,6 +203,7 @@ class GateRegistry:
             force_gate=force_gate,
             workflow_context=workflow_context,
             decision=decision,
+            run_request=run_request,
         )
 
         # Step 4: Determine strategy list
@@ -309,6 +311,7 @@ class GateRegistry:
         resolved_fields: dict[str, Any] | None = None,
         workflow_context: dict[str, Any] | None = None,
         gate_name: str = "unnamed",
+        run_request: Any = None,
     ) -> BaseModel:
         """Resolve a gate: :meth:`evaluate`, plus the raise when nothing did.
 
@@ -326,6 +329,7 @@ class GateRegistry:
             resolved_fields=resolved_fields,
             workflow_context=workflow_context,
             force_gate=force_gate,
+            run_request=run_request,
         )
         if outcome.model is not None:
             # The value is the accepted rung's model instance; `LadderOutcome`

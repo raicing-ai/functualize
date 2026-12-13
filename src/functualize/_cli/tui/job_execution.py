@@ -60,14 +60,17 @@ def _needs_marshal(app: FunctualizeInlineTUI) -> bool:
 
 
 @contextlib.contextmanager
-def _panel_live_zone(app: FunctualizeInlineTUI, job_name: str) -> Generator[None]:
+def _panel_live_zone(
+    app: FunctualizeInlineTUI, job_name: str, lineage: object
+) -> Generator[None]:
     """Push the PANEL live zone for the duration of a job run.
 
     Makes ``active_live_zone`` resolve to the TUI's own region, so a
     ``live: Live`` job renders into the output panel instead of degrading to
     a no-op. Pushed (not registered) so it is scoped to this run and wins
     top-of-stack; popped and closed in ``finally`` so a crashing job still
-    unwinds before the shell resumes.
+    unwinds before the shell resumes. Bound to the run's ``lineage``, so only
+    this run's ``Live`` constructs draw into it.
 
     Degrades to a plain no-op when the live-zone widget isn't available (a
     unit test constructing the TUI without a full DOM) — a job must never
@@ -82,7 +85,7 @@ def _panel_live_zone(app: FunctualizeInlineTUI, job_name: str) -> Generator[None
         # Pre-mount plugin-provided ambient constructs before the body runs,
         # so a flow-viz tree (say) is already there for the first event.
         zone.adopt_ambient(app._func_app, app._func_app.get_job(job_name))
-        app._func_app.push_surface(zone)
+        app._func_app.push_surface(zone, lineage=lineage)
     except Exception as exc:
         app.log.warning(
             f"_panel_live_zone: live zone unavailable, `live:` will degrade "
@@ -241,17 +244,22 @@ def execute_job_sync(
     # inline TUI, so the request names the tui.inline surface
     # (run-request-entry T9). The terminal-released handoff
     # (inline_tui._run_handoff) is the tui.shell door.
-    from functualize.app.utils import RunRequest
+    from functualize.app.utils import RunRequest, with_interaction
 
-    request = RunRequest(
-        job_name=job_name,
-        surface="tui.inline",
-        kwargs=job_kwargs,
-        group_option_values=group_option_values or None,
+    # Resolved before the zone is pushed, so the zone binds to this run.
+    request = with_interaction(
+        RunRequest(
+            job_name=job_name,
+            surface="tui.inline",
+            kwargs=job_kwargs,
+            group_option_values=group_option_values or None,
+        )
     )
+    grant = request.interaction
+    lineage = grant.lineage if grant is not None else None
 
     try:
-        with _panel_live_zone(app, job_name):
+        with _panel_live_zone(app, job_name, lineage):
             result = app._func_app.execute(request)
     except Exception as e:
         # `execute()` is not meant to raise — it reports a failed run by

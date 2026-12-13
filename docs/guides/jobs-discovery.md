@@ -195,6 +195,40 @@ An unannotated parameter is text: it binds as `p: str` does on every surface.
 | `p: Annotated[str, Arg(), Option()]` | refused at discovery | — | — | — (every call is refused) |
 <!-- parameter-inputs:end -->
 
+### Domain capabilities: `ai: AI` and `tasks: Tasks`
+
+`AI` (from `functualize-ai`) and `Tasks` (from `functualize-tasks`) are classes
+a plugin provides, so they follow the *supplied by the framework* row above.
+They have no flag, they appear in no schema, and the job receives an instance.
+The plugin that supplies them is the domain's provider:
+
+```python
+from functualize_ai import AI
+from functualize_tasks import Tasks
+
+def ask(ai: AI) -> str:
+    return ai.complete("Summarise the release notes.")
+
+def plan(tasks: Tasks) -> int:
+    tasks.add("write the migration")
+    return len(tasks.list())
+```
+
+This works the same through `func file.py ask`, through `func ask` from the
+project directory, and through a `FunctualizeApp`, on cold and warm boots.
+
+- **One provider installed** (`functualize-ai-pydantic`, `functualize-tasks-local`):
+  it is selected and supplies the parameter. No configuration is needed.
+- **Several installed:** choose one with `[ai] provider = "<name>"` or
+  `[tasks] provider = "<name>"`. With none chosen, nothing is selected and the
+  parameter is refused with a reason naming that key.
+- **None installed, or a configured name that is not installed:** the
+  parameter is refused at discovery. The reason names the package to install
+  (or the configured name and its key), and every call exits nonzero with it.
+
+See [Domain SDKs](domain-sdks.md#auto-selection) for how providers are
+selected.
+
 ## When the built-in filters cannot describe your jobs
 
 The `require_*` settings describe a module by its filename, its imports, a

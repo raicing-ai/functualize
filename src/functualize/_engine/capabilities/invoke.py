@@ -491,6 +491,7 @@ class WiredInvoke(Invoke):
                         ),
                     },
                     gate_name=job_name,
+                    run_request=self._parent_request,
                 )
             except Exception:
                 # Gate resolution errors propagate to caller

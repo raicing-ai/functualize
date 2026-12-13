@@ -26,7 +26,7 @@ make the intent to deliver durable in the same instant as the decision, and
 be honest about what happens after: delivery may be attempted more than once,
 so exactly-once — if a consumer needs it — is the consumer's own deduplication.
 
-The infrastructure already half-existed. `FUN-19`'s SQLite store declared
+The infrastructure already half-existed. `sqlite-runtime-provider`'s SQLite store declared
 `durable_outbox=True` and carried an `outbox` table with an `EffectWriter` —
 and nothing claimed, delivered or acknowledged a row. The document store
 declares `durable_outbox=False` and refuses to record an intent at all.

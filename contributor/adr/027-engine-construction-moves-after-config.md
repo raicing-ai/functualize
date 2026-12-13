@@ -2,7 +2,7 @@
 
 **Status**: accepted
 **Date**: 2026-09-23
-**Deciders**: maintainer, during `runtime-persistence-ports` (FUN-17)
+**Deciders**: maintainer, during `runtime-persistence-ports` (runtime-persistence-ports)
 
 ## Context
 

@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from functualize._engine.capabilities.workflow_scope import WorkflowScope
     from functualize._types.persistence import RuntimeStore
     from functualize._types.protocols import AgentStepResult
+    from functualize._types.run_request import RunRequest
     from functualize._types.workflow import WorkflowDeclaration
 
 __all__ = [
@@ -142,7 +143,7 @@ class WalkOutcome(Enum):
     #: looking for a bug in their job.
     SUPERSEDED = "superseded"
     #: Another runner held the scope before this walk started, so the claim
-    #: was refused at the door (FUN-17/T14, R-14.2). Distinct from SUPERSEDED,
+    #: was refused at the door (runtime-persistence-ports/T14, R-14.2). Distinct from SUPERSEDED,
     #: which is documented as *taken while running*: this walk never ran and
     #: never held the scope — nothing to release, no `walk.end` to suppress.
     #: The holder's name and generation ride the report's ``error``, carrying
@@ -298,7 +299,7 @@ class WorkflowWalker:
             building an event when nothing is subscribed — so a walk nobody is
             watching costs one attribute check per node.
         runtime_store: The port this walk's claim goes through
-            (FUN-17/T14, R-14.1), handed down unchanged from the orchestrator.
+            (runtime-persistence-ports/T14, R-14.1), handed down unchanged from the orchestrator.
             Required and keyword-only, like every storage argument since
             T12's tripwire.
     """
@@ -314,6 +315,7 @@ class WorkflowWalker:
         workflow_name: str | None = None,
         gate_registry: Any = None,
         prompt_gates: bool = False,
+        request: RunRequest | None = None,
         max_workflow_depth: int | None = None,
         emit: Callable[..., None] | None = None,
         notifiers: Any = None,
@@ -335,6 +337,8 @@ class WorkflowWalker:
         self._digest_to_record = ""
         self._gate_registry = gate_registry
         self._prompt_gates = prompt_gates
+        #: The walk's own run request; a gate that asks a person routes with it.
+        self._request = request
         self._gates = GateService()
         self._recovery = EffectRecovery(self)
         self._emit = emit
@@ -353,7 +357,7 @@ class WorkflowWalker:
         **Holds a lease for the duration** (`durable-run-layer`/T7). Claiming is
         what closes the concurrent-`resume` limitation 0.3.0 shipped knowingly:
         a second walk on the same scope is refused here — `HELD`, a value the
-        caller branches on since FUN-17/T14 — rather than advancing it
+        caller branches on since runtime-persistence-ports/T14 — rather than advancing it
         in parallel, and even if it somehow got past this, every write it made
         would be fenced by its stale generation (T6).
 
@@ -366,7 +370,7 @@ class WorkflowWalker:
 
         claimed = self._walk.claim()
         if isinstance(claimed, Conflict):
-            # Refused at the door (FUN-17/T14, R-14.2): this walk never ran
+            # Refused at the door (runtime-persistence-ports/T14, R-14.2): this walk never ran
             # and never held the scope, so there is nothing to release and no
             # `walk.end` to suppress — appending to the scope's log would be a
             # write from a holder that was fenced out before it started.
@@ -768,7 +772,12 @@ class WorkflowWalker:
     ) -> _NodeRun | WalkReport:
         """A gate: replay its recorded answer, resolve it, or block here."""
         return self._gates.service(
-            node, self._walk, self._gate_registry, self._prompt_gates, ledger=ledger
+            node,
+            self._walk,
+            self._gate_registry,
+            self._prompt_gates,
+            ledger=ledger,
+            request=self._request,
         )
 
     def _service_step(

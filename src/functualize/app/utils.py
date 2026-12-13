@@ -132,6 +132,8 @@ from functualize._types.redaction import (
 )
 from functualize._types.run_request import (
     RunRequest,
+    current_interaction,
+    resolve_interaction,
 )
 from functualize.app._decision_record import decision_record
 from functualize.app._run_view import (
@@ -291,6 +293,7 @@ __all__ = [
     "has_eligible_ambient",
     "is_execution_engine",
     "terminal_available",
+    "with_interaction",
     "read_routing_names_from_cache",
     "read_routing_rows_from_cache",
     "resolve_cache_path",
@@ -1300,6 +1303,18 @@ def terminal_available() -> bool:
     from functualize._engine.capabilities.tty import terminal_available as _probe
 
     return _probe()
+
+
+def with_interaction(request: RunRequest) -> RunRequest:
+    """Return ``request`` with its interaction grant resolved.
+
+    The public reach for doors in ``_cli`` (the TUI handoff and the TUI panel),
+    which may not import ``_types`` internals but must open a surface bound to
+    the run's lineage *before* the run starts. The grant is exactly what the
+    engine resolves at ``engine.run`` (it re-applies the same rule), including
+    the ambient grant of a run active in this context, which can only lower it.
+    """
+    return resolve_interaction(request, ambient=current_interaction())
 
 
 def has_eligible_ambient(app: Any, descriptor: Any) -> bool:

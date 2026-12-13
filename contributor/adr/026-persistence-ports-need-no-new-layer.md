@@ -4,7 +4,7 @@
 [ADR-031](031-persistence-port-status-is-typed.md)**, which types it with the
 lifecycle status types
 **Date**: 2026-09-23
-**Deciders**: maintainer, during `runtime-persistence-ports` (FUN-17)
+**Deciders**: maintainer, during `runtime-persistence-ports` (runtime-persistence-ports)
 
 ## Context
 

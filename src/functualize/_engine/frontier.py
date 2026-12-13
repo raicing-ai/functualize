@@ -190,7 +190,7 @@ class FrontierWalk:
         graph: The graph to walk.
         store: State store for §D.7c/§D.7d persistence.
         scope_id: The scope these records belong to.
-        runtime_store: The port this walk claims through (FUN-17/T14,
+        runtime_store: The port this walk claims through (runtime-persistence-ports/T14,
             R-14.1). Required and keyword-only, like every storage argument
             since T12's tripwire: a walk that could be built without one
             would be a walk that claims nowhere.
@@ -221,7 +221,7 @@ class FrontierWalk:
     ) -> Claimed | Conflict:
         """Take the scope through the port, fencing every write this walk makes.
 
-        Returns the outcome (FUN-17/T14): ``Claimed`` — this walk holds the
+        Returns the outcome (runtime-persistence-ports/T14): ``Claimed`` — this walk holds the
         generation, and a write from any other holder of the scope is refused,
         which is what closes the concurrent-`resume` limitation — or
         ``Conflict``, someone else's name for the same moment. Losing a claim
@@ -543,8 +543,8 @@ class FrontierWalk:
                 if candidate.candidate_id == resolution.accepted_id:
                     return candidate.payload
             return None
-        # TRANSITIONAL(FUN-21): legacy deposits still answer from the document record.
-        # TRANSITIONAL(FUN-21): the legacy deposit path, read through the port
+        # TRANSITIONAL(durable-interaction): legacy deposits still answer from the document record.
+        # TRANSITIONAL(durable-interaction): the legacy deposit path, read through the port
         # (ruling R-1) — an accepted candidate first, the deposited answer second.
         return self._runtime_store.inputs.deposited_answer(self._scope_id, gate_name)
 

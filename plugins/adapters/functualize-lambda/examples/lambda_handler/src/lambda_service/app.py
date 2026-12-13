@@ -31,7 +31,9 @@ adapter(app)
 def fat_handler(event: dict, context) -> dict:
     """Single Lambda entry point with internal job routing.
 
-    Event format: {"job": "process_order", "kwargs": {"order_id": "ORD-123"}}
+    Event format: {"job": "process_order", "arguments": {"order_id": "ORD-123", "amount": 49.99}}
+
+    Any other top-level key is refused with 400 Invalid.
     """
     return adapter.run(event, context)
 

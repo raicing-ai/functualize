@@ -12,12 +12,42 @@ pip install functualize-ai-pydantic
 
 ## Quick Start
 
-Once installed, the plugin registers itself via the `functualize.ai_providers` entry point. Configure it in your project config:
+Once installed, the plugin registers itself via the `functualize.ai_providers`
+entry point. Select the provider in the framework settings file —
+`[tool.functualize.ai]` in `pyproject.toml` (first choice in a directory) or
+`[ai]` in `.functualize.toml` (second choice; where both declare settings in
+one directory, the `pyproject.toml` table wins). No environment
+variable selects it for boot-time loading. The `AIConfig` that
+`resolve_ai_provider(app)` selects from is read through the application
+configuration chain, so it accepts `AI_PROVIDER`; an uninstalled name raises
+`AINotAvailableError` there:
 
+<!-- ai-config:provider-pyproject -->
 ```toml
+# pyproject.toml
+[tool.functualize.ai]
+provider = "pydantic"
+```
+
+The same key as a standalone file, the second choice in its directory:
+
+<!-- ai-config:provider -->
+```toml
+# .functualize.toml
 [ai]
 provider = "pydantic"
-model = "claude-sonnet-4-20250514"
+```
+
+Set its model and other `AIConfig` fields in `config.base.toml` or
+`config.<env>.toml`. The environment spellings are `AI_MODEL`,
+`AI_MAX_TOKENS`, `AI_BUDGET_USD`, and `AI_TIMEOUT_SECONDS`.
+
+<!-- ai-config:settings -->
+```toml
+# config.base.toml
+[ai]
+model = "openai:gpt-4o-mini"
+max_tokens = 1024
 ```
 
 Then use the AI capability in any functualize job:
