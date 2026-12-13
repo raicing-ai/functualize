@@ -132,6 +132,24 @@ def _resolve_module_source(jobs_dir: str, module_name: str) -> str | None:
 
 
 def extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
+    """Extract descriptors with this project's sibling group declarations."""
+    displaced = {}
+    for candidate in Path(source_file).parent.glob("*.py"):
+        cached = sys.modules.get(candidate.stem)
+        origin = getattr(cached, "__file__", None)
+        if (
+            origin
+            and Path(origin).resolve() != candidate.resolve()
+            and find_group_options(cached)
+        ):
+            displaced[candidate.stem] = sys.modules.pop(candidate.stem)
+    try:
+        return _extract_module(source_file, project_root)
+    finally:
+        sys.modules.update(displaced)
+
+
+def _extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
     """Import a module and extract jobs + display classes in one pass.
 
     Uses importlib.util.spec_from_file_location to import the module, then

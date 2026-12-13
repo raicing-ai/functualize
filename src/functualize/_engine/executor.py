@@ -2375,7 +2375,9 @@ class JobExecutionEngine:
                 context.injected.add(param)
                 continue
             request = getattr(context, "request", None)
-            group_option_values = getattr(request, "group_option_values", None)
+            group_option_values = self._dependency_group_values(
+                function, ref.name, getattr(request, "group_option_values", None)
+            )
             value = self._from_job_value(
                 ref, scope_id, wanted.get(param), group_option_values
             )
@@ -2579,6 +2581,29 @@ class JobExecutionEngine:
 
         caps = getattr(context, "capabilities", None) or {}
         return caps.get(RunContext)
+
+    def _dependency_group_values(
+        self,
+        parent_function: Callable[..., Any],
+        dependency_name: str,
+        parent_values: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """Forward only options owned by a group both jobs actually consume."""
+        if not parent_values:
+            return None
+        parent_fields = {
+            (options.__group_path__, field)
+            for _, options in self._group_options_params(parent_function)
+            for field in options.model_fields
+        }
+        dependency = self.get_job(dependency_name)
+        return {
+            field: parent_values[field]
+            for _, options in self._group_options_params(dependency.function)
+            for field in options.model_fields
+            if field in parent_values
+            and (options.__group_path__, field) in parent_fields
+        }
 
     def _group_options_params(
         self, function: Callable[..., Any]
