@@ -843,6 +843,11 @@ class JobExecutionEngine:
         """
         return self.run_prepared(request)
 
+    def _active_generation(self, explicit_generation: Any) -> Any:
+        if explicit_generation is not None:
+            return explicit_generation
+        return getattr(self.host, "catalog_generation", None)
+
     def prepare_request(
         self,
         request: RunRequest,
@@ -858,15 +863,7 @@ class JobExecutionEngine:
             str(cls.__group_path__): (cls, {})
             for _, cls in self._group_options_params(job.function)
         }
-        effective_gen = (
-            generation
-            if generation is not None
-            else (
-                getattr(self.host, "catalog_generation", None)
-                if self.host is not None
-                else None
-            )
-        )
+        effective_gen = self._active_generation(generation)
         return self._input_preparation.prepare(
             job_name=request.job_name,
             function=job.function,
@@ -913,15 +910,7 @@ class JobExecutionEngine:
                         "workflow_status": "completed",
                     },
                 )
-        effective_gen = (
-            generation
-            if generation is not None
-            else (
-                getattr(self.host, "catalog_generation", None)
-                if self.host is not None
-                else None
-            )
-        )
+        effective_gen = self._active_generation(generation)
         outcome = (
             prepared_outcome
             if prepared_outcome is not None
@@ -968,7 +957,9 @@ class JobExecutionEngine:
             return self._failure_before_execution(context, request.job_name, exc)
         try:
             with self._input_preparation.use(
-                outcome.token, job_name=request.job_name, generation=effective_gen
+                outcome.token,
+                job_name=request.job_name,
+                generation=self._active_generation(generation),
             ) as prepared_values:
                 return self._execute_registered(
                     job, request, prepared_values=prepared_values
