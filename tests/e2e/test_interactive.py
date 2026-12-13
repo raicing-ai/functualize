@@ -186,3 +186,5 @@ class TestSignalHandling:
         output = child.before.decode() if child.before else ""
         # Should NOT have a full Python traceback
         assert "Traceback (most recent call last)" not in output
+        child.close()
+        assert child.exitstatus == 130

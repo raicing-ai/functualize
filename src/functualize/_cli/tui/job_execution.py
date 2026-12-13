@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -102,6 +103,14 @@ def _panel_live_zone(
             zone.close()
 
 
+def _report_tui_delivery_failure(operation: str, exc: Exception) -> None:
+    """Report a UI failure without logging through the failing widget."""
+    stream = sys.__stderr__
+    if stream is not None:
+        with contextlib.suppress(OSError, ValueError):
+            stream.write(f"TUI could not {operation} ({type(exc).__name__}).\n")
+
+
 class _TuiLogHandler(logging.Handler):
     """Routes log records to the TUI output panel.
 
@@ -127,8 +136,8 @@ class _TuiLogHandler(logging.Handler):
                 self._app.call_from_thread(self._log_widget.write, msg)
             else:
                 self._log_widget.write(msg)
-        except Exception:
-            pass
+        except Exception as exc:
+            _report_tui_delivery_failure("write a log record", exc)
 
 
 #: Signatures of the failure a job hits when it starts a terminal UI on the
@@ -258,7 +267,8 @@ class _TuiRunCollector:
                 self._app.call_from_thread(_show_modal)
             else:
                 _show_modal()
-        except Exception:
+        except Exception as exc:
+            _report_tui_delivery_failure("open the input prompt", exc)
             return PromptResponse(value=None, source="cancelled")
 
         responded = event.wait(timeout=getattr(request, "timeout", None))
