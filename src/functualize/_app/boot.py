@@ -462,6 +462,7 @@ def build_engine(
         scope: Literal["group", "job"] = "job",
         cli_values: dict[str, Any] | None = None,
         evaluate_defaults: bool = False,
+        strict_sources: bool = False,
     ) -> list[Any]:
         view = _config_view_factory(section_prefix=job_name, scope=scope)
         return resolve_job_fields(
@@ -471,6 +472,7 @@ def build_engine(
             cli_values=cli_values,
             scope=scope,
             evaluate_defaults=evaluate_defaults,
+            strict_sources=strict_sources,
         )
 
     engine = JobExecutionEngine(

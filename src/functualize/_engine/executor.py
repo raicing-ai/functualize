@@ -877,6 +877,7 @@ class JobExecutionEngine:
             group_configs=group_configs,
             input_collector=cast("PromptCollector | None", request.input_collector),
             generation=effective_gen,
+            strict_sources=_rr.SURFACE_POLICY[request.surface].owns_stdin,
         )
 
     def run_prepared(
@@ -2720,6 +2721,7 @@ class JobExecutionEngine:
         scope: Literal["group", "job"] = "job",
         cli_values: Mapping[str, Any] | None = None,
         evaluate_defaults: bool = False,
+        strict_sources: bool = False,
     ) -> tuple[Any, ...]:
         """Resolve fields when an engine was built directly without a host resolver."""
         from types import SimpleNamespace

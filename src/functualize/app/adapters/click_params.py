@@ -353,6 +353,7 @@ def prelude_refusal() -> Iterator[None]:
     That is `contributor/reference/pitfalls.md` §23 — two dispatch paths, one
     result-handling contract.
     """
+    from functualize._config.job_config import InlineProviderDeclarationError
     from functualize._types.errors import (
         AgentCapabilityRefusedError,
         AgentExecutorUnavailableError,
@@ -383,6 +384,7 @@ def prelude_refusal() -> Iterator[None]:
         # commands that fix it, two of which need no key; burying that under
         # stack frames is the opposite of what it is for.
         VaultEntryUnreadableError,
+        InlineProviderDeclarationError,
     ) as exc:
         click.echo(f"Error: {exc}", err=True)
         raise SystemExit(ExitCode.REFUSED) from exc
