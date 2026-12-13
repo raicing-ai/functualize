@@ -23,6 +23,7 @@ import decimal
 import enum
 import inspect
 import pathlib
+import sys
 import types
 import uuid
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, cast
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
 
 __all__ = ["REQUIRED", "admit", "build_contract", "build_contracts"]
-__all__ += ["build_field_contract", "shape_json_schema"]
+__all__ += ["build_field_contract", "invalid_from_step_contracts", "shape_json_schema"]
 
 #: ``default_json`` of a parameter with no default: the descriptor codec's own
 #: sentinel, so a contract and its descriptor encode "required" alike.
@@ -138,6 +139,26 @@ def _reads_from_step(annotation: Any) -> bool:
 def _has_prompt_marker(annotation: Any) -> bool:
     _, metadata = _split(annotation)
     return any(isinstance(item, PromptIfMissing) for item in metadata)
+
+
+def invalid_from_step_contracts(
+    func: Callable[..., Any],
+) -> tuple[ParameterContract, ...]:
+    """Return contracts for parameters combining ``FromStep`` with ``PromptIfMissing``."""
+    hints = resolved_hints(func)
+    invalid: list[ParameterContract] = []
+    for name, parameter in inspect.signature(func).parameters.items():
+        if name in ("self", "cls") or parameter.kind in _SKIPPED_KINDS:
+            continue
+        annotation = hints.get(name, parameter.annotation)
+        if isinstance(annotation, str):
+            try:
+                annotation = _evaluate(func, annotation)
+            except Exception:
+                continue
+        if _reads_from_step(annotation) and _has_prompt_marker(annotation):
+            invalid.append(build_contract(parameter, annotation))
+    return tuple(invalid)
 
 
 def build_contract(
@@ -290,7 +311,9 @@ def _classify(
         if inner.__name__ in INJECTED_PARAM_TYPE_NAMES:
             return injected(Injection(capability=inner.__name__))
         if inner is base and _is_model_parameter(inner):
-            return injected(Injection())  # config model or GroupOptions: engine-filled
+            # Config model or GroupOptions: engine-filled. Its declaring file
+            # and qualname are its identity (two classes may share a name).
+            return injected(Injection(declaration=_declaration(inner)))
     if isinstance(marker, Stdin) and _origin(inner) in _STREAMS:
         shape = ValueShape(Scalar.STR, Container.LIST, optional=optional)
     else:
@@ -550,6 +573,18 @@ def _is_model_parameter(tp: type) -> bool:
     from pydantic import BaseModel
 
     return issubclass(tp, BaseModel) and tp is not BaseModel
+
+
+def _declaration(tp: type) -> str | None:
+    """``<declaring file>:<qualname>``, or None for a class with no source file.
+
+    Discovery imports a job module under a process-local name, so the module
+    name is not durable; the file it was loaded from is, and it is the same
+    string discovery records as a declaration's ``source_file``.
+    """
+    module = sys.modules.get(tp.__module__)
+    source = getattr(module, "__file__", None)
+    return f"{source}:{tp.__qualname__}" if isinstance(source, str) else None
 
 
 def _qualname(tp: Any) -> str:

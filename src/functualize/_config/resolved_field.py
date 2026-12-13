@@ -71,6 +71,7 @@ class ResolvedField:
 
     secret: bool
     required: bool
+    has_default_factory: bool = False
 
     @property
     def is_set(self) -> bool:
@@ -124,6 +125,7 @@ def resolve_job_fields(
     cli_values: dict[str, Any] | None = None,
     *,
     scope: Literal["group", "job"] = "job",
+    evaluate_defaults: bool = True,
 ) -> list[ResolvedField]:
     """Resolve every field of ``config_class`` with its provenance.
 
@@ -153,8 +155,8 @@ def resolve_job_fields(
             else env_name_for(job_name, name)
         )
 
-        cli_val = cli_values.get(name)
-        if cli_val is not None:
+        if name in cli_values:
+            cli_val = cli_values[name]
             fields.append(
                 ResolvedField(
                     name=name,
@@ -171,11 +173,16 @@ def resolve_job_fields(
         resolved = _chain_resolve(config_view, name, job_name)
         if resolved is not None:
             source_type, source_id, value = resolved
+            coerced = (
+                value
+                if source_type == "override"
+                else _coerce(value, getattr(info, "annotation", None))
+            )
             fields.append(
                 ResolvedField(
                     name=name,
                     env_name=env_name,
-                    value=_coerce(value, getattr(info, "annotation", None)),
+                    value=coerced,
                     source=source_type,
                     origin=_origin_for(source_type, source_id, env_name),
                     secret=secret,
@@ -184,13 +191,9 @@ def resolve_job_fields(
             )
             continue
 
-        # The resolution chain's DefaultSource knows framework settings, not a
-        # job's Pydantic model, so the model's own default is the last rung and
-        # has to be read here. `resolve_job_config` expressed this by simply
-        # omitting the field and letting Pydantic fill it in — which works for
-        # execution but leaves every display surface unable to say *what* the
-        # default is or that it applied.
-        default, has_default = _model_default(info)
+        default, has_default, has_factory = _model_default(
+            info, evaluate_factory=evaluate_defaults
+        )
         if has_default:
             fields.append(
                 ResolvedField(
@@ -201,6 +204,7 @@ def resolve_job_fields(
                     origin="model default",
                     secret=secret,
                     required=required,
+                    has_default_factory=has_factory,
                 )
             )
             continue
@@ -216,6 +220,7 @@ def resolve_job_fields(
                 origin=env_name,
                 secret=secret,
                 required=required,
+                has_default_factory=has_factory,
             )
         )
 
@@ -240,32 +245,42 @@ def _coerce(value: Any, target_type: Any) -> Any:
     return _coerce_for_field(value, target_type)
 
 
-def _model_default(info: Any) -> tuple[Any, bool]:
-    """``(default, True)`` when a field declares one, else ``(None, False)``.
+_ABSENT = object()
+
+
+def _model_default(
+    info: Any, *, evaluate_factory: bool = True
+) -> tuple[Any, bool, bool]:
+    """``(default, has_default, has_factory)`` preserving explicit ``None``/falsy defaults.
 
     A Pydantic v2 required field's default is ``PydanticUndefined`` — neither
-    ``None`` nor ``Ellipsis``. Testing for those two is what made every surface
-    report a required, unset field as ``model default``; ``is_required()`` is
-    the question actually being asked.
+    ``None`` nor ``Ellipsis``. Treating explicit ``default=None`` as unset
+    hid nullable defaults behind missing-field reporting.
     """
     is_required = getattr(info, "is_required", None)
     if callable(is_required) and is_required():
-        return None, False
+        return None, False, False
 
     factory = getattr(info, "default_factory", None)
     if factory is not None:
+        if not evaluate_factory:
+            return None, True, True
         try:
-            return factory(), True
+            return factory(), True, True
         except TypeError:
             # Pydantic also allows a factory taking the already-validated
             # fields. There is no validated model here, so report no default
             # rather than crash a display path on a TypeError.
-            return None, False
+            return None, False, True
 
-    default = getattr(info, "default", None)
-    if default is None or default is Ellipsis:
-        return None, False
-    return default, True
+    default = getattr(info, "default", _ABSENT)
+    if (
+        default is _ABSENT
+        or default is Ellipsis
+        or type(default).__name__ == "PydanticUndefinedType"
+    ):
+        return None, False, False
+    return default, True, False
 
 
 def _chain_resolve(
@@ -295,7 +310,7 @@ def _chain_resolve(
         return None
     except Exception:
         return None
-    if result is None or result.value is None:
+    if result is None:
         return None
     return (result.source_type, result.source_id, result.value)
 
