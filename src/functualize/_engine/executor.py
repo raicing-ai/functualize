@@ -877,7 +877,13 @@ class JobExecutionEngine:
             group_configs=group_configs,
             input_collector=cast("PromptCollector | None", request.input_collector),
             generation=effective_gen,
-            strict_sources=_rr.SURFACE_POLICY[request.surface].owns_stdin,
+            # Typed vault and inline-declaration refusals raise for the CLI
+            # doors and for direct application callers, who keep the typed
+            # exception (owner decision R5); wire surfaces keep their envelopes.
+            strict_sources=(
+                _rr.SURFACE_POLICY[request.surface].owns_stdin
+                or request.surface == "app.execute"
+            ),
         )
 
     def run_prepared(
