@@ -586,6 +586,7 @@ def test_a_moved_comparator_identity_is_refused(tmp_path: Path) -> None:
 CORPUS_ROOT = Path(__file__).resolve().parent / "corpus"
 V1_VERSION = CORPUS_ROOT / "v1"
 V2_VERSION = CORPUS_ROOT / "v2"
+V3_VERSION = CORPUS_ROOT / "v3"
 LABELING = V1_VERSION / "LABELING.md"
 
 
@@ -706,18 +707,19 @@ def test_no_two_skill_request_sits_in_the_corpus() -> None:
         assert " ".join(" ".join(numbers).split()) not in states
 
 
-def test_v2_lock_matches_corpus_catalog_and_comparators(tmp_path: Path) -> None:
+def test_v3_lock_matches_corpus_catalog_and_comparators(tmp_path: Path) -> None:
     """The live freeze must still reproduce today's tree.
 
     Every argument is re-derived from the working tree, exactly as ``select``
     and ``replay`` do before a measurement, so a reworded ``SKILL.md``, a moved
     threshold, an edited instruction or a different comparator identity fails
-    here instead of silently measuring a different question.
+    here instead of silently measuring a different question. v3 asks v2's
+    question (the same scenarios) of the catalog v2 was not frozen against.
     """
-    derived = identities(V2_VERSION)
+    derived = identities(V3_VERSION)
     rule_digest = replay.probe_rule_digest(CATALOG, tmp_path / "project")
     lock = check_lock(
-        V2_VERSION,
+        V3_VERSION,
         CATALOG,
         derived,
         rule_digest=str(rule_digest),
@@ -728,6 +730,42 @@ def test_v2_lock_matches_corpus_catalog_and_comparators(tmp_path: Path) -> None:
     assert lock.repeats == 5
     assert lock.seed == 20261013
     assert set(lock.comparators) == set(replay.COMPARATORS)
+    assert (V3_VERSION / "scenarios.jsonl").read_bytes() == (
+        V2_VERSION / "scenarios.jsonl"
+    ).read_bytes()
+
+
+def test_v2_lock_is_an_unaltered_historical_record() -> None:
+    """Pin v2's recorded question and result without consulting today's skill.
+
+    v2 was frozen against the catalog of 2026-11-14. The skill prose has since
+    changed, so v2 can no longer be re-derived from the tree; it stays the
+    record of what it measured, byte for byte, and v3 is the live freeze.
+    """
+    expected = {
+        "corpus.lock.json": (
+            "a677f87c8d8e941557bdc0ddc904565ad5424bc2c04897a6628b287df0cdc9cb"
+        ),
+        "scenarios.jsonl": (
+            "e04e65ed0c6111806ba58d5b6a90f9496b89164badc87daf994c8c3fd0e27a58"
+        ),
+        "LABELING.md": (
+            "699b9a07a0429a3327716aa9fc6e652c61c6ef05d572a951dd7e161904e357b1"
+        ),
+        "TWO_SKILL.md": (
+            "e3575af170c7ed6ef85018ada46fcfb938ba558625e842ccdea69f9430cb1bd7"
+        ),
+    }
+    for name, digest in expected.items():
+        assert hashlib.sha256((V2_VERSION / name).read_bytes()).hexdigest() == (
+            digest
+        ), name
+    lock = json.loads((V2_VERSION / "corpus.lock.json").read_text(encoding="utf-8"))
+    assert lock["version"] == "v2"
+    assert lock["catalog_sha256"] == (
+        "0926d53b37307c6db89ac2a998a31c9edb473dbece7f016958a8f3008e0073c3"
+    )
+    assert lock["frozen_at"] == "2026-11-14T11:15:13Z"
 
 
 def test_v1_lock_is_an_unaltered_historical_record() -> None:
