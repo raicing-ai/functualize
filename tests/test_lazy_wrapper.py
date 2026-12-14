@@ -600,3 +600,89 @@ class TestCapabilityFloorRefusal:
         # surface-request-parity/T4 gave both paths one route; the assertion
         # moves to the code that route reports.
         assert exc.value.code == ExitCode.REFUSED
+
+
+# ── Workspace isolation of the warm loader (two project roots, one process) ──
+
+
+def _write_root(root, value: str) -> None:
+    jobs = root / "jobs"
+    jobs.mkdir(parents=True)
+    (root / ".functualize").mkdir()
+    (jobs / "ownerhelper.py").write_text(f'VALUE = "{value}"\n', encoding="utf-8")
+    (jobs / "ownerjob.py").write_text(
+        "import ownerhelper\n"
+        "from functualize.job import job\n\n\n"
+        "@job\n"
+        "def show() -> str:\n"
+        "    return ownerhelper.VALUE\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture
+def two_roots(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+
+    for root, value in (("first", "first"), ("second", "second")):
+        _write_root(tmp_path / root, value)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for key, suffix in (
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(key, str(home / suffix))
+    monkeypatch.setattr(Path, "home", lambda: home)
+    for name in ("ownerhelper", "ownerjob"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    yield tmp_path
+    for name in ("ownerhelper", "ownerjob"):
+        sys.modules.pop(name, None)
+
+
+def test_the_loader_imports_siblings_from_the_descriptors_own_root(two_roots) -> None:
+    """A same-named sibling cached from another root is not the one imported."""
+    from functualize._discovery.lazy_wrapper import _import_real_function
+
+    def descriptor(root: str) -> JobDescriptor:
+        return JobDescriptor(
+            name="show",
+            group=None,
+            module_path="ownerjob",
+            source_file=str(two_roots / root / "jobs" / "ownerjob.py"),
+            python_name="show",
+        )
+
+    assert _import_real_function(descriptor("first"))() == "first"
+    assert _import_real_function(descriptor("second"))() == "second"
+    # The first root still resolves its own sibling afterwards.
+    assert _import_real_function(descriptor("first"))() == "first"
+
+
+def test_a_second_root_runs_its_own_value_cold_and_warm(two_roots, monkeypatch) -> None:
+    """The mixed-project runtime control: cold and warm agree per root."""
+    from functualize._app.state import AppState
+    from functualize.app import FunctualizeApp, JobSources
+
+    def run(root: str) -> object:
+        monkeypatch.chdir(two_roots / root)
+        AppState.reset()
+        try:
+            app = FunctualizeApp(
+                name=root,
+                job_sources=JobSources(
+                    directories=[str(two_roots / root / "jobs")], lazy=True
+                ),
+            )
+            return app.execute(RunRequest(job_name="show", surface="app.execute"))
+        finally:
+            AppState.reset()
+
+    observed = [run("first").return_value, run("second").return_value]
+    observed.append(run("second").return_value)  # warm: served from its cache
+    assert observed == ["first", "second", "second"]
