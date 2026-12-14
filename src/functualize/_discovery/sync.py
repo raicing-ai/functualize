@@ -132,17 +132,15 @@ def _resolve_module_source(jobs_dir: str, module_name: str) -> str | None:
 
 
 def extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
-    """Extract descriptors with this project's sibling group declarations."""
-    displaced = {}
-    for candidate in Path(source_file).parent.glob("*.py"):
-        cached = sys.modules.get(candidate.stem)
-        origin = getattr(cached, "__file__", None)
-        if (
-            origin
-            and Path(origin).resolve() != candidate.resolve()
-            and find_group_options(cached)
-        ):
-            displaced[candidate.stem] = sys.modules.pop(candidate.stem)
+    """Extract descriptors with this project's own sibling modules.
+
+    A sibling cached from another project root in this process (a group
+    declaration or any helper the module imports) is set aside for the import
+    and restored after it — the same rule the warm loader applies.
+    """
+    from functualize._discovery.lazy_wrapper import _displace_foreign_siblings
+
+    displaced = _displace_foreign_siblings(str(Path(source_file).parent), keep="")
     try:
         return _extract_module(source_file, project_root)
     finally:
