@@ -2455,7 +2455,16 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
             ),
         )
         if not advance_generation and not getattr(app, "_refreshing_catalog", False):
-            previous = app.get_descriptor(descriptor.name)
+            # From the registry this function writes, not the app facade: it
+            # registers over the two registries alone (boot and its tests).
+            previous = next(
+                (
+                    known
+                    for known in reversed(app.job_registry._job_descriptors)
+                    if known.name == descriptor.name
+                ),
+                None,
+            )
             advance_generation = previous is None or catalog_definition(
                 previous
             ) != catalog_definition(descriptor)
@@ -2472,7 +2481,7 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
         )
 
     if advance_generation:
-        app._catalog_generation = app.catalog_generation + 1
+        app._catalog_generation = getattr(app, "_catalog_generation", 0) + 1
 
 
 def validate_job_deps(app: Any) -> None:
