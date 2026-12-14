@@ -88,3 +88,34 @@ The executable source for the selections below is pinned at `e374d2fe957eb34ecf0
 | AC-14 | Parent dotted/bare refusals remain. The approved canonical file listing and retired-selector replacements pass and create no run. |
 
 The internal Wave 4 commits `8a4747769a618e95eb0d300f06d09832ed983879` and `452348a72acab481a26cc1c80d5bc9924a351027` remain ancestors. The later independent review must cover the range from `868f0e0cd2f35e7074f3fea1716ea24c646d35a7`, include its dedicated Wave 4 section, and be followed by a separate QA on the same final head. The R4 warm ownership, R5 app envelope, R7 composition step and R8 frozen gate keep 8.5 and 8.2 open. Hosted fast/full verification is part of the exact-tip CI dispatch.
+
+## Owner-decided repairs and final combined verification (2026-12-14)
+
+Owner decisions of 2026-12-14T09:06Z closed the four held gates (decided rows D-R4, D-R5, D-composition and D-R8 in `tasks.md`, recorded at `e3b7b0dc`). Dispatch base `38781cb7f57154454c32faee768946a3c311c5d9`; pinned inputs unchanged (parent `4ddbef73`, child `760c59cf`). Each row: failing-first witness, committed green change, one deliberate mutation, restoration.
+
+| Row | Commit | Failing first | Red/restore | Q1 legacy selection |
+| --- | --- | --- | --- | --- |
+| D-R4 warm and cold workspace isolation | `6d7e2d30` | `tests/test_lazy_wrapper.py`: loader witness (`first`→`first` on the second root) and the real mixed-project control (`['first','first','first']`) | warm loader keeps the foreign sibling → both witnesses red; discovery keeps it → control red; both restored green | discovery, execution, lazy materialization, R4 nodes, composition lab: 2612 passed, 84 skipped |
+| D-R5 typed boundary for direct callers | `7414e29d` | the 4 held nodes (inline declaration `ValueError`, wrong-key `VaultEntryUnreadableError`, locked/absent keyring) passed with no test edit once direct `app.execute` resolves strictly | direct door lenient again → 4 red; restored 6 passed | vault CLI/e2e/keyring, group vault, headless refusal, config, engine, secrets lab: 2039 passed, 120 skipped, 1 xfail; AWS wrong-key journey 9 passed against the pinned floci emulator (Python 3.13) |
+| 8.4 legacy-gate repair (in 8.4's/R5's `_app/boot.py`) | `e1af4215` | `tests/engine/test_class_job_receiver.py` 11 failed at the dispatch base: registration called the app facade, which a registration over the registries alone does not have | facade call restored → 11 red; repair restored → 11 passed | binding door with the Q2 witnesses: 374 passed, 1 skipped |
+| D-composition | `06d9fd41` | `n-composition.toml` step 34: `Group option '--strict' ... not accepted by 'lab.release'` | removing the workflow's `LabOptions` consumer → step red; restored green | full scenario 39/39 steps; lab e2e 52 passed; `func lab --strict parse` still refuses (exit 2), guard unchanged |
+| D-R8 versioned freeze | `dd74b74f` | v2 live lock test `CorpusError` (observed `c93f63c6…`, frozen `0926d53b…`) | v3 lock catalog digest altered → v3 test red; one v2 byte appended → historical pin red; both restored | skill-router suite 166 passed; v2 files byte-identical (sha256 recorded in the test) |
+| R8 graph refresh | `6a9778d7` | — | — | native finalizer committed only `graph.json` and `GRAPH_REPORT.md`; gate fresh at fingerprint `1dd75004db08` |
+
+### Final combined verification at source head `6a9778d7968a` (Python 3.13, frozen all-extras environment, `TERM=xterm-256color`)
+
+| Selection | Result |
+| --- | --- |
+| Parent G8/G9 identity parity, lazy materialization, single-file routing, app output/prompt-gate surfaces, env-name parity, child grouping | 169 passed, 15 intentional surface skips |
+| Mandatory 0.5.0 host/input selection (16 targets) | 625 passed, 1 intentional skip (eager `FromJob[...]`), 1 historical Wave 0 xfail |
+| Parent host lineage | 190 passed |
+| Child 18-target obligation suite plus completions, group vault and CLI/workflow parity | 411 passed, 31 intentional surface skips, 1 historical xfail |
+| Disposable Bitwarden PR #154 at `6565840588504753d495483d3a9523ff1979751f` | 1 passed, 9 deselected (`--runxfail -k single_file_mode`, isolated virtualenv on this combined core, private HOME/XDG, fake provider, no credentials) |
+| 21 historical source mutations (M1–M16, A14, host-lineage, host-request, file-class, config-hint) | every probe red on its named witness and green after byte-exact restoration |
+| Shell documentation scenarios | 23 of 24 files run per file, 0 failing steps (k-group-options 9, n-composition 39, l-secrets 8, p-remote-vault 11, r-hosting-guide 12, …). `j-dev-contrib` runs the full fast tier, which exceeds one bounded local call; its verdict is the exact-head CI `doc-verify` job |
+| Examples | 293 passed |
+| Strict MkDocs | built without warnings |
+| Static | ruff, ruff format (1906 files), mypy (434 files), 7/7 import contracts, `git diff --check`, index gate fresh |
+| Dead-code delta `38781cb7..6a9778d7` | `NEW_DEAD: 0  TESTS_ONLY: 0` |
+
+The full fast and full test tiers and the AWS fixture matrix on Python 3.11/3.12 run in exact-head CI. `spec-artifacts-cleared` is expected red while spec artifacts remain (cleanup is a separate owner-approved step). The PR #159 host switch and concurrent terminals stay a later 0.6.0 obligation.
