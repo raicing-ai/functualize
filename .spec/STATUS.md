@@ -72,6 +72,81 @@ and `tests/discovery/test_class_identity.py` cover the remaining rules. Seven
 recorded sabotages each turned their named rows red. The feature artifacts are
 recoverable from the parent of the pull request's final cleanup commit.
 
+## Registered file door and explicit input preparation
+
+The script door reaches the registered tree; the decision record is
+`contributor/adr/049-explicit-input-collection.md` (explicit `PromptIfMissing`
+collection, the run-scoped `RunRequest.input_collector`, one effective input
+contract, the single `accepted_spellings` spelling rule and the
+Functualize-owned command grammar with Click as a thin shell). This section
+keeps what the ADR does not.
+
+**What it changes in the identity section above.** A file is a source filter
+over the registered tree, not a second identity. `func <file.py> <group> <job>`
+uses the same canonical command tokens as the project door, including class
+methods (`func jobs/db.py pg start-up` runs `pg.start-up`) and nested or dual
+job/group nodes. The bare method spelling (`func jobs/db.py start_up`) refuses.
+Retired raw, dotted, camel and underscore selectors refuse with the canonical
+spelling, and the file listing shows the file's registered tree. These
+replace the earlier "class method through the script door is a strict xfail"
+and "the `func <file.py>` listing and spellings stay byte-identical" records.
+Identity itself, `invoke(fn)`, the collision name and the unchanged-values
+rule stand as written above.
+
+**Prepared inputs and catalog generation.** Preparation resolves every source
+once into a private, one-use token that is disposed on every exit; a stale or
+reused token refuses that submission with `prepared_token_invalid`, with no
+reread, no retry and no job body or effect. The application host owns an
+opaque, monotonic catalog generation. It advances only on a committed semantic
+change made through registration, replacement or refresh. It does not advance
+for lazy materialization of the same admitted definition, a rejected
+registration, an ordinary read, or a failed refresh that leaves the old
+catalog installed. The engine reads the generation at preparation and again at
+use, on the normal `app.execute(request_for(...))` path; a fresh invocation
+prepares again against the new generation. A refresh concurrent with an
+execution keeps its documented restriction.
+
+**Reconciled repair decisions.**
+- Workspace isolation: the warm loader and the discovery import set aside a
+  sibling module cached from another project root while importing from a
+  root, and restore it afterwards, so two roots in one process each run their
+  own code cold and warm. Standard-library and installed modules are never
+  displaced.
+- Direct application callers keep the typed vault refusal: `app.execute`
+  resolves sources strictly, so an inline credential declaration raises
+  `ValueError` and an unreadable vault raises `VaultEntryUnreadableError`. The
+  CLI refuses with exit 3 and a redacted remediation; wire surfaces keep their
+  structured envelopes; there is no fallback and no provider contact.
+- The composition example's `lab.release` workflow injects `LabOptions`, so
+  `func lab --strict release` has a consumer. A walk's steps still do not
+  inherit a mid-path flag, and the unused-group-option refusal is unchanged.
+- The skill-router evaluation keeps the v2 lock, scenarios and notes as an
+  unaltered historical record, pinned by digest like v1; the v3 freeze is the
+  live lock for the current skill catalog.
+
+**Documentation correction.** `func deploy web run v1 --env prod` is valid and
+runs with `env = prod` (`docs/guides/group-options.md`); the group-options
+shell scenario asserts that success and keeps the sibling-group refusal.
+
+**Open.** The consolidated cross-family review of this work was performed from
+the medium reviewer tier and discloses that gap; a heavy-tier re-review is
+the maintainer's call and is not waived. Terminal-host switching and
+simultaneous terminals remain a later-release obligation.
+
+**Evidence.** The feature records are recoverable at commit `1b6809ce`
+(`git show 1b6809ce:<path>`): `.spec/features/script-class-job-door/` holds
+the shape, spec, contracts, plan and task graph, and `matrix/` holds the
+baselines, the host and grammar checkpoints, `verification.md` (the A1–A14 /
+D01–D32 obligation ledger and the M1–M16 mutation ledger),
+`combined-proof.md` (the parent's acceptance rows on the combined head),
+`reconciliation-baseline.md` and `reconciled-proof.md` (the reconciled
+repairs, the 21 historical mutations re-run red and restored, and the final
+combined verification). The parent's records are under
+`.spec/features/single-file-job-identity/` at the same commit. The original
+inputs remain on `sdd/script-class-job-door` (`760c59cf`) and
+`sdd/single-file-job-identity` (`4ddbef73`); the parent's pull request is
+#167.
+
 ## functualize-secrets-aws Tier 1 contracts
 
 **Clause inventory.** The archived `contracts.md` (revision 2) carries nine
