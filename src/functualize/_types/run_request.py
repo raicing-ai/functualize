@@ -20,7 +20,14 @@ from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, get_args
+from typing import Any, Final, Literal, Protocol, get_args
+
+
+class InputCollectorPort(Protocol):
+    """A run-owned input endpoint; concrete prompts live outside this layer."""
+
+    def collect(self, request: Any) -> Any: ...
+
 
 RunSurface = Literal[
     "func.job",
@@ -375,6 +382,14 @@ class RunRequest:
         default=None, compare=False, repr=False
     )
 
+    #: A live, explicitly granted run capability, never part of identity or
+    #: persisted records. Generic ``dataclasses.asdict`` is not a request codec:
+    #: it walks every field (including this one), so persistence must use an
+    #: explicit allowlist. No production request serializer calls ``asdict``.
+    input_collector: InputCollectorPort | None = field(
+        default=None, compare=False, repr=False, metadata={"persist": False}
+    )
+
     def __post_init__(self) -> None:
         if self.surface not in RUN_SURFACES:
             # Name the offender and the closed set; a door that mistypes itself
@@ -529,6 +544,8 @@ def nested_request(parent: RunRequest | None, **changes: Any) -> RunRequest:
         # Reset, not inherited: capture belongs to the invocation that asked
         # for it, so a grandchild's emissions are never swallowed (B7).
         "capture": None,
+        # A child must receive a deliberate grant from its own call site.
+        "input_collector": None,
     }
     fields.update(changes)
     return parent.replace(**fields)

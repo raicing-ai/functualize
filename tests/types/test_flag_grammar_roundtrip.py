@@ -12,8 +12,9 @@ The surfaces asked:
 - ``_cli/dispatch.py`` — ``detect_mode`` (routes by skipping flags and their
   values), ``is_known_global_flag`` (the "move it before the group" error
   path), ``_extract_global_options`` (pre-boot value assignment).
-- ``app/adapters/click_params.py`` — ``build_click_params_from_fields``, the
-  one renderer for job fields, group options and the warm/lazy path.
+- ``_primitives/effective_inputs.py`` + ``_types/flag_grammar.py`` —
+  ``build_effective_contract`` + ``accepted_spellings``, the single grammar
+  spelling authority for job fields, group options, and warm discovery.
 
 The ``flag_grammar`` values are data, not behaviour; a table entry no surface
 honours is invisible until a user types it. These tests walk every entry in
@@ -30,7 +31,12 @@ from functualize._cli.dispatch import (
     detect_mode,
     is_known_global_flag,
 )
-from functualize._types.descriptors import FieldDescriptor, GroupOptionsSpec
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import (
+    FieldDescriptor,
+    GroupOptionsSpec,
+    JobDescriptor,
+)
 from functualize._types.flag_grammar import (
     GLOBAL_BOOL_FLAGS,
     GLOBAL_OPTIONS_ALWAYS_VALUE,
@@ -41,8 +47,25 @@ from functualize._types.flag_grammar import (
     negative_aliases,
     negative_flag_for,
 )
-from functualize.app.adapters.click_params import build_click_params_from_fields
 from tests._support.declared_fields import declared
+
+
+def _effective_spellings(
+    fields: list[FieldDescriptor],
+) -> dict[str, tuple[list[str], list[str]]]:
+    """Return (positive_and_short, negative) spellings from the effective grammar."""
+    ec = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=fields), {}
+    )
+    siblings = {item.key for item in ec.inputs}
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    for item in ec.inputs:
+        neg_flag = negative_flag_for(item.key, siblings)
+        neg = [s for s in item.spellings if neg_flag is not None and s == neg_flag]
+        pos = [s for s in item.spellings if s not in neg]
+        out[item.key] = (pos, neg)
+    return out
+
 
 _LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
@@ -212,59 +235,58 @@ def test_no_value_flag_is_spellable_as_a_bare_flag(flag: str) -> None:
     "name", ["cache", "dry_run", "force", "prompt_gates", "a_long_field_name"]
 )
 def test_builder_renders_the_pair_negative_flag_for_names(name: str) -> None:
-    # A plain boolean field renders as the click pair --x/--no-x: positive in
-    # param.opts, negative in param.secondary_opts — and the negative half is
-    # exactly negative_flag_for's answer. If the builder ever invented its own
-    # spelling, the pre-boot matcher would stop recognising what click parses.
-    param = build_click_params_from_fields(
-        [_field(name, annotation="bool", default=True)]
-    )[0]
-    assert param.opts == [f"--{name.replace('_', '-')}"]
-    assert param.secondary_opts == [negative_flag_for(name, {name})]
+    # A plain boolean field renders as the grammar pair --x/--no-x: positive,
+    # and negative — and the negative half is exactly negative_flag_for's answer.
+    pos, neg = _effective_spellings([_field(name, annotation="bool", default=True)])[
+        name
+    ]
+    assert pos == [f"--{name.replace('_', '-')}"]
+    assert neg == [negative_flag_for(name, {name})]
 
 
 def test_builder_pair_with_short_flag_and_underscore_name() -> None:
     # The short spelling rides the positive half; the negative half still is
     # negative_flag_for's answer (hyphenated), not an underscore variant.
     field = _field("dry_run", annotation="bool", default=True, short_flag="-n")
-    param = build_click_params_from_fields([field])[0]
-    assert param.opts == ["--dry-run", "-n"]
-    assert param.secondary_opts == ["--no-dry-run"]
+    pos, neg = _effective_spellings([field])["dry_run"]
+    assert pos == ["--dry-run", "-n"]
+    assert neg == ["--no-dry-run"]
 
 
 def test_sibling_named_no_x_collapses_the_pair_to_the_positive_half() -> None:
-    # negative_flag_for's ownership rule, through the builder: a sibling field
-    # literally named no_cache owns the --no-cache spelling, so cache renders
-    # with no negative half while no_cache renders --no-cache/--no-no-cache.
+    # negative_flag_for's ownership rule, through the effective grammar: a
+    # sibling literally named no_cache owns the --no-cache spelling, so cache
+    # has no negative half while no_cache has --no-cache/--no-no-cache.
     fields = [
         _field("cache", annotation="bool", default=True),
         _field("no_cache", annotation="bool", default=True),
     ]
-    params = build_click_params_from_fields(fields)
-    by_opts = {param.opts[0]: param for param in params}
-    assert by_opts["--cache"].secondary_opts == []
-    assert by_opts["--no-cache"].secondary_opts == [
+    by_key = _effective_spellings(fields)
+    assert by_key["cache"][0] == ["--cache"]
+    assert by_key["cache"][1] == []
+    assert by_key["no_cache"][0] == ["--no-cache"]
+    assert by_key["no_cache"][1] == [
         negative_flag_for("no_cache", {"cache", "no_cache"})
     ]
 
 
 def test_config_model_bool_renders_the_same_pair() -> None:
-    # Group options are config-model fields (from_config_model=True) rendered
-    # by the config rule — the same negative_flag_for decision must survive.
+    # Group options are config-model fields (from_config_model=True) —
+    # the same negative_flag_for decision must survive.
     field = _field("cache", annotation="bool", default=True, from_config_model=True)
-    param = build_click_params_from_fields([field])[0]
-    assert param.opts == ["--cache"]
-    assert param.secondary_opts == ["--no-cache"]
+    pos, neg = _effective_spellings([field])["cache"]
+    assert pos == ["--cache"]
+    assert neg == ["--no-cache"]
 
 
 def test_value_field_renders_no_negative_half() -> None:
-    # negative_flag_for does not know the field's type; the builder asks it
-    # only for flags, so a str field must not grow a --no- half.
-    param = build_click_params_from_fields(
-        [_field("env", annotation="str", default="dev")]
-    )[0]
-    assert param.opts == ["--env"]
-    assert param.secondary_opts == []
+    # negative_flag_for does not know the field's type; accepted_spellings checks
+    # Scalar.BOOL so a str field must not grow a --no- half.
+    pos, neg = _effective_spellings([_field("env", annotation="str", default="dev")])[
+        "env"
+    ]
+    assert pos == ["--env"]
+    assert neg == []
 
 
 # ─── Aliases the grammar produces are aliases match_group_flag matches ──────
@@ -307,21 +329,18 @@ def test_every_negative_alias_matches_back_as_a_negation(name: str) -> None:
 
 
 def test_rendered_pair_spellings_match_back_through_the_group_matcher() -> None:
-    # The full circle for one surface: build the click params a group renders,
-    # then walk the mid-path matcher over every spelling click will accept.
-    # A spelling the builder renders that match_group_flag does not recognise
-    # is a flag the CLI accepts after the group name but cannot resolve.
+    # The full circle for one surface: build the effective grammar spellings,
+    # then walk the legacy matcher over every spelling the grammar emits.
     fields = [
         _field("cache", annotation="bool", default=True),
         _field("no_cache", annotation="bool", default=True),
         _field("env", annotation="str", default="dev"),
     ]
     spec = GroupOptionsSpec(group="deploy", class_name="DeployOptions", fields=fields)
-    rendered = [
-        opt
-        for param in build_click_params_from_fields(fields)
-        for opt in (*param.opts, *param.secondary_opts)
-    ]
+    ec = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=fields), {}
+    )
+    rendered = [spelling for item in ec.inputs for spelling in item.spellings]
     # Ownership comes from the grammar's own alias sets: a rendered spelling
     # must resolve to the one field that declares it. --no-cache selects
     # no_cache positively (its own name) — not cache negatively — which is

@@ -42,6 +42,13 @@ class Container(Enum):
     FIXED_TUPLE = "fixed_tuple"
 
 
+class DefaultKind(Enum):
+    REQUIRED = "required"
+    LITERAL = "literal"
+    NONE = "none"
+    FACTORY = "factory"
+
+
 @dataclass(frozen=True)
 class ValueShape:
     scalar: Scalar
@@ -71,6 +78,12 @@ class Injection:
     qualifier: str | None = None
     from_job: str | None = None
     provider_type: str | None = None
+    #: ``<declaring file>:<qualname>`` of an engine-filled model (a job config
+    #: model or a ``GroupOptions`` declaration). The class name alone cannot
+    #: tell two declarations of one name apart, and discovery loads job modules
+    #: under process-local names, so the file is the durable half. None when
+    #: the class has no source file.
+    declaration: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,3 +99,7 @@ class ParameterContract:
     reject_reason: str | None = None
     display: str = ""
     description: str = ""
+    # TRANSITIONAL(2.1): descriptor cache fidelity for these declared fields
+    # is completed with the discovery codec, before any live input cutover.
+    prompt_if_missing: bool = False
+    default_kind: DefaultKind = DefaultKind.REQUIRED

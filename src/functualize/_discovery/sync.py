@@ -132,6 +132,22 @@ def _resolve_module_source(jobs_dir: str, module_name: str) -> str | None:
 
 
 def extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
+    """Extract descriptors with this project's own sibling modules.
+
+    A sibling cached from another project root in this process (a group
+    declaration or any helper the module imports) is set aside for the import
+    and restored after it — the same rule the warm loader applies.
+    """
+    from functualize._discovery.lazy_wrapper import _displace_foreign_siblings
+
+    displaced = _displace_foreign_siblings(str(Path(source_file).parent), keep="")
+    try:
+        return _extract_module(source_file, project_root)
+    finally:
+        sys.modules.update(displaced)
+
+
+def _extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
     """Import a module and extract jobs + display classes in one pass.
 
     Uses importlib.util.spec_from_file_location to import the module, then

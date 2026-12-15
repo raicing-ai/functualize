@@ -164,8 +164,13 @@ def signoff(
         Edge("check.signoff", END),
     ],
 )
-def release(log: Log) -> str:
-    """Walk the whole lab, pausing for approval before sign-off."""
-    log("walk complete")
+def release(log: Log, options: LabOptions) -> str:
+    """Walk the whole lab, pausing for approval before sign-off.
+
+    The walk itself consumes `LabOptions`, so `func lab --strict release` is a
+    flag the workflow accepts. Its *steps* do not inherit it: each step is its
+    own run with its own command line, which is what the shell scenario shows.
+    """
+    log(f"walk complete (strict={options.strict})")
     print("RELEASE complete")
     return "release complete"

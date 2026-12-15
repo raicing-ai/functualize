@@ -35,6 +35,10 @@ def _env_token(section: str, key: str) -> str:
     return f"{section.upper().replace('-', '_')}_{key.upper()}"
 
 
+class InlineProviderDeclarationError(ValueError):
+    """A secret field has an obsolete inline provider declaration."""
+
+
 class JobConfigView:
     """Scoped, read-write config access for job execution.
 
@@ -116,6 +120,8 @@ class JobConfigView:
         self,
         key: str,
         section: str | None = None,
+        *,
+        strict_sources: bool = False,
     ) -> tuple[str, str, Any] | None:
         """``(source_type, source_id, value)`` for ``key``, or None if unset.
 
@@ -128,8 +134,11 @@ class JobConfigView:
         A value set through :meth:`set` was what the run used and not what any
         surface showed.
 
-        Never raises: an unresolved key is an answer, not an error.
+        An unresolved key returns None. CLI preparation preserves an
+        unreadable vault error so its delivery boundary can refuse the run.
         """
+        from functualize._config.vault import VaultEntryUnreadableError
+
         effective_section = (
             section if section is not None else self._default_section_prefix
         )
@@ -141,6 +150,10 @@ class JobConfigView:
         try:
             resolved = self._chain.resolve(key, effective_section, scope=self._scope)
         except MissingKeyError:
+            return None
+        except VaultEntryUnreadableError:
+            if strict_sources:
+                raise
             return None
         except Exception:
             # Introspection must never mask the real failure a run would report.

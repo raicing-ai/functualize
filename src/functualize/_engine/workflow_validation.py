@@ -117,6 +117,7 @@ def _validate_workflow_from_step_refs(
     registered: dict[str, Any], nesting: dict[str, list[str]], resolve: Any
 ) -> None:
     """A walk read must name a node already ordered before its reader."""
+    from functualize._primitives.parameter_contract import invalid_from_step_contracts
     from functualize._types.errors import WorkflowDeclarationError
     from functualize._types.from_job import (
         FromStep,
@@ -140,6 +141,14 @@ def _validate_workflow_from_step_refs(
             workflow_name: str = workflow_name,
             in_graph: set[str] = in_graph,
         ) -> None:
+            for contract in invalid_from_step_contracts(function):
+                reason = contract.reject_reason or (
+                    f"Parameter '{contract.name}' combines FromStep() with PromptIfMissing()"
+                )
+                raise WorkflowDeclarationError(
+                    f"Workflow '{workflow_name}' reader '{reader}' parameter "
+                    f"'{contract.name}' combines FromStep and PromptIfMissing: {reason}"
+                )
             for parameter in mixed_source_params(function):
                 raise WorkflowDeclarationError(
                     f"Workflow '{workflow_name}' reader '{reader}' parameter "

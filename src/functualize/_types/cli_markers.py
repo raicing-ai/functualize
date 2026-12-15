@@ -124,3 +124,12 @@ class Stdin:
     flag: str | None = None
     help: str | None = None
     encoding: str = "utf-8"
+
+
+@dataclass(frozen=True, slots=True)
+class PromptIfMissing:
+    """Opt a declared caller value into later run-scoped missing-input collection.
+
+    This is metadata only. It neither supplies a default nor opens a prompt;
+    the execution seam that consumes it belongs to a later wave.
+    """

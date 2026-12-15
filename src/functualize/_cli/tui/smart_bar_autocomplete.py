@@ -207,35 +207,50 @@ class SmartBarAutoComplete:
         return trie
 
     def _walk_path(self, tokens: list[str]) -> tuple[Any, list[str], str | None, int]:
-        """Walk completed tokens down the trie (S6b context resolution).
+        """Walk completed tokens down the trie (S6b / K4 context resolution).
 
-        Returns ``(node, consumed_path_segments, resolved_job_name,
-        consumed_count)``. Flags and their values are stepped over — they are
-        not path segments — so the walk answers "which node is the cursor
-        inside" for a line that already mixes group flags with path tokens.
-
-        ``consumed_count`` is how many *tokens* the walk ate, which is not
-        ``len(segments)``: segments counts path tokens only, while the walk
-        also steps over every flag and flag value it passes. Slicing the
-        arguments at the segment count therefore under-cuts by two per
-        mid-path flag, spilling path tokens and the deeper group's own flags
-        into what the job is told are its arguments.
+        Uses ``scan(..., partial=True)`` rather than the legacy path walker,
+        returning ``(node, consumed_path_segments, resolved_job_name,
+        consumed_count)``. Flags and their values are stepped over cleanly.
         """
         trie = self._group_trie
         if trie is None:
             return None, [], None, 0
-        from functualize._cli.dispatch import walk_group_path
 
-        walk = walk_group_path(trie, tokens)
-        if walk.bad_path is not None:
+        from functualize.app.utils import (
+            JobDescriptor,
+            build_effective_contract,
+            scan,
+        )
+
+        specs_map = dict(getattr(trie, "_group_options", {}) or {})
+
+        def _contracts_for(name: str) -> Any:
+            desc = self._cached_job_map.get(name) or JobDescriptor(
+                name=name, group=name.rpartition(".")[0] or None
+            )
+            return build_effective_contract(desc, specs_map)
+
+        parsed = scan(trie, _contracts_for, tokens, partial=True)
+        if parsed.bad_path is not None:
             return None, [], None, 0
-        node = walk.node
+
+        node = trie.root
+        for seg in parsed.path:
+            nxt = node.children.get(seg) or trie.step(node, seg)
+            if nxt is None:
+                return None, [], None, 0
+            node = nxt
+
         if node.path[:1] == (BUILTIN_SEGMENT,):
             # The trie reserves `builtin` but does not model its subcommands;
             # the builtin registry's subcommand chain answers below it.
             return None, [], None, 0
         segments = list(node.path)
-        consumed = len(tokens) - len(walk.remaining)
+        consumed = max(
+            (occ.index + 1 for occ in parsed.occurrences if occ.kind.value == "route"),
+            default=0,
+        )
         job_name = node.payload if node.has_payload and node.is_leaf else None
         return node, segments, job_name, consumed
 
@@ -297,16 +312,11 @@ class SmartBarAutoComplete:
     def _candidates_group_flags(
         self, segments: list[str], partial: str
     ) -> list[object]:
-        """Flags declared by the groups already consumed on the path.
+        """Flags declared by the groups already consumed on the path (K4 grammar)."""
+        from dataclasses import replace
 
-        Mid-path is where a group's flag is legal (``deploy --env prod web
-        run``), so this is offered only while the walk is still inside a group.
-        Rendered from the shared click-param helper, so a completed flag spells
-        exactly like the one that parses (C-D1).
-        """
-        from functualize.app.adapters.click_params import (
-            build_click_params_from_fields,
-        )
+        from functualize._cli.tui.cli_arg_parser import _normalize_field
+        from functualize.app.utils import JobDescriptor, build_effective_contract
 
         trie = self._group_trie
         if trie is None or not segments:
@@ -315,11 +325,15 @@ class SmartBarAutoComplete:
         partial_lower = partial.lower()
         items: list[object] = []
         for spec in specs:
-            for param in build_click_params_from_fields(spec.fields):
-                # `secondary_opts` is where a boolean's `--no-` half lives.
-                # Reading `opts` alone offered a flag set that omitted every
-                # negative spelling the builder had just rendered.
-                for opt in [*param.opts, *param.secondary_opts]:
+            norm_spec = replace(spec, fields=[_normalize_field(f) for f in spec.fields])
+            pseudo = JobDescriptor(name=f"{spec.group}.__g__", group=spec.group)
+            contract = build_effective_contract(pseudo, {spec.group: norm_spec})
+            desc_by_key = {f.name: (f.description or "") for f in spec.fields}
+            for item in contract.inputs:
+                cli = item.contract.cli if item.contract else None
+                if cli is not None and cli.hidden:
+                    continue
+                for opt in item.spellings:
                     if not opt.startswith("--"):
                         continue
                     if partial_lower and partial_lower not in opt.lower():
@@ -328,7 +342,7 @@ class SmartBarAutoComplete:
                         _make_dropdown_item(
                             main=opt,
                             prefix="[dim magenta]group[/dim magenta]",
-                            description=(getattr(param, "help", "") or ""),
+                            description=desc_by_key.get(item.key, ""),
                         )
                     )
         return items[:_MAX_CANDIDATES]
@@ -526,33 +540,37 @@ class SmartBarAutoComplete:
         if job is None:
             return []
 
-        # The flags `func <job> --help` shows, read off the rendered params:
-        # the same click parameters that parse the bar (B-17, F-06, F-27). A
-        # hidden option and anything the renderer gives no option (an injected
-        # parameter, a positional) is never offered.
+        # K4: read flags directly from the job's effective grammar contract.
         fields = job.config_fields if job.config_fields else job.parameters
-        options = _rendered_options(fields)
+        options = _grammar_options(fields)
         by_name = {f.name: f for f in fields}
         all_flags: list[FlagDescriptor] = []
         spellings: dict[str, list[str]] = {}
-        for param in options:
-            longs = [o for o in (*param.opts, *param.secondary_opts) if o[:2] == "--"]
-            shorts = [o for o in param.opts if o[:1] == "-" and o[:2] != "--"]
+        for item in options:
+            longs = [o for o in item.spellings if o.startswith("--")]
+            shorts = [
+                o
+                for o in item.spellings
+                if o.startswith("-") and not o.startswith("--")
+            ]
             if not longs:
                 continue
             name = longs[0][2:]
             spellings[name] = longs
-            contract = getattr(by_name.get(param.name or ""), "contract", None)
-            cli = getattr(contract, "cli", None)
+            contract = item.contract
+            cli = getattr(contract, "cli", None) if contract else None
+            sh = getattr(contract, "shape", None) if contract else None
+            is_list_type = bool(
+                (cli is not None and cli.repeatable)
+                or (sh is not None and sh.container.value in ("list", "tuple", "set"))
+            )
             all_flags.append(
                 FlagDescriptor(
                     long_name=name,
                     short_name=shorts[0][1:] if shorts else None,
-                    # Repeatability is the contract's (B-10); a field with no
-                    # contract keeps what the renderer made of it.
-                    is_list_type=cli.repeatable if cli is not None else param.multiple,
+                    is_list_type=is_list_type,
                     other_long_names=tuple(opt[2:] for opt in longs[1:]),
-                    field_name=param.name or "",
+                    field_name=item.key,
                 )
             )
 
@@ -701,14 +719,13 @@ class SmartBarAutoComplete:
         partial_lower = ctx.partial.lower()
         idx = ctx.positional_index
 
-        # The positional at this index, in the order the rendered command
-        # takes its arguments: the click parse is the grammar (B-17, D8).
+        # K4: positional order from the job's effective grammar contract.
         fields = job.config_fields if job.config_fields else job.parameters
         by_name = {f.name: f for f in fields}
-        arguments = _rendered_arguments(fields)
+        arguments = _grammar_arguments(fields)
         target_field: FieldDescriptor | None = None
         if idx < len(arguments):
-            target_field = by_name.get(arguments[idx].name or "")
+            target_field = by_name.get(arguments[idx].key)
 
         # 1-based index per requirement 19.3
         display_idx = idx + 1
@@ -776,29 +793,37 @@ class SmartBarAutoComplete:
 # ─── Helper for creating DropdownItem-compatible objects ─────────────────
 
 
-def _rendered_params(fields: list[Any]) -> list[Any]:
-    """The click parameters ``func <job>`` renders for ``fields``."""
-    from functualize.app.adapters.click_params import build_click_params_from_fields
+def _grammar_options(fields: list[Any]) -> list[Any]:
+    """Visible CLI options a caller may type, derived from the effective grammar."""
+    from functualize._cli.tui.cli_arg_parser import single_job_grammar
+    from functualize.app.utils import InputReach
 
-    return build_click_params_from_fields(fields)
-
-
-def _rendered_options(fields: list[Any]) -> list[Any]:
-    """The rendered options a caller may type: every visible ``click.Option``."""
-    import click
-
+    contract, _ = single_job_grammar(fields)
     return [
-        param
-        for param in _rendered_params(fields)
-        if isinstance(param, click.Option) and not param.hidden
+        item
+        for item in contract.inputs
+        if item.reach is InputReach.OWN
+        and not item.positional
+        and item.spellings
+        and not (
+            item.contract is not None
+            and item.contract.cli is not None
+            and item.contract.cli.hidden
+        )
     ]
 
 
-def _rendered_arguments(fields: list[Any]) -> list[Any]:
-    """The rendered positionals, in the order the command takes them."""
-    import click
+def _grammar_arguments(fields: list[Any]) -> list[Any]:
+    """Positional inputs in command order, derived from the effective grammar."""
+    from functualize._cli.tui.cli_arg_parser import single_job_grammar
+    from functualize.app.utils import InputReach
 
-    return [p for p in _rendered_params(fields) if isinstance(p, click.Argument)]
+    contract, _ = single_job_grammar(fields)
+    return [
+        item
+        for item in contract.inputs
+        if item.positional and item.reach is InputReach.OWN
+    ]
 
 
 def _type_label(field: FieldDescriptor | None) -> str:

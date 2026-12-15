@@ -9,12 +9,12 @@ from collections.abc import Generator
 from enum import Enum
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated
+from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from tests._support.engine_storage import engine_storage
 from tests._support.parameter_matrix import ROWS, module_source
 
@@ -26,10 +26,12 @@ from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
 from functualize._primitives.di import DIRegistry
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.enums import RunStatus
+from functualize._types.interactivity import PromptRequest, PromptResponse
 from functualize._types.parameter_contract import Verdict
 from functualize.app.config import JobSources
-from functualize.app.core import FunctualizeApp
-from functualize.types import RunRequest
+from functualize.app.core import FunctualizeApp, request_for
+from functualize.job import GroupOptions, PromptIfMissing, RunContext
+from functualize.types import RunRequest, Secret  # noqa: TC001
 from functualize.workflow import FromStep
 
 
@@ -212,27 +214,43 @@ def test_unannotated_parameter_is_text_even_for_an_in_process_call() -> None:
 
 
 def test_absent_repeatable_option_uses_its_declared_default() -> None:
-    import click
-
-    from functualize.app.adapters.click_params import render_click_params
+    from functualize._discovery.providers import extract_signature
+    from functualize._types.descriptors import JobDescriptor
+    from functualize.app.utils import (
+        build_effective_contract,
+        build_group_trie,
+        reduce,
+        scan,
+    )
 
     def job(items: list[str] | None = None, other: list[str] = []) -> None:  # noqa: B006
         pass
 
     contracts = build_contracts(job)
-    received: list[dict[str, object]] = []
-    command = click.Command(
-        "job",
-        params=render_click_params(contracts),
-        callback=lambda **kw: received.append(kw),
+    ec = build_effective_contract(
+        JobDescriptor(
+            name="job", group=None, parameters=extract_signature(job).parameters
+        ),
+        {},
     )
-    runner = CliRunner()
-    assert runner.invoke(command, []).exit_code == 0
-    assert received == [{}]
-    bound = ArgumentBinder().bind(job, contracts, received[0], surface="app.cli")
+    trie = build_group_trie([("", "job", "job")], builtin=False)
+
+    empty_parsed = scan(trie, lambda _j: ec, ["job"])
+    assert not empty_parsed.findings
+    empty_reduced = reduce(empty_parsed, ec)
+    assert dict(empty_reduced.kwargs) == {}
+    bound = ArgumentBinder().bind(
+        job, contracts, dict(empty_reduced.kwargs), surface="app.cli"
+    )
     assert bound == {"items": None, "other": []}
-    assert runner.invoke(command, ["--items", "a", "--other", "b"]).exit_code == 0
-    assert received[1] == {"items": ("a",), "other": ("b",)}
+
+    supplied_parsed = scan(trie, lambda _j: ec, ["job", "--items", "a", "--other", "b"])
+    assert not supplied_parsed.findings
+    supplied_reduced = reduce(supplied_parsed, ec)
+    assert {k: tuple(v) for k, v in supplied_reduced.kwargs.items()} == {
+        "items": ("a",),
+        "other": ("b",),
+    }
 
 
 def test_caller_cannot_supply_a_from_step_value() -> None:
@@ -465,3 +483,411 @@ def test_uncacheable_callables_still_build_a_contract_and_plan(hashable: bool) -
     )
     assert not engine._hostless_contract_cache
     assert not engine._resolution_plan_cache
+
+
+# ── Task 3.3 staged seam witnesses (before Task 6.4 cutover) ─────────────
+
+_DOOR_FACTORY_CALLS: list[str] = []
+
+
+def _door_stamp() -> str:
+    _DOOR_FACTORY_CALLS.append("ran")
+    return "stamp-once"
+
+
+class _DoorBadConfig(BaseModel):
+    port: int
+
+
+class _DoorPromptConfig(BaseModel):
+    token: Annotated[str, PromptIfMissing()]
+
+
+class _DoorRichConfig(BaseModel):
+    host: str
+    api_key: Secret[str]
+    stamp: str = Field(default_factory=_door_stamp)
+
+
+class _DoorGenerationConfig(_DoorRichConfig):
+    region: Annotated[str, PromptIfMissing()]
+
+
+class _DoorDeployGroup(GroupOptions, group="deploy"):
+    region: str
+    dry_run: bool = False
+
+
+class _DoorCollector:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.requests: list[PromptRequest] = []
+
+    def collect(self, request: PromptRequest) -> PromptResponse:
+        self.requests.append(request)
+        return PromptResponse(value=self.answer)
+
+
+def _boot_isolated_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    job_sources: JobSources | None = None,
+) -> FunctualizeApp:
+    project = tmp_path / "project"
+    (project / ".functualize").mkdir(parents=True, exist_ok=True)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    AppState.reset()
+    return FunctualizeApp(name="staged-door", job_sources=job_sources)
+
+
+def test_staged_prepare_and_run_aggregates_findings_and_blocks_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_PORT", "bad")
+    body_calls: list[str] = []
+
+    def work(first: str, second: int, cfg: _DoorBadConfig) -> None:
+        body_calls.append("ran")
+
+    app.register_dynamic_job("work", work, config_class=_DoorBadConfig)
+    request = RunRequest(
+        job_name="work",
+        surface="app.execute",
+        kwargs={},
+        group_option_values={"stray": "x"},
+    )
+    outcome = app.execution_engine.prepare_request(request)
+    assert outcome.ready is False
+    assert outcome.token is None
+    assert {(f.code, f.field) for f in outcome.findings} >= {
+        ("input_missing", "first"),
+        ("input_missing", "second"),
+        ("input_invalid", "port"),
+        ("unused_group_option", "stray"),
+    }
+
+    result = app.execution_engine.run_prepared(request)
+    assert result.status is RunStatus.INVALID
+    assert body_calls == []
+    assert "preparation_findings" in result.metadata
+    assert app.execution_engine._input_preparation._store == {}
+
+
+def test_staged_opt_in_prompt_ignores_ambient_and_uses_explicit_collector(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def job(cfg: _DoorPromptConfig) -> str:
+        return cfg.token
+
+    app.register_dynamic_job("job", job, config_class=_DoorPromptConfig)
+    ambient = _DoorCollector("from-ambient")
+    app.extensions.register_surface(ambient)
+
+    without_cap = app.execution_engine.run_prepared(
+        RunRequest(job_name="job", surface="app.execute")
+    )
+    assert without_cap.status is RunStatus.INVALID
+    assert ambient.requests == []
+    assert any(
+        f.get("code") == "input_missing" and f.get("field") == "token"
+        for f in without_cap.metadata.get("preparation_findings", ())
+    )
+
+    explicit = _DoorCollector("from-explicit")
+    with_cap = app.execution_engine.run_prepared(
+        RunRequest(job_name="job", surface="app.execute", input_collector=explicit)
+    )
+    assert with_cap.status is RunStatus.SUCCESS
+    assert with_cap.return_value == "from-explicit"
+    assert len(explicit.requests) == 1
+    assert ambient.requests == []
+
+
+def test_staged_config_and_group_options_single_read_factory_and_class_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _DOOR_FACTORY_CALLS.clear()
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_HOST", "db.internal")
+    monkeypatch.setenv("WORK_API_KEY", "s3cr3t-value")
+    monkeypatch.setenv("DEPLOY__REGION", "eu-west-1")
+
+    seen_rc: list[Any] = []
+
+    def work(
+        rc: RunContext,
+        config: _DoorRichConfig,
+        opts: _DoorDeployGroup = None,  # type: ignore[assignment]
+    ) -> tuple[str, str, str]:
+        seen_rc.append(rc.job_config)
+        return (config.host, config.stamp, opts.region)
+
+    app.register_dynamic_job("work", work, config_class=_DoorRichConfig)
+    request = RunRequest(job_name="work", surface="app.execute")
+    outcome = app.execution_engine.prepare_request(request, generation="g1")
+    assert outcome.ready is True
+    assert outcome.token is not None
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+
+    result = app.execution_engine.run_prepared(
+        request, generation="g1", prepared_outcome=outcome
+    )
+    assert result.status is RunStatus.SUCCESS
+    assert result.return_value == ("db.internal", "stamp-once", "eu-west-1")
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+    assert isinstance(seen_rc[0], _DoorRichConfig)
+    assert "s3cr3t-value" not in repr(result.metadata)
+    assert "input_provenance" in result.metadata
+    assert app.execution_engine._input_preparation._store == {}
+
+    # Class-job method injection rebinds `self` to prepared config_model
+    jobs_dir = tmp_path / "project" / "jobs"
+    jobs_dir.mkdir(parents=True)
+    (jobs_dir / "deploy.py").write_text(
+        "from __future__ import annotations\n"
+        "from pydantic import BaseModel\n"
+        "from functualize.job import GroupOptions, job\n"
+        "class DeployOpts(GroupOptions, group='deploy'):\n"
+        "    region: str\n"
+        "    dry_run: bool = False\n"
+        "@job(group='deploy')\n"
+        "class Deploy(BaseModel):\n"
+        "    target: str\n"
+        "    def ship(self, opts: DeployOpts = None) -> str:\n"
+        "        return f'{self.target}:{opts.region}:{opts.dry_run}'\n"
+    )
+    monkeypatch.setenv("DEPLOY__TARGET", "staging")
+    cls_app = _boot_isolated_app(
+        tmp_path, monkeypatch, job_sources=JobSources(directories=["jobs"])
+    )
+    cls_res = cls_app.execution_engine.run_prepared(
+        RunRequest(job_name="deploy.ship", surface="app.execute")
+    )
+    assert cls_res.status is RunStatus.SUCCESS
+    assert cls_res.return_value == "staging:eu-west-1:False"
+
+
+def test_staged_q2_stale_generation_refuses_without_reread_or_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_PORT", "8080")
+    body_calls: list[str] = []
+
+    def work(cfg: _DoorBadConfig) -> int:
+        body_calls.append("ran")
+        return cfg.port
+
+    app.register_dynamic_job("work", work, config_class=_DoorBadConfig)
+    prep_service = app.execution_engine._input_preparation
+    read_count = 0
+    orig_resolver = prep_service._field_resolver
+    assert orig_resolver is not None
+
+    def counting_resolver(*args: object, **kwargs: object):
+        nonlocal read_count
+        read_count += 1
+        return orig_resolver(*args, **kwargs)
+
+    monkeypatch.setattr(prep_service, "_field_resolver", counting_resolver)
+
+    request = RunRequest(job_name="work", surface="app.execute")
+    outcome = app.execution_engine.prepare_request(request, generation="v1")
+    assert outcome.ready is True
+    assert read_count == 1
+
+    stale = app.execution_engine.run_prepared(
+        request, generation="v2", prepared_outcome=outcome
+    )
+    assert stale.status is RunStatus.INVALID
+    assert read_count == 1
+    assert body_calls == []
+    assert prep_service._store == {}
+    assert any(
+        f.get("code") == "prepared_token_invalid"
+        for f in stale.metadata.get("preparation_findings", ())
+    )
+
+
+def test_catalog_change_refuses_normal_ingress_without_repreparing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("WORK_HOST", "before-change")
+    monkeypatch.setenv("WORK_API_KEY", "private-sentinel")
+    _DOOR_FACTORY_CALLS.clear()
+    body_calls = []
+
+    def work(config: _DoorGenerationConfig) -> str:
+        body_calls.append(config.region)
+        return config.host
+
+    def newcomer() -> None:
+        pass
+
+    app.register_dynamic_job("work", work, config_class=_DoorGenerationConfig)
+    engine = app.execution_engine
+    service = engine._input_preparation
+    prepared = engine.prepare_request
+    resolver = service._field_resolver
+    assert resolver is not None
+    reads = []
+    generations = []
+
+    def count_reads(*args: Any, **kwargs: Any):
+        fields = resolver(*args, **kwargs)
+        reads.extend(field.name for field in fields)
+        return fields
+
+    def prepare_then_register(request: RunRequest, *, generation: Any = None):
+        outcome = prepared(request, generation=generation)
+        assert outcome.ready and outcome.token is not None
+        generations.append(generation)
+        app.register_dynamic_job("newcomer", newcomer)
+        return outcome
+
+    monkeypatch.setattr(service, "_field_resolver", count_reads)
+    monkeypatch.setattr(engine, "prepare_request", prepare_then_register)
+    collector = _DoorCollector("collected-region")
+    request = request_for("work").replace(input_collector=collector)
+    stale = app.execute(request)
+    assert stale.status is RunStatus.INVALID
+    assert [finding["code"] for finding in stale.metadata["preparation_findings"]] == [
+        "prepared_token_invalid"
+    ]
+    assert generations[0] is not None and generations[0] < app.catalog_generation
+    assert sorted(reads) == ["api_key", "host", "region", "stamp"]
+    assert _DOOR_FACTORY_CALLS == ["ran"]
+    assert len(collector.requests) == 1
+    assert body_calls == []
+    assert service._store == {}
+    assert "private-sentinel" not in repr(stale.metadata)
+    assert "collected-region" not in repr(stale.metadata)
+
+    monkeypatch.setattr(engine, "prepare_request", prepared)
+    monkeypatch.setenv("WORK_HOST", "after-change")
+    fresh_generation = app.catalog_generation
+    reads.clear()
+    fresh = app.execute(request)
+    assert fresh.status is RunStatus.SUCCESS
+    assert fresh.return_value == "after-change"
+    assert sorted(reads) == ["api_key", "host", "region", "stamp"]
+    assert _DOOR_FACTORY_CALLS == ["ran", "ran"]
+    assert len(collector.requests) == 2
+    assert body_calls == ["collected-region"]
+    assert app.catalog_generation == fresh_generation
+    assert service._store == {}
+
+
+def test_catalog_generation_advances_only_for_semantic_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = tmp_path / "project" / "jobs"
+    jobs.mkdir(parents=True)
+    source = jobs / "count.py"
+    source.write_text("def count(value: int = 1) -> int: return value\n")
+    sources = JobSources(directories=["jobs"], lazy=True)
+    _boot_isolated_app(tmp_path, monkeypatch, job_sources=sources)
+    app = _boot_isolated_app(tmp_path, monkeypatch, job_sources=sources)
+    generation = app.catalog_generation
+
+    assert app.execute(request_for("count")).return_value == 1
+    assert app.catalog_generation == generation
+    with pytest.raises(ValueError, match="already exists"):
+        app.register_dynamic_job("count", lambda: None)
+    assert app.catalog_generation == generation
+
+    app.refresh()
+    assert app.catalog_generation == generation
+    source.write_text("def count(value: int = 20) -> int: return value\n")
+    app.refresh()
+    assert app.catalog_generation > generation
+    assert app.execute(request_for("count")).return_value == 20
+
+
+def test_failed_refresh_leaving_catalog_in_place_keeps_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+    app.register_dynamic_job("keep", lambda: 23)
+    generation = app.catalog_generation
+
+    def fail_before_discovery(_app: FunctualizeApp) -> None:
+        raise OSError("provider unavailable")
+
+    monkeypatch.setattr(
+        "functualize._app.boot.resolve_and_register_jobs", fail_before_discovery
+    )
+    with pytest.raises(OSError, match="provider unavailable"):
+        app.refresh()
+    assert app.catalog_generation == generation
+    assert app.execute(request_for("keep")).return_value == 23
+
+
+def test_legacy_execute_unchanged_while_preparation_seam_is_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def echo(value: int = 1) -> int:
+        return value * 2
+
+    app.register_dynamic_job("echo", echo)
+    res = app.execute(
+        RunRequest(job_name="echo", surface="app.execute", kwargs={"value": "5"})
+    )
+    assert res.status is RunStatus.SUCCESS
+    assert res.return_value == 10
+
+
+def test_engine_run_routes_through_preparation_and_resolves_pd3_variadic_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import inspect
+
+    from functualize._primitives.occurrence_reduction import reduce
+
+    assert "include_transitional_defaults" not in inspect.signature(reduce).parameters
+
+    app = _boot_isolated_app(tmp_path, monkeypatch)
+
+    def empty_tuple(items: tuple[str, ...] = ()) -> tuple[str, ...]:
+        return items
+
+    def defaulted_tuple(items: tuple[str, ...] = ("a", "b")) -> tuple[str, ...]:
+        return items
+
+    def required_tuple(items: tuple[str, ...]) -> tuple[str, ...]:
+        return items
+
+    app.register_dynamic_job("empty-tuple", empty_tuple)
+    app.register_dynamic_job("defaulted-tuple", defaulted_tuple)
+    app.register_dynamic_job("required-tuple", required_tuple)
+
+    r_empty = app.execute(RunRequest(job_name="empty-tuple", surface="app.execute"))
+    assert r_empty.status is RunStatus.SUCCESS
+    assert r_empty.return_value == ()
+
+    r_def = app.execute(RunRequest(job_name="defaulted-tuple", surface="app.execute"))
+    assert r_def.status is RunStatus.SUCCESS
+    assert r_def.return_value == ("a", "b")
+
+    r_over = app.execute(
+        RunRequest(
+            job_name="defaulted-tuple",
+            surface="app.execute",
+            kwargs={"items": ("x",)},
+        )
+    )
+    assert r_over.status is RunStatus.SUCCESS
+    assert r_over.return_value == ("x",)
+
+    r_req = app.execute(RunRequest(job_name="required-tuple", surface="app.execute"))
+    assert r_req.status is RunStatus.INVALID

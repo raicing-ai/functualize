@@ -50,10 +50,14 @@ from typing import Any
 import pytest
 
 from functualize._app.state import AppState
-from functualize._cli.dispatch import walk_group_path
-from functualize._types.descriptors import GroupOptionsSpec
+from functualize._types.descriptors import GroupOptionsSpec, JobDescriptor
 from functualize.app.core import FunctualizeApp, request_for
-from functualize.app.utils import build_group_trie
+from functualize.app.utils import (
+    build_effective_contract,
+    build_group_trie,
+    reduce,
+    scan,
+)
 from functualize.job import RunStatus
 from functualize.types import RunRequest
 from tests._support.declared_fields import declared
@@ -99,7 +103,9 @@ def run(opts: DeployOptions = None, web: WebOptions = None) -> dict:
     return SEEN[-1]
 
 
-def caller(rc: RunContext) -> dict:
+def caller(
+    rc: RunContext, opts: DeployOptions = None, web: WebOptions = None
+) -> dict:
     # The `rc.invoke` axis: a real invoke through the engine's own seam.
     return rc.invoke("deploy.web.run").return_value
 
@@ -108,7 +114,9 @@ def caller(rc: RunContext) -> dict:
     steps=[Step("deploy.web.run")],
     edges=[Edge(source="deploy.web.run", target=END)],
 )
-def orchestrate(rc: RunContext) -> str:
+def orchestrate(
+    rc: RunContext, opts: DeployOptions = None, web: WebOptions = None
+) -> str:
     # The `@workflow` axis. This body is the epilogue; the step is the point.
     return "walked"
 """
@@ -284,14 +292,34 @@ def _via_cli_dispatch(app: FunctualizeApp, group_options: dict[str, Any]) -> Any
             argv += [f"--{field.replace('_', '-')}", group_options[field]]
     argv.append("run")
 
-    walk = walk_group_path(trie, argv)
-    assert walk.bad_flag is None, f"the walk rejected {walk.bad_flag!r} from {argv}"
-    assert walk.node.payload == "deploy.web.run", walk.node.payload
-    assert walk.options == group_options, (
-        "the walk did not recover the values typed on the command line: "
-        f"{walk.options} != {group_options}"
+    parsed = scan(
+        trie,
+        lambda job: build_effective_contract(
+            JobDescriptor(name=job, group="deploy.web"),
+            {
+                "deploy": _spec("deploy", "env", "token"),
+                "deploy.web": _spec("deploy.web", "region", "web_token"),
+            },
+        ),
+        argv,
     )
-    return _via_engine(app, walk.node.payload, walk.options)
+    assert not parsed.findings, f"the scan rejected {parsed.findings!r} from {argv}"
+    assert parsed.payload == "deploy.web.run", parsed.payload
+    reduced = reduce(
+        parsed,
+        build_effective_contract(
+            JobDescriptor(name="deploy.web.run", group="deploy.web"),
+            {
+                "deploy": _spec("deploy", "env", "token"),
+                "deploy.web": _spec("deploy.web", "region", "web_token"),
+            },
+        ),
+    )
+    assert dict(reduced.group_option_values) == group_options, (
+        "the scan did not recover the values typed on the command line: "
+        f"{reduced.group_option_values} != {group_options}"
+    )
+    return _via_engine(app, parsed.payload, dict(reduced.group_option_values))
 
 
 #: Entry points this task covers, and whether a group-CLI dict can reach them.

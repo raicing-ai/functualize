@@ -102,6 +102,10 @@ def _import_real_function(descriptor: JobDescriptor) -> Callable[..., Any]:
             if module_dir not in sys.path:
                 sys.path.insert(0, module_dir)
                 path_added = True
+            # Workspace isolation: a sibling module (`import helper`) cached
+            # from another project root in this process must not satisfy this
+            # root's import. Set it aside for the import, restore it after.
+            displaced = _displace_foreign_siblings(module_dir, keep=module_path)
             try:
                 existing = sys.modules.get(module_path)
                 if existing is not None:
@@ -125,6 +129,7 @@ def _import_real_function(descriptor: JobDescriptor) -> Callable[..., Any]:
                 else:
                     module = importlib.import_module(module_path)
             finally:
+                sys.modules.update(displaced)
                 if path_added and module_dir in sys.path:
                     sys.path.remove(module_dir)
     else:
@@ -151,6 +156,46 @@ def _import_real_function(descriptor: JobDescriptor) -> Callable[..., Any]:
         raise _not_a_job_class_error(descriptor, real_fn)
     result: Callable[..., Any] = real_fn
     return result
+
+
+def _displace_foreign_siblings(module_dir: str, *, keep: str) -> dict[str, Any]:
+    """Pop cached project modules that shadow a sibling of ``module_dir``.
+
+    A sibling is a ``*.py`` file or package beside the job module. A cached
+    module of the same name counts as foreign only when it was loaded from a
+    *project* file elsewhere: standard-library and installed modules are never
+    displaced, and neither is the job module itself (``keep``), whose own
+    same-name handling follows. The caller restores the result.
+    """
+    import sysconfig
+    from pathlib import Path
+
+    installed = {
+        str(Path(path).resolve())
+        for key in ("stdlib", "platstdlib", "purelib", "platlib")
+        if (path := sysconfig.get_paths().get(key))
+    }
+    displaced: dict[str, Any] = {}
+    for candidate in Path(module_dir).iterdir():
+        if candidate.suffix == ".py":
+            name, origin = candidate.stem, candidate
+        elif (candidate / "__init__.py").is_file():
+            name, origin = candidate.name, candidate / "__init__.py"
+        else:
+            continue
+        if name == keep:
+            continue
+        cached = sys.modules.get(name)
+        cached_file = getattr(cached, "__file__", None)
+        if not cached_file:
+            continue
+        resolved = Path(cached_file).resolve()
+        if resolved == origin.resolve():
+            continue
+        if any(resolved.is_relative_to(root) for root in installed):
+            continue
+        displaced[name] = sys.modules.pop(name)
+    return displaced
 
 
 def _resolve_class_method(descriptor: JobDescriptor, module: Any) -> ClassJobMethod:
