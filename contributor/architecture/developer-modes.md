@@ -13,7 +13,7 @@ The framework supports six distinct entry points and bootstrapping strategies. A
 | **A** — Declared app | `FunctualizeApp.run()` | Developer-owned project with explicit job directories | Cached lazy boot (`lazy=True`, default); eager opt-in via `lazy=False` | ✅ Yes (default) |
 | **B** — `func <job>` adhoc | `func deploy --env prod` | Cold-start one-shot execution from unfamiliar directory | Cache for routing + lazy boot (`lazy=True`); dispatch materializes ONLY the invoked job | ✅ Yes |
 | **C** — `func` discovery | `func --help` / `func tui` | Exploring and browsing available jobs | Cache-backed name/metadata listing (no execution boot) | ✅ Yes |
-| **D** — Single-file mode | `func file.py function_name` | Quick one-off on a specific known file | Direct import, no scan | ❌ No |
+| **D** — Single-file mode | `func file.py function_name` | Run a specific file while retaining project context | Import target, discover project from CWD, boot app | Project discovery cache; target imported directly |
 | **E** — Programmatic invoke | Inside job: `rc.invoke()` | Job orchestration within a workflow | Already registered, skip discovery | N/A |
 | **F** — Direct execution | Test code: `engine.execute()` | Library embedders, test authors, internal use | Caller provides function ref | N/A |
 
@@ -33,7 +33,7 @@ The framework supports six distinct entry points and bootstrapping strategies. A
 | **A** | `_register_jobs_lazy()` → `CachedDirectoryScanProvider.list_jobs()` (default `lazy=True`); `scan_and_register_headless()` eager when `lazy=False` | ✅ Yes (default) | All `jobs_directories` at boot |
 | **B** | Pre-boot `read_routing_names_from_cache()` for routing; execution boots the app with `lazy=True` (warm: zero imports) and materializes only the invoked job | ✅ Yes | `discover_job_directories(CWD)` |
 | **C** | Cache-first name/metadata listing (`read_routing_names_from_cache()`, AST fallback) — no execution boot, no imports | ✅ Yes | Same as B |
-| **D** | `full_import_and_extract(file)` — single file only | ❌ No | One file (no scan) |
+| **D** | `import_job(file, spelling)` selects the target; `auto_discover(CWD)` supplies configured project jobs to the app | Project cache may be used | Named file plus configured project directories; implicit CWD scan omitted unless declared |
 | **E** | None — job already registered in running app | ❌ N/A | Already in registry |
 | **F** | None — caller provides function directly | ❌ N/A | Caller owns reference |
 
@@ -52,15 +52,21 @@ Opt into deterministic eager boot with `FunctualizeApp(job_sources=JobSources(..
 - **Routing/listing (both B and C):** `_cli/main.py` reads job/group names from `cache.json` via `read_routing_names_from_cache()` (AST scan fallback on cold cache) with zero module imports. This is what makes `func --help`, `func tui`, and mode detection fast.
 - **Execution (Mode B, `func deploy`):** the handlers boot with `JobSources(..., lazy=True)`; once a job is selected, `_handle_job`/`_dispatch_group` call `engine.materialize_job(name)` (via `_materialize_for_dispatch`), importing **only the invoked job's module**, then wire the live function through `create_job_command` — full `Arg()`/`Option()`/`Stdin()` marker fidelity with a single import.
 
-Mode D skips the registry entirely. It calls `full_import_and_extract(source_file)`, imports one module directly, extracts a `JobDescriptor`, and discards it — goes straight to execution.
+Mode D imports the named file directly, then discovers the project from CWD and
+boots an app. It keeps configured job directories, dropping only the implicit
+CWD scan unless that directory was explicitly declared. The target and its
+public peers are reconciled against the discovered descriptors by definition
+site: a same-site job keeps its registered name; a different-file name
+collision is file-qualified. The selected job runs through the app registry.
 
 ### Layer 2: Loading & Wiring
 
 **Purpose:** "Import code, resolve config, wire into a runner"
 
-**Two paths:**
+**Paths:**
 - Path A: Full boot (import all → Click tree, for --help and TUI)
 - Path B: Selective (import one → execute immediately, fast path)
+- Path D: Import the named file, boot the surrounding project, reconcile job identities, then build a Click command for the target
 
 **Key Classes:** `CliAdapter` (builds Click tree from descriptors)
 **Location:** `app/adapters/`, `_app/boot.py`
@@ -74,7 +80,7 @@ was removed earlier).
 | **A** | `register_discovered_jobs()` → `make_lazy_command()` from descriptors (default); eager `cli_command.command(fn)` only when `lazy=False` | ✅ Lazy (default) | Declared app's own group (`cli_command`) |
 | **B** | Booted app with `lazy=True`; dispatch materializes the ONE target via `engine.materialize_job()` → `create_job_command` on the live fn | ✅ Lazy (single import) | Booted `func` app's group |
 | **C** | No execution wiring — jobs listed from cache metadata for browse/help | N/A | — |
-| **D** | None — direct to Layer 3 | N/A | No CLI group |
+| **D** | Register or reuse target and peers, then `create_job_click_command()` from the selected callable | Named file is imported directly; project jobs may be lazy | Single Click command for the target |
 | **E** | None — already wired in host app | N/A | Host app's group |
 | **F** | None — caller passes function directly | N/A | No CLI group |
 
@@ -99,7 +105,7 @@ Mode A's default lazy path uses `make_lazy_command(descriptor, app)` (`app/adapt
 Mode A:  Click parse → make_lazy_command → materialize (one module) → engine.execute()
 Mode B:  materialize_job (one module) → create_job_command → Click parse → engine.execute()
 Mode C:  same as B (TUI re-invokes CLI → same dispatch path)
-Mode D:  execute_from_path() → engine.execute()
+Mode D:  import_job → boot app → reconcile identity → create_job_click_command → Click parse → engine.execute()
 Mode E:  rc.invoke() → materialize on lookup → engine.execute()
 Mode F:  caller → engine.execute() directly
 ```
@@ -129,7 +135,7 @@ Mode F:  caller → engine.execute() directly
 │ materialize_job(name)   ├──► create_job_command      ├───┤  ┌───────────────────────┐
 │ (imports ONE module)    │  │ (live fn, one import)   │   │  │ LAYER 3: Execution    │
 │ Mode D (Single file)    │  │                         │   ├──►                       │
-│ full_import_and_extract ├──► (Skip Click)            ├───┤  │ JobExecutionEngine    │
+│ import + project scan   ├──► create_job_click_command├───┤  │ JobExecutionEngine    │
 │                         │  │                         │   │  │ .execute()            │
 │ Mode E/F (Programmatic) │  │                         │   │  │                       │
 │ (Skip - already loaded) ├──► (Skip - already wired)  ├───┘  └───────────────────────┘
@@ -144,7 +150,6 @@ Mode F:  caller → engine.execute() directly
 |---|---|---|
 | **A/B/C** | Warm-cache Click trees render `datetime`/`date`/arbitrary custom parameter types as `str` (not reconstructable from the cached type string) | `--help` for a warm-cached job shows `TEXT` metavar for those params; dispatch (`func <job>`) is unaffected — it materializes and uses `create_job_command`. `Stdin()`, variadic `Arg()`, `Path`, `list[T]`, and `Optional[T]` ARE now rendered (cache-format v4) |
 | **B/C** | Standalone app has no access to declared project's hooks/plugins | Middleware and event subscriptions on declared app don't fire for `func` |
-| **D** | `execute_from_path()` passes `kwargs={}` to `engine.execute()` — invocation args captured but silently dropped | `func jobs/deploy.py deploy --env prod` loses `--env prod` |
 | **E** | `rc.invoke()` depth limit is hardcoded to 10 — no configuration surface | Deep recursive job chains fail silently |
 | **E/F** | No way to inject `WorkflowScope` from outside running context | Programmatic embedders can't participate in scope tracking |
 
@@ -170,7 +175,7 @@ Mode F:  caller → engine.execute() directly
 | File-based plugin | `[tool.functualize] plugins_directories` **and** `.functualize/plugins/` at the project root (both, declared first) | resolved by `_app/boot.py` step 3.5, scanned by `FilePluginSource.discover` in `load_all` Phase 1b | ❌ No |
 | Domain SDK | `functualize.domains` entry points (+ each domain's `entry_point_group`) | `boot_standard` step 4b (`boot_domain_registry`) | ❌ No |
 
-App hooks/middleware (`@app.on_*`, `@app.run_middleware`, incl. job-scoped forms) register at decoration time in the app module, before jobs. `rc.invoke("sibling")` resolves lazy entries by name; `rc.invoke(<callable>)` resolves unmaterialized proxies via a module/qualname metadata fallback (`invoke.py::_resolve_job_name`).
+App hooks/middleware (`@app.on_*`, `@app.run_middleware`, incl. job-scoped forms) register at decoration time in the app module, before jobs. `rc.invoke("sibling")` resolves lazy entries by name. `rc.invoke(<callable>)` first checks live function identity and `__wrapped__`; for an unmaterialized real-file entry it compares definition sites without materializing. Only source-less lazy entries (entry-point or dynamic markers) use the module/qualname fallback after a site miss. A real-file entry never falls through to that fallback; multiple matches in either pass raise `AmbiguousJobError`.
 
 **Semantics of `lazy=True` (and the escape hatch):**
 
@@ -235,13 +240,13 @@ Use this tree to determine which mode fits your use case:
 | | Mode A | Mode B | Mode C | Mode D | Mode E | Mode F |
 |---|---|---|---|---|---|---|
 | **Entry point** | `myapp run()` | `func <job>` | `func --help / tui` | `func file.py fn` | `rc.invoke()` | `engine.execute()` |
-| **Layer 1: Discovery** | Cache + lazy (default) | Cache routing + lazy boot | Cache listing | Single file | Skip | Skip |
-| **Cache used** | ✅ (default) | ✅ | ✅ | ❌ | N/A | N/A |
-| **Layer 2: Wiring** | Lazy wrappers (default) | Materialize ONE + live wiring | List only | Skip | Skip | Skip |
+| **Layer 1: Discovery** | Cache + lazy (default) | Cache routing + lazy boot | Cache listing | Named file + configured project jobs | Skip | Skip |
+| **Cache used** | ✅ (default) | ✅ | ✅ | Project discovery | N/A | N/A |
+| **Layer 2: Wiring** | Lazy wrappers (default) | Materialize ONE + live wiring | List only | Reconcile site + Click command | Skip | Skip |
 | **Layer 3: Execution** | `engine.execute()` | `engine.execute()` | `engine.execute()` | `engine.execute()` | `engine.execute()` | `engine.execute()` |
 | **Plugin environment** | Declared app plugins | Standalone app plugins | Standalone app plugins | Standalone app plugins | Inherits from host | Inherits from caller |
 | **Config source** | App's `ResolutionChain` | CWD-discovered chain | CWD-discovered chain | CWD-discovered chain | Host app's chain | Caller's app chain |
-| **Known issues** | Warm --help lacks Stdin/variadic markers | Plugin/hook isolation from declared apps | Same as B | Args dropped | Depth hardcoded | Scope not injectable |
+| **Known issues** | Warm --help lacks Stdin/variadic markers | Plugin/hook isolation from declared apps | Same as B | — | Depth hardcoded | Scope not injectable |
 
 ## References
 

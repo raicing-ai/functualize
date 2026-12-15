@@ -8,7 +8,9 @@ Functualize supports four interaction modes, each suited to a different stage of
 
 **Command:** `func file.py function_name`
 
-Run a single Python file as a job without any project setup. Ideal for scripts, one-offs, and quick experiments.
+Run a named job from one Python file without requiring project setup. If a
+project is present, the script door still reads its configuration and discovers
+its configured jobs from the working directory.
 
 ### When to use
 
@@ -34,11 +36,13 @@ Run it directly:
 func deploy.py run --target production --dry-run
 ```
 
-If the file has only one public function, you can omit the function name:
+Without a function name, the command lists the file's public functions:
 
 ```bash
-func deploy.py --target production
+func deploy.py
 ```
+
+A bare file invocation runs a job only when PEP 723 metadata declares that job.
 
 ### Example with RunContext
 
@@ -58,11 +62,10 @@ func sync.py sync --source /data --dest /backup
 
 ### Limitations
 
-- No auto-discovery — you must specify the file and function explicitly
-- No config file resolution (environment variables and CLI args still work)
-- No plugin loading from `pyproject.toml` entry points
-- No child project composition
-- No cache — the module is imported fresh every time
+- The target file must be named explicitly; without a PEP 723 job declaration, a function name is required to run it
+- Configured project job directories are discovered, but the implicit working-directory scan is omitted unless explicitly declared
+- Project configuration and declared plugins still apply; ambient `.functualize/plugins/` discovery is disabled for this door
+- The named module is imported afresh; surrounding project discovery may use its cache
 
 ---
 
@@ -421,15 +424,15 @@ Or launch the inline TUI by running the app bare — `my-tool` with no arguments
 
 | Feature | Single-File | Directory | Library | Adapter |
 |---------|:-----------:|:---------:|:-------:|:-------:|
-| Auto-discovery | — | ✓ | Manual | Inherits from app |
-| Config files (TOML) | — | ✓ | ✓ | ✓ |
+| Auto-discovery | Configured project directories | ✓ | Manual | Inherits from app |
+| Config files (TOML) | ✓ | ✓ | ✓ | ✓ |
 | Environment variables | ✓ | ✓ | ✓ | ✓ |
 | Preset system | — | ✓ | ✓ | ✓ |
-| Plugin loading | — | ✓ | ✓ | ✓ |
-| DI registration | — | ✓ | ✓ | ✓ |
+| Plugin loading | Declared plugins | ✓ | ✓ | ✓ |
+| DI registration | ✓ | ✓ | ✓ | ✓ |
 | TUI | — | ✓ | ✓ | ✓ (dedicated) |
 | Child projects | — | ✓ | ✓ | ✓ |
-| Caching | — | ✓ | ✓ | ✓ |
+| Caching | Project discovery | ✓ | ✓ | ✓ |
 | EventBus / hooks | Limited | ✓ | ✓ | ✓ |
 | Custom CLI entry point | — | ✓ | ✓ | N/A |
 | Non-CLI delivery (HTTP/Lambda) | — | — | — | ✓ |
@@ -471,8 +474,8 @@ Choose your mode based on project maturity:
 
 ### Rules of thumb
 
-- **Start with single-file mode.** No ceremony, no project structure. Just a function and `func file.py`.
-- **Graduate to directory mode** when you have 3+ jobs, need config files, or want the TUI for discovery.
+- **Start with single-file mode.** No project structure is required; name the file and job (`func file.py job`).
+- **Graduate to directory mode** when you want to address jobs by project name or browse them with the TUI.
 - **Switch to library mode** when you need custom CLI behavior, DI registration, or want to distribute your tool as a standalone command.
 - **Add adapter mode** when you need non-CLI delivery (HTTP APIs, Lambda handlers) or want a dedicated TUI experience.
 

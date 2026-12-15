@@ -24,7 +24,7 @@ A frozen dataclass representing a registered job's full metadata. Accessible via
 | Field | Type | Description |
 |---|---|---|
 | `name` | `str` | The unique job name. |
-| `group` | `str \| None` | Command group (from `JOB_GROUP`). |
+| `group` | `str \| None` | Effective normalized group, after discovery and explicit registration/transform rules. |
 | `function` | `Callable \| None` | The job function (None for cache-only descriptors). |
 | `docstring` | `str \| None` | The job function's docstring. |
 | `parameters` | `list[FieldDescriptor]` | Structured parameter schema for the job's configuration fields. |
@@ -99,6 +99,377 @@ def deploy(rc):
 !!! note "Replaces @job_metadata"
     The `@job_metadata` decorator has been removed. Use `@job` for all metadata,
     dependency, caching, guard, and execution declarations.
+
+## Grouping and canonical command paths
+
+The following grouping rules describe default filesystem discovery. The file-scoped hierarchical command examples are the 0.5.0 target tracked by MCH-343 (not claimed shipped until its combined verification is complete). Ordinary project commands and grouping semantics already exist.
+
+
+`JOB_GROUP` (singular, uppercase) is the module default namespace. A function with no decorator, bare `@job`, or `@job(group=None)` inherits it. A non-None decorator group replaces the complete module group, not a relative subgroup. No module group means a root function. An empty group string is invalid; there is no root-escape decorator. Group segments are Python identifiers before normalization, dots separate segments, and CLI uses normalized hyphenated tokens.
+
+```python
+# jobs/database.py
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+def status():
+    return "healthy"
+
+@job
+def restart():
+    return "restarted"
+
+@job(group="db")
+def migrate():
+    return "migrated"
+
+@job(group="infra.db")
+def backup_now():
+    return "backed up"
+```
+
+```text
+func
+├── infra
+│   ├── status
+│   ├── restart
+│   └── db
+│       └── backup-now
+└── db
+    └── migrate
+```
+
+| Function | Registered identity | Project command | File command |
+| --- | --- | --- | --- |
+| status | infra.status | `func infra status` | `func jobs/database.py infra status` |
+| restart | infra.restart | `func infra restart` | `func jobs/database.py infra restart` |
+| migrate | db.migrate | `func db migrate` | `func jobs/database.py db migrate` |
+| backup_now | infra.db.backup-now | `func infra db backup-now` | `func jobs/database.py infra db backup-now` |
+
+Full function combination table (leaf `run`):
+
+| Module JOB_GROUP | No explicit decorator group | group="ops" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | run | ops.run | ops.db.run |
+| "infra" | infra.run | ops.run | ops.db.run |
+| "infra.aws" | infra.aws.run | ops.run | ops.db.run |
+
+Class jobs require `@job` on a BaseModel subclass. Without explicit class group, normalized class name contributes one segment beneath the module group (or at root if absent). Explicit class group replaces the whole default, including the class name.
+
+```python
+from pydantic import BaseModel
+from functualize.job import job
+
+JOB_GROUP = "infra"
+
+@job
+class Postgres(BaseModel):
+    host: str = "localhost"
+
+    def start_up(self):
+        return f"Starting {self.host}"
+
+    def shut_down(self):
+        return f"Stopping {self.host}"
+```
+
+```console
+$ func infra postgres start-up
+$ func jobs/database.py infra postgres start-up
+$ func infra postgres shut-down
+$ func jobs/database.py infra postgres shut-down
+```
+
+If the class is instead declared as `@job(group="db")`, both paths become `func db start-up` and `func jobs/database.py db start-up`; not infra.db or db.postgres.
+
+Full class combination table (class Postgres, method start_up):
+
+| Module JOB_GROUP | No explicit class group | group="db" | group="ops.db" |
+| --- | --- | --- | --- |
+| Not declared | postgres.start-up | db.start-up | ops.db.start-up |
+| "infra" | infra.postgres.start-up | db.start-up | ops.db.start-up |
+| "infra.aws" | infra.aws.postgres.start-up | db.start-up | ops.db.start-up |
+
+Methods may declare operational metadata, but must not change their owning class group:
+
+```python
+@job(group="db")
+class Postgres(BaseModel):
+    @job(group="other")
+    def start_up(self):
+        return "never registered"
+```
+
+The conflicting method is refused at discovery. Class instance config belongs to the effective class group; ordinary function config belongs to the job, and inherited GroupOptions belong to their declaring group. The same definition must resolve actual values and vault addresses consistently across both doors. These are distinct address domains, not forced identical strings.
+
+Custom providers and explicit transforms (e.g. GroupByModuleTransform) may intentionally supply different registered identities; preserve their public contracts. Default filesystem discovery uses the above precedence. Both standard doors consume the effective registered descriptor, not a competing interpretation of decorators or module globals. Explicit static wiring is not silently converted to filesystem discovery.
+
+
+For the complete conformance obligations see [ADR-049](https://github.com/raicing-ai/functualize/blob/17d373a4b32bd77d37d02d0f15e4bb59e6d0b285/contributor/adr/049-explicit-input-collection.md) and the surface parity tests in `tests/surfaces/test_script_class_job_door.py`. The grouping combinations work identically through both project and file invocation, cold and warm. Programmatic job references continue to use registered identities, not CLI token strings.
+
+## Nested group/job duality and configuration ownership
+
+A registered command node may simultaneously be an executable job and a namespace. This is NOT a duplicate-job collision: the registry holds distinct jobs alongside any `GroupOptions` declarations. In 0.5.0, invoking a ready bare dual node executes its own job while `func <dual> --help` shows combined job options, config, and subcommands (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`, `tests/surfaces/test_script_class_job_door.py::test_dual_node_project_and_file_execute_when_ready_and_list_on_help`).
+
+```python
+# jobs/deployments.py
+from pydantic import BaseModel
+from functualize.job import GroupOptions, job
+
+class DeployOptions(GroupOptions, group="deploy"):
+    region: str = "us-east-1"
+
+class AppOptions(GroupOptions, group="deploy.app"):
+    namespace: str = "staging"
+
+class DeployConfig(BaseModel):
+    release: str = "current"
+
+class AppConfig(BaseModel):
+    revision: str = "main"
+
+class WebConfig(BaseModel):
+    image: str = "nginx"
+
+def deploy(config: DeployConfig, fleet: DeployOptions) -> str:
+    return f"deploy:{config.release}:{fleet.region}"
+
+@job(group="deploy")
+def app(config: AppConfig, fleet: DeployOptions, target: AppOptions) -> str:
+    return f"app:{config.revision}:{fleet.region}:{target.namespace}"
+
+@job(group="deploy.app")
+def web(config: WebConfig, fleet: DeployOptions, target: AppOptions) -> str:
+    return f"web:{config.image}:{fleet.region}:{target.namespace}"
+```
+
+```text
+deploy                 JOB deploy + GROUP deploy
+├─ job: release        JOB config
+├─ group: region       GroupOptions
+└─ app                 JOB deploy.app + GROUP deploy.app
+   ├─ job: revision    JOB config
+   ├─ group: namespace GroupOptions
+   └─ web              JOB deploy.app.web (leaf)
+      └─ job: image    JOB config
+```
+
+```toml
+# config.base.toml
+[deploy]
+region = "eu-west-1"
+release = "v1"
+
+[deploy.app]
+namespace = "production"
+revision = "abc123"
+
+[deploy.app.web]
+image = "nginx:1.27"
+```
+
+| Registered name | Job's config section | Job env example | GroupOptions consumed | Group env examples |
+| --- | --- | --- | --- | --- |
+| deploy | [deploy] | DEPLOY_RELEASE | deploy | DEPLOY__REGION |
+| deploy.app | [deploy.app] | DEPLOY_APP_REVISION | deploy, deploy.app | DEPLOY__REGION, DEPLOY_APP__NAMESPACE |
+| deploy.app.web | [deploy.app.web] | DEPLOY_APP_WEB_IMAGE | deploy, deploy.app | DEPLOY__REGION, DEPLOY_APP__NAMESPACE |
+
+Group and job share the textual TOML section at a dual node: distinct fields work; equal field names cannot be independently set in that same table. No new TOML namespace is invented here. Group vs job env keys use double vs single underscore; vault identities distinguish scope=group vs scope=job even if target/field/environment are identical (tests/cli/test_vault_commands.py::test_group_and_job_entries_with_the_same_text_stay_distinct). Only declared secret fields are eligible; demonstrate a separate fixture with Secret[str] on both schemas. GroupOptions is opt-in by parameter annotation (not automatic injection into arbitrary jobs); a same-name nested group flag shadows its ancestor for routing. The request group_option_values map is flat, not one independently addressed dictionary per ancestor; test actual precedence and avoid claiming separately addressable same-name overrides. A leaf's own flags follow its job token. Bare Invoke/Step do not inherit the caller's group flags; explicit Invoke/RunRequest and wire envelopes may set them. Class-job instance fields resolve by class group, not method name, as described above. No secret plaintext in output.
+
+```console
+$ func deploy
+# group listing, no deploy execution
+$ func deploy app
+# nested group listing, no app execution
+$ func deploy --region eu-west-1 app --namespace production web --image nginx:1.27
+# executes deploy.app.web
+$ func jobs/deployments.py deploy
+# target: same file-owned dual node listing, no execution
+$ func jobs/deployments.py deploy app
+# target: same nested dual node listing
+$ func jobs/deployments.py deploy --region eu-west-1 app --namespace production web --image nginx:1.27
+# target: same leaf, same values
+```
+
+File scope projects the registered tree to file-owned jobs; if a parent payload is the only file-owned job at that route, the scoped node can be a leaf even if children exist elsewhere in project scope. Explicitly test mixed-file layout, help/listing and refusal to select peers in other files. Do not fabricate a new escape selector or claim project CLI directly runs dual payloads. Exact registered-name APIs below remain unambiguous. This is a selection-scope distinction, not a change of job identity.
+
+| Surface | deploy | deploy.app | deploy.app.web |
+| --- | --- | --- | --- |
+| Registry/schema | exact job deploy | exact job deploy.app | exact job deploy.app.web |
+| Project CLI | func deploy (list) | func deploy app (list) | func deploy app web (run) |
+| File CLI (all in same file) | func jobs/deployments.py deploy (list) | func jobs/deployments.py deploy app (list) | func jobs/deployments.py deploy app web (run) |
+| app.execute | request_for("deploy") | request_for("deploy.app") | request_for("deploy.app.web") |
+| Invoke / rc.invoke | invoke("deploy") | invoke("deploy.app") | invoke("deploy.app.web") |
+| HTTP POST | /jobs/deploy/execute | /jobs/deploy.app/execute | /jobs/deploy.app.web/execute |
+| MCP run_job | name=deploy | name=deploy.app | name=deploy.app.web |
+| Lambda event | job=deploy | job=deploy.app | job=deploy.app.web |
+| Workflow Step | Step("deploy") | Step("deploy.app") | Step("deploy.app.web") |
+| Deps / FromJob | registered name deploy | registered name deploy.app | registered name deploy.app.web |
+| FromStep | node deploy | node deploy.app | node deploy.app.web |
+
+```python
+from functualize.types import RunRequest
+
+app_instance.execute(RunRequest(
+    job_name="deploy.app.web", surface="app.execute",
+    kwargs={"image": "nginx:1.27"},
+    group_option_values={"region": "eu-west-1", "namespace": "production"},
+))
+```
+
+```python
+from functualize.job import Invoke
+
+def maintain(invoke: Invoke):
+    for name in ("deploy", "deploy.app", "deploy.app.web"):
+        invoke(name).raise_for_status()
+    result = invoke("deploy.app.web", image="nginx:1.27",
+                    group_option_values={"region": "eu-west-1", "namespace": "production"})
+    result.raise_for_status()
+    return result.return_value
+```
+
+```bash
+curl -X POST http://localhost:8080/jobs/deploy.app.web/execute \
+  -H 'Content-Type: application/json' \
+  -d '{"arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}'
+```
+
+```json
+{"name":"run_job","arguments":{"name":"deploy.app.web","arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}}
+```
+
+```json
+{"job":"deploy.app.web","arguments":{"image":"nginx:1.27"},"group_option_values":{"region":"eu-west-1","namespace":"production"}}
+```
+
+```python
+from typing import Annotated
+from functualize.workflow import END, Edge, FromStep, Step, workflow
+
+@workflow(
+    steps=[Step("deploy"), Step("deploy.app"), Step("deploy.app.web")],
+    edges=[Edge("deploy", "deploy.app"),
+           Edge("deploy.app", "deploy.app.web"),
+           Edge("deploy.app.web", END)],
+)
+def rollout(result: Annotated[str, FromStep("deploy.app.web")]) -> str:
+    return result
+```
+
+The three Steps deliberately execute three jobs, not namespace navigation; FromStep reads the recorded node result, never launches another run. Configure workflow steps through their own resolved configuration; no implicit propagation of CLI mid-path flags. Test callable variants and FromJob/Deps according to the linked shape; distinguish registry identity from graph key and schema/wire alias. MCP per-job tool aliases must be taken from discovery/schema, not guessed. TUI and embedded CLI must be characterized separately (existing project CLI behavior not assumed automatically for them). For exposed HTTP/MCP/Lambda use configured host/auth; snippets are local/test protocol forms.
+
+### Nested hierarchy conformance obligations 
+
+| Obligation | Minimum actual evidence |
+| --- | --- |
+| N01 dual at root / nested / leaf | Registry contains all 3 jobs; project and file cold/warm same-file tree lists both dual nodes, runs only web; assert zero execution on listing/help; actual values |
+| N02 mixed files | File-selected dual vs leaf based on file-owned children, same registered identity; other-file child refusal; project tree unchanged |
+| N03 config ownership | Actual job and group model values for all 3; shared section, job vs group env keys, distinct same-field secret scopes, nearest group/duplicate flag behavior, no cross-scope leakage |
+| N04 CLI options | Group flags at both depths plus leaf job flags, same-name group vs leaf, precedence and negative placement; help/completion schema vs execution; cache invalidation |
+| N05 exact execution | app.execute, Invoke name and supported callable, HTTP, MCP generic/per-job/async, Lambda all 3 exact registered jobs; assert site, value, run count/status, not group listing |
+| N06 composition | 3-node Step graph, FromStep result, Deps/FromJob and parallel across dual and leaf, explicit group options vs no inheritance; real child lineage |
+| N07 alternative delivery | Embedded CLI and TUI listing/execution characterization and equivalent supported forms; unsupported or divergent forms recorded, no fabricated route |
+| N08 regression/sabotage | Wrongly collapse job and group, strip ancestor, swap job/group config/secret, wrongly execute on listing or choose outside file, wrong graph key; red/restore proof |
+
+Reuse grouping and cross-surface fixtures and boot cycles where possible, do not multiply all 72 observations by every adapter. A real failed advertised behavior must be reported, not silently hidden; newly required success within file selector scope needs a fix; broader pre-existing divergence requires explicit change-control disposition. Provenance: docs/guides/group-options.md, docs/guides/job-classes.md, docs/cli/modes.md, contributor/architecture/group-trie.md, _cli/main.py:1093, _cli/dispatch.py, tests/cli/test_group_dispatch_trie.py, tests/cli/test_vault_commands.py, pinned c75009a5; member review 2026-12-07. No new runtime results claimed.
+
+[Full shape and conformance contract](https://github.com/raicing-ai/functualize/blob/b77f51ad400e08631020d1fe4c7dbbea207e82f2/.spec/features/script-class-job-door/shape.md).
+
+## Approved 0.5.0 target: readiness and unique flag ownership
+
+Member decision 2026-12-07 supersedes revision 5's group-first delivery policy and the earlier position-based group/job flag clash and nested-group shadowing policy. This is a deliberate 0.5.0 breaking UX change; include migration/changelog, release examples and executable contracts. Preserve historical tests as baseline evidence, not as contradictory new success requirements. No new escape aliases. The implementation must reuse a common input contract rather than build another CLI-only resolver.
+
+### Effective Input Contract (conceptual internal name, not a new public API)
+
+Build one catalog-derived contract per selected job from its descriptor, existing ParameterContract/FieldDescriptor, own config/signature (including class fields and class storage scope), applicable path groups, actually injected GroupOptions models, capabilities and references. A field has a canonical wire key, owner (job or declaring group), config/vault address, CLI aliases and arity, constraints, required/default metadata, source/site and secret marker. Keep CLI flag ownership distinct from configuration storage: class config can be job-facing arguments stored at class group scope. Preserve opt-in GroupOptions consumption, including explicitly injected off-path group models with terminal flag exposure, as approved in R7-C. Cache only stable metadata, invalidate on declarations, filters/provider/catalog generation changes; do not cache live values or secrets as schema.
+
+Registration rules accumulate independent typed findings before admitting an affected executable contract: one canonical wire key and normalized flag spelling/short alias/boolean positive-negative alias per effective path; refuse group-vs-job and ancestor-vs-descendant overlap, including aliases and normalized collisions, regardless of precedence. Unrelated jobs/sibling groups may reuse names. Group-only navigation and unrelated valid jobs remain available; no ambiguous executable schema or silent winner. Retain existing one GroupOptions declaration per path rule. Report owners, declaration sites and key, redact values. Preserve separate vault scopes as storage capability; historical same-text job/group entries may exist but the same exposed key cannot be admitted twice in one effective command. No new global prohibition or TOML namespace.
+
+### Command path and placement
+
+First resolve the selected command path, respecting option arity (value token is not child token), then bind known options using its effective contract. Once a group has been reached, its options can appear there, at any deeper node, or after the selected job, in any order; own job flags only after its selected job token. No flags before declaring group, no sibling group leakage. A supplied group option must be consumed by the selected job's declared parameter(s), otherwise structured unused_group_option refusal; same behavior for explicit HTTP/MCP/Invoke overrides. Do not infer implicit execution of namespace payloads. Preserve repeatable collections, bool positive/negative and aliases from ParameterContract; apply approved R7-A/R7-B below. Root global options remain in their existing placement.
+
+```python
+class DeployOptions(GroupOptions, group="deploy"):
+    target: str = "staging"
+
+class AppOptions(GroupOptions, group="deploy.app"):
+    revision: str
+
+class WebConfig(BaseModel):
+    image: str = "nginx"
+
+@job(group="deploy.app")
+def web(config: WebConfig, deployment: DeployOptions, application: AppOptions):
+    return (deployment.target, application.revision, config.image)
+```
+
+| Flag | after deploy | after app | after web |
+| --- | --- | --- | --- |
+| --target | yes | yes | yes |
+| --revision | no | yes | yes |
+| --image | no | no | yes |
+
+```console
+func deploy --target prod app --revision 0.5 web
+func deploy app --target prod --revision 0.5 web
+func deploy app web --target prod --revision 0.5
+func deploy --target prod app web --revision 0.5
+func deploy app web --revision 0.5 --image nginx --target prod
+```
+
+Equivalent resolved values (image default nginx); repeat with optional file scope. The first four need not carry image in explicit kwargs; compare resolved input, not raw explicitness. Group options flatten only because owners are unique; both HTTP/Lambda envelope and generic MCP have arguments + group_option_values, per-job MCP tool has flat arguments split using contract, Invoke and RunRequest name the two maps. Step receives no implicit caller group override.
+
+### Readiness routing and combined help
+
+| Node / intent | Outcome |
+| --- | --- |
+| Explicit --help or discovery/completion | help/projection only, never run; dual help includes own job, group configuration, children |
+| Group only, no child selected | group listing |
+| Explicit child path | select child regardless of readiness of ancestor payload |
+| Job only or dual, inputs valid and available | normal run lifecycle of selected job, not children |
+| Dual, missing/invalid required inputs | `RunStatus.INVALID` + structured findings + combined help; opt-in collection only via `PromptIfMissing` + explicit `RunRequest.input_collector` |
+| Unknown path, wrong/unused flag, conflict | actionable structured refusal; no fallback to another job |
+| Exact-name API | selected job or structured validation failure, never namespace listing |
+
+A bare dual node executes when all required inputs resolve (whether supplied by defaults, config, environment, vault, or CLI), so scripts that used bare group listing should pass `--help` (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`). For example, when `deploy.version` is required and absent, `func deploy` exits 2 with the missing-input diagnostic and combined help; `func deploy --version v1`, `DEPLOY_VERSION=v1 func deploy`, or `[deploy]\nversion = "v1"` in `config.base.toml` executes `deploy`. `func deploy app web` selects only `web`; missing `deploy.version` or `deploy.app.revision` (if job-owned rather than consumed group field) does not block `web`. Group flags can bind on a dual node's own job if it consumes those `GroupOptions`. Ambient missing-config prompting (T45) is retired: missing required fields refuse unless every missing target carries `PromptIfMissing` and the caller passes `RunRequest.input_collector` (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`, `tests/surfaces/test_input_collection_adapters.py`). Explicit execution, runtime Guards/Fingerprint, dependencies, and workflow Gates remain separate phases. A ready workflow may block normally at a Gate; a ready job may skip on freshness.
+
+### Additive implementation requirement
+
+Use existing ParameterContract, descriptors, GroupTrie, ResolvedField/resolve_job_fields and actual config/model resolver. An immutable selected-input contract + invocation context feeds a small ordered set of typed rule functions returning findings; aggregate all independently evaluable errors, defer checks whose prerequisites failed. No generic rules engine or new public plugin SPI. One resolution/validation pass per submission where feasible, shared model/provenance/owner information; no repeated secret fetch or model construction per rule. Preparation must not run jobs, guards, dependencies, remote synchronization, LLM, or effecting capability factories just to render help/readiness. Explicit execution revalidates stale context or consumes the prepared inputs with correct generation; never treat an advisory TUI preview as authorization. Live resolution failure distinct from missing and invalid; mask secrets in all diagnostics. Runtime guard/freshness Preflight remains separate.
+
+```python
+# conceptual internal architecture; not API
+RULES = (KnownArguments(), ConsumedGroupOptions(), RequiredInputs(),
+         ValidatedInputs(), AvailableSecrets(), AvailableCapabilities())
+
+def evaluate_readiness(context):
+    findings = tuple(f for rule in RULES for f in rule.evaluate(context))
+    return ReadinessReport(findings=findings)
+```
+
+Catalog registration validation uses a separate rule set; consumers use shared structured findings (code, owner, scope, field, source, redacted message, severity), not independently re-derived logic. CLI standardized help: job config, declaring/inherited group config, subcommands, required/default/owner and input diagnostic preamble. TUI SmartBar, CLI, app CLI, HTTP/Lambda/MCP/Invoke and Step use the same contract and equivalent validation; exact API surfaces keep their own response/status envelopes. Prefer smallest cohesive refactor satisfying these guarantees in 0.5.0; defer broader catalog architecture overhaul to separate roadmap work.
+
+### Required tests (additional to §11a–c, superseding conflicting outcomes)
+
+| ID | Evidence |
+| --- | --- |
+| D01–D04 | job/group/dual at root/nested; selected child unaffected by ancestor job readiness; no/default/explicit/env/file/vault inputs; all placements, both doors and cache states |
+| D05–D08 | invalid/missing/secret unavailable/capability; unique canonical key, long/short/bool aliases; ancestor overlap refusal, sibling reuse; supplied but unconsumed option refusal; positional/arity boundary |
+| D09–D12 | explicit help/list/completion no execution; combined help correct; cold/warm, project/file and app CLI/TUI parity; cache change invalidation |
+| D13–D17 | exact-name HTTP/MCP per-job/generic/async/Lambda/Invoke/RunRequest/Step; runtime Gate blocks and guards skip normally; aggregated findings and no readiness side effects; structured errors/exit semantics |
+| D18 | independent positive/negative matrix across placements (declaring/deeper/end, before-owner, wrong sibling, unused, aliases, bool, collection); equal resolved input values, status and site; no repeated dependency/model/secret reads by rules |
+| D19 | mutation/red-restore proof: duplicate admitted, ignored input, wrong scope, stale cache, readiness causing execution on help, silently executing ancestor, dropped diagnostic, falsey values treated missing |
+
+### Explicit missing-input collection and canonical grammar
+
+Interactive missing-input collection is governed by [ADR-049](https://github.com/raicing-ai/functualize/blob/17d373a4b32bd77d37d02d0f15e4bb59e6d0b285/contributor/adr/049-explicit-input-collection.md):
+
+- Annotate opt-in promptable parameters or Pydantic config/group fields with `PromptIfMissing` (`functualize.job.PromptIfMissing`); unmarked missing inputs never prompt (`tests/primitives/test_prompt_marker_contract.py`, `tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`).
+- Collection runs once inside shared `InputPreparationService` when the caller supplies `RunRequest.input_collector`, every missing target is marked eligible, and no structural findings exist. Wire adapters (`http`, `lambda`, `mcp`) refuse missing inputs immediately (`tests/surfaces/test_input_collection_adapters.py`).
+- Canonical flag spelling (`_types/flag_grammar.py::accepted_spellings`) uses kebab-case longs (`--dry-run`); legacy underscore group flags (`--dry_run`) refuse with a hint naming `--dry-run` (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`), and conflicting scalar flag repeats refuse with `input_repeat_conflict` (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`).
 
 ## Internal Location
 

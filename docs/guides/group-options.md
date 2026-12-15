@@ -67,32 +67,23 @@ stay group-level flags and do not become options on the job itself, so
 
 ## Where the flags go on the command line
 
-**Before** the group segment they belong to, and before the job name:
+Once the declaring group segment is reached — at the group itself, at any nested
+child segment, or **after** the selected job token:
 
 ```console
-$ func deploy --env prod web run          # ✅ --env belongs to `deploy`
-$ func deploy web run --image custom      # ✅ --image belongs to the job
-$ func deploy --env prod web run --image custom   # ✅ both
+$ func deploy --env prod web run                    # ✅ after declaring `deploy`
+$ func deploy web --env prod run                    # ✅ at nested segment
+$ func deploy web run --env prod --image custom     # ✅ after selected job token
+$ func deploy --nope x web run                      # ❌ unknown/misplaced before owner
 ```
 
-Position is what tells the two apart. A flag typed **after** the job name binds
-to the job, even when a group declares the same name — the same rule
-`docker`, `kubectl` and `gh` use. That is why the group's flag must come first:
-
-```console
-$ func deploy web run --env dev           # ❌ `run` has no --env
-```
-
-Options are **inherited down the path**. A flag declared on `deploy` may be
-given at any point before its command is reached, and a nested group may
-declare a field of the same name to override its parent's for jobs beneath it.
-
-Anything else mid-path is still an error, with the same message as before:
-
-```console
-$ func deploy --nope x web run
-Error: unknown option '--nope' before a command.
-```
+Flags typed **before** their declaring group (`func monitoring --env prod check`
+or an unknown flag before a command) fail exit 2 before execution. Group flags
+use canonical kebab-case spellings (`--dry-run`, `--no-dry-run`); retired
+underscore group flags (`--dry_run`) are refused with a hint naming the
+canonical spelling, and conflicting scalar flag repeats refuse before execution.
+Unconsumed `group_option_values` passed on `RunRequest` or wire envelopes refuse
+with `unused_group_option`.
 
 ## Discovering them
 
@@ -176,8 +167,10 @@ None of this depends on the CLI. A job run from Python resolves the same
 vault, file, environment and default layers:
 
 ```python
-app.execute("deploy.web.run")           # opts.env comes from file/env/default
-rc.invoke("deploy.web.run")             # same
+from functualize.types import RunRequest
+
+app.execute(RunRequest(job_name="deploy.web.run", surface="app.execute"))
+rc.invoke("deploy.web.run")
 ```
 
 The **mid-path flag layer belongs to the command line that typed it** — and a
@@ -186,7 +179,13 @@ caller who wants to pass one on now says so.
 ```python
 # Every executing door accepts one explicitly. This is how the CLI, HTTP,
 # Lambda and MCP pass on the flags they parsed.
-app.execute("deploy.web.run", group_option_values={"env": "prod"})
+app.execute(
+    RunRequest(
+        job_name="deploy.web.run",
+        surface="app.execute",
+        group_option_values={"env": "prod"},
+    )
+)
 
 # `rc.invoke` starts no command line, so by default it passes none: a job
 # invoked from inside another job resolves its group options from its own vault,
@@ -268,8 +267,15 @@ The flag layer is the one that is **not** inherited across a job author's
 boundary, for the reason above:
 
 ```python
-# The workflow job is given env="prod". Its steps are not.
-app.execute("deploy.release", group_option_values={"env": "prod"})
+# `deploy.release` must accept `opts: DeployOptions` if passed `group_option_values={"env": "prod"}`;
+# otherwise preparation refuses with `unused_group_option`. Its steps resolve from config/env/vault.
+app.execute(
+    RunRequest(
+        job_name="deploy.release",
+        surface="app.execute",
+        group_option_values={"env": "prod"},
+    )
+)
 ```
 
 A step that should receive one is given it, explicitly, by the job that drives
@@ -284,32 +290,42 @@ job sees, scoped as always to the fields each upstream's own `GroupOptions`
 class declares, so a group the flag never named picks up nothing:
 
 ```python
-# report depends on build (and build on prepare): all three read env="prod".
-app.execute("deploy.report", group_option_values={"env": "prod"})
+# report depends on build (and build on prepare): all three read env="prod" when they inject DeployOptions.
+app.execute(
+    RunRequest(
+        job_name="deploy.report",
+        surface="app.execute",
+        group_option_values={"env": "prod"},
+    )
+)
 ```
 
 For a value that should always apply, prefer the config file section or an
 explicit `ConfigSources(config_resolution_chain=...)` over mutating the
 environment.
 
-## Two groups, one field
+## Input ownership and collisions
 
-A job may declare more than one `GroupOptions` parameter — its group's and an
-ancestor's. When both declare a field of the same name and the user sets it
-once on the command line, **both instances see that value**: the merge is flat,
-so there is no way for two objects to disagree about a flag typed once.
+Every accepted flag spelling and wire key on a job's effective contract has **one
+owner** across its own parameters, class fields, path `GroupOptions`, and
+off-path injected `GroupOptions`:
 
-Their non-CLI layers stay independent, since each class reads its own config
-section and environment prefix.
+- Distinct field names across injected `GroupOptions` compose cleanly regardless
+  of whether the group sits on the job's path (`deploy` for `deploy.web.run`) or
+  off-path (`DeployOptions` injected by `monitoring.check`).
+- Same-field collisions on one executable job — between two injected
+  `GroupOptions` declarations or between a `GroupOptions` field and a job's own
+  parameter/field — **refuse** the affected executable (`input_name_conflict`)
+  rather than picking a silent winner. Unrelated siblings may still reuse field
+  names safely.
 
 ## Over MCP
 
-Group options appear in a job's MCP tool schema alongside its own parameters,
-with their descriptions and defaults, so an agent can set them exactly as a
-shell user can. They are never marked `required` — they always resolve to
-something. If a job declares a parameter with the same name as one of its
-group's fields, the job's own wins, the same way position decides on the
-command line.
+Consumed group options appear in a job's MCP tool schema alongside its own
+parameters (built by shared `job_input_schema`), with their descriptions and
+defaults, so an agent can set them just as a shell user can. Missing required
+options marked with `PromptIfMissing` refuse immediately over MCP, HTTP, and
+Lambda without prompting.
 
 ## See also
 

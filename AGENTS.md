@@ -105,6 +105,24 @@ All checks must pass before any change is complete: `ruff check`, `ruff format -
 Full rules and rationale: `CONTRIBUTING.md` §§ Branching Strategy, Commit
 Message Convention, Pull Request Guidelines.
 
+### Agent index lifecycle
+
+`graphify-out/graph.json` is a committed artifact and goes stale between
+rebuilds. Before relying on retrieval — and before handing a branch off — run
+`python3 scripts/index-preflight.py . --checks graph --mode gate`; it exits
+non-zero unless the artifact's recorded `source_fingerprint` matches the live
+source. Rebuild and publish the portable artifacts with
+`python3 scripts/index-finalize.py . --targets graph --commit`. CI runs the
+same gate on every PR (`index-freshness`). Full contract:
+`.claude/rules/spec-workflow.md` § *A committed index is verified, not
+assumed*.
+
+**Adoption gaps.** The preflight/finalize contract is not yet wired into any
+installed worker hooks or SFL process. CI enforces the graph freshness gate,
+but local development and agent sessions run it only when a human or agent
+remembers to. Neither `.claude/agents/` nor any SFL artefact invokes these
+scripts automatically.
+
 ### Mandatory reading by task
 
 | When you are... | Read first |
@@ -331,3 +349,10 @@ Gitignored: `STATE.md` (per-session; if absent, treat as no work in flight),
 Plugin-specific tests live in each plugin's own `tests/` directory (e.g. `plugins/adapters/functualize-inline/tests/`).
 Run them directly with `pytest plugins/<name>/tests/`; they are not collected
 by the root `pytest` invocation.
+
+## Product alignment
+
+For new or materially revised public behavior, perform the product alignment
+preflight in `.claude/rules/spec-workflow.md` before proposing the shape or
+specification. Use maintainer-designated authorities in authorized context;
+keep private source references outside public Git history.

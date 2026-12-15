@@ -148,7 +148,6 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     job). A soft terminal reset afterward keeps a job that exits dirty from
     poisoning the next shell.
     """
-    import contextlib
     import logging
     from typing import Any
 
@@ -219,13 +218,6 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # live constructs bind to a live zone (mirrors the direct `func <job>`
     # path). A `tty: TTY` (EXCLUSIVE) job owns the terminal via tty.run and
     # must not get a competing surface, so gate on "live and not tty".
-    live_ctx: Any = contextlib.nullcontext()
-    if uses_live and not requires_tty:
-        with contextlib.suppress(ImportError):
-            from functualize.ui import stdout_live_session
-
-            live_ctx = stdout_live_session(app)
-
     # The bare-`func` TTY path strips stdout/stderr log handlers so log lines
     # don't corrupt the inline TUI's line tracking (main._run). During a STDOUT
     # handoff the shell has stepped aside and we *want* the job's logs on the
@@ -250,17 +242,31 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # and the run owns the terminal, so the request names the tui.shell surface
     # (run-request-entry T9). The in-panel worker (tui.job_execution
     # execute_job_sync) is the tui.inline door.
-    from functualize.app.utils import RunRequest
-
-    request = RunRequest(
-        job_name=job_name,
-        surface="tui.shell",
-        kwargs=job_kwargs,
-        group_option_values=group_option_values or None,
+    from functualize.app.adapters._request_builder import (
+        request_stdout_session,
+        resolve_host_collector,
     )
+    from functualize.app.utils import RunRequest, with_interaction
 
+    request = with_interaction(
+        RunRequest(
+            job_name=job_name,
+            surface="tui.shell",
+            kwargs=job_kwargs,
+            group_option_values=group_option_values or None,
+        )
+    )
+    grant = request.interaction
+    if grant is not None and grant.terminal:
+        request = request.replace(
+            input_collector=resolve_host_collector(
+                app, surface=request.surface, lineage=grant.lineage
+            )
+        )
     try:
-        with live_ctx:
+        with request_stdout_session(
+            app, None, request, enabled=uses_live and not requires_tty
+        ):
             app.execute(request)
     except Exception as exc:  # pragma: no cover - defensive; job errors surface
         print(f"Error running '{job_name}': {exc}", file=sys.stderr)

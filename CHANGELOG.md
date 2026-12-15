@@ -37,6 +37,109 @@ A Secret Service stand-in for tests: an OS keyring that is unlocked, locked,
 empty, absent or failing, in this process or in a `func` child, without
 touching the real one. Linux only. See `docs/api/testing.md` and ADR-047.
 
+### Changed — single preparation gate, canonical script/class routing, and flag grammar (0.5.0)
+
+- **Class jobs on the script door & retired legacy selectors:** Class-job methods
+  now resolve through `func <file>.py <group> <method>` (`func jobs/db.py pg
+  start-up`) with the same identity and config/vault scope as project mode
+  (`tests/surfaces/test_script_class_job_door.py::test_canonical_c01_class_method_and_bare_refusal`).
+  Retired non-canonical script selectors (`snake_case` Python names,
+  `camelCase`, bare method names on class-job files) refuse exit `2` with
+  canonical command guidance
+  (`tests/surfaces/test_script_class_job_door.py::test_retired_file_selectors_refuse_with_canonical_guidance`).
+  Re-sync secrets whose identity changed with `func builtin vault sync`.
+- **Bare dual nodes execute when ready (`--help` to list):** Invoking a ready
+  group/job dual node (`func deploy`) runs its own job; use `--help` for
+  combined job + child listing
+  (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`).
+- **Explicit missing-input opt-in (`PromptIfMissing` + `RunRequest.input_collector`):**
+  Automatic ambient config/group prompting (`T45`) is retired. Unmarked missing
+  inputs refuse upfront (`RunStatus.INVALID`, `BindRefusal`, zero body/factory
+  side effects). Interactive collection requires `functualize.job.PromptIfMissing`
+  on every missing target plus an explicit `RunRequest.input_collector`
+  (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`,
+  `tests/surfaces/test_input_collection_adapters.py`).
+- **Unique input ownership, flexible group-flag placement, and strict repeats:**
+  One owner per effective wire/flag key (silent field-clash winners removed;
+  unconsumed `group_option_values` refuse with `unused_group_option`). Group
+  options are accepted at their declaring group, any deeper node, or after the
+  job token (`tests/cli/test_group_dispatch_trie.py::test_nested_group_runs_its_job`);
+  underscore group flags (`--dry_run`) refuse with a G-1 hint naming `--dry-run`
+  (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`);
+  conflicting scalar repeats refuse with `input_repeat_conflict`
+  (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`);
+  and G-3 usage-error wording is standardized by finding code (`unknown_option`,
+  `option_misplaced`, `option_value_missing`, `input_repeat_conflict`,
+  `surplus_argument`, `input_underscore_flag`).
+
+### Deprecated — legacy grammar spelling helpers (PD-2)
+
+- ``functualize.types.flag_aliases``, ``functualize.types.negative_aliases``, and
+  ``functualize.types.match_group_flag`` are deprecated compatibility wrappers
+  delegating to the single canonical spelling rule; internal callers and
+  ``functualize.app.utils`` no longer re-export them. Use canonical hyphenated
+  group flags on the command line (``--dry-run`` rather than ``--dry_run``).
+
+### Fixed — one job identity through the script and project doors
+
+Running a job by file now uses its registered canonical name when the file is
+already discovered: for example, `deploy.ship_by_string` becomes
+`ship-by-string`, and `rotate_keys` becomes `ops.rotate-keys`. Only a different
+file claiming the same name is qualified; its name is canonicalized, so
+`copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. Outside
+a project, grouped jobs also take their canonical name: `provision_db` becomes
+`infra.provision-db`, changing the environment prefix from `PROVISION_DB_` to
+`INFRA_PROVISION_DB_`. Config sections and vault entries follow the new
+identity. Values under old vault names are not migrated; re-sync the affected
+secrets with `func builtin vault sync`.
+
+### Fixed — terminal prompts answer by intent, once, for the run that asked
+
+A `live: Live` job run as `func <job>` asked every prompt through one generic
+line and handed the job the raw text: a select answered `2` returned `"2"`, a
+multi-select one string, a secret was echoed, and Ctrl-D returned the default
+labelled `cancelled`. The stdout surface and the kernel's stdin fallback now
+answer from one shared table — a select returns the chosen choice's value,
+unknown and disabled numbers are asked again, `rc.prompts.ask` returns the
+table's response unchanged, and a secret is hidden before the question is
+written and on every exit. See `docs/guides/interactivity.md` → *What an answer
+means*.
+
+Deliberate behaviour changes:
+
+- On a multi-select, Enter accepts a declared default (`"default"`); `-` selects
+  none.
+- A select default that is not an enabled choice, or a multi-select default with
+  any such item, raises `ValueError` before anything is shown.
+- The stdin fallback no longer labels an empty confirm `user`, no longer returns
+  the default for an invalid or disabled number, and a destructive confirm accepts
+  `y e s`.
+- The refusal when nothing may answer names the job, the question and the reason
+  (`no terminal owner`, `terminal busy with another prompt`, or that the terminal
+  cannot hide secret input), and never the default.
+- Under `--emit-format json|ndjson` prompts and the live zone are on stderr and
+  stdout carries only the document — including the live zone, which no longer
+  captures the job's emitted document.
+- Prompt authority belongs to the run: HTTP, MCP, Lambda and event-submitted runs
+  never ask, even with a terminal in the process, and nothing nested under them
+  gains it. A surface a run opens serves that run only.
+- A second simultaneous terminal prompt resolves as busy instead of reading. On
+  POSIX this also serializes prompts of separate processes on one terminal; on
+  Windows the supported boundary is one application per process prompting at a
+  time.
+- `stdout_live_session` takes the run's request (`request=`) instead of choosing
+  a stream itself.
+
+### Added — `FakeKeyring.stored_key`
+
+`functualize.testing.FakeKeyring` publishes the key it holds as a read-only
+`stored_key` property — the hex key, or `None` when the keyring holds nothing.
+It reads the state every process of a test shares, so a test can assert what a
+run left behind after a `func` child or an in-process `activate()`, instead of
+reading the fake's own files. It adds no writer: the fake still serves the key
+it was built with and never accepts a new one. See `docs/api/testing.md` and
+ADR-047.
+
 ### Changed — Jev decision provider becomes Tier 1
 
 `functualize-decision-jev` now ships package-local tests, licence files, and a

@@ -231,3 +231,15 @@ class FakeKeyring:
     def locked(self) -> bool:
         """Whether the keyring is locked now — after any unlock a run made."""
         return bool(json.loads(self._state_file.read_text(encoding="utf-8"))["locked"])
+
+    @property
+    def stored_key(self) -> str | None:
+        """The vault key the keyring holds now — ``None`` when it holds none.
+
+        Read from the state every process of the test shares, so it is what a
+        run left behind, an unlock included. Read-only: the fake serves the key
+        it was built with and never accepts a new one.
+        """
+        state = json.loads(self._state_file.read_text(encoding="utf-8"))
+        stored: str | None = state["secret"]
+        return stored

@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from functualize._engine.capabilities.workflow_scope import WorkflowScope
     from functualize._types.persistence import RuntimeStore
     from functualize._types.protocols import AgentStepResult
+    from functualize._types.run_request import RunRequest
     from functualize._types.workflow import WorkflowDeclaration
 
 __all__ = [
@@ -308,16 +309,18 @@ class WorkflowWalker:
         declaration: WorkflowDeclaration,
         scope_id: str,
         *,
-        run_step: Callable[[str], Any],
+        run_step: Callable[..., Any],
         runtime_store: RuntimeStore,
         run_agent_step: Callable[[AgentStep], AgentStepResult] | None = None,
         workflow_name: str | None = None,
         gate_registry: Any = None,
         prompt_gates: bool = False,
+        request: RunRequest | None = None,
         max_workflow_depth: int | None = None,
         emit: Callable[..., None] | None = None,
         notifiers: Any = None,
         scope: WorkflowScope | None = None,
+        prepare_step: Callable[[str], Any] | None = None,
         _heartbeat_interval_seconds: float = HEARTBEAT_INTERVAL_SECONDS,
     ) -> None:
         self._declaration = declaration
@@ -325,6 +328,7 @@ class WorkflowWalker:
         self._scope = scope
         self._runtime_store = runtime_store
         self._run_step = run_step
+        self._prepare_step = prepare_step
         self._run_agent_step = run_agent_step
         self._workflow_name = workflow_name
         self._graph = graph_model_of(declaration)
@@ -335,6 +339,8 @@ class WorkflowWalker:
         self._digest_to_record = ""
         self._gate_registry = gate_registry
         self._prompt_gates = prompt_gates
+        #: The walk's own run request; a gate that asks a person routes with it.
+        self._request = request
         self._gates = GateService()
         self._recovery = EffectRecovery(self)
         self._emit = emit
@@ -768,7 +774,12 @@ class WorkflowWalker:
     ) -> _NodeRun | WalkReport:
         """A gate: replay its recorded answer, resolve it, or block here."""
         return self._gates.service(
-            node, self._walk, self._gate_registry, self._prompt_gates, ledger=ledger
+            node,
+            self._walk,
+            self._gate_registry,
+            self._prompt_gates,
+            ledger=ledger,
+            request=self._request,
         )
 
     def _service_step(

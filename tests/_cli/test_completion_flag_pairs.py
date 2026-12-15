@@ -1,12 +1,10 @@
 """Shell completion offers both halves of a boolean's ``--x/--no-x`` pair.
 
-``_flag_opts`` renders a field set through the same click-param builder the CLI
-parses with (``build_click_params_from_fields``). A boolean field becomes a
-click pair whose positive spelling lives in ``param.opts`` and whose negative
-lives in ``param.secondary_opts``; reading only ``opts`` — the historical
-behaviour — offered a flag set that omitted every ``--no-`` spelling the CLI
-actually accepts. These tests pin completion to the whole partition the shared
-builder produced.
+``_flag_opts`` derives option spellings from the shared grammar (``accepted_spellings``
+via ``build_effective_contract``). A boolean field carries both its positive and negative
+spellings; reading only positive spellings — the historical behaviour — offered a flag
+set that omitted every ``--no-`` spelling the CLI actually accepts. These tests pin
+completion to the full spelling set the grammar produces.
 """
 
 from functualize._cli.completions.data import _flag_opts
@@ -51,7 +49,7 @@ def test_non_boolean_field_is_unchanged() -> None:
 
 
 def test_completion_list_agrees_with_what_click_accepts() -> None:
-    from functualize.app.adapters.click_params import build_click_params_from_fields
+    from functualize.app.utils import JobDescriptor, build_effective_contract
 
     fields = [
         _field("cache", default=True),
@@ -59,11 +57,49 @@ def test_completion_list_agrees_with_what_click_accepts() -> None:
         _field("env", annotation="str", default="dev"),
         _field("retries", annotation="int", default=3),
     ]
-    # The complete partition click will actually parse: every param's positive
-    # and negative spellings, in declaration order.
+    contract = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=fields), {}
+    )
     accepted = [
         opt
-        for param in build_click_params_from_fields(fields)
-        for opt in (*param.opts, *param.secondary_opts)
+        for item in contract.inputs
+        if not (item.contract and item.contract.cli and item.contract.cli.hidden)
+        for opt in item.spellings
     ]
     assert _flag_opts(fields) == accepted
+
+
+def test_flag_opts_and_field_choices_build_zero_click_objects(monkeypatch) -> None:
+    import click
+
+    from functualize._cli.completions.data import _field_choices
+
+    clicks: list[str] = []
+    for cls_name in ("Command", "Option", "Argument"):
+        cls = getattr(click, cls_name)
+        orig_init = cls.__init__
+
+        def _wrap(orig, label):
+            def _wrapped(self, *args, **kwargs):
+                clicks.append(label)
+                orig(self, *args, **kwargs)
+
+            return _wrapped
+
+        monkeypatch.setattr(cls, "__init__", _wrap(orig_init, cls_name))
+
+    fields = [
+        _field("cache", default=True),
+        _field("no_cache", default=True),
+        _field("dry_run", default=False),
+        _field("mode", annotation="str", default="fast"),
+    ]
+    opts = _flag_opts(fields)
+    choices = _field_choices(fields)
+    assert "--cache" in opts
+    assert "--no-cache" in opts
+    assert "--dry-run" in opts
+    assert "--no-dry-run" in opts
+    assert "--dry_run" not in opts
+    assert isinstance(choices, dict)
+    assert clicks == []

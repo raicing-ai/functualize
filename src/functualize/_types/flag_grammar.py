@@ -20,7 +20,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
-from functualize._types.parameter_contract import Container, Scalar
+from functualize._types.parameter_contract import (
+    Container,
+    ParameterContract,
+    Scalar,
+    Verdict,
+)
 
 if TYPE_CHECKING:
     from functualize._types.descriptors import FieldDescriptor, GroupOptionsSpec
@@ -31,6 +36,7 @@ __all__ = [
     "OPTIONAL_VALUE_VALID_SET",
     "GLOBAL_OPTIONS_WITH_VALUE",
     "GLOBAL_BOOL_FLAGS",
+    "accepted_spellings",
     "flag_aliases",
     "negative_aliases",
     "match_group_flag",
@@ -125,72 +131,111 @@ GLOBAL_BOOL_FLAGS = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def flag_aliases(field: FieldDescriptor) -> tuple[str, ...]:
-    """Every spelling that selects ``field`` **positively**.
+_RENDERED_VERDICTS = frozenset(
+    {Verdict.ACCEPTED_FLAG, Verdict.ACCEPTED_POSITIONAL, Verdict.CONFIG_FIELD}
+)
 
-    The long form is derived from the field name with underscores hyphenated
-    (``dry_run`` -> ``--dry-run``), matching what the click param builder
-    renders, plus the undecorated ``--dry_run`` so the name as written also
-    works. A short flag is included when the ``Option`` marker declared one.
+
+def _contract_is_value(contract: ParameterContract | None) -> bool:
+    if contract is None:
+        return True
+    return contract.json_schema is not None and contract.verdict is not Verdict.INJECTED
+
+
+def accepted_spellings(
+    contract: ParameterContract | None,
+    value_siblings: Iterable[str],
+    *,
+    from_config: bool = False,
+) -> tuple[str, ...]:
+    """Canonical accepted CLI option spellings for ``contract`` (K1 / G-1).
+
+    The single authority for flag spellings across effective inputs, Click
+    parameter rendering, and deprecated group-flag compatibility wrappers:
+    declared long (defaulting to hyphenated ``--<name>``), single-bool negative
+    (unless ``no_<name>`` is in ``value_siblings``), and declared short. Returns
+    ``()`` for positional parameters, stdin-only inputs, invocation-only types,
+    rejected/injected parameters, and ``None``. Never generates underscore
+    aliases (G-1).
     """
-    names = [f"--{field.name.replace('_', '-')}"]
-    if "_" in field.name:
-        names.append(f"--{field.name}")
-    if field.short_flag:
-        names.append(field.short_flag)
-    return tuple(names)
+    if contract is None or contract.cli is None or contract.shape is None:
+        return ()
+    if contract.verdict not in _RENDERED_VERDICTS:
+        return ()
+    cli, shape = contract.cli, contract.shape
+    is_config = from_config or contract.verdict is Verdict.CONFIG_FIELD
+    if cli.positional and not is_config:
+        return ()
+    long = (
+        cli.stdin_flag
+        or cli.long
+        or (None if cli.stdin else f"--{contract.name.replace('_', '-')}")
+    )
+    if not long:
+        return ()
+    names = [long]
+    multiple = cli.repeatable or shape.container in {Container.LIST, Container.TUPLE}
+    is_flag = shape.scalar is Scalar.BOOL and not multiple
+    if (
+        is_flag
+        and cli.negative
+        and negative_flag_for(contract.name, value_siblings) is not None
+    ):
+        names.append(cli.negative)
+    if cli.short:
+        names.append(cli.short)
+    return tuple(dict.fromkeys(names))
+
+
+def flag_aliases(field: FieldDescriptor) -> tuple[str, ...]:
+    """Deprecated (PD-2): use :func:`accepted_spellings` instead."""
+    contract = field.contract
+    if contract is None:
+        names = [f"--{field.name.replace('_', '-')}"]
+        if field.short_flag:
+            names.append(field.short_flag)
+        return tuple(names)
+    return accepted_spellings(
+        contract,
+        (field.name, f"no_{field.name}"),
+        from_config=field.from_config_model,
+    )
 
 
 def negative_aliases(
     field: FieldDescriptor, siblings: Sequence[str]
 ) -> tuple[str, ...]:
-    """Every spelling that selects ``field`` **negatively**, for a bool.
-
-    Empty for a non-boolean, and empty when a sibling literally named
-    ``no_<name>`` owns the spelling — the same rule the click builders render
-    from. Two surfaces asking one function is the point: if they decided
-    independently, ``--no-cache`` would mean different things depending on how
-    the program was invoked.
-    """
+    """Deprecated (PD-2): use :func:`accepted_spellings` instead."""
     contract = field.contract
-    if contract is None or contract.shape is None:
+    if contract is None or contract.cli is None or not contract.cli.negative:
         return ()
-    if contract.shape.scalar is not Scalar.BOOL or contract.shape.container is not (
-        Container.NONE
-    ):
-        return ()
-
-    negative = negative_flag_for(field.name, siblings)
-    if negative is None:
-        return ()
-    names = [negative]
-    if "_" in field.name:
-        names.append(f"--no_{field.name}")
-    return tuple(names)
+    spellings = accepted_spellings(
+        contract, siblings, from_config=field.from_config_model
+    )
+    return (contract.cli.negative,) if contract.cli.negative in spellings else ()
 
 
 def match_group_flag(
     token: str, specs: Sequence[GroupOptionsSpec]
 ) -> tuple[FieldDescriptor, str | None, bool] | None:
-    """Find the field a mid-path ``token`` selects, if any declares it.
-
-    Searched nearest-declaration-first so a nested group may shadow an
-    ancestor's flag. Returns ``(field, inline_value, negated)`` where
-    ``inline_value`` is the right-hand side of a ``--flag=value`` spelling and
-    ``negated`` says the ``--no-`` spelling was used.
-
-    ``negated`` is a third element rather than a synthesised ``inline="false"``
-    because the caller must tell ``--no-strict`` from ``--strict=false``: the
-    first is the supported spelling and the second is refused.
-    """
+    """Deprecated (PD-2): match a CLI group-flag token via :func:`accepted_spellings`."""
     name, separator, inline = token.partition("=")
     for spec in reversed(specs):
-        siblings = [f.name for f in spec.fields]
+        siblings = [f.name for f in spec.fields if _contract_is_value(f.contract)]
         for spec_field in spec.fields:
-            if name in flag_aliases(spec_field):
-                return spec_field, (inline if separator else None), False
-            if name in negative_aliases(spec_field, siblings):
-                return spec_field, (inline if separator else None), True
+            contract = spec_field.contract
+            if contract is None:
+                if name in flag_aliases(spec_field):
+                    return spec_field, (inline if separator else None), False
+                continue
+            spellings = accepted_spellings(
+                contract, siblings, from_config=spec_field.from_config_model
+            )
+            if name not in spellings:
+                continue
+            neg = contract.cli.negative if contract.cli is not None else None
+            is_negative = neg is not None and name == neg
+            return spec_field, (inline if separator else None), is_negative
     return None
 
 

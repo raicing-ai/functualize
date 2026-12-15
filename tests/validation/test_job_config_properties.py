@@ -11,7 +11,6 @@ import os
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-import click
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from pydantic import BaseModel, Field, ValidationError
@@ -22,20 +21,22 @@ from functualize._config.job_config import (
     resolve_job_config,
 )
 from functualize._config.sources import EnvSource
-from functualize.app.adapters.click_params import build_click_params
+from functualize._discovery.schema_extractor import extract_field_descriptors
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
 
 
-def generate_typer_options(model: type[BaseModel]) -> dict[str, click.Option]:
-    """Config model → ``{field_name: click.Option}`` (the click-native builder).
-
-    Kept as a thin ``{name: option}`` view so the Property-13 tests read the same
-    while asserting over click parameters instead of the removed typer options.
-    """
-
-    def job() -> None: ...
-
-    params, _, _ = build_click_params(job, model)
-    return {opt.name: opt for opt in params}  # type: ignore[misc]
+def generate_grammar_options(model: type[BaseModel]) -> dict[str, Any]:
+    """Config model → ``{field_name: EffectiveInput}`` from the shared grammar."""
+    ec = build_effective_contract(
+        JobDescriptor(
+            name="job",
+            group=None,
+            config_fields=extract_field_descriptors(model),
+        ),
+        {},
+    )
+    return {item.key: item for item in ec.inputs}
 
 
 class _FileLikeSource:
@@ -166,7 +167,7 @@ class TestJobConfigTyperOptionGeneration:
             timeout: int = Field(default=int_default, description="Timeout")
             verbose: bool = Field(default=bool_default, description="Verbose")
 
-        options = generate_typer_options(DynamicConfig)
+        options = generate_grammar_options(DynamicConfig)
 
         # One option per field
         assert set(options.keys()) == {"api_url", "timeout", "verbose"}
@@ -175,8 +176,8 @@ class TestJobConfigTyperOptionGeneration:
         field_name=field_names,
     )
     def test_option_name_uses_hyphens(self, field_name: str):
-        # Feature: functualize, Property 13: JobConfig Typer Option Generation
-        """For any field name with underscores, the generated option name converts
+        # Feature: functualize, Property 13: JobConfig Grammar Option Generation
+        """For any field name with underscores, the generated option spelling converts
         underscores to hyphens."""
         assume("__" not in field_name)  # Avoid dunder names
 
@@ -187,53 +188,50 @@ class TestJobConfigTyperOptionGeneration:
             {"__annotations__": {field_name: str}, field_name: Field(default="x")},
         )
 
-        options = generate_typer_options(model)
+        options = generate_grammar_options(model)
         assert field_name in options
 
-        # The option info should contain the hyphenated name
         option_info = options[field_name]
-        # Typer Option stores param_decls
-        assert isinstance(option_info, click.Option)
+        assert f"--{field_name.replace('_', '-')}" in option_info.spellings
 
     @given(
         enum_choice=st.sampled_from(list(SampleEnum)),
     )
     def test_generates_option_for_enum_fields(self, enum_choice: SampleEnum):
-        # Feature: functualize, Property 13: JobConfig Typer Option Generation
-        """For any Enum field, generate_typer_options produces a valid option."""
+        # Feature: functualize, Property 13: JobConfig Grammar Option Generation
+        """For any Enum field, generate_grammar_options produces a valid option."""
 
         class EnumConfig(BaseModel):
             format_type: SampleEnum = Field(default=enum_choice)
 
-        options = generate_typer_options(EnumConfig)
+        options = generate_grammar_options(EnumConfig)
         assert "format_type" in options
-        assert isinstance(options["format_type"], click.Option)
+        assert "--format-type" in options["format_type"].spellings
 
     @given(st.data())
     def test_optional_fields_generate_options(self, data):
-        # Feature: functualize, Property 13: JobConfig Typer Option Generation
-        """For any Optional[T] field, generate_typer_options produces a valid option
-        with None as default."""
+        # Feature: functualize, Property 13: JobConfig Grammar Option Generation
+        """For any Optional[T] field, generate_grammar_options produces a valid option."""
 
         class OptionalConfig(BaseModel):
             name: str | None = Field(default=None, description="Optional name")
             count: int | None = Field(default=None, description="Optional count")
 
-        options = generate_typer_options(OptionalConfig)
+        options = generate_grammar_options(OptionalConfig)
         assert "name" in options
         assert "count" in options
 
     @given(st.data())
     def test_list_fields_generate_options(self, data):
-        # Feature: functualize, Property 13: JobConfig Typer Option Generation
-        """For any list[T] field, generate_typer_options produces a valid option."""
+        # Feature: functualize, Property 13: JobConfig Grammar Option Generation
+        """For any list[T] field, generate_grammar_options produces a valid option."""
 
         class ListConfig(BaseModel):
             tags: list[str] = Field(default_factory=list, description="Tags")
 
-        options = generate_typer_options(ListConfig)
+        options = generate_grammar_options(ListConfig)
         assert "tags" in options
-        assert isinstance(options["tags"], click.Option)
+        assert "--tags" in options["tags"].spellings
 
     @given(st.data())
     def test_unsupported_types_raise_at_registration(self, data):

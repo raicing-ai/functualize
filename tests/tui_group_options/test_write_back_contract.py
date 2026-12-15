@@ -249,24 +249,23 @@ class TestReadinessAgreesWithClick:
     bool and missed two: a bool carrying a short flag has no `--no-` pair at
     all, and a positional is a `click.Argument` with no flag spelling.
 
-    Derived here from `build_click_params_from_fields`, so the day the param
-    builder changes a rule, this says so.
+    Derived here from `build_effective_contract`, so the day the grammar
+    changes a rule, this says so.
     """
 
     @staticmethod
     def _click_flags(app, job_name: str) -> set[str]:
-        """Every `--spelling` and `-s` click really accepts for this job."""
-        from functualize.app.adapters.click_params import (
-            build_click_params_from_fields,
-        )
+        """Every `--spelling` and `-s` the grammar really accepts for this job."""
+        from functualize._types.descriptors import JobDescriptor
+        from functualize.app.utils import build_effective_contract
 
-        flags: set[str] = set()
-        for param in build_click_params_from_fields(app._get_job_fields(job_name)):
-            for opt in getattr(param, "opts", []) or []:
-                flags.add(opt)
-            for opt in getattr(param, "secondary_opts", []) or []:
-                flags.add(opt)
-        return {f for f in flags if f.startswith("-")}
+        ec = build_effective_contract(
+            JobDescriptor(
+                name=job_name, group=None, parameters=app._get_job_fields(job_name)
+            ),
+            {},
+        )
+        return {s for item in ec.inputs for s in item.spellings if s.startswith("-")}
 
     @pytest.mark.parametrize(
         "fixture_name,job_name,command",
