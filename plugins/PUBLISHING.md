@@ -138,6 +138,8 @@ which installs break during a partial release.
 package's `[all]` extra. Unpinned names are also unclaimed names — see the note in
 Current Classification.
 
+Every plugin requires the core minor it ships with: `functualize>=0.5.0,<0.6.0` for the 0.5.0 train.
+
 ## README Template (Tier 1)
 
 All Tier 1 plugins must include a README.md with the following sections:
@@ -214,7 +216,7 @@ is a separate question, answered by `release.yml` and set out in
 | functualize-ai-pydantic | 1 — Ready | 1 | PydanticAI provider bridge |
 | functualize-secrets-aws | 1 — Ready | 0 | AWS Secrets Manager (`aws-sm`) and SSM Parameter Store (`aws-ssm`) credential providers. Included in the PyPI upload; opt-in outside `[all]` and the standalone binary. Waivers: CI runs against a pinned local AWS emulator plus one operator-only run against a real account; macOS and Windows are not tested; no post-publish smoke yet |
 | functualize-secrets-bitwarden | 1 — Ready | 0 | Bitwarden Secrets Manager (`bws`) and Password Manager (`bwpm`, through the `bw` CLI) credential providers. Included in the PyPI upload; opt-in outside `[all]` and the standalone binary, because its SDK has no musl wheel. Waivers: `bws` runs on a fake SDK in CI plus one operator-only live run; macOS and Windows are checked by dependency resolution only; no post-publish smoke yet |
-| functualize-decision-jev | 1 — Ready | 0 | Jev decision provider; its choice proposal remains subject to the gate's thresholds. Published at `0.1.0` and included in `[all]` |
+| functualize-decision-jev | 1 — Ready | 0 | Jev decision provider; its choice proposal remains subject to the gate's thresholds. Built **and** uploaded at `version = "0.5.0"` with its siblings |
 | functualize-fullscreen-tui | 3 — Experimental | — | **Not a package.** No `pyproject.toml`, so it is not a uv workspace member and is never built or published. Source and tests only |
 
 The Level column is the plugin-to-plugin level from
