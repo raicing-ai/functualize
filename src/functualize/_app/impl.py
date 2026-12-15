@@ -848,9 +848,6 @@ def register_dynamic_job(
             getattr(function, "__functualize_job__", None), function
         ),
     )
-    app.job_registry._registered_jobs[name] = entry
-    app._execution_engine.register_job(entry)
-
     import contextlib
 
     from functualize._discovery.providers import (
@@ -904,10 +901,14 @@ def register_dynamic_job(
         from_job_deps=from_job_names(function),
         **extract_capability_markers(function),
     )
-    app.job_registry._job_descriptors.append(descriptor)
     from functualize._app.boot import admit_job_descriptor
 
     admit_job_descriptor(app, descriptor)
+    app.job_registry._registered_jobs[name] = entry
+    app._execution_engine.register_job(entry)
+    app.job_registry._job_descriptors.append(descriptor)
+    if not getattr(app, "_refreshing_catalog", False):
+        app._catalog_generation = app.catalog_generation + 1
 
     hook_metadata: dict[str, Any] = {
         "name": name,
@@ -1357,9 +1358,14 @@ def refresh(app: Any) -> None:
     entries an in-flight execution resolves against. Call it on a
     boundary, e.g. between TUI shell cycles.
     """
-    from functualize._app.boot import resolve_and_register_jobs
+    from functualize._app.boot import (
+        catalog_definition,
+        report_unsupported_parameters,
+        resolve_and_register_jobs,
+    )
 
     registry = app.job_registry
+    before = {d.name: catalog_definition(d) for d in registry.get_descriptors()}
 
     # Retire the previous discovery generation. Jobs registered from code
     # (register_dynamic_job) also live in _job_descriptors but carry the
@@ -1381,7 +1387,18 @@ def refresh(app: Any) -> None:
     # Drop the listing memo so get_jobs() re-reads the rebuilt registry.
     app._jobs_memo = None
 
-    resolve_and_register_jobs(app)
+    app._refreshing_catalog = True
+    try:
+        resolve_and_register_jobs(app)
+    finally:
+        app._refreshing_catalog = False
+        after = {d.name: catalog_definition(d) for d in registry.get_descriptors()}
+        changed = before != after
+        if changed:
+            app._catalog_generation = app.catalog_generation + 1
+            app._execution_engine._job_graph = None
+    if changed:
+        report_unsupported_parameters(app)
 
     # Config: an explicitly-supplied chain is the caller's to manage;
     # rebuilding it would discard what they passed in.

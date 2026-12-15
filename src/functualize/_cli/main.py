@@ -20,7 +20,7 @@ import contextlib
 import logging
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -889,27 +889,343 @@ def _materialize_for_dispatch(
 
 
 def _render_group_option_rows(specs: list[Any]) -> list[tuple[str, str]]:
-    """``(flag spelling, help)`` rows for a group listing's Options section.
-
-    Rendered from the **click parameters** the same fields produce, not from a
-    second reading of the cached records (C-D1): the listing then cannot
-    describe a flag differently from the way it parses. A bool's negative form
-    is shown too, since click accepts it.
-    """
-    from functualize.app.adapters.click_params import build_click_params_from_fields
+    """``(flag spelling, help)`` rows for a group listing's Options section."""
+    from functualize.app.utils import (
+        JobDescriptor,
+        build_effective_contract,
+        grammar_help_rows,
+    )
 
     rows: list[tuple[str, str]] = []
     for spec in specs:
-        for param in build_click_params_from_fields(spec.fields):
-            opts = list(param.opts) + list(param.secondary_opts)
-            flag = ", ".join(opts) if opts else param.name or ""
-            metavar = getattr(param, "is_flag", False)
-            if not metavar and param.type is not None:
-                type_name = getattr(param.type, "name", "").upper()
-                if type_name and type_name != "BOOLEAN":
-                    flag = f"{flag} {type_name}"
-            rows.append((flag, getattr(param, "help", "") or ""))
+        pseudo = JobDescriptor(name=f"{spec.group}.__g__", group=spec.group)
+        contract = build_effective_contract(pseudo, {spec.group: spec})
+        rows.extend(grammar_help_rows(contract, include_group_options=True))
     return rows
+
+
+def _contract_for_descriptor(descriptor: Any, group_specs: Mapping[str, Any]) -> Any:
+    from functualize.app.utils import JobDescriptor, build_effective_contract
+
+    if not isinstance(getattr(descriptor, "parameters", None), (tuple, list)):
+        descriptor = JobDescriptor(
+            name=str(getattr(descriptor, "name", "")),
+            group=getattr(descriptor, "group", None),
+        )
+    return build_effective_contract(descriptor, group_specs)
+
+
+def _group_specs_map(
+    app: Any, cached_specs: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    specs: dict[str, Any] = dict(cached_specs or {})
+    pipeline = getattr(app, "_resolution_pipeline", None)
+    if pipeline is not None and callable(
+        getattr(pipeline, "get_group_options_spec", None)
+    ):
+        for group_name in list(specs):
+            loaded = pipeline.get_group_options_spec(group_name)
+            if loaded is not None:
+                specs[group_name] = loaded
+    return specs
+
+
+def _walk_trie_node(trie: Any, path: tuple[str, ...]) -> Any:
+    node = trie.root
+    for seg in path:
+        nxt = node.children.get(seg) or trie.step(node, seg)
+        if nxt is None:
+            break
+        node = nxt
+    return node
+
+
+def _split_workflow_flags(
+    tokens: Sequence[str],
+) -> tuple[list[str], dict[str, Any], str | None]:
+    """Strip ``--wf-*`` flags from post-command tokens of a ``@workflow`` job."""
+    from functualize.app.adapters.workflow_flags import _OMITTED
+
+    bool_flags = {
+        "--wf-status": "wf_status",
+        "--wf-retry-epilogue": "wf_retry_epilogue",
+    }
+    value_flags = {
+        "--wf-input": "wf_input",
+        "--wf-gate": "wf_gate",
+        "--wf-run-id": "wf_run_id",
+    }
+    optional_flags = {
+        "--wf-resume": "wf_resume",
+        "--wf-show": "wf_show",
+    }
+    wf_kwargs: dict[str, Any] = {}
+    cleaned: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--":
+            cleaned.extend(tokens[i:])
+            break
+        name, sep, inline = tok.partition("=")
+        if name in bool_flags:
+            if sep == "=":
+                return [], {}, f"'{name}' is a flag and takes no value."
+            wf_kwargs[bool_flags[name]] = True
+            i += 1
+        elif name in value_flags:
+            if sep == "=":
+                wf_kwargs[value_flags[name]] = inline
+                i += 1
+            elif i + 1 >= len(tokens):
+                return [], {}, f"Option '{name}' requires an argument."
+            else:
+                wf_kwargs[value_flags[name]] = tokens[i + 1]
+                i += 2
+        elif name in optional_flags:
+            if sep == "=":
+                wf_kwargs[optional_flags[name]] = inline
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+                wf_kwargs[optional_flags[name]] = tokens[i + 1]
+                i += 2
+            else:
+                wf_kwargs[optional_flags[name]] = _OMITTED
+                i += 1
+        else:
+            cleaned.append(tok)
+            i += 1
+    return cleaned, wf_kwargs, None
+
+
+def _format_grammar_finding(
+    finding: Any,
+    descriptor: Any | None,
+    *,
+    consumed: Sequence[str] = (),
+    raw_tokens: Sequence[str] = (),
+) -> tuple[str, int]:
+    from functualize._cli.dispatch import is_known_global_flag
+
+    code = finding.code
+    name = finding.name
+    if code == "input_underscore_flag":
+        canon = finding.claims[0].field if finding.claims else ""
+        return (
+            f"Error: unknown option '{name}'. Use canonical spelling '{canon}'.",
+            2,
+        )
+    if code == "input_inline_bool":
+        neg = finding.claims[0].field if finding.claims else ""
+        return (
+            f"Error: '{name}' is a flag and takes no value. Use '{neg}' to turn it off.",
+            2,
+        )
+    if code == "missing_option_value":
+        return f"Error: Option '{name}' requires an argument.", 2
+    if code == "unexpected_argument":
+        return f"Error: Got unexpected extra argument ({name})", 2
+    if code == "unexpected_literal":
+        return "Error: unexpected '--' before a command.", 2
+    if code == "input_repeat_conflict":
+        return (
+            f"Error: Option '{name}' was supplied multiple times with conflicting values.",
+            2,
+        )
+    if code == "unused_group_option":
+        job_lbl = descriptor.name if descriptor is not None else finding.job
+        return (
+            f"Error: Group option '--{name.replace('_', '-')}' was supplied "
+            f"but is not accepted by '{job_lbl}'.",
+            2,
+        )
+    if code == "unknown_option":
+        if descriptor is None and is_known_global_flag(name):
+            group_name = (
+                consumed[0] if consumed else (raw_tokens[0] if raw_tokens else "")
+            )
+            return (
+                f"Error: global option '{name}' must come before the group name '{group_name}'.\n"
+                "Global options go before the group; job options follow the job name.",
+                2,
+            )
+        return f"Error: No such option: {name}", 2
+    reasons = "; ".join(
+        f"{c.owner.name or c.field}" for c in getattr(finding, "claims", ())
+    )
+    detail = f" ({reasons})" if reasons else ""
+    return f"Error: Input contract conflict on '{name}'{detail}.", 2
+
+
+def _render_job_help(
+    prog_label: str,
+    descriptor: Any,
+    contract: Any,
+    *,
+    node: Any | None = None,
+    jobs_by_path: Mapping[str, Any] | None = None,
+    plugins_by_path: Mapping[str, Any] | None = None,
+    entries_by_path: Mapping[tuple[str, ...], Any] | None = None,
+) -> int:
+    from functualize.app.utils import grammar_argument_rows, grammar_help_rows
+
+    arguments = grammar_argument_rows(contract)
+    arg_str = " ".join(label.split()[0] for label, _ in arguments)
+    suffix = f" [OPTIONS]{' ' + arg_str if arg_str else ''}"
+    print(f"Usage: {prog_label}{suffix}")
+    doc = (getattr(descriptor, "docstring", None) or "").strip()
+    if doc:
+        print(f"\n{doc}")
+    if arguments:
+        print("\nArguments:")
+        width = max(len(label) for label, _ in arguments)
+        for label, description in arguments:
+            print(f"  {label.ljust(width)}  {description}".rstrip())
+    rows = grammar_help_rows(
+        contract,
+        include_workflow_flags=getattr(descriptor, "workflow", None) is not None,
+    )
+    rows.append(("-h, --help", "Show this message and exit."))
+    print("\nOptions:")
+    width = max(len(flag) for flag, _ in rows)
+    for flag, desc in rows:
+        print(f"  {flag.ljust(width)}  {desc}".rstrip())
+    if node is not None and node.children:
+        children = sorted(node.children.values(), key=lambda c: c.segment)
+        sub_groups = sorted(c.segment for c in children if c.children)
+        if sub_groups:
+            print("\nSub-groups:")
+            for sg in sub_groups:
+                print(f"  {sg}")
+        cmds: list[tuple[str, str]] = []
+        for child in children:
+            if not child.has_payload:
+                continue
+            d = (entries_by_path or {}).get(child.path) or (jobs_by_path or {}).get(
+                child.payload or ""
+            )
+            if d is not None:
+                cmds.append((child.segment, (d.docstring or "").strip().split("\n")[0]))
+            elif (pc := (plugins_by_path or {}).get(child.payload or "")) is not None:
+                cmds.append((child.segment, (pc.help_text or "").strip()))
+        if cmds:
+            print("\nCommands:")
+            cw = max(len(n) for n, _ in cmds)
+            for n, d in sorted(cmds, key=lambda e: e[0]):
+                print(f"  {n.ljust(cw)}  {d}".rstrip())
+    return 0
+
+
+def _execute_scanned_job(
+    app: Any,
+    descriptor: Any,
+    contract: Any,
+    parsed: Any,
+    *,
+    wf_kwargs: dict[str, Any] | None = None,
+    prog_label: str,
+    surface: str,
+    output_format: str,
+    prompt_gates: bool,
+    force: bool,
+    run_tags: Mapping[str, str] | None,
+    node: Any | None = None,
+    jobs_by_path: Mapping[str, Any] | None = None,
+    plugins_by_path: Mapping[str, Any] | None = None,
+    entries_by_path: Mapping[tuple[str, ...], Any] | None = None,
+    on_start: Callable[[], None] | None = None,
+    on_end: Callable[[], None] | None = None,
+) -> int:
+    from functualize.app.adapters._request_builder import execute_reduced_invocation
+    from functualize.app.adapters.click_params import discovery_refusal_message
+    from functualize.app.utils import reduce
+
+    if parsed.help_requested:
+        return _render_job_help(
+            prog_label,
+            descriptor,
+            contract,
+            node=node,
+            jobs_by_path=jobs_by_path,
+            plugins_by_path=plugins_by_path,
+            entries_by_path=entries_by_path,
+        )
+    reduced = reduce(parsed, contract)
+    if (refusal := discovery_refusal_message(app, descriptor.name)) is not None:
+        details = " ".join(
+            _format_grammar_finding(finding, descriptor, consumed=parsed.consumed)[0]
+            .removeprefix("Error: ")
+            .replace("\n", " ")
+            for finding in reduced.findings
+        )
+        print(f"Error: {refusal} {details}".rstrip(), file=sys.stderr)
+        return 2
+    if reduced.findings:
+        msg, code = _format_grammar_finding(
+            reduced.findings[0], descriptor, consumed=parsed.consumed
+        )
+        print(msg, file=sys.stderr)
+        return code
+
+    if reduced.group_option_values:
+        logger.debug(
+            "Group options consumed mid-path: %s",
+            dict(reduced.group_option_values),
+        )
+    function, _config_class, error = _materialize_for_dispatch(app, descriptor)
+    if function is None:
+        print(
+            f"Error: Job '{descriptor.name}' could not be loaded: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    _warn_collisions(app, descriptor)
+    return execute_reduced_invocation(
+        app,
+        name=descriptor.name,
+        reduced=reduced,
+        workflow_kwargs=wf_kwargs,
+        surface=surface,  # type: ignore[arg-type]
+        output_format=output_format,
+        prompt_gates=prompt_gates,
+        force=force,
+        run_tags=run_tags,
+        on_start=on_start,
+        on_end=on_end,
+    )
+
+
+def _scan_with_wf(
+    trie: Any,
+    tokens: Sequence[str],
+    contracts_for: Callable[[str], Any],
+    lookup_desc: Callable[[str | None], Any],
+    *,
+    start: tuple[str, ...] = (),
+) -> tuple[Any, dict[str, Any] | None, str | None]:
+    from functualize.app.utils import scan
+
+    parsed = scan(trie, contracts_for, tokens, start=start)
+    desc = lookup_desc(parsed.payload)
+    if (
+        desc is None
+        or getattr(desc, "workflow", None) is None
+        or parsed.help_requested
+        or parsed.bad_path is not None
+    ):
+        return parsed, None, None
+    route_end = 0
+    for occ in parsed.occurrences:
+        if occ.kind.value == "route":
+            route_end = occ.index + 1
+    post = list(tokens[route_end:])
+    cleaned_post, wf_kwargs, wf_err = _split_workflow_flags(post)
+    if wf_err is not None:
+        return parsed, None, wf_err
+    if wf_kwargs:
+        rescan_tokens = [*tokens[:route_end], *cleaned_post]
+        parsed = scan(trie, contracts_for, rescan_tokens, start=start)
+    return parsed, wf_kwargs or None, None
 
 
 def _warn_collisions(app: Any, descriptor: Any) -> None:
@@ -979,26 +1295,20 @@ def _dispatch_group(
     Returns:
         Exit code (0 = success).
     """
-    from functualize._cli.dispatch import is_known_global_flag, walk_group_path
-    from functualize.app.adapters.click_params import (
-        create_job_click_command,
-        invoke_command_capturing,
-    )
     from functualize.app.commands import (
         job_trie_path,
         plugin_command_path,
         unshadowed_plugin_commands,
     )
-    from functualize.app.utils import build_group_trie, read_group_options_from_cache
+    from functualize.app.utils import (
+        build_group_trie,
+        discovery_hash_for,
+        read_group_options_from_cache,
+        resolve_cache_path,
+    )
 
     all_jobs = app.get_jobs()
-
     jobs_by_path = {job_trie_path(j): j for j in all_jobs}
-    # Precedence lives in `app.commands`, not here. It used to be an inline
-    # loop, and the shell's command tree grew a second copy of the same rule --
-    # which is how `app.cli_command` ended up letting a plugin command silently
-    # displace a job while this path gave the job the win. One resolver, read by
-    # both, is what makes "lists here, runs there" impossible.
     plugin_commands = unshadowed_plugin_commands(app)
     plugins_by_path: dict[str, Any] = {
         plugin_command_path(cmd): cmd for cmd in plugin_commands
@@ -1006,149 +1316,106 @@ def _dispatch_group(
     plugin_rows: list[tuple[str | None, str]] = [
         (getattr(cmd, "namespace", None), cmd.name) for cmd in plugin_commands
     ]
-
-    # Per-group declared flags (S6a). Read from the cache — the section is
-    # written by the same scan that produced the jobs above, and reading it
-    # here costs no import.
-    from functualize.app.utils import discovery_hash_for, resolve_cache_path
-
     group_option_specs = read_group_options_from_cache(
         resolve_cache_path(Path.cwd()),
         discovery_hash=discovery_hash_for(app),
     )
+    group_specs = _group_specs_map(app, group_option_specs)
 
     trie = build_group_trie(
         [(job.group, job.name, "job") for job in all_jobs],
         plugin_rows,
-        # The caller's pre-boot group names can name a group that no booted job
-        # sits under (the cold-boot AST sweep reads JOB_GROUP independently of
-        # what discovery ends up registering). They were navigable before the
-        # trie; keep them navigable.
         groups=[g for g in group_names if g and all(g.split("."))],
         builtin=False,
-        group_options=group_option_specs,
+        group_options=group_specs,
     )
 
-    # Global flags belong *before* the group name (the git/click idiom:
-    # `func --log-level DEBUG infra deploy`), where `_extract_global_options`
-    # has already consumed them — so they never reach `args` here. Anything
-    # that stops the walk on a non-leaf node is therefore a token in the wrong
-    # place: either a misplaced global or an unknown flag. Both are errors
-    # (killing the silent-listing-exit-0), told apart only for the hint.
-    #
-    # The one exception, and the reason this is `walk_group_path` rather than
-    # `trie.resolve`: a flag *declared by a consumed ancestor group* is legal
-    # mid-path and is consumed as a group option (`func deploy --env prod web
-    # run`). Everything else still errors exactly as before.
-    walk = walk_group_path(trie, args)
-    if walk.bad_path is not None:
-        return _show_dotted_group_error(walk.remaining[0], walk.bad_path)
-    node = walk.node
-    remaining = list(walk.remaining)
-    consumed = list(walk.consumed)
-    # The group-CLI layer (S6a): handed to the engine, which resolves each
-    # declared GroupOptions class against its *group* (default < config file <
-    # env < these). Flat and nearest-first already — see `walk_group_path`.
-    group_option_values = dict(walk.options)
-    if group_option_values:
-        logger.debug("Group options consumed mid-path: %s", group_option_values)
+    contract_cache: dict[str, Any] = {}
 
-    if not node.is_leaf:
-        for token in remaining:
-            if token.startswith("-"):
-                if token in ("--help", "-h"):
-                    # `git remote --help` is what everyone types, and the
-                    # "move it before the group" advice below is simply wrong
-                    # for this one flag: `func --help deploy` prints func's
-                    # help, not deploy's. A group's help is its listing, so
-                    # fall through to it rather than erroring (S6a T-GO-5 —
-                    # the listing is where the group's own options are
-                    # documented, so it has to be reachable by asking).
-                    remaining = []
-                    break
-                if is_known_global_flag(token):
-                    group_name = consumed[0] if consumed else args[0]
-                    print(
-                        f"Error: global option '{token}' must come before "
-                        f"the group name '{group_name}'.\n"
-                        f"Global options go before the group; "
-                        f"job options follow the job name.",
-                        file=sys.stderr,
-                    )
-                elif walk.bad_flag_hint:
-                    # A known flag used wrongly — saying "unknown option" would
-                    # send the reader hunting for a typo that is not there.
-                    print(f"Error: {walk.bad_flag_hint}", file=sys.stderr)
-                else:
-                    print(
-                        f"Error: unknown option '{token}' before a command.\n"
-                        f"Global options go before the group name; "
-                        f"job options must follow the job name.",
-                        file=sys.stderr,
-                    )
-                return 2
+    def _contracts_for(name: str) -> Any:
+        if name not in contract_cache:
+            d = jobs_by_path.get(name) or app.get_job(name)
+            if d is None:
+                from functualize.app.utils import (
+                    JobDescriptor,
+                    build_effective_contract,
+                )
+
+                contract_cache[name] = build_effective_contract(
+                    JobDescriptor(name=name, group=None), group_specs
+                )
+            else:
+                contract_cache[name] = _contract_for_descriptor(d, group_specs)
+        return contract_cache[name]
+
+    parsed, wf_kwargs, wf_err = _scan_with_wf(
+        trie,
+        args,
+        _contracts_for,
+        lambda p: jobs_by_path.get(p) if p else None,
+    )
+    if wf_err is not None:
+        print(f"Error: {wf_err}", file=sys.stderr)
+        return 2
+    if parsed.bad_path is not None:
+        return _show_dotted_group_error(parsed.remaining[0], parsed.bad_path)
+
+    node = _walk_trie_node(trie, parsed.path)
+    remaining = list(parsed.remaining)
+    consumed = list(parsed.consumed)
     cli_path = " ".join(node.path) if node.path else args[0]
 
-    # ── A command node → execute it, remaining tokens are its arguments ───
-    if node.has_payload and node.is_leaf:
-        job_descriptor = jobs_by_path.get(node.payload or "")
-        if job_descriptor is not None:
-            function, config_class, error = _materialize_for_dispatch(
-                app, job_descriptor
-            )
-            if function is None:
-                print(
-                    f"Error: Job '{job_descriptor.name}' could not be loaded: {error}",
-                    file=sys.stderr,
-                )
-                return 1
-            command = create_job_click_command(
-                name=job_descriptor.name,
-                function=function,
-                job_config_class=config_class,
-                app=app,
-                command_name=job_descriptor.func_name,
-                group_option_values=group_option_values,
-                # This door is `func <group> <job>`, not the app's own CLI:
-                # it booted the app itself and owns the group flags consumed
-                # before the job name, and it parsed the delivery flags. It
-                # states both here rather than depositing them on the app
-                # (run-request/T11, T12).
-                #
-                # All three delivery flags are parameters of this function
-                # because they have to be: before T12 they reached the job
-                # through `app._output_format` and friends, deposited by
-                # `_handle_group` before it called here. Taking `output_format`
-                # alone would have silently dropped `--force` and
-                # `--prompt-gates` on every grouped job.
-                surface="func.group",
-                prompt_gates=prompt_gates,
-                output_format=output_format,
-                force=force,
-                run_tags=run_tags,
-            )
-            _warn_collisions(app, job_descriptor)
-            return invoke_command_capturing(
-                command,
-                remaining,
-                output_format,
-                prog_name=f"func {job_descriptor.command_path}",
-            )
+    job_descriptor = jobs_by_path.get(parsed.payload or "")
+    if job_descriptor is not None and not (
+        not node.is_leaf and parsed.help_requested and not parsed.findings
+    ):
+        return _execute_scanned_job(
+            app,
+            job_descriptor,
+            _contracts_for(job_descriptor.name),
+            parsed,
+            wf_kwargs=wf_kwargs,
+            prog_label=f"func {job_descriptor.command_path}",
+            surface="func.group",
+            output_format=output_format,
+            prompt_gates=prompt_gates,
+            force=force,
+            run_tags=run_tags,
+            node=node,
+            jobs_by_path=jobs_by_path,
+            plugins_by_path=plugins_by_path,
+        )
+    if job_descriptor is not None and parsed.help_requested:
+        return _render_job_help(
+            f"func {job_descriptor.command_path}",
+            job_descriptor,
+            _contracts_for(job_descriptor.name),
+            node=node,
+            jobs_by_path=jobs_by_path,
+            plugins_by_path=plugins_by_path,
+        )
 
-        plugin_cmd = plugins_by_path.get(node.payload or "")
-        if plugin_cmd is not None:
-            return _run_adhoc_command(
-                plugin_cmd.name,
-                plugin_cmd.callback,
-                remaining,
-                output_format,
-                help_text=plugin_cmd.help_text,
-                # The full path, so `func mcp serve --help` prints
-                # "Usage: func mcp serve" -- a line that can be copied and
-                # run. It printed "Usage: serve", naming a command that does
-                # not exist.
-                prog_name=f"func {' '.join(node.path)}",
-            )
+    plugin_cmd = plugins_by_path.get(parsed.payload or "")
+    if plugin_cmd is not None and node.has_payload and node.is_leaf:
+        leaf_idx = next(
+            (o.index for o in reversed(parsed.occurrences) if o.kind.value == "route"),
+            len(args) - 1,
+        )
+        return _run_adhoc_command(
+            plugin_cmd.name,
+            plugin_cmd.callback,
+            list(args[leaf_idx + 1 :]),
+            output_format,
+            help_text=plugin_cmd.help_text,
+            prog_name=f"func {' '.join(node.path)}",
+        )
+
+    if parsed.findings:
+        msg, code = _format_grammar_finding(
+            parsed.findings[0], None, consumed=consumed, raw_tokens=args
+        )
+        print(msg, file=sys.stderr)
+        return code
 
     # ── A group node ──────────────────────────────────────────────────────
     children = sorted(node.children.values(), key=lambda child: child.segment)
@@ -1589,42 +1856,56 @@ def _handle_job(
     if raw_name not in aliases and job_descriptor.group and "." in raw_name:
         return _show_dotted_group_error(raw_name, job_descriptor.command_path.segments)
 
-    # Materialize the ONE target job via the engine (lazy boot leaves
-    # cache-only descriptors with function=None; this imports only the
-    # invoked job's module)
-    function, config_class, error = _materialize_for_dispatch(app, job_descriptor)
-    if function is None:
-        print(
-            f"Error: Job '{job_name}' could not be loaded: {error}",
-            file=sys.stderr,
-        )
-        return 1
-
-    # Build a click.Command directly from the job's signature + config model
-    # and run it, capturing its return value for --emit-format emission.
-    from functualize.app.adapters.click_params import (
-        create_job_click_command,
-        invoke_command_capturing,
+    from functualize.app.utils import (
+        build_group_trie,
+        discovery_hash_for,
+        read_group_options_from_cache,
+        resolve_cache_path,
     )
 
-    command = create_job_click_command(
-        name=job_descriptor.name,
-        function=function,
-        job_config_class=config_class,
-        app=app,
+    cached_specs = read_group_options_from_cache(
+        resolve_cache_path(Path.cwd()),
+        discovery_hash=discovery_hash_for(app),
+    )
+    group_specs = _group_specs_map(app, cached_specs)
+    job_contract = _contract_for_descriptor(job_descriptor, group_specs)
+    cmd_segs = (
+        tuple(job_descriptor.command_path.segments)
+        if hasattr(getattr(job_descriptor, "command_path", None), "segments")
+        and not isinstance(getattr(job_descriptor, "command_path", None), type(sys))
+        and isinstance(
+            getattr(getattr(job_descriptor, "command_path", None), "segments", None),
+            tuple,
+        )
+        else (job_descriptor.name,)
+    )
+    job_trie = build_group_trie(
+        [(job_descriptor.group, job_descriptor.name, "job")],
+        [],
+        builtin=False,
+    )
+    parsed, wf_kwargs, wf_err = _scan_with_wf(
+        job_trie,
+        remaining_args,
+        lambda _n: job_contract,
+        lambda _p: job_descriptor,
+        start=cmd_segs,
+    )
+    if wf_err is not None:
+        print(f"Error: {wf_err}", file=sys.stderr)
+        return 2
+    return _execute_scanned_job(
+        app,
+        job_descriptor,
+        job_contract,
+        parsed,
+        wf_kwargs=wf_kwargs,
+        prog_label=f"func {job_descriptor.command_path}",
         surface="func.job",
-        prompt_gates=prompt_gates,
         output_format=output_format,
+        prompt_gates=prompt_gates,
         force=force,
         run_tags=run_tags,
-    )
-
-    _warn_collisions(app, job_descriptor)
-    return invoke_command_capturing(
-        command,
-        remaining_args,
-        output_format,
-        prog_name=f"func {job_descriptor.command_path}",
         on_start=lambda: app.perf_timeline.mark("job.execute.start"),
         on_end=lambda: app.perf_timeline.mark("job.execute.end"),
     )
@@ -1651,48 +1932,72 @@ def _detect_config_class(
     return detect_config_class(function)
 
 
-def _register_single_file_peers(
-    file_path: Path,
-    target_fn: Callable[..., Any],
-    app: Any,
-    *,
-    module_name: str = "",
-) -> None:
-    import inspect
-    import sys
+def _render_file_tree_listing(
+    raw_file: str,
+    trie: Any,
+    node: Any,
+    entries_by_path: Mapping[tuple[str, ...], Any],
+) -> int:
+    """Print canonical sub-groups, commands, and options for a file node."""
+    prefix = f"func {raw_file}" + (f" {' '.join(node.path)}" if node.path else "")
+    print(f"Usage: {prefix} <command> [options]")
+    option_specs = trie.group_options_on_path(node.path) if node.path else []
+    option_rows = _render_group_option_rows(option_specs)
+    if option_rows:
+        print("\nOptions:")
+        width = max(len(flag) for flag, _ in option_rows)
+        for flag, description in option_rows:
+            print(f"  {flag.ljust(width)}  {description}".rstrip())
+    children = sorted(node.children.values(), key=lambda child: child.segment)
+    sub_groups = sorted(child.segment for child in children if child.children)
+    if sub_groups:
+        print("\nSub-groups:")
+        for sub_group in sub_groups:
+            print(f"  {sub_group}")
+    commands: list[tuple[str, str]] = []
+    for child in children:
+        if child.has_payload:
+            desc = entries_by_path.get(child.path)
+            doc = ((desc.docstring or "").strip().split("\n")[0]) if desc else ""
+            commands.append((child.segment, doc))
+    if commands:
+        print("\nCommands:")
+        width = max(len(name) for name, _ in commands)
+        for name, doc in sorted(commands, key=lambda item: item[0]):
+            print(f"  {name.ljust(width)}  {doc}".rstrip())
+    return 0
 
-    from functualize.app.utils import normalize_segment
 
-    module = sys.modules.get(module_name)
-    if module is None:
-        return
-    for fn_name, fn in inspect.getmembers(module, inspect.isfunction):
-        if fn_name.startswith("_") or fn.__module__ != module_name:
-            continue
-        if fn is target_fn:
-            continue
-        peer_name = normalize_segment(fn_name)
-        # Already registered — skip rather than raise.
-        #
-        # Running a file that lives in the *current directory* meant directory
-        # discovery had already registered its peers, and this loop then
-        # registered them a second time: `func weather.py trip_planner` from
-        # inside `weather.py`'s own directory died with an unhandled
-        # `ValueError` and a traceback, while the identical command from one
-        # directory up worked. The common case was the broken one.
-        #
-        # This is **one job registered twice**, not two jobs contending for a
-        # name, so the tolerance belongs here and not in
-        # `register_dynamic_job` — that check is what catches a genuine
-        # collision, and loosening it would hide the case it exists for.
-        if app.get_job(peer_name) is not None:
-            continue
-        config_cls = _detect_config_class(fn)
-        app.register_dynamic_job(
-            name=peer_name,
-            function=fn,
-            config_class=config_cls,
-        )
+def _match_pep723_entry(
+    file_entries: list[tuple[tuple[str, ...], Any]],
+    entry_point: str,
+) -> tuple[tuple[str, ...], Any] | None:
+    """Resolve PEP 723 ``[tool.functualize] job`` against file-owned descriptors."""
+    from functualize.app.utils import normalize_name
+
+    norm = normalize_name(entry_point)
+    tiers = (
+        [
+            (segs, d)
+            for segs, d in file_entries
+            if d.name == entry_point or ".".join(segs) == entry_point
+        ],
+        [
+            (segs, d)
+            for segs, d in file_entries
+            if norm is not None and (d.name == norm or ".".join(segs) == norm)
+        ],
+        [(segs, d) for segs, d in file_entries if d.python_name == entry_point],
+        [
+            (segs, d)
+            for segs, d in file_entries
+            if norm is not None and segs[-1] == norm
+        ],
+    )
+    for hits in tiers:
+        if hits:
+            return hits[0]
+    return None
 
 
 def _handle_single_file(
@@ -1704,116 +2009,44 @@ def _handle_single_file(
     force: bool = False,
     run_tags: Mapping[str, str] | None = None,
 ) -> int:
-    """Handle single-file execution mode directly (no FallbackGroup).
-
-    This bypasses Click's group routing for .py file invocations, eliminating
-    BF-1 (exception mismatch) and BF-2 (option eating).
-
-    Args:
-        file_args: argv slice starting from the .py file
-            [file.py, function_name?, ...remaining_args]
-        output_format: The --emit-format flag value (json, text, or none).
-        _app_ref: Optional mutable container; if provided, the constructed
-            FunctualizeApp is appended so callers can access it for perf reporting.
-
-    Returns:
-        Exit code (0 = success).
-    """
+    """Handle single-file execution mode directly over file-owned descriptors."""
     from functualize._cli.pep723 import maybe_delegate_to_uv, parse_script_metadata
-    from functualize.app.utils import import_job
+    from functualize.app.utils import (
+        auto_discover,
+        build_group_trie,
+        load_single_file_jobs,
+        retired_file_selector_targets,
+    )
 
-    file_path = Path(file_args[0]).resolve()
-    # Parsed once and threaded through: a second parse would re-print any
-    # `[tool.functualize]` warning, and the same warning twice reads as two
-    # separate problems.
+    raw_file = file_args[0]
+    file_path = Path(raw_file).resolve()
+    if not file_path.exists():
+        print(
+            f"Error: Cannot import job from '{raw_file}': file not found",
+            file=sys.stderr,
+        )
+        return 1
+    if not file_path.is_file():
+        print(
+            f"Error: Cannot import job from '{raw_file}': not a file", file=sys.stderr
+        )
+        return 1
+
     metadata = parse_script_metadata(file_path)
-
-    # T41. A script that declares `[tool.functualize] job` *is* that job, so
-    # everything after the filename is the job's own command line. Without
-    # this, the first argument is read as a function name — which makes a
-    # shebang script unable to take flags (`./s.py --url x` → "Function
-    # '--url' not found") and makes a bare `./s.py` print a listing rather
-    # than run. Both are wrong for something invoked as a program.
     entry_point = metadata.job if metadata is not None else None
-    if entry_point is not None:
-        function_name: str | None = entry_point
-        remaining_args = file_args[1:]
-    else:
-        function_name = file_args[1] if len(file_args) > 1 else None
-        remaining_args = file_args[2:] if len(file_args) > 2 else []
-
-    # PEP 723 dependency check (BEFORE importing)
     maybe_delegate_to_uv(file_path, file_args, metadata=metadata)
 
-    # Resolve config and apply import_libs before importing the job file
     from functualize._cli.config import resolve_cli_config
+    from functualize.app import FunctualizeApp
+    from functualize.app.config import JobSources, PluginSources
 
     cli_config = resolve_cli_config()
     _apply_import_libs(cli_config.import_libs)
 
-    try:
-        if function_name is not None:
-            result = import_job(file_path, function_name)
-            assert callable(result)
-            target_fn = result
-        else:
-            result = import_job(file_path)
-            assert isinstance(result, list)
-            if not result:
-                print(f"No qualifying functions found in '{file_path}'.")
-                return 1
-
-            # List discovered functions and exit
-            print(f"Available functions in {file_path.name}:")
-            print()
-            for fn in sorted(result, key=lambda f: f.__name__):
-                doc = (fn.__doc__ or "").strip().split("\n")[0]
-                if doc:
-                    print(f"  {fn.__name__}  — {doc}")
-                else:
-                    print(f"  {fn.__name__}")
-            return 0
-    except (ImportError, LookupError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-    # Construct FunctualizeApp for execution context
-    from functualize.app import FunctualizeApp
-    from functualize.app.config import JobSources, PluginSources
-    from functualize.app.utils import auto_discover
-
     cwd = Path.cwd()
     discovery_result = auto_discover(cwd)
-
-    # The app scans everything discovery found **except the working directory
-    # itself**, which is the one directory the caller did not ask it to read.
-    #
-    # `auto_discover` adds CWD whenever it holds a qualifying `.py` file, and
-    # this app then imports every module that scan names — executing its top
-    # level. So a neighbour that ends with `app.cli_command()` consumed the
-    # invocation: `func weather.py trip_planner`, run beside such a script,
-    # was answered by *that* app ("no such command 'weather.py'") and the
-    # requested file never ran. Single-file mode was asked to run one file.
-    #
-    # Config-declared directories stay, and so do the ones a configured
-    # `[discovery] scan_depth` reaches: both are directories discovery was
-    # *told* to read, which is the line this draws. The working directory is
-    # the one that is implicit — `auto_discover` adds it and no setting can
-    # remove it — so it is the one this drops. The file's own functions are
-    # registered explicitly below, so nothing about the single-file target
-    # depends on the CWD scan.
     single_file_sources = discovery_result.job_sources
     cwd_str = str(cwd.resolve())
-
-    # **Declared or implicit, not "is it the cwd".** The paragraph above states
-    # the rule correctly and the first implementation did not follow it: it
-    # dropped the working directory by path equality, and `auto_discover`
-    # resolves a config-declared `jobs_directories = ["."]` to exactly that
-    # path. So a project that names its own root lost it, and
-    # `func caller.py caller` died with
-    # `KeyError: "Job 'project_peer' not found in engine registry"` and a
-    # traceback, while `func project_peer` in the same directory ran fine.
-    # Found by adversarial review; a working project stopped working.
     declared = {
         str((cwd / d).resolve())
         for d in (discovery_result.merged_config or {}).get(JOBS_DIRECTORIES.key, [])
@@ -1837,85 +2070,237 @@ def _handle_single_file(
         job_sources=single_file_sources,
         discovery_config=cli_config.discovery,
         config_sources=_config_sources_for_flags(cli_config, {}),
-        # The same rule as the directory filter above, applied to the other
-        # door into the working directory. The job scan is not the only thing
-        # that reaches it: the plugin loader falls back to
-        # `./.functualize/plugins/` by convention and execs every module there
-        # during app construction — before the named file has run, and
-        # unreachable from `job_sources` entirely. So `func weather.py trip`
-        # could still be consumed by a neighbour, just via a different
-        # doorway. A **declared** `plugins_directories` is untouched.
         plugin_sources=PluginSources(ambient_directory=False),
     )
-
-    # Deposit app reference for perf reporting by caller
     if _app_ref is not None:
         _app_ref.append(app)
 
-    # Register peer functions from the single-file module so rc.invoke()
-    # can cross-call within the same file.
-    _register_single_file_peers(file_path, target_fn, app, module_name=file_path.stem)
+    try:
+        file_entries, group_option_specs = load_single_file_jobs(app, file_path)
+    except ImportError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
-    # The target itself. The peer loop above skips it deliberately, and before
-    # `run-request-entry`/T11 that was fine: the click command held the
-    # function. `engine.run()` resolves by **name**, so an unregistered target
-    # now fails with "not found in engine registry".
-    #
-    # **The guard is on identity, not on the name being free**, and that
-    # distinction cost a working example. This app still discovers the
-    # surrounding project, so a file whose function shares a name with a
-    # project job found that job already registered, skipped registering its
-    # own, and ran *somebody else's* under the name the user typed. Measured on
-    # `examples/standalone/showcase`, where `scripts/hello.py` and
-    # `jobs/surfaces.py` both define `greet`:
-    #
-    #     func scripts/hello.py greet --name World
-    #     TypeError: greet() got an unexpected keyword argument 'enthusiasm'
-    #
-    # — the entry that ran carried a different config class, so the flags never
-    # collapsed into a model. Silent in the other direction: two jobs with
-    # compatible signatures would simply have run the wrong one.
-    #
-    # The file the user named wins, under a file-qualified identity when the
-    # bare one is taken. Only the registry key moves — the command keeps its
-    # spelling, and a job with no collision keeps its config prefix too, so
-    # nothing changes for the case that was already right.
-    existing = app.get_job(function_name)
-    run_name = function_name
-    if existing is not None and existing.function is not target_fn:
-        run_name = f"{file_path.stem}.{function_name}"
-    if app.get_job(run_name) is None:
-        app.register_dynamic_job(
-            name=run_name,
-            function=target_fn,
-            config_class=_detect_config_class(target_fn),
+    if not file_entries:
+        print(f"No qualifying functions found in '{file_path}'.")
+        return 1
+
+    if entry_point is not None:
+        matched = _match_pep723_entry(file_entries, entry_point)
+        if matched is None:
+            print(
+                f"Error: Function '{entry_point}' not found in module '{raw_file}'",
+                file=sys.stderr,
+            )
+            return 1
+        target_segments, target_desc = matched
+        target_contract = _contract_for_descriptor(target_desc, group_option_specs)
+        pep_trie = build_group_trie(
+            [(None, ".".join(target_segments), "job")], [], builtin=False
+        )
+        parsed, wf_kwargs, wf_err = _scan_with_wf(
+            pep_trie,
+            file_args[1:],
+            lambda _n: target_contract,
+            lambda _p: target_desc,
+            start=target_segments,
+        )
+        if wf_err is not None:
+            print(f"Error: {wf_err}", file=sys.stderr)
+            return 2
+        return _execute_scanned_job(
+            app,
+            target_desc,
+            target_contract,
+            parsed,
+            wf_kwargs=wf_kwargs,
+            prog_label=entry_point,
+            surface="func.single-file",
+            output_format=output_format,
+            prompt_gates=prompt_gates,
+            force=force,
+            run_tags=run_tags,
         )
 
-    # Execute through the engine via a click command built directly from the
-    # target function's signature (handles DI, config, hooks).
-    from functualize.app.adapters.click_params import (
-        create_job_click_command,
-        invoke_command_capturing,
+    entries_by_path = {segments: desc for segments, desc in file_entries}
+    entries_by_key = {".".join(segments): desc for segments, desc in file_entries}
+    group_prefixes = sorted(
+        {
+            ".".join(segments[:idx])
+            for segments, _desc in file_entries
+            for idx in range(1, len(segments))
+        }
+    )
+    file_trie = build_group_trie(
+        [
+            (".".join(segments[:-1]) or None, ".".join(segments), "job")
+            for segments, _desc in file_entries
+        ],
+        [],
+        groups=group_prefixes,
+        builtin=False,
+        group_options=group_option_specs,
     )
 
-    command = create_job_click_command(
-        # The identity the engine runs, which is file-qualified when the bare
-        # name belongs to a neighbouring job; `command_name` keeps the spelling
-        # the user typed.
-        name=run_name or "",
-        function=target_fn,
-        app=app,
-        command_name=function_name,
-        surface="func.single-file",
-        prompt_gates=prompt_gates,
-        output_format=output_format,
-        force=force,
-        run_tags=run_tags,
-    )
+    tokens = list(file_args[1:])
+    if not tokens or tokens[0] in ("--help", "-h"):
+        return _render_file_tree_listing(
+            raw_file, file_trie, file_trie.root, entries_by_path
+        )
 
-    return invoke_command_capturing(
-        command, remaining_args, output_format, prog_name=function_name
+    file_contracts: dict[str, Any] = {}
+
+    def _file_contract_for(key: str) -> Any:
+        if key not in file_contracts:
+            d = entries_by_key.get(key)
+            if d is None:
+                from functualize.app.utils import (
+                    JobDescriptor,
+                    build_effective_contract,
+                )
+
+                file_contracts[key] = build_effective_contract(
+                    JobDescriptor(name=key, group=None), group_option_specs
+                )
+            else:
+                orig_segs = tuple(key.split("."))
+                c = _contract_for_descriptor(d, group_option_specs)
+                if c.command_path != orig_segs:
+                    from functualize.app.utils import InputReach
+
+                    new_inputs = tuple(
+                        replace(
+                            it,
+                            earliest=orig_segs
+                            if it.reach is not InputReach.PATH
+                            else it.earliest[: len(orig_segs)],
+                        )
+                        for it in c.inputs
+                    )
+                    c = replace(c, command_path=orig_segs, inputs=new_inputs)
+                file_contracts[key] = c
+        return file_contracts[key]
+
+    parsed, wf_kwargs, wf_err = _scan_with_wf(
+        file_trie,
+        tokens,
+        _file_contract_for,
+        lambda p: entries_by_key.get(p) if p else None,
     )
+    if wf_err is not None:
+        print(f"Error: {wf_err}", file=sys.stderr)
+        return 2
+    if parsed.bad_path is not None:
+        print(
+            f"Error: '{parsed.remaining[0]}' crosses a group; navigate groups with "
+            f"spaces: func {raw_file} {' '.join(parsed.bad_path)}",
+            file=sys.stderr,
+        )
+        return 2
+
+    node = _walk_trie_node(file_trie, parsed.path)
+    remaining = list(parsed.remaining)
+
+    for typed, canon in zip(parsed.consumed, node.path, strict=False):
+        if typed != canon:
+            print(
+                f"Error: Legacy job selector '{typed}' is retired; use canonical "
+                f"path: func {raw_file} {' '.join(node.path)}",
+                file=sys.stderr,
+            )
+            return 2
+
+    target_desc = entries_by_path.get(node.path) if node.has_payload else None
+    if target_desc is not None and not (
+        not node.is_leaf and parsed.help_requested and not parsed.findings
+    ):
+        command_label = " ".join(node.path)
+        return _execute_scanned_job(
+            app,
+            target_desc,
+            _file_contract_for(command_label.replace(" ", ".")),
+            parsed,
+            wf_kwargs=wf_kwargs,
+            prog_label=f"func {raw_file} {command_label}",
+            surface="func.single-file",
+            output_format=output_format,
+            prompt_gates=prompt_gates,
+            force=force,
+            run_tags=run_tags,
+            node=node,
+            entries_by_path=entries_by_path,
+        )
+    if target_desc is not None and parsed.help_requested:
+        command_label = " ".join(node.path)
+        return _render_job_help(
+            f"func {raw_file} {command_label}",
+            target_desc,
+            _file_contract_for(command_label.replace(" ", ".")),
+            node=node,
+            entries_by_path=entries_by_path,
+        )
+
+    if parsed.findings:
+        msg, code = _format_grammar_finding(
+            parsed.findings[0],
+            None,
+            consumed=parsed.consumed,
+            raw_tokens=tokens,
+        )
+        if parsed.findings[0].code == "unknown_option":
+            from functualize._cli.dispatch import is_known_global_flag
+
+            if is_known_global_flag(parsed.findings[0].name):
+                group_name = parsed.consumed[0] if parsed.consumed else tokens[0]
+                msg = (
+                    f"Error: global option '{parsed.findings[0].name}' must come before the command.\n"
+                    f"Global options go before '{raw_file}' or '{group_name}'; "
+                    "job options follow the job name."
+                )
+        print(msg, file=sys.stderr)
+        return code
+
+    if parsed.help_requested or not remaining:
+        return _render_file_tree_listing(raw_file, file_trie, node, entries_by_path)
+
+    bad_tok = remaining[0]
+    retired_targets = retired_file_selector_targets(file_entries, node.path, bad_tok)
+    if retired_targets:
+        if len(retired_targets) == 1:
+            print(
+                f"Error: Legacy job selector '{bad_tok}' is retired; use canonical "
+                f"path: func {raw_file} {' '.join(retired_targets[0])}",
+                file=sys.stderr,
+            )
+        else:
+            lines = "\n".join(
+                f"  func {raw_file} {' '.join(segs)}" for segs in retired_targets
+            )
+            print(
+                f"Error: Legacy job selector '{bad_tok}' is retired; use canonical "
+                f"path:\n{lines}",
+                file=sys.stderr,
+            )
+        return 2
+
+    if node.path:
+        print(
+            f"Error: Unknown command '{bad_tok}' in group '{' '.join(node.path)}'.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"Error: Unknown command '{bad_tok}' in '{raw_file}'.",
+            file=sys.stderr,
+        )
+    available = sorted(
+        f"func {raw_file} {' '.join(segs)}"
+        for segs in entries_by_path
+        if not node.path or segs[: len(node.path)] == node.path
+    )
+    if available:
+        print("Available:\n  " + "\n  ".join(available), file=sys.stderr)
+    return 1
 
 
 @contextlib.contextmanager
@@ -1952,7 +2337,10 @@ def main() -> None:
     to sit outside all of them rather than at one chosen write site.
     """
     with _quiet_broken_pipe():
-        _run_cli()
+        try:
+            _run_cli()
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
 
 
 #: The one-time nudge after an installation first registers.

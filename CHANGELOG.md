@@ -2,6 +2,92 @@
 
 ## [0.5.0] - 2026-11-12
 
+### Changed — `functualize-secrets-bitwarden` is Tier 1
+
+The Bitwarden plugin is now held to the plugin test standard's first tier.
+
+- **Every refusal is named, and has a fix.** `bitwarden-sdk` 2.x raises a
+  bare `Exception` for a malformed token, an unreachable server and a refused
+  request, and `vault sync` used to report those as `bws: Exception during
+  fetch`. They are now `BitwardenAuthError` or `BitwardenRequestError`, with
+  the access token scrubbed from the message. The README maps every exception
+  class the report can name to its fix.
+- **A changed token is a different account.** `SecretsManagerProvider` keeps
+  the client it built per access token and endpoints, so a token changed
+  within one process authenticates again rather than answering from the
+  previous account. **Removed:** `clear_client_cache`, which existed only to
+  reset the module-level client this replaces.
+- **Core range.** The plugin requires the functualize minor it is released
+  with: `functualize>=0.4.0,<0.5.0` for this release line, where it accepted
+  `>=0.1.0,<1.0.0`.
+- **Examples.** `examples/vault_sync_journey` (sync through your `bw`, run
+  offline) and `examples/refusal_guide` (every refusal and its fix; check a
+  reference before syncing).
+- The bwpm field-list message reads `notes, password, totp` rather than
+  `notes , password , totp`.
+
+### Added — `functualize.testing.FakeKeyring`
+
+A Secret Service stand-in for tests: an OS keyring that is unlocked, locked,
+empty, absent or failing, in this process or in a `func` child, without
+touching the real one. Linux only. See `docs/api/testing.md` and ADR-047.
+
+### Changed — single preparation gate, canonical script/class routing, and flag grammar (0.5.0)
+
+- **Class jobs on the script door & retired legacy selectors:** Class-job methods
+  now resolve through `func <file>.py <group> <method>` (`func jobs/db.py pg
+  start-up`) with the same identity and config/vault scope as project mode
+  (`tests/surfaces/test_script_class_job_door.py::test_canonical_c01_class_method_and_bare_refusal`).
+  Retired non-canonical script selectors (`snake_case` Python names,
+  `camelCase`, bare method names on class-job files) refuse exit `2` with
+  canonical command guidance
+  (`tests/surfaces/test_script_class_job_door.py::test_retired_file_selectors_refuse_with_canonical_guidance`).
+  Re-sync secrets whose identity changed with `func builtin vault sync`.
+- **Bare dual nodes execute when ready (`--help` to list):** Invoking a ready
+  group/job dual node (`func deploy`) runs its own job; use `--help` for
+  combined job + child listing
+  (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`).
+- **Explicit missing-input opt-in (`PromptIfMissing` + `RunRequest.input_collector`):**
+  Automatic ambient config/group prompting (`T45`) is retired. Unmarked missing
+  inputs refuse upfront (`RunStatus.INVALID`, `BindRefusal`, zero body/factory
+  side effects). Interactive collection requires `functualize.job.PromptIfMissing`
+  on every missing target plus an explicit `RunRequest.input_collector`
+  (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`,
+  `tests/surfaces/test_input_collection_adapters.py`).
+- **Unique input ownership, flexible group-flag placement, and strict repeats:**
+  One owner per effective wire/flag key (silent field-clash winners removed;
+  unconsumed `group_option_values` refuse with `unused_group_option`). Group
+  options are accepted at their declaring group, any deeper node, or after the
+  job token (`tests/cli/test_group_dispatch_trie.py::test_nested_group_runs_its_job`);
+  underscore group flags (`--dry_run`) refuse with a G-1 hint naming `--dry-run`
+  (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`);
+  conflicting scalar repeats refuse with `input_repeat_conflict`
+  (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`);
+  and G-3 usage-error wording is standardized by finding code (`unknown_option`,
+  `option_misplaced`, `option_value_missing`, `input_repeat_conflict`,
+  `surplus_argument`, `input_underscore_flag`).
+
+### Deprecated — legacy grammar spelling helpers (PD-2)
+
+- ``functualize.types.flag_aliases``, ``functualize.types.negative_aliases``, and
+  ``functualize.types.match_group_flag`` are deprecated compatibility wrappers
+  delegating to the single canonical spelling rule; internal callers and
+  ``functualize.app.utils`` no longer re-export them. Use canonical hyphenated
+  group flags on the command line (``--dry-run`` rather than ``--dry_run``).
+
+### Fixed — one job identity through the script and project doors
+
+Running a job by file now uses its registered canonical name when the file is
+already discovered: for example, `deploy.ship_by_string` becomes
+`ship-by-string`, and `rotate_keys` becomes `ops.rotate-keys`. Only a different
+file claiming the same name is qualified; its name is canonicalized, so
+`copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. Outside
+a project, grouped jobs also take their canonical name: `provision_db` becomes
+`infra.provision-db`, changing the environment prefix from `PROVISION_DB_` to
+`INFRA_PROVISION_DB_`. Config sections and vault entries follow the new
+identity. Values under old vault names are not migrated; re-sync the affected
+secrets with `func builtin vault sync`.
+
 ### Fixed — terminal prompts answer by intent, once, for the run that asked
 
 A `live: Live` job run as `func <job>` asked every prompt through one generic

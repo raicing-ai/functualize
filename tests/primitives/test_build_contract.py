@@ -23,6 +23,7 @@ import types
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pydantic import BaseModel, Field
 from tests._support.parameter_matrix import PROVIDERS, ROWS, module_source
 
 from functualize._primitives.parameter_contract import (
@@ -31,7 +32,93 @@ from functualize._primitives.parameter_contract import (
     build_contracts,
     build_field_contract,
 )
-from functualize._types.parameter_contract import ParameterContract, Verdict
+from functualize._types.parameter_contract import (
+    DefaultKind,
+    ParameterContract,
+    Verdict,
+)
+
+
+def test_default_kinds_preserve_factory_without_running_it() -> None:
+    calls: list[str] = []
+
+    def make_value() -> str:
+        calls.append("called")
+        return "made"
+
+    class Config(BaseModel):
+        required: str
+        literal: str = "legacy"
+        nullable: str | None = None
+        generated: str = Field(default_factory=make_value)
+
+    contracts = {
+        name: build_field_contract(name, info)
+        for name, info in Config.model_fields.items()
+    }
+    assert calls == []
+    assert {name: item.default_kind for name, item in contracts.items()} == {
+        "required": DefaultKind.REQUIRED,
+        "literal": DefaultKind.LITERAL,
+        "nullable": DefaultKind.NONE,
+        "generated": DefaultKind.FACTORY,
+    }
+    assert contracts["generated"].default_json is None
+    assert contracts["generated"].required is False
+    assert Config(required="supplied").generated == "made"
+    assert calls == ["called"]
+
+
+def test_real_app_invocation_runs_factory_once_after_metadata(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    from functualize._app.state import AppState
+    from functualize.app import FunctualizeApp
+    from functualize.job import RunStatus
+    from functualize.types import RunRequest
+
+    project = tmp_path / "project"
+    (project / ".functualize").mkdir(parents=True)
+    monkeypatch.chdir(project)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for key, suffix in (
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(key, str(home / suffix))
+    monkeypatch.setattr(Path, "home", lambda: home)
+    calls: list[str] = []
+
+    def make_value() -> str:
+        calls.append("called")
+        return "made"
+
+    class Config(BaseModel):
+        value: str = Field(default_factory=make_value)
+
+    def job(config: Config) -> str:
+        return config.value
+
+    job.__annotations__["config"] = Config
+    AppState.reset()
+    app = FunctualizeApp(name="factory-contract")
+    app.register_dynamic_job("job", job, config_class=Config)
+    try:
+        assert app.admitted_contracts("job") is not None
+        assert calls == []
+        result = app.execute(RunRequest(job_name="job", surface="app.execute"))
+        assert result.status is RunStatus.SUCCESS
+        assert result.return_value == "made"
+        assert calls == ["called"]
+    finally:
+        AppState.reset()
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

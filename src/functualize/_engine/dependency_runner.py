@@ -61,11 +61,12 @@ class DependencyRunner:
         for ref in from_job_refs(function).values():
             if not ref.run:
                 continue
+            upstream_values = self._engine._dependency_group_values(
+                function, ref.name, group_option_values
+            )
             for method in ("checksum", "timestamp", "none"):
                 record = store.get_fingerprint(
-                    self._engine.fingerprint_key_for(
-                        ref.name, method, group_option_values
-                    )
+                    self._engine.fingerprint_key_for(ref.name, method, upstream_values)
                 )
                 if record is None:
                     continue
@@ -166,19 +167,20 @@ class DependencyRunner:
                     # recorded one cannot be reused, so freshness must not
                     # stand in for it (resolved Q19, T32b).
                     force_fresh=node in unreusable_upstreams,
-                    # A dependency is part of fulfilling the request that
-                    # carried the group flags, not a job reached by code that
-                    # might mean another path — so the group-CLI layer
-                    # travels to every upstream this run schedules, at any
-                    # depth (each node's request is built from this same
-                    # parent). Stated here rather than left to inherit:
-                    # `nested_request` still resets the field by default,
-                    # which is the boundary workflow steps and `rc.invoke`
-                    # children keep. `_resolve_group_options` scopes the map
-                    # to the fields each dependency's own class declares, so
-                    # a group the flags never named picks up nothing.
-                    group_option_values=getattr(
-                        parent_request, "group_option_values", None
+                    # Preserve the flags that belong to a group both jobs
+                    # consume, with the same scope as the freshness lookups.
+                    group_option_values=self._engine._dependency_group_values(
+                        function, node, group_option_values
+                    ),
+                    input_collector=(
+                        parent_request.input_collector
+                        if (
+                            parent_request is not None
+                            and parent_request.input_collector is not None
+                            and getattr(context, "parent_scope", None)
+                            is parent_request.parent_scope
+                        )
+                        else None
                     ),
                 )
             )

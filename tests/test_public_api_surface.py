@@ -89,6 +89,7 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         "surface_hint",
         "Arg",
         "Option",
+        "PromptIfMissing",
         "Stdin",
         # Per-group declared flags (S6a). Lazily materialized via the module
         # __getattr__ hook — see functualize/job/__init__.py.

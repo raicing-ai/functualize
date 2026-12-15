@@ -1,9 +1,9 @@
-"""Frozen parity snapshots for the click-native param builder.
+"""Frozen parity snapshots for grammar contracts and plugin callbacks.
 
-Each expected tuple was captured from typer's actual ``click.Parameter`` output
+Each expected tuple was originally captured from typer's ``click.Parameter`` output
 (via the old schema→signature→typer→click pipeline) at the Phase 1 boundary and
 verified param-for-param. Freezing them here keeps a permanent regression guard
-for ``build_click_params`` that does not depend on typer being importable — the
+for grammar shapes and ``create_callback_click_command`` without typer.
 whole-suite CLI behavior tests remain the broader guard.
 
 Snapshot tuple layout:
@@ -37,7 +37,12 @@ from typing import Annotated
 
 from pydantic import BaseModel
 
-from functualize.app.adapters.click_params import build_click_params
+from functualize._discovery.providers import extract_signature
+from functualize._discovery.schema_extractor import extract_field_descriptors
+from functualize._primitives.effective_inputs import build_effective_contract
+from functualize._types.descriptors import JobDescriptor
+from functualize._types.parameter_contract import Container, Scalar, Verdict
+from functualize.app.adapters.click_params import create_callback_click_command
 from functualize.job.markers import Arg, Option, Stdin
 
 
@@ -307,10 +312,69 @@ EXPECTED: dict[str, list[tuple]] = {
 }
 
 
+def _job_snap(ec) -> list[tuple]:
+    rows: list[tuple] = []
+    for item in ec.inputs:
+        c = item.contract
+        assert c is not None
+        sh = c.shape
+        scalar = sh.scalar if sh else Scalar.STR
+        is_bool = scalar is Scalar.BOOL and not (
+            sh and sh.container in (Container.LIST, Container.TUPLE)
+        )
+        neg = tuple(s for s in item.spellings if s.startswith("--no-"))
+        pos = tuple(s for s in item.spellings if s not in neg)
+        multiple = bool(
+            not item.positional
+            and (
+                (sh and sh.container is Container.LIST) or (c.cli and c.cli.repeatable)
+            )
+        )
+        required = (
+            False
+            if c.verdict is Verdict.CONFIG_FIELD
+            else bool(c.required or (item.positional and c.cli and c.cli.variadic))
+        )
+        rows.append(
+            (
+                item.key,
+                "Argument" if item.positional else "Option",
+                (item.key,) if item.positional else pos,
+                () if item.positional else neg,
+                required,
+                is_bool,
+                multiple,
+            )
+        )
+    return rows
+
+
+def _expected_grammar_rows(expected: list[tuple]) -> list[tuple]:
+    return [
+        (name, kind, opts, sec_opts, req, bool(is_flag), multiple)
+        for name, kind, opts, sec_opts, _tr, req, _dr, _nargs, is_flag, multiple in expected
+    ]
+
+
 def _check(fn, cc, expected, *, raw=False):
-    params, _, _ = build_click_params(fn, cc, apply_job_filter=not raw)
-    got = [_snap(p) for p in params]
-    for want, g in itertools.zip_longest(expected, got):
+    if raw:
+        params = create_callback_click_command(fn.__name__, fn).params
+        got = [_snap(p) for p in params]
+        for want, g in itertools.zip_longest(expected, got):
+            assert want == g, f"\nexpected: {want}\ngot:      {g}"
+        return
+    cfg = extract_field_descriptors(cc) if cc is not None else []
+    ec = build_effective_contract(
+        JobDescriptor(
+            name=fn.__name__,
+            group=None,
+            parameters=extract_signature(fn).parameters,
+            config_fields=cfg,
+        ),
+        {},
+    )
+    got_g = _job_snap(ec)
+    for want, g in itertools.zip_longest(_expected_grammar_rows(expected), got_g):
         assert want == g, f"\nexpected: {want}\ngot:      {g}"
 
 
@@ -357,10 +421,26 @@ def test_custom_flag_binds_to_param_name():
     ) -> str:
         return "x"
 
-    p_stdin = {p.name: p for p in build_click_params(job_stdin_custom, None)[0]}
-    assert "payload" in p_stdin
-    assert p_stdin["payload"].opts == ["--data"]
+    ec_stdin = build_effective_contract(
+        JobDescriptor(
+            name="job_stdin_custom",
+            group=None,
+            parameters=extract_signature(job_stdin_custom).parameters,
+        ),
+        {},
+    )
+    by_stdin = {item.key: item for item in ec_stdin.inputs}
+    assert "payload" in by_stdin
+    assert by_stdin["payload"].spellings == ("--data",)
 
-    p_opt = {p.name: p for p in build_click_params(job_opt_custom, None)[0]}
-    assert "target" in p_opt
-    assert p_opt["target"].opts == ["--dest"]
+    ec_opt = build_effective_contract(
+        JobDescriptor(
+            name="job_opt_custom",
+            group=None,
+            parameters=extract_signature(job_opt_custom).parameters,
+        ),
+        {},
+    )
+    by_opt = {item.key: item for item in ec_opt.inputs}
+    assert "target" in by_opt
+    assert by_opt["target"].spellings == ("--dest",)

@@ -5,8 +5,6 @@ via a broad, silent ``except Exception`` (or tautological
 ``except (..., Exception)``) swallow — every such catch must either
 re-raise, log the swallow, surface the bound exception to the user, or
 narrow to the specific exception type the situation can actually raise.
-The only sites exempted from this rule are enumerated in
-``_ALLOWED_SILENT_SWALLOWS`` below, each with an inline rationale.
 
 This test is the permanent standing guard described in the SPEC's
 traceability table, broadened beyond the original literal
@@ -17,17 +15,13 @@ silent (non-logging, non-re-raising) fallback body.
 from __future__ import annotations
 
 import ast
+import logging
+import sys
+from io import StringIO
 from pathlib import Path
+from unittest.mock import Mock
 
 TUI_ROOT = Path(__file__).resolve().parents[2] / "src" / "functualize" / "_cli" / "tui"
-
-#: Load-bearing exceptions permitted by.
-_ALLOWED_SILENT_SWALLOWS = {
-    # A logging handler's emit() must never raise, so it keeps a broad,
-    # silent catch.
-    (str(TUI_ROOT / "job_execution.py"), "_TuiLogHandler.emit"),
-}
-
 
 _LOG_METHOD_NAMES = {"warning", "error", "exception", "critical", "debug", "info"}
 
@@ -118,24 +112,20 @@ def _visit_for_silent_swallows(
 
 
 def test_no_unjustified_silent_exception_swallows() -> None:
-    """the only permitted broad-``except Exception`` sites in
-    ``tui/`` are the entries in ``_ALLOWED_SILENT_SWALLOWS`` — every other
-    broad catch must either re-raise, log the swallow (``self.log``/
-    ``app.log``/``logger.<level>(...)``), surface the bound exception value
-    to the user, or narrow to a specific exception type."""
+    """A broad catch must surface the failure or re-raise it."""
     sites = _iter_bare_except_exception_pass_sites()
-    unjustified = [
-        (f, lineno, qualname)
-        for f, lineno, qualname in sites
-        if (f, qualname) not in _ALLOWED_SILENT_SWALLOWS
-    ]
-    assert unjustified == [], (
-        "Unjustified silent 'except Exception: pass' swallow(s) found in "
-        f"tui/: {unjustified}"
-    )
-    # Sanity check: exactly the allowlisted sites are present — guards
-    # against silently widening the allowlist beyond what is documented
-    # above.
-    found = {(f, qualname) for f, _lineno, qualname in sites}
-    assert found == _ALLOWED_SILENT_SWALLOWS
-    assert len(sites) == len(_ALLOWED_SILENT_SWALLOWS)
+    assert sites == [], f"Silent broad exception handlers in tui/: {sites}"
+
+
+def test_tui_log_failure_uses_a_nonrecursive_diagnostic(monkeypatch) -> None:
+    from functualize._cli.tui import job_execution
+
+    stderr = StringIO()
+    monkeypatch.setattr(sys, "__stderr__", stderr)
+    monkeypatch.setattr(job_execution, "_needs_marshal", lambda _app: False)
+    widget = Mock()
+    widget.write.side_effect = RuntimeError("job-owned log data")
+    handler = job_execution._TuiLogHandler(Mock(), widget)
+    handler.emit(logging.LogRecord("functualize.job", 20, "", 0, "hello", (), None))
+    widget.write.assert_called_once_with("hello")
+    assert stderr.getvalue() == "TUI could not write a log record (RuntimeError).\n"

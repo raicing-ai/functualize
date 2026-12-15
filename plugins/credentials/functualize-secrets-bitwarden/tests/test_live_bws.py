@@ -21,11 +21,11 @@ and only when all three hold:
    default must never be "write a test secret into whatever organization the
    shell's token reaches".
 
-``conftest.py``'s autouse ``no_ambient_bitwarden`` fixture still strips the
-``BWS_*`` variables from every test, this module's included. This module reads
-them once at import, before any fixture runs, and its own autouse fixture puts
-them back for its tests only. A test that says so is the guard's one stated
-exception, and the opt-in is how this module says so.
+``conftest.py``'s autouse ``no_ambient_bitwarden`` fixture strips the
+``BWS_*`` variables from every test except those in a module marked
+``real_backend``. This module is so marked, which is the guard's one stated
+exception: the opt-in above decides whether it runs at all, and the marker
+lets the operator's account reach its tests and no others.
 
 Optional:
 
@@ -64,12 +64,12 @@ from functualize_secrets_bitwarden import (
     BitwardenRequestError,
     SecretNotFoundError,
     SecretsManagerProvider,
-    clear_client_cache,
 )
 
-pytestmark = pytest.mark.integration
+#: `real_backend` exempts this module from conftest's `no_ambient_bitwarden`,
+#: so the operator's token reaches these tests and no others.
+pytestmark = [pytest.mark.integration, pytest.mark.real_backend]
 
-# Read at import, before `no_ambient_bitwarden` strips them for each test.
 _OPT_IN = os.environ.get("FUNCTUALIZE_BWS_INTEGRATION") == "1"
 _TOKEN = os.environ.get("BWS_ACCESS_TOKEN") or ""
 _ORG = os.environ.get("BWS_ORGANIZATION_ID") or ""
@@ -106,9 +106,9 @@ def _redact(text: object) -> str:
 def _call(what: str, thunk: Any) -> Any:
     """Run one setup call and return its payload, failing loudly and safely.
 
-    Version-agnostic on purpose: ``bitwarden-sdk`` 2.x raises on
-    ``success=False``, while the provider's ``unwrap`` was written for a
-    wrapper that reports. Either way the failure is re-raised here without the
+    Version-agnostic on purpose: ``bitwarden-sdk`` 2.x raises where earlier
+    releases reported ``success=False``; the provider's ``request`` handles
+    both. Either way the failure is re-raised here without the
     SDK frames, whose locals hold the token.
     """
     failure: str | None = None
@@ -201,20 +201,6 @@ def seeded(admin: Any) -> Any:
             )
 
 
-@pytest.fixture(autouse=True)
-def live_environment(monkeypatch: Any) -> None:
-    """Restore the opted-in account for this module's tests only.
-
-    Runs after ``conftest``'s ``no_ambient_bitwarden`` (outer autouse fixtures
-    run first), so every other module keeps its stripped environment.
-    """
-    monkeypatch.setenv("BWS_ACCESS_TOKEN", _TOKEN)
-    monkeypatch.setenv("BWS_ORGANIZATION_ID", _ORG)
-    for var, value in _SERVER.items():
-        monkeypatch.setenv(var, value)
-    clear_client_cache()
-
-
 def _assert_token_absent(text: str) -> None:
     # Compare without rendering: a failing `assert _TOKEN not in text` would
     # print both operands.
@@ -275,7 +261,7 @@ class TestFailureShapes:
         """The provider's contract: not-found surfaces as its own error.
 
         ``SecretsManagerProvider.fetch`` documents ``SecretNotFoundError`` and
-        routes SDK failures through ``unwrap`` into ``BitwardenRequestError``;
+        routes SDK failures through ``request`` into ``BitwardenRequestError``;
         a bare SDK ``Exception`` escaping instead is a defect.
         """
         with pytest.raises((SecretNotFoundError, BitwardenRequestError)) as caught:
@@ -293,6 +279,5 @@ class TestFailureShapes:
     def test_a_rejected_token_is_an_auth_error(self, monkeypatch: Any) -> None:
         """A token the service refuses surfaces as ``BitwardenAuthError``."""
         monkeypatch.setenv("BWS_ACCESS_TOKEN", f"0.{uuid.uuid4()}.not-a-key:AAAA")
-        clear_client_cache()
         with pytest.raises(BitwardenAuthError):
             SecretsManagerProvider().fetch(_MISSING_ID)
