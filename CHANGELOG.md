@@ -1,4 +1,26 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
 ## [Unreleased]
+
+### Fixed — release binaries
+
+- **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`
+  runner, so the `aarch64-apple-darwin` build was cancelled at the start of
+  the v0.5.0 release run.
+- **One platform no longer blocks the others.** A cancelled build on one
+  platform made the whole build stage read as cancelled, which skipped all
+  seven binaries and the checksum file, so the v0.5.0 GitHub Release has no
+  binaries. Each platform's binary now ships on its own, and `SHA256SUMS`
+  covers the binaries that were built. Standalone binaries on 0.4.0 stay on
+  0.4.0 until 0.5.1.
+- **Changelog history restored.** A merge conflict on 2026-12-13 dropped the
+  header and every version before 0.5.0 from this file. They are back, and the
+  0.5.0 Bitwarden entry now gives the core range it actually ships with.
 
 ## [0.5.0] - 2026-12-15
 
@@ -18,7 +40,7 @@ The Bitwarden plugin is now held to the plugin test standard's first tier.
   previous account. **Removed:** `clear_client_cache`, which existed only to
   reset the module-level client this replaces.
 - **Core range.** The plugin requires the functualize minor it is released
-  with: `functualize>=0.4.0,<0.5.0` for this release line, where it accepted
+  with: `functualize>=0.5.0,<0.6.0` for this release line, where it accepted
   `>=0.1.0,<1.0.0`.
 - **Examples.** `examples/vault_sync_journey` (sync through your `bw`, run
   offline) and `examples/refusal_guide` (every refusal and its fix; check a
@@ -1863,3 +1885,2209 @@ equal, and the guard passes 5 of 5 — as does the plugin's full test directory,
 cold, on 3.11 and 3.13. The same failure was already found and fixed this way
 once, in `SecretsVault._session`: commit and checkpoint before the caller sees
 control return.
+
+## [0.4.0] - 2026-09-24
+
+### Added — a measured capability matrix for seven storage backends
+
+**Contributor-facing; no runtime behaviour changes.** `contributor/reference/substrate-capability-matrix.md`
+records what seven candidate storage backends actually do, asked by running
+operations against them rather than by reading their documentation (substrate-capability-probe).
+Ten fields, eight columns, 80 cells — 76 measured and 4 explicitly not, every
+one of the latter with its reason.
+
+The probe that produced it lives in `tests/substrate_probe/` and is part of the
+default test run. It stays green on a machine with no network, no Docker and no
+cloud account: backends whose credentials are absent skip at module level and
+record `NOT MEASURED`, never a failure and never a fallback to a fake. The five
+measured columns — all eight, from the JSON filesystem and local SQLite
+through AWS S3, AWS DynamoDB, Cloudflare R2, Turso/libSQL and Supabase Postgres
+to Cloudflare D1 — carry `measured (real service)` cells; D1's column is the one
+mixed row, six of ten, and the AWS pair was first
+measured against a local emulator and re-measured against AWS on 2026-09-23,
+because a stand-in's behaviour is evidence about the stand-in, and Turso was
+measured the same day once its credentials arrived.
+
+Two findings are worth a reader's time before they pick a backend. DynamoDB's
+`TransactWriteItems` held under contention — eight writers racing one
+conditional key while carrying a sibling write produced exactly one winner and
+no orphaned sibling — and a conditional `PutObject` serialised eight concurrent
+creators down to one. Both are measured against the real services.
+
+A third is worth it for anyone tempted to trust an emulator: all twenty AWS
+values were identical between the emulator and AWS, but a round trip took 5 ms
+against the emulator and 105 ms against AWS. The `remote` answer was right
+either way; its consequence, which a read-modify-write loop pays per step, was
+out by twenty-fold. An emulator cannot measure latency.
+
+Also added: `FUNCTUALIZE_PROBE_R2_*` in `.env.example`, for the question the
+probe could not answer when this entry was written — whether Cloudflare R2's
+conditional `PutObject` is atomic under concurrent writers. **It is, and that
+was measured on 2026-09-23 rather than borrowed from S3**: eight writers raced
+one absent key and exactly one won, the other seven refused. R2 has no emulator,
+which is why S3's answer was never accepted for it.
+
+### Changed — a storage plugin offers its backend, and boot asks for it
+
+The engine is now built **with** its storage, at one point in boot, after
+configuration has resolved (runtime-persistence-ports). That settled which backend a project uses
+once rather than on first use — and it left a storage plugin that reads its own
+configuration nowhere to stand: registration runs before configuration resolves,
+and `APP_READY` runs after the choice has been made.
+
+`functualize-substrate-sqlite` was the plugin that fell through. With
+`[plugin.substrate-sqlite] db_path = …` set, the database went to the default
+location or the install was refused outright, and in both cases the project ran
+on whatever boot had picked. It now honours `db_path` again.
+
+- **New: `app.offer_substrate(offer)`.** A plugin calls it from its
+  registration call; boot calls `offer(app)` once, while it selects the store —
+  after configuration, before the engine exists — and uses what it returns.
+  `app.install_substrate(substrate)` stays for a plugin whose choice needs no
+  configuration.
+- **Breaking for plugin authors: installing from `APP_READY` now stops boot.**
+  It was refused before as well, but the refusal was logged and boot carried on
+  over the filesystem, which is the silent fallback a storage plugin must never
+  have. It is now a `SubstrateInstallError` that leaves `FunctualizeApp(...)`.
+  Move the install into `__call__`, or offer instead.
+- **Two storage plugins refuse to boot, naming both.** Before, the one whose
+  install happened to land first won, which made storage depend on plugin load
+  order. Disable all but one.
+- **A storage plugin that fails while registering stops boot** instead of being
+  logged and skipped, on both boot paths.
+- **Fully static wiring does no filesystem IO again.** The project's
+  filesystem substrate finds its directory on first use rather than at boot.
+
+### Fixed — a superseded runner could overwrite live job state, and three more persistence defects beside it
+
+**Breaking, pre-release.** Four defects in the document stores, repaired before
+anything migrates them (`runtime-persistence-defects`). A runner whose claim had been superseded was
+correctly refused on its *record* write and then wrote the job's state anyway;
+two runners claiming the same scope at the same instant could both be told they
+won; a storage plugin that failed to install left the engine running on the
+filesystem the user had explicitly not chosen; and the TUI's `!` history and
+`func builtin history` wrote and read different backends whenever a substrate
+plugin was installed.
+
+- **`rc.state` writes now pass the fence.** Job state moved out of the scope
+  record into `scope-state/<id>` and the fencing generation stayed behind with
+  the record, so the half a job actually writes was unfenced. All five write
+  paths — `set_state`, `delete_state`, `clear_state`, `state_batch` (at entry
+  and before its exit write) and `discard_state` — now check the lease through
+  one private seam, and the generation is read at write time rather than handed
+  to the state store at construction, which a memoized instance would never see
+  again. The two *reads* are deliberately left unfenced, so a CLI, a purge or a
+  job running outside a walk pays nothing. A scope whose state is not held is
+  unfenced exactly as before.
+- **A refused state write raises `StaleGenerationError`.** It is not translated
+  into a state-transition error and not logged and dropped. Inside a workflow
+  walk the pre-existing catch in `WorkflowWalker.run()` stops the walk with
+  `SUPERSEDED` — which is how `cancel` wins a scope a walk is still holding.
+  Everywhere else the exception reaches the caller. A job that used to succeed
+  while stale now stops instead.
+- **A claim is atomic.** `scopes.json` and `scope-state/<id>` are written with
+  `expect=<the revision just read>`, inside a bounded retry loop, so a write by
+  a runner that lost the race is refused rather than applied. The advisory file
+  lock stays as defence in depth: the compare-and-swap is the mechanism, and
+  that is what holds on a network filesystem or a backend whose lock is a no-op.
+  One limit is unchanged and now stated in the code — `write(..., expect=None)`
+  is unconditional, so a document's *first* write cannot be compared and swapped;
+  for `scopes.json` that write is the record `ensure_scope` creates before any
+  claim.
+- **A substrate that fails to install now fails boot.** The SQLite plugin has
+  raised on an install failure since #45, but the `APP_READY` hook loop caught
+  `Exception` one frame up, so the raise never escaped and `func` quietly ran on
+  the filesystem substrate the user had replaced. `SubstrateInstallError` — new,
+  and exported from `functualize.plugin` — is now exempt from that swallow on
+  both boot paths. Every *other* `APP_READY` failure is still logged and
+  swallowed: the hook contract for every other plugin is unchanged.
+- **The TUI and the CLI agree on where shell history lives.** The `!` handoff
+  recorded through `ShellHistoryStore.for_project(...)` while `func builtin
+  history` read through the installed substrate, so a `!` command disappeared
+  from the journal it was written to. The handoff now records through
+  `app.substrate`, which both halves already resolve through.
+- **`Stored.revision` is an opaque token.** It is
+  `Revision = NewType("Revision", str)` rather than `int`, so comparing two
+  revisions is the only thing the type allows: the prose that asked callers not
+  to order it or do arithmetic on it is now enforced by `mypy`. The one
+  surviving arithmetic site is the SQLite substrate's own SQL minter, which is
+  where a revision is minted.
+
+**Deliberately not here:** cross-document atomicity — one commit point across
+`scopes.json` and `scope-state/<id>`, and the fence at a single place rather
+than one per document. That is `runtime-persistence-ports`'s `RuntimeTransaction`. This change
+makes each document safe on its own and leaves the two-document transaction to
+that wave.
+
+### Fixed — `plugins_directories` was never read, and now is
+
+**Breaking, pre-release.** `[tool.functualize] plugins_directories` has been
+documented since `0.2.3` and has never worked. Not "worked partially" — the code
+that reads it was unreachable on every path:
+
+```python
+if hasattr(app, "_resolution_chain"):      # False, always, here
+    resolved = app._resolution_chain.resolve("plugins_directories", ...)
+```
+
+`load_all` has exactly one production call site — boot **step 4** — and the
+resolution chain is built at **step 6**. Loading plugins first is deliberate
+(ADR-007: a plugin must be able to register a config *format provider* before
+the chain reads any file), so the attribute cannot exist yet, so the branch
+never ran. Discovery fell through to an exact match on
+`Path.cwd() / ".functualize" / "plugins"`, and nothing said so — at
+`--log-level debug`, the most verbose setting available, the string
+`plugins_directories` never appeared once.
+
+Three things change:
+
+- **A declared directory is read.** Resolution moved to the composition root,
+  which reads the project once before plugins load. Declared directories now
+  come with the same precedence chain as `jobs_directories` —
+  `CLI + ENV + File + Convention + Global` — so a value declared in an ancestor
+  is inherited, `root = true` stops that inheritance, and an org-wide directory
+  in `~/.config/functualize/config.toml` applies to projects that declare none.
+- **The convention directory is found by walking up to the project root** —
+  the same directory `func builtin info` reports as `Mode: project` and writes
+  `fresh.json` into — rather than requiring your shell to be sitting in it. If
+  you worked around this by running `func` from a parent directory with
+  `--discovery-depth` raised, you no longer need to.
+- **Declared and convention compose.** Previously a declared value returned
+  early and would have suppressed your own `.functualize/plugins/`. Both are
+  scanned now, declared first; the existing first-wins duplicate-name rule
+  settles collisions.
+
+A declared directory that is missing, or that contains no loadable plugin, now
+warns on a normal run and names the path. An absent convention directory stays
+silent — it is the ordinary case.
+
+`PluginSources(ambient_directory=False)` is unchanged and still refuses only the
+convention directory, which is what its documentation always claimed.
+
+### Fixed — `[<domain>] provider` was never read either
+
+**Breaking, pre-release.** The identical guard sat in the domain registry, which
+runs at boot step 4b — also before the chain. So `provider = "..."` under a
+domain's config section had never been read, and every project that set it
+silently got the auto-selected default. It is now read from the same
+project-config pass.
+
+One limit worth stating: this reads the File, Convention and Global layers, not
+CLI flags or environment variables. Those live on the resolution chain, which
+cannot exist this early. The value resolved to nothing at all before, so no
+project loses anything.
+
+### Changed — hook registration moved to `app.hooks` (0.3.0, undocumented until now)
+
+**Breaking.** This landed in `0.3.0` and was not written down. Six groups of
+`FunctualizeApp` methods moved onto facades, taking the public surface from 71
+members to 37. For plugin authors the one that bites is hook registration:
+
+```python
+# 0.2.x
+app.before_job(fn)
+
+# 0.3.0+
+app.hooks.before_job(fn)
+```
+
+A plugin written against `0.2.x` is **skipped at boot with a warning** rather
+than failing the app, so the symptom is a plugin that quietly does nothing:
+
+```
+Plugin 'my-plugin' (entry point 'my-plugin') raised an error during
+registration: 'FunctualizeApp' object has no attribute 'before_job'
+```
+
+The rename is intentional and there is no deprecation shim — this project is
+pre-1.0 and does not carry compatibility shims. Update the call.
+
+### Changed — installing a plugin does something
+
+**Breaking, pre-release.** Three entry-point groups were declared by shipped
+distributions and read by nothing. Installing `functualize-state-sqlite` or
+`functualize-inline` from PyPI registered a plugin into a group no call site
+ever passed to `entry_points(group=…)`, so the install succeeded, the plugin
+loaded never, and the only symptom was that nothing changed.
+
+The cause was that `functualize.<x>_providers` is a *mechanism*, not a naming
+convention: such a group is scanned out of the `entry_point_group` field of a
+live `DomainMetadata` published under `functualize.domains`. Exactly two domain
+SDKs exist — `ai` and `tasks` — so a `_providers` group with no domain behind it
+has no reader by construction. ADR-022 removed the `state` domain; there was
+never an `interactivity` or a `vault_key` one.
+
+| was | is |
+|---|---|
+| `functualize.state_providers` | `functualize.plugins` |
+| `functualize.interactivity_providers` | `functualize.plugins` |
+| `functualize.vault_key_providers` | removed — nothing ever read it, and core imports its two key providers directly |
+
+**If you ship a plugin registering in one of the first two, move it** — it is
+not loading today either. `functualize.plugins` is the general extension point
+and needs no other change.
+
+A test now walks every shipped `pyproject.toml` and fails, naming the file, if a
+declared group is neither one core reads nor the provider group of an installed
+domain SDK. The rule it enforces is the one that replaces the guesswork: every
+`functualize.*` group a manifest declares is readable, or it is dead on arrival.
+
+### Changed — `functualize-state-sqlite` is `functualize-substrate-sqlite`
+
+**Breaking, pre-release.** The word *state* named a domain ADR-022 retired. The
+distribution stores a *substrate* — the storage every store sits on — and now
+says so, in all six places the old name reached.
+
+| was | is |
+|---|---|
+| `pip install functualize-state-sqlite` | `pip install functualize-substrate-sqlite` |
+| `import functualize_state_sqlite` | `import functualize_substrate_sqlite` |
+| `SQLiteStatePlugin` | `SQLiteSubstratePlugin` |
+| `[plugin.sqlite-state]` in `.functualize.toml` | `[plugin.substrate-sqlite]` |
+| `disabled = ["sqlite"]` under `[plugins]` | `disabled = ["substrate-sqlite"]` |
+
+No shim distribution and no `DeprecationWarning`; the old PyPI name is abandoned
+at 0.2.3. **A `[plugin.sqlite-state]` block stops being read** — rename the
+section or the plugin runs on its defaults.
+
+`SQLiteSubstrate` keeps its name. The package's README documented five classes
+where it exports two, and its `persistent_counter` example imported a
+`SQLiteStateBackend` defined nowhere in the repository — both were unnoticed
+because `testpaths = ["tests"]` never collected that directory. Both are
+rewritten, and the example now demonstrates the compare-and-swap write.
+
+### Fixed — a substrate plugin no longer litters, and the CLI reads what the run wrote
+
+Three defects that only became reachable once the plugins above actually loaded.
+
+- **`.functualize/` was created wherever you stood.** `SQLiteStatePlugin`
+  resolved its database path from the current directory, and creating that
+  directory is the documented switch from standalone to project mode — so
+  installing the plugin silently promoted every directory you ran in and left a
+  database beside every loose script. Its own comment claimed it followed "the
+  same rule the filesystem substrate follows"; it did not. It now routes through
+  the same `resolve_fresh_location` call the filesystem substrate makes: a loose
+  directory is left **empty**, a declared project gets `.functualize/state.db`.
+
+- **Five commands read the wrong backend.** `data show`, `data clear`,
+  `run list`, `run show` and `history` built their stores from the filesystem
+  while the run wrote to the configured substrate, so `why` could report a
+  project up to date while `data show` reported *Fingerprints: 0* about the same
+  project. They now resolve storage from the app, as `builtin workflow` already
+  did.
+
+- **`[plugins] disabled` was obeyed by jobs and ignored by everything else.**
+  Three job handlers read the key; the CLI that builds every builtin command did
+  not, so a plugin you had disabled still loaded for `func builtin …`.
+
+### Fixed — concurrent task updates no longer lose a task
+
+`LocalTaskProvider` held a lock and then wrote with no compare-and-swap, which
+is safe only on a backend whose `lock()` is real. The substrate port explicitly
+permits a no-op lock — an object store is one — and there two writers both won,
+silently dropping one task. Every mutation is now a compare-and-swap with a
+bounded retry, under the lock as well: the lock is real on both shipped
+substrates, and the CAS is what survives the ones where it is not.
+
+Two defects went with it, all three caused by one wrapper that pretended a
+document was a key-value store:
+
+- **Listing N tasks cost `1 + N` substrate reads** — one to enumerate the ids
+  and one per task, each re-reading the whole document. It is one read.
+- **`func builtin data show` rendered escaped JSON**, because each task was
+  `json.dumps`ed into a value the substrate then encoded again. Tasks are
+  ordinary nested mappings now, and print as fields.
+
+**Breaking, pre-release — the `tasks` document changes shape, with no
+migration.** Tasks written by 0.3.x are keyed `tasks:<id>` and hold a JSON
+string; they are now keyed `<id>` and hold a mapping. Old entries are **skipped,
+not deleted** — they survive in `.functualize/` untouched and are carried
+through every later write, but nothing reads them, so an upgraded project shows
+an empty task list. Re-create the tasks, or lift them out of the document by
+hand; `json.loads` on each old value gives the fields back verbatim.
+
+### Fixed — a plugin that claims a protocol has to satisfy it
+
+`MCPAdapterPlugin` declared `adapter_type = "mcp"` and said *"Implements the
+AdapterPlugin protocol"* in its docstring while missing two of that protocol's
+three members. Nothing checked, because the one function that would have —
+`validate_adapter` — was called from tests only.
+
+It now has `run` and `shutdown`: `run` is the body of `func mcp serve`, so the
+command is its caller rather than a closure, and `shutdown` releases the server.
+The loader warns — it does not refuse — when any plugin declares `adapter_type`
+without satisfying the protocol, naming the entry point and the missing members.
+
+### Changed — the AI SDK reads its own `[ai]` section
+
+**Behaviour change.** `resolve_ai_provider(app=…)` guarded on
+`hasattr(app, "resolve_model")`, which is always `False` — `resolve_model` lives
+on `app.configuration`, never on the app — so the guard had never once passed
+and every caller received `AIConfig()` defaults. An `[ai]` block in your config
+was read and discarded.
+
+It is now read. **If you have an `[ai]` section, it takes effect for the first
+time** — check it says what you want before upgrading.
+
+Separately, `functualize_ai` resolved its exports through a `__getattr__` table
+with no `TYPE_CHECKING` block, so a type checker saw variables where you import
+types. `from functualize_ai import AI, AIConfig` now yields types, with the lazy
+import intact: mypy errors in `functualize-ai-pydantic` fall **56 → 11** and in
+`functualize-ai` **46 → 23**.
+
+## [0.3.0] - 2026-09-18
+
+### Added — a code of conduct, and one more layer contract enforced
+
+`CODE_OF_CONDUCT.md` adopts the Contributor Covenant 2.1, referenced from both
+contributing guides.
+
+The `Internal never imports public` import-linter contract was narrower than the
+rule `contributor/reference/layer-rules.md` documents: `_gate` was missing from
+its source modules and `functualize.ui` from its forbidden set, so an internal
+layer could import the display surface while `lint-imports` still reported 7/7
+kept. Both are closed. Nothing in the tree violated either gap, so no code moved
+— but the check now fails if something does.
+
+### Changed — functualize is Apache-2.0
+
+The project moves from MIT to the Apache License 2.0, effective with this
+release. `v0.2.3` and earlier remain MIT — a relicence is not retroactive, and
+nothing already published changes terms.
+
+What you gain over MIT is an express patent grant and its termination clause
+(§3). What you take on, if you redistribute, is §4: carry the licence, preserve
+`NOTICE`, and state your changes.
+
+`LICENSE` is the verbatim upstream text, so the copyright notice lives in a new
+`NOTICE` file rather than in the licence's appendix. All thirteen packages —
+`functualize` and the twelve plugins — declare `Apache-2.0`, and each plugin
+wheel now ships the licence text itself, which none of them did before.
+
+Nothing about a *generated* project changes: `func scaffold` still writes
+`license = "MIT"` into the project it creates for you, because that is your
+choice to make rather than ours.
+
+Recorded in [ADR-024](contributor/adr/024-apache-2-0-relicensing.md).
+
+### Added — a secret you have, not only one a provider holds
+
+The encrypted vault was a cache for values fetched from AWS Secrets Manager or
+Bitwarden. It is now also somewhere to put one secret you already have, with no
+provider, no account and no preset:
+
+```bash
+func builtin vault init                    # once per machine
+func builtin vault put deploy.api_token    # masked prompt
+func deploy                                # the job receives it
+```
+
+`deploy.api_token` is the job's published name plus one of its config fields,
+which must be declared `Secret[str]` or marked secret — the vault stores only
+what a job has said is sensitive. The path is validated against the live job
+schema *before* the value is read, so a typo costs you nothing already typed.
+The stored value resolves through the ordinary chain, above the environment and
+below an explicit argument.
+
+Four commands (`init`, `put`, `inspect`, `remove`) and the same lifecycle as
+public API in `functualize.app.vault`, so an embedding application does not
+shell out to `func`. Nothing changes for a project that has never used the
+vault, and a boot that finds no vault file imports no cipher.
+
+`keyring` becomes an optional extra, `functualize[keychain]`. It was previously
+undeclared and relied upon to be present transitively. `init` without it refuses
+and names both ways forward rather than failing obscurely.
+
+### Changed — a stored vault entry is used, or the run stops
+
+**Behavioural.** Resolution used to fall through to the environment or a config
+file whenever the vault could not be opened — including when the vault held a
+value for the key being resolved. The job then ran on a different secret than
+the one provisioned, and reported success.
+
+Now:
+
+```text
+the vault holds nothing for this key  ->  falls through, as before
+the vault HOLDS a value for this key  ->  the run refuses
+```
+
+The first case is unchanged, which is what keeps a first run after adding an
+annotation possible and offline work working. The refusal names three
+recoveries, two of which need no key (`vault remove`, `vault clear`).
+
+CI is structurally unaffected: a fresh runner has no vault file, so no entries,
+so nothing to refuse. If you cache `~/.local/share/functualize` across runs
+*and* rotate the key, `vault sync` now refuses before writing and names what it
+would have stranded, rather than adding rows that can never be read again.
+
+Recorded in [ADR-023](contributor/adr/023-local-vault-access.md), which amends
+ADR-016 §5 and §7.
+
+### Changed — one vault key per user, not per project
+
+**Behavioural.** The keychain provider stored a key per project while the
+environment provider held one for all of them, so which scope applied depended
+on whether `$FUNCTUALIZE_VAULT_KEY` happened to be exported. Both are now
+user-scoped; the vaults stay separate, one encrypted file each.
+
+Nothing in functualize has ever written a keychain key, so in practice this
+affects only someone who ran `keyring set functualize-vault <project-id>` by
+hand. `func builtin vault init` is the supported way to create one.
+
+### Changed — `vault list --json` gains nullable fields
+
+`provider`, `annotation` and `synced_at` may now be `null`: they describe where
+a value was *fetched from*, and a value typed in through `vault put` was not
+fetched from anywhere. `origin`, `created_at` and `updated_at` are added. No
+field is removed or renamed, but a consumer that assumed `provider` was always a
+string must handle `null`.
+
+The store gains those columns and upgrades itself in place on first open.
+Existing rows and their ciphertext are preserved byte for byte.
+
+### Changed — a cycle in a workflow graph is refused instead of run once
+
+**Breaking.** A `@workflow` whose edges form a cycle now raises
+`WorkflowDeclarationError` at decoration time, naming the cycle.
+
+It used to be accepted. The walk prunes nodes it has already visited, so the
+second pass was dropped with no message — a loop that never looped, which is
+indistinguishable from a loop whose condition was false. The declaration said
+one thing, the run did another, and nothing said so. Nothing validated it
+either: the existing guard covers cycles *between nested workflows*, not edges
+inside one graph.
+
+```
+Workflow graph has a cycle with no declared bound: check -> work -> check.
+```
+
+Diamonds and conditionals whose branches rejoin are unaffected — reaching a node
+twice by different paths is not a cycle, and refusing that would break the most
+common non-linear graph there is.
+
+If you have a graph that relies on the old behaviour, it was running once:
+remove the edge that closes the cycle. An explicit bounded repetition is coming
+in the same release.
+
+### Added — the run log is readable
+
+Every execution has been recorded since 0.3.0 and read by nothing. `runs.json`
+knew what ran, through which door, with which parent and how it ended, and there
+was no way to ask.
+
+**`func builtin run`**, and MCP verb for verb:
+
+| CLI | MCP | |
+|---|---|---|
+| `run list` | `list_runs` | Survey runs, newest first: `--job`, `--surface`, `--state`, `--scope`, `--limit` |
+| `run show <id>` | `get_run` | One run in full; `--tree` nests what it set off |
+| `run show <id> --events` | `get_run_events` | Its event log, in sequence order |
+
+Both surfaces render **one projection** (`app/_run_view.py`), so `--format json`
+and the MCP tools return the same rows — asserted by a test, not promised in
+prose.
+
+Runs and workflow scopes answer different questions and are deliberately
+separate: a scope is a workflow's *position* and exists to be resumed; a run is
+one *execution* and exists to be read afterwards. A workflow that blocked and
+resumed three times is one scope and four runs, and
+`run list --scope <id>` is how the four are found. See
+[Run Commands](docs/cli/run.md).
+
+`--state` filters on a **derived** state, so "which runs never finished" is
+askable. It adds one value to the stored vocabulary: `abandoned`, a run with no
+recorded end whose runner is not this process. **It currently over-reports** —
+a live job on another machine reads as abandoned — which is the deliberate
+direction, because a misleading row gets re-checked while a dead run reported as
+`running` is hidden for ever.
+
+### Added — two runners can no longer walk one workflow
+
+0.3.0 shipped a known limitation: two `resume` invocations on the same scope
+both advanced it, each believing it was alone, interleaving two walks' decisions
+into one record. A running walk now holds a **lease** with a monotonically
+increasing generation, and every write to that scope carries the generation it
+was acquired under. A write carrying an old one is **refused, not merged**.
+
+The generation is the mechanism; the expiry only decides *when* someone may take
+over. A lease with just an owner and an expiry cannot work: two machines
+disagree about the time, so each one's evidence is its own clock.
+
+**`cancel` now wins against a running walk.** It did not before, and fencing
+alone would not have fixed it — the running walk holds the *current* generation,
+so its `COMPLETED` stamp is a legal write and lands on top of the cancellation.
+`cancel` takes the lease, so the walk's next write is refused and what the
+record says is what the person who cancelled meant.
+
+**A new derived state, `abandoned`**: a scope whose runner stopped renewing.
+Without it, a dead run and a live one are indistinguishable — both read
+`running` for ever, because nothing reaps them.
+
+> It means *nothing has heard from that runner*, not *that runner is dead*. A
+> long step on a machine with a slow clock looks the same. Nothing reclaims
+> automatically, reading never repairs, and an abandoned scope is not purgeable
+> — collecting it would delete the evidence of whatever went wrong.
+
+**`func builtin workflow reclaim <id>`** (and `reclaim_workflow` over MCP) takes
+an abandoned scope so it can be resumed. Not destructive: every step record,
+gate payload and position stays; only the generation moves. Refused for a scope
+whose lease is still live — that one is in use, and `cancel` is the verb for
+taking it.
+
+### Added — a run's events are persisted
+
+`EventBus` emitted and forgot; nothing wrote an event anywhere, so a run's
+account of itself lasted as long as the process. A subscriber now persists them
+per run, readable through `func builtin run show <id> --events` and
+`get_run_events`.
+
+The bus itself gains no file I/O and no write lands on the emit path: events are
+buffered and flushed once when the run ends. A run with nothing listening costs
+nothing.
+
+### Changed — `state.json` is `fresh.json`, and `builtin state` is `builtin data`
+
+**Breaking, pre-release.** The word *state* meant three different things, and
+the collision had a live cost: a user who wrote `rc.state.set(...)` and then ran
+`func builtin state clear` cleared the wrong thing — their data survived, their
+freshness cache did not.
+
+| was | is | why |
+|---|---|---|
+| `.functualize/state.json` | `.functualize/fresh.json` | it holds only freshness verdicts now; the name is the definition rather than an approximation |
+| `func builtin state` | `func builtin data` | the group covers **five** files, so naming it after any one of them under-describes it |
+| `StateStore` (runtime) | `FreshStore` | there were two classes called `StateStore`; now there are none |
+
+`func builtin data clear` gains `--runs` and `--all` beside the existing
+`--scopes`. Its default is unchanged, and so is the asymmetry that matters:
+**derived data is deleted, records are moved aside.** `scopes.json` holds gate
+payloads a human deposited, so `--scopes` renames the file and reports where it
+went — which is also the escape hatch from a scope file that cannot be parsed.
+
+`func builtin data show` now reports every store — freshness, scopes, scope
+state, the run log and shell history — with counts, sizes and paths.
+
+**No migration, and no compatibility alias.** An old `state.json` is simply not
+found, so the next run recomputes its freshness verdicts and writes
+`fresh.json`. The worst case is one extra run of each job, which is exactly the
+worst case that file's discard rule already accepts. Delete the stale file if
+you want the disk back.
+
+### Changed — a run's state no longer costs the project's history
+
+`rc.state` became durable in this cycle by living inside the scope record, which
+put a per-run value in a project-wide file: one `set` parsed and rewrote every
+scope record the project had ever made. Measured against a store holding 2,000
+past runs, a write was **116× slower** than the same write on an empty one, and
+a read **102×**.
+
+A run's state now lives in its own file (`.functualize/scope-state/<id>.json`).
+Steady-state writes and reads are **at parity** with an empty project. Unrelated
+runs also stop contending: one file meant one lock, so two jobs sharing nothing
+serialized on every write.
+
+`scopes.json` gains a cap (500 records) that **never evicts a live scope** — a
+workflow parked at a gate survives any amount of unrelated traffic, and a file
+holding nothing finished stays over the cap rather than discarding something
+resumable. Non-workflow scopes now reach a terminal status when their run ends,
+so `func builtin workflow purge` can finally collect them; before, they were
+immortal *and* hidden. `func builtin state show` reports the scope file's count,
+cap and size, and the state directory's — the defect's real cost was that
+nobody could see it.
+
+**Breaking, pre-release:** a run *in flight* across this upgrade resumes with
+empty state. Its step records, gates and position are unaffected. The
+`get_job_state` / `list_job_namespaces` pair is removed from `StateStoreProtocol`
+— a job namespace is a key prefix (`state.set("fetch.rows", n)`), not an API.
+
+### Fixed
+
+- **A `prompt: Prompt` parameter could not prompt.** Its factory built the
+  capability with no collector and nothing ever bound one, so every call raised
+  `InputNotAvailable` while `rc.prompts` — the documented door — answered
+  normally. They are one class now, reached two ways.
+- A nested run's log entry recorded `scope_id: null`, so a run tree could not
+  say which scope its branches ran in.
+- `state.batch()` held the wrong file's lock after state moved, silently voiding
+  its all-or-nothing guarantee.
+
+### Added — a workflow can be driven to completion without a shell
+
+**`answer` records. `resume` advances.** One meaning each, on every surface.
+
+Until now every verb called *resume* on every surface was a **deposit**. The
+CLI's `builtin workflow resume` said so in its own docstring — *"Accepting input
+does not run the workflow"* — and MCP's `resume_gate` and `resume_workflow` did
+the same. The only thing that advanced a blocked walk was re-invoking the job
+process, which an agent driving the workflow over MCP cannot do. So a workflow
+could be inspected and answered by an agent, and finished only by a human at a
+terminal.
+
+The vocabulary now matches what the repository already documented:
+`docs/guides/mcp.md` described `resume_workflow` as *"Advance a paused
+workflow"* long before anything did.
+
+**`func builtin workflow`** goes from four verbs to seven:
+
+| Verb | |
+|---|---|
+| `list` | now filters by `--workflow`, `--state`, `--blocked-on` |
+| `show` | **replaces `state`** — the full projection, not five fields |
+| `answer` | **new** — record gate input, partial or whole, or correct it |
+| `resume` | **advances the walk** rather than depositing |
+| `gate-tool` | **new** — run a tool a waiting gate offers |
+| `cancel` | unchanged in spelling, now enforced |
+| `purge` | **new** — delete finished scopes |
+
+**MCP** matches it verb for verb, held by a parity test that derives both sets
+from the live surfaces — so neither can grow a verb or a parameter the other
+lacks without failing. `list_active_workflows` becomes `list_workflows` with the
+same three filters; `resume_gate` becomes `answer_gate`; `get_gate_draft` and
+`purge_workflows` are new.
+
+**Seven `--wf-*` flags** on a job that declares a `@workflow`, for the invoker
+who already knows which workflow it is:
+
+```bash
+func release                       # blocks at the gate, exit 5
+func release --wf-status           # its scopes, then exit 0
+func release --wf-resume --wf-input '{"approved": true}'   # answer and finish
+```
+
+Plus `--wf-gate`, `--wf-show`, `--wf-retry-epilogue` and `--wf-run-id`. A plain
+`@job` carries none of them.
+
+**Gates can be answered a field at a time.** Input accumulates in a draft and
+the gate opens only when the draft validates whole, so two actors can fill
+different fields of one gate and neither has to hold the whole answer.
+`--reopen` corrects an answer that has not yet been consumed by the walk.
+
+**A derived `state`** — `waiting`, `ready`, `running`, `completed`, `stalled`,
+`failed`, `cancelled`. `ready` is exactly the set `resume` can advance without
+input, and exactly what a scheduler polls for; before it, an answered scope read
+`blocked` with no pending gates and looked stuck. Derived, not stored: no format
+version moves.
+
+**`MCPConfig.job_tools`** — `"all"` (default, unchanged), `"tagged"`, `"none"`.
+A per-job tool duplicates `run_job(name, config)` completely and costs a full
+JSON Schema per job in every session's connect-time tool list. Turning them off
+used to cost information; it no longer does (see below).
+
+### Changed
+
+- **Every MCP execution door returns `metadata`.** An agent that blocked a
+  workflow received `"Blocked"` and nothing else: the executor built
+  `{workflow_scope, workflow_status, blocked_on, blocked_reason}` all along and
+  all four doors dropped it, so the agent's honest next move was to list every
+  live scope in the project and guess which was its own. The key is always
+  present, `{}` when empty.
+- **`status` is a lowercase string on every MCP door.** `_execute_job` returned
+  the raw `RunStatus` enum into a dict that then had to survive JSON
+  serialization while `run_job` returned `.value`; and the wire value was
+  `"Blocked"` where every document describing the protocol says `"blocked"`.
+  `RunStatus` itself is unchanged — this is a boundary normalization.
+- **One gate, one stored shape.** `deposit_gate_input` validated with
+  `model(**payload)` and then stored the *raw dict*, discarding every default
+  and coercion the validation had just applied, while the walker's own strategy
+  path stored `model_dump()`. The same gate produced different objects depending
+  on who answered it. `payload` is now only ever a complete, successful
+  validation, dumped.
+- **`func builtin workflow show --format json` and MCP `get_workflow_state`
+  return byte-identical JSON** — asserted, not intended. The CLI's projection
+  emitted five fields over records that held the graph, each step's return value
+  and resolved inputs, and every gate's schema.
+
+### Fixed
+
+- **`cancel` means something.** Its description said *"Cancelled scopes are not
+  resumable"* and the string `cancelled` appeared **zero** times across the
+  executor, the walker and the runner — so invoking the job against a cancelled
+  scope walked it to completion and overwrote the status. Enforced in
+  `WorkflowRunner.prelude`, the one point every continuation passes through.
+- **`func file.py job` works from the file's own directory.** It crashed with an
+  unhandled `ValueError` while the identical command from one directory up
+  worked — the common case was the broken one.
+
+### Removed
+
+- **`--scope-id`, in both spellings.** BREAKING. Use `--wf-resume` to advance an
+  existing scope, or `--wf-run-id` to start one under a chosen id.
+
+  The pre-command form was the only member of `_GLOBAL_OPTIONS_ALWAYS_VALUE`
+  addressing *persisted state* rather than discovery, config or performance, so
+  `func --help` listed it among global config flags where it silently did
+  nothing on a non-workflow job. Per-command coverage was already complete
+  across every dispatch mode, cold and warm.
+
+  It also minted phantom runs. `WorkflowRunner` does `scope_id or
+  new_scope_id()` and the walk creates the scope, so a **typo'd id silently
+  became a blocked run under the typo** — one the caller could not find, while
+  the real run stayed blocked. Splitting *start under an id* (`--wf-run-id`)
+  from *advance an id* (`--wf-resume`, which requires the scope to exist) fixes
+  that while keeping idempotent start.
+
+  No deprecation shim: `func --scope-id X job` now exits 1 with
+  `Error: Unknown command 'scope-id'`. Confusing, but loud, non-zero, and
+  incapable of running the wrong thing. `app._workflow_scope_id` remains as an
+  API-only seam for embedded hosts.
+- **MCP `resume_gate` and `list_active_workflows`.** Replaced by `answer_gate`
+  and `list_workflows`. Removed, not aliased — the addressing changed, not just
+  the name.
+- **`func builtin workflow state`.** Replaced by `show`: same argument, strictly
+  more output.
+
+### Upgrade notes
+
+- Scripts calling `func <workflow> --scope-id X` become
+  `func <workflow> --wf-resume X`.
+- **`builtin workflow resume` now returns the walk's exit code**, so a run still
+  blocked exits 5 where it used to exit 0. This is the point — a script
+  resuming in a loop needs to know whether it finished — but it will change the
+  behaviour of a script that ignored the code.
+- Agents calling `resume_gate(gate, input)` become
+  `answer_gate(input, gate=gate)`, then `resume_workflow(id)` to advance.
+
+### Changed — workflow scopes are their own file
+
+Persisted workflow scopes move out of `.functualize/state.json` into
+`.functualize/scopes.json`, with their own format version.
+
+They should never have shared an envelope. `state.json` holds derived data —
+fingerprints, run history, the session precondition cache — all of it recomputable, so a
+`format_version` mismatch discards the file and the worst case is one extra run. Scopes
+are not derived. A scope is the only record of an in-flight run: which steps completed,
+which branch the walk took, where it stopped, and the gate payload a human deposited when
+they approved something.
+
+Two ordinary actions destroyed them, silently:
+
+- **a version bump.** Bumping `STATE_VERSION` is what a release does. The next unrelated
+  write then persisted an empty envelope over every in-flight run — no error, no warning,
+  no backup.
+- **`func builtin state clear`**, whose help text named only "fingerprints, history".
+
+Now:
+
+- A `STATE_VERSION` bump leaves every scope untouched. The two versions are independent.
+- `state clear` keeps scopes and reports how many: *"Kept 3 workflow scopes — pass
+  --scopes to clear those too."* `--scopes` discards them, **moving the file aside** rather
+  than deleting it, and says where it went.
+- An unreadable scope file **refuses** instead of reading as "no scopes" — exit 2 from the
+  CLI, `{"error": "scope_store_unreadable"}` from the MCP tools. The refusal leaves the
+  file in place so it is repeatable, reports a count rather than content (scope records may
+  hold secrets), and names `state clear --scopes` as the way out.
+- `state show` and `builtin info` report the scope file's path and version. `state show`
+  on an unreadable store prints every other statistic and marks the scope line as the
+  fault before exiting 2.
+- The walk writes the scope file **once per node** instead of three times.
+
+**Upgrading:** there is no migration. A project holding an in-flight run in the old
+`state.json` loses that run once, on the upgrade. Finish or re-start blocked workflows
+before upgrading if they matter. (Pre-1.0: breaking changes are free, and a permanent
+read-time shim for a one-time transition is the two-store shape this change exists to
+remove.)
+
+### Changed — `_events/` no longer reaches into `_config/`
+
+Installing the config event sink moved out of `_events/adapter.py` into a new
+`_app/event_wiring.py`. `EventBusAdapter` itself did not move — it depends on
+`EventBus` alone and was always legal in `_events/`. Only the wiring, which
+touches two peer layers at once, was in the wrong place.
+
+Behaviour is unchanged: the install is still idempotent, still tolerates a
+missing `_config._emit`, and still replaces `set_event_sink` with a raising
+stub afterwards. Nothing public moved, and `install_adapter` was internal with
+a single caller.
+
+The constitution already forbade this import, and nothing caught it. A sixth
+import-linter contract, **`Events depends on foundation only`**, now does —
+verified by re-adding the import and watching the contract break.
+
+One direction remains ungoverned: `exclude_type_checking_imports = true` hides
+`_config → _events` (`EventBus` under `if TYPE_CHECKING:` in `chain.py` and
+`sources.py`) from every contract. Documented rather than assumed safe.
+
+### Added — architecture diagrams
+
+Five interactive diagrams under `docs/diagrams/`, covering the layer contract,
+system data flow, boot sequence, execution lifecycle, and job/config
+resolution. Each carries guided views. JSON specs in
+`contributor/architecture/diagrams/` are the source of truth; the HTML is a
+reproducible build product.
+
+Mermaid diagrams in the docs are now pannable and zoomable (hold `alt`) via
+`mkdocs-panzoom-plugin`.
+
+### Fixed — the documented layer contract did not match the enforced one
+
+`.spec/CONSTITUTION.md` and `docs/guides/architecture.md` both described four
+peer layers and five public packages. There are **five** peer layers — `_gate/`
+was missing from both — and **six** public packages, `workflow/` being the
+omission. Both now name `[tool.importlinter]` in `pyproject.toml` as the source
+of truth and present themselves as summaries of it.
+
+### Added — the remote configuration layer
+
+`remote_first()` stops being a lie. It returned `config_resolution_chain=None`
+for its whole shipped life, which boot turned into the classic chain, so an
+operator selecting it for AWS Secrets Manager got local files and environment
+variables with no warning. Selecting it with no remote provider registered now
+**raises at construction** rather than degrading (ADR-016).
+
+A config value can name where a credential lives instead of carrying it:
+
+```toml
+[data-sync]
+password = "aws-sm://prod/db-password"
+```
+
+Those are fetched by `func builtin vault sync` and written to a per-project
+encrypted vault (AES-256-GCM, one file per project). **Job runs read the vault
+and never the network** — resolving live would put a 30-second timeout between
+the operator and every run, including runs of jobs that use no secret, and
+would end offline work.
+
+- **`func builtin vault`** — `sync`, `list`, `status`, `clear`, `keygen`.
+  `list` and `status` need no key: `key`, `annotation`, `provider` and
+  `synced_at` are stored in clear on purpose, and only the value is encrypted.
+  No surface renders a value.
+- **`functualize-aws`** — `aws-sm` (Secrets Manager) and `aws-ssm` (Parameter
+  Store, including `SecureString`), with per-value `?profile=`, `?role=`,
+  `?region=` and `?account=` overrides.
+- **`functualize-bitwarden`** — `bws` (Bitwarden **Secrets Manager**, not
+  Password Manager; Vaultwarden cannot serve it).
+- **Vault keys** through a new `VaultKeyProvider` protocol:
+  `$FUNCTUALIZE_VAULT_KEY` first, the OS keyring only on a real terminal. With
+  no key the vault does not open, and there is no plaintext fallback.
+- **Three loud degradations, none of them fatal.** A key declared remotely with
+  nothing synced falls through and warns, naming which source answered instead.
+  A vault older than `[vault] max_age` (default `24h`) warns and still runs. An
+  annotation whose plugin is not installed is reported rather than read as a
+  literal.
+- `functualize.types.http_status_for_status` — the one `RunStatus` → HTTP
+  mapping, now consumed by the Lambda and HTTP trigger plugins, which both
+  returned a constant `200` regardless of outcome.
+
+`cryptography` is now a core dependency. For `functualize[all]` that costs
+nothing — Authlib, SecretStorage, google-auth and joserfc already required it
+unconditionally, on every one of the seven build targets. For a bare
+`pip install functualize` it is new, and it is not small: 15.9 MB of the
+27.1 MB installed footprint.
+
+**`functualize-bitwarden` is not part of `functualize[all]`.** Its
+`bitwarden-sdk` dependency is a Rust extension published as wheels for glibc,
+macOS and Windows only, with no source fallback, so including it makes `[all]`
+impossible to resolve on musl — and `[all]` is what the standalone binaries
+bake, so both Alpine/distroless targets could not have been built. There is no
+PEP 508 marker for musl, so it cannot be excluded conditionally. Install it
+directly: `pip install functualize-bitwarden`.
+
+### Changed — two breaking changes to the skills surface
+
+**`func builtin skills path` prints one directory per line.** It printed
+exactly one path, so it composed by substitution:
+
+```bash
+npx skills add "$(func builtin skills path)"          # no longer correct
+```
+
+A third-party distribution can now host its own skills, so a single path could
+only ever be core's, and answering with core's alone silently hid the rest.
+Substituting a multi-line string passes it as one argument and fails with a
+confusing "No such file or directory". Loop instead:
+
+```bash
+func builtin skills path | while read -r dir; do
+  npx skills add "$dir"
+done
+```
+
+**`builtin info --json`'s `skills` key is a list, not an object.** It was an
+object or `null`; it is now always a list, `[]` when empty — the same rule
+`config` and `discovery_failures` follow. Each entry carries its own
+`distribution` and `version`, because a skill read from a host's directory
+describes *that host's* release.
+
+### Added — seams for building on functualize
+
+Five places a host distribution could not reach before. `docs/guides/hosting.md`
+covers them end to end.
+
+- **`functualize.app.packaging`** is public: how this program was installed
+  (`detect_from_process()`, `InstallMode`, `Detection`) and what argv would
+  change it (`update_commands`, `install_commands`, `uninstall_commands`).
+  Planning returns commands or raises — it never prints, prompts, or spawns —
+  so a host with no terminal can call it. The owning distribution is resolved
+  rather than assumed, so an application built on functualize upgrades
+  *itself*.
+- **A distribution can ship its own agent skills** through the
+  `functualize.skills` entry point. Every `builtin skills` command reports them
+  alongside core's, stamped with their own distribution and version;
+  materialization writes `<distribution>-<version>` while core keeps
+  `func-<version>`. A broken entry point warns and is skipped — this path is
+  reachable from `--help`.
+- **`functualize.plugin.ModulePreFilter`** and `DiscoveryConfig.pre_filter`: a
+  host whose jobs no `require_*` setting can describe supplies its own
+  pre-import predicate. It is ANDed onto the built-in stack rather than
+  replacing it. `fingerprint()` is part of the contract — the discovery cache
+  replays negative decisions, and hashing the object would rescan every boot
+  because `str()` carries its address. A filter without one is refused.
+- **`builtin info --job <name>`** now reports what `@job` declared: `category`,
+  `tags`, `examples`, `extra_description`. A job declared by convention renders
+  the same shape with empty values, so a consumer never branches on which kind
+  it is looking at.
+- **`[tool.functualize] skill`** in a PEP 723 block is a known key. Parsed and
+  exposed on `ScriptMetadata`; nothing consumes it yet.
+
+### Fixed — discovery and gates
+
+- **`JobSources.job_providers` and `functions` are honoured on both boot
+  paths.** A caller who declared a provider there got an empty job list and no
+  diagnostic; both boot paths now wire them.
+- **`builtin info` reports what discovery could not read.** Modules that failed
+  to import, parse, or scan are retained and published under
+  `discovery_failures`, above the job list — so a short job list explains
+  itself instead of looking correct.
+- **An unresolvable gate blocks with a reason instead of raising.** The run
+  reports `blocked_reason` rather than surfacing a `ValueError` from the
+  strategy registry.
+- **A dynamically registered job reports its config fields.** `register_dynamic_job`
+  now extracts parameters and field descriptors, so such a job renders like a
+  discovered one.
+
+
+### Known limitation
+
+**Concurrent `resume` is not fenced.** Two invocations against the same scope
+will both walk it. The scope-file lock serializes the *writes*, so the file
+never corrupts, but neither walker knows the other exists and the second
+overwrites the first's step records. Making `resume` easy makes this race easy;
+the fix is a lease with a fencing token, which belongs with the durable run
+layer rather than being half-built here.
+
+## [0.2.3] - 2026-09-04
+
+### Fixed — the seventh binary
+
+`aarch64-unknown-linux-musl` was the one target 0.2.2 could not build, and the
+only one that has to compile anything: every other platform gets wheels for all
+sixteen tree-sitter grammars `textual[syntax]` pulls in.
+
+Three things were wrong, in order of discovery:
+
+- **The wrong compiler.** python-build-standalone builds its aarch64-musl
+  interpreter with clang and bakes clang-only flags into the sysconfig every
+  extension build inherits (`--rtlib=compiler-rt`). Alpine's `cc` is gcc, which
+  rejects that outright. The x86_64-musl distribution carries no such flag,
+  which is why exactly one target failed and why it could not be reproduced on
+  any other.
+
+- **No headers.** The grammar sdists ship `src/parser.c` and omit every header
+  it includes — `tree_sitter_json-0.24.8.tar.gz`'s entire `src/` is one `.c`
+  file. Nothing else supplies them: Alpine's `tree-sitter-dev` has only the
+  runtime `api.h`, and the `tree-sitter` wheel has no headers at all. The core
+  headers are now vendored from tree-sitter at a pinned tag.
+
+- **One sdist that cannot be repaired from outside.** `tree-sitter-xml` wants
+  `"../../common/scanner.h"`, and the copy at its own `v0.7.0` tag then wants
+  `"./ts_assert.h"`, a file that tag does not contain — its published sdist was
+  built from some later commit.
+
+So this target installs **the one grammar the code actually uses** rather than
+all sixteen. `TextArea.code_editor(language="python")` in the shortcut-save
+modal is the only syntax-highlighted widget in the tree, and
+`tree-sitter-python` publishes an aarch64-musl wheel. Highlighting is
+unaffected; the fifteen unused grammars are simply not installed.
+
+Narrowed for that target alone. x86_64-musl builds all sixteen without trouble
+and is untouched — degrading a platform that works, for symmetry with one that
+cannot, would trade real functionality for tidiness.
+
+**All seven platforms now build.**
+
+## [0.2.2] - 2026-09-04
+
+### Added — the standalone binary manages itself
+
+`func builtin self update` on a standalone install now **replaces the binary**.
+It reads the release source baked into the distribution, fetches that release,
+verifies the archive against its `SHA256SUMS` *before unpacking*, and swaps the
+file through a staged `os.replace` in the target's own directory — atomic, so
+an interrupted update leaves one working binary or the other, never a truncated
+file. An archive the checksums file does not mention is refused exactly like one
+that fails to match.
+
+`self install`, `self uninstall`, `plugin install` and `plugin uninstall` work
+on a standalone install too, through the bundled interpreter's own pip. A binary
+is the install method for a machine with no Python toolchain, so requiring `uv`
+on `PATH` to add a dependency would defeat it — and the baked distribution ships
+no uv. `self python -- ...` remains the escape hatch; `self uv` is the one
+command a standalone install does not have.
+
+The release source is baked, never hard-coded. An application that builds its
+own PyApp binary over functualize writes its own `standalone-release.json` and
+points its users at its own releases; its absence refuses cleanly rather than
+offering functualize's artifact to somebody else's users.
+
+### Fixed — the binaries 0.2.1 announced and could not build
+
+**All seven `binaries` jobs failed on 0.2.1.** The reported error was PyApp
+panicking without `PYAPP_DISTRIBUTION_PYTHON_PATH`, but fixing that alone was
+not enough: building a binary locally showed the baked artifact was unusable in
+a second, quieter way.
+
+- **A virtual environment is not a distribution.** The bake produced
+  `uv venv --relocatable`, whose `bin/python` is a symlink to the interpreter it
+  was created from and whose standard library lives in that interpreter's
+  prefix. Unpacked on another machine it contains no Python at all, and the
+  binary died on launch with `project execution failed / No such file or
+  directory (os error 2)`. The bake now copies the python-build-standalone
+  installation itself.
+
+- **uv installs a workspace root as editable by default**, writing a `.pth`
+  that points at the build machine and leaving no package in site-packages — a
+  binary that starts and then imports nothing. The bake passes `--no-editable`
+  and asserts no editable `.pth` survives.
+
+- **`uv python install` offers only the host libc's distributions**, so a musl
+  target baked on a glibc runner would embed a glibc interpreter. The musl bakes
+  run inside Alpine, with `build-base` installed because aarch64-musl has no
+  published wheel for one dependency.
+
+- **The size-measurement step failed six working builds.** `ls a b` exits
+  non-zero when one of the two names is absent, and under `set -o pipefail`
+  that failed the job *after* a successful ten-minute build.
+
+- **A `python.exe` at the distribution root**, not under `Scripts/`, is the
+  Windows layout for a standalone install.
+
+### Fixed — a standalone install could not be identified
+
+PyApp launches the application as `python -c "..."`, so `argv[0]` is the literal
+string `-c`. Self-management reverse-maps that to a distribution, found nothing,
+and read a healthy binary as a degraded install: every mutating command refused
+with exit `3`, `self doctor` reported "self-management is unavailable here", and
+the installation registry recorded `<prefix>/bin/-c` — a path that never existed
+— which it then correctly reported as stale on the run that created it.
+
+Identity now comes from PyApp itself, which supplies the executable's absolute
+path in `PYAPP` when built with `PYAPP_PASS_LOCATION=1`. A standalone install is
+no longer degraded for want of an owning distribution: it has none by
+construction, because it is a file rather than a package.
+
+`self update` previously delegated to `func pyapp update`. That command does not
+work on a pre-baked binary: PyApp hides it unless `PYAPP_EXPOSE_UPDATE=1`,
+refuses it outright under `PYAPP_SKIP_INSTALL=1`, and would `pip install
+--upgrade` from an index if it ran — dissolving the offline-complete
+distribution the binary exists to be.
+
+`install.sh` and `install.ps1` work from **this** release onward; 0.2.1's note
+to that effect was premature, as it shipped no binaries.
+
+## [0.2.1] - 2026-09-04
+
+### Fixed — the release pipeline that could not deliver 0.2.0's binaries
+
+**No library changes.** This release exists to ship the standalone binaries that
+0.2.0 announced and could not produce. If you install from PyPI, 0.2.1 and 0.2.0
+are the same code.
+
+The binary pipeline shipped in 0.2.0 and ran for the first time on its tag —
+these stages cannot execute before a tag exists, so the tag *was* the first test.
+Three defects surfaced:
+
+- **The `macos-13` runner label was retired on 2025-12-04.** A workflow naming a
+  dead label does not fail — it queues forever. The release sat "in progress"
+  for an hour with no runner ever assigned. Now `macos-15-intel`, which is the
+  last x86_64 macOS image GitHub will offer.
+
+- **The binary and checksum stages required their entire upstream matrix to
+  succeed.** `needs.<job>.result` is the aggregate across a matrix, so one
+  target failing skipped all seven — `fail-fast: false` buys nothing across a
+  stage boundary. A broken platform now costs its own binary and nothing else.
+
+- **The GitHub Release depended on the binaries.** A failed binary build
+  therefore skipped the release entirely, leaving PyPI with the version and
+  GitHub with a bare tag. It is now gated on the PyPI publish alone; the wheel
+  is the primary artifact and the binaries ride along.
+
+`install.sh` and `install.ps1` work from this release onward. 0.2.0 remains a
+PyPI-only release.
+
+## [0.2.0] - 2026-09-04
+
+### Added — a standalone binary, and installations that manage themselves
+
+- **A single executable with Python and every first-party plugin inside it.**
+  No prerequisites, and **the first run needs no network** — the distribution is
+  baked into the binary rather than downloaded on first launch.
+
+  ```bash
+  curl -LsSf https://raw.githubusercontent.com/raicing-ai/functualize/master/install.sh | sh
+  # Windows: irm .../install.ps1 | iex
+  ```
+
+  Seven targets, named by Rust target triple, with a checksum file covering all
+  of them. **musl is included**, because the audience for a Python-free install
+  is disproportionately on Alpine or in a container where glibc is absent, and
+  the install script picks it by reading which dynamic loader is present rather
+  than by guessing from the distribution name.
+
+- **`func builtin self doctor`** reports how this `func` was installed, which
+  distribution owns it, whether the CLI can actually boot here, and every other
+  `func` that has run on this machine. It is intercepted **before the app
+  boots**, so it still answers when the thing you are diagnosing is boot itself.
+
+- **`func builtin self update`** upgrades in place and then restores what you
+  had added — including packages installed through the escape hatch that were
+  never recorded anywhere. It works out which of `uv tool upgrade`,
+  `pipx upgrade`, `uv lock && uv sync` or the binary's own updater applies.
+
+- **`func builtin self install <package>`** for a dependency your jobs import,
+  and **`func builtin plugin list|install|uninstall`** for extensions. The two
+  are recorded separately: `plugin list` never shows a plain dependency.
+
+- **`func builtin self python -- <args>`** and **`self uv -- <args>`** run the
+  owned environment directly, for anything these commands decline to do. Bare,
+  each prints exactly one absolute path and nothing else, so it stays capturable.
+
+- **`func builtin info`** gains the install mode and owning distribution.
+
+### Changed
+
+- **Every mutating self-management command prints the exact command it will run
+  before running it**, and does nothing without confirmation. `--yes` skips the
+  prompt, never the printing.
+
+- **An installation functualize does not own refuses to be managed.** A bare
+  `pip install` into a system interpreter prints guidance naming the tool that
+  *does* own it, changes nothing, and exits `3`. A script can tell that apart
+  from "the action ran and failed".
+
+- **`func builtin skills install` now takes the terminal in the inline shell.**
+  It shells out to `npx skills add`, which prompts; on the TUI's worker path the
+  child was drawing onto the terminal underneath the interface.
+
+### Fixed
+
+- **A builtin subcommand name declared terminal-owning by one command family no
+  longer matches in every other family.** `config edit` owning the terminal did
+  not imply `skills edit` would, but the check was flat and could not tell them
+  apart.
+
+## [0.1.3] - 2026-09-03
+
+### Changed — the config ladder is now whole for booleans
+
+- **A boolean set `true` in a config file can be turned off from the command
+  line.** The ladder has always promised `CLI > env > file`. For booleans it was
+  three-quarters true and nothing said so: no spelling could override a
+  configured `true`, on either surface.
+
+  ```bash
+  func deploy run --no-verbose     # a job's config-model boolean
+  func deploy --no-strict run      # a GroupOptions boolean, mid-path
+  ```
+
+  Every boolean now renders as a `--x / --no-x` pair. Absence is still absence —
+  the option carries `default=None`, so a flag nobody typed resolves from env,
+  file and default exactly as before.
+
+  There were previously **four boolean shapes rendering three different ways**,
+  with no rule a reader could infer: a plain signature bool got a pair, the same
+  bool carrying a short flag did not, and neither config-model nor `GroupOptions`
+  booleans did. One rule now decides for all of them, and both CLI surfaces ask
+  the same function — otherwise `--no-cache` could mean different things
+  depending on how the program was invoked.
+
+  **When a field is literally named `no_x`,** it owns `--no-x`, and `x` renders
+  with no negative form. Click enforces nothing here and binds by declaration
+  order, so the same two fields used to give opposite results depending on which
+  was written first. The guarantee is determinism, not detection.
+
+### Fixed
+
+- **A `@workflow` job no longer walks its graph before rejecting a bad launch
+  argument.** `app.execute("release", verison="1.4")` used to run every step,
+  block at the gate, wait for a person to approve the release, and only then
+  fail at the epilogue — spending the approval on a run that could never have
+  succeeded. A plain job rejected the same typo immediately.
+
+  Arguments are bound and validated before the graph walks. Nothing is written
+  to the run state store, so a refused resume leaves an approved, blocked scope
+  untouched and still resumable. This matters most through the trigger plugins,
+  whose whole job is turning an external event into a run.
+
+- **A config field's short flag now works on a cold boot.** `Option("-s")` was
+  recovered only from the cached descriptor, so `-s` worked on a warm boot and
+  was unknown on the first run of a project.
+
+### Removed
+
+- **`--flag=value` is no longer accepted for a boolean.** It worked on exactly
+  one of four combinations — a `GroupOptions` boolean on the `func` surface —
+  because that parser never asked whether the flag was a boolean, while click
+  always refuses a value on a flag. The identical command therefore succeeded
+  on one surface and failed on the other. Both refuse now, and `func` names
+  `--no-<flag>` as the replacement.
+
+### Migration
+
+Help output changes for every boolean config field (`--dry-run` becomes
+`--dry-run / --no-dry-run`); update any assertion on exact help text. Replace
+`--flag=false` with `--no-flag`. No other command line stops working — adding a
+spelling is additive.
+
+
+## [0.1.2] - 2026-08-31
+
+### Added — the agent-facing surface
+
+- **`func builtin info` grew subcommands — job discovery without prose parsing.**
+  Core could describe a job's inputs as JSON Schema, but only through the
+  `functualize-mcp` plugin; without it an agent had to parse a prose listing or
+  walk every group's `--help` one command at a time.
+
+  ```bash
+  func builtin info schema                 # every command's arguments as JSON Schema
+  func builtin info schema --kind job      # the project's jobs only
+  func builtin info schema --kind builtin  # func's own commands only
+  func builtin info schema <name>          # one command, by dotted path
+  func builtin info jobs [--json]          # the catalogue
+  func builtin info jobs <job>             # one job in detail
+  func builtin info all [--json]           # jobs + config + environment, one document
+  ```
+
+  It covers **jobs and builtins alike**, by walking the one command tree rather
+  than the job list — `CommandNode`'s own contract is that "nothing here
+  distinguishes a job from a builtin". Otherwise an agent would still have had
+  to walk `--help` down through the ~30 builtin subcommands. Each entry carries
+  `kind` and `path` (the segments to type, as an array) alongside the MCP tool
+  fields.
+
+  Bare `func builtin info` is unchanged — it is what every skill and doc points
+  at. `--help` gained a labelled `For AI agents:` block naming the schema
+  command and both its filters, `FUNCTUALIZE_CLI_OUTPUT`, and `skills list`, so
+  the whole command surface is one call away from the first thing anyone runs.
+
+  The block renders on **both** entry points — `func` and a project's own
+  `main.py` — spelled for whichever was invoked, so it never tells you to run a
+  `func` that may not be on PATH. For a program name long enough that the
+  aligned table would exceed 72 columns it drops the description column rather
+  than overflow, because a block emitted verbatim has nothing to re-wrap it.
+
+  The JSON Schema renderer moved into core (`functualize.app.utils.job_input_schema`)
+  and the MCP plugin now calls it, so an MCP tool definition and
+  `func builtin info schema` cannot describe a job differently.
+
+- **`func builtin skills` — the agent skills that ship with your functualize.**
+  Functualize ships four Agent Skills (`functualize`, `functualize-app`,
+  `functualize-cli`, `functualize-skill`) that teach a coding agent the contracts
+  which are invisible from the file it is editing: capabilities are injected by
+  parameter type, a returned value is not printed, discovery is convention plus
+  filters, `func` is often not on PATH. They now travel *inside the
+  distribution*, so what an agent reads is the version you actually installed.
+
+  ```bash
+  func builtin skills list          # what ships, with descriptions
+  func builtin skills install       # into this project, via the skills CLI
+  func builtin skills path          # composes: npx skills add "$(…)"
+  func builtin skills materialize   # copy to $XDG_DATA_HOME, version-stamped
+  ```
+
+  `install` sources the *local* directory rather than a git ref, which is what
+  pins the skills to the installed release — retiring the version-drift cost
+  ADR-006 accepted, without building the agent-path installer it deferred.
+  Without Node, `cp -R "$(func builtin skills path)"/* .claude/skills/` does the
+  same job. The location is surfaced in the `func --help` epilog and in
+  `func builtin info`, both computed rather than hardcoded.
+
+- **A fourth skill, `functualize-cli`,** covering the operator surface: install
+  and upgrade, which environment `func` lives in, the XDG config and data
+  layout, settings precedence, the TUI, cache and runtime state, and shell
+  completions.
+
+### Changed — the agent-facing surface
+
+- **`[cli] output` now selects a renderer instead of being ignored.** The
+  setting resolved, validated against `{rich, plain, json}` and warned on bad
+  values — and was read by nothing except `config show` printing it back.
+  It now drives the `builtin info` family: `json` emits structure with no flag
+  (`export FUNCTUALIZE_CLI_OUTPUT=json`), `plain` drops the box-drawing
+  characters that made piped output unparseable, `rich` stays the default. An
+  explicit `--json` overrides it. Named in both `func --help` and
+  `func builtin info --help`, because a setting nobody can discover is worth
+  about as much as one that does nothing.
+
+- **`skills/` is now packaged.** Force-included into the wheel as
+  `functualize/_skills` and added to the sdist. Previously it shipped in neither
+  artifact and was referenced by no document in the repository.
+
+### Fixed — surfaces that disagreed with each other
+
+- **Three agent-facing surfaces worked only when invoked as `func`.** All found
+  by the dual-surface `cli_run` harness, running each test against `func` *and*
+  against a project's own `main.py`:
+
+  - `FUNCTUALIZE_CLI_OUTPUT` did nothing on a project's own app. The variable is
+    folded into the CLI settings store, and a project's `main.py` builds no
+    store — so the documented "export it once instead of passing a flag" path
+    silently failed on the entry point an agent inside a project actually runs.
+    The environment is now read as a fallback, leaving `func`'s precedence
+    unchanged.
+  - `info all` omitted its `config` key on that same surface, so the shape of a
+    document meant to be *parsed* depended on which entry point produced it.
+    The key is always present now, with nulls when there is no store.
+  - The `For AI agents:` `--help` block did not render there at all (see above).
+
+- **Builtin command flags were published as untyped strings, under the wrong
+  names.** Three defects in the command tree, all invisible while nothing read
+  it — `CommandNode.params()` had no production consumer before `info schema`:
+  click's type vocabulary (`integer`, `boolean`, `choice`) was absent from
+  `TYPE_MAP`, so every builtin flag degraded to `"type": "string"`; the
+  published name was the Python identifier rather than the flag, so
+  `@click.option("--json", "json_out")` would have told a caller to type
+  `--json-out`; and click's `Sentinel.UNSET` (its marker for "no default", which
+  is not `None`) serialized through as the literal string `"Sentinel.UNSET"`.
+
+- **Engine-injected capabilities were published as required *tool* arguments.**
+  The same drift fixed below under "a job taking `sh: Shell` broke on its second
+  invocation" had a second victim nobody had looked at: a job declaring
+  `out: Stdout, sh: Shell` advertised `out` and `sh` as **required string
+  inputs** on every descriptor-driven surface, live MCP tools included. The CLI
+  was unaffected because it tests the live annotation on a separate path, which
+  is why the leak survived — the only surface that leaked was the one with no
+  test comparing it to another.
+
+  Both surfaces now render from `_primitives/job_schema.py` and subtract the one
+  list in `_primitives/capability_names.py`, and
+  `tests/discovery/test_capability_parity.py` checks the *behaviour* — that
+  extraction really drops those parameters, on the live public types and under
+  deferred annotations.
+
+  The existing property test could not have caught this: it builds its stub
+  types *from* the same list, so it verified "everything in the list is
+  excluded" and was blind to anything the list forgot.
+
+- **Agent skills described APIs that do not exist.** Found by the new
+  `tests/skills/` conformance suite, which checks every claim in the shipped
+  prose against the running framework: the capability table called the
+  per-invocation `State` capability "persistence across runs"; `TestRunContext`
+  was documented as a constructor when it is a builder reached via `.create()`;
+  tests asserted on a `CapturingLog.messages` attribute that does not exist
+  (the record is `.calls`, holding `(level, message)` tuples); the `--output`
+  vocabulary omitted its default `auto`; and the install suggestion omitted the
+  `[cli]` extra, which is where `click`, `rich` and `textual` live — a bare
+  `functualize` install produces a `func` that cannot run.
+
+### Fixed — the pipeline features did not work
+
+`functualize` declared four pipeline features that did not behave as
+documented, and accepted one declaration it never acted on. Each defect hid the
+next, which is why they shipped together: the first made every job re-run, so
+the false clean the third would have produced was never reached, and the second
+made a warm boot silently swallow the exit code that would have shown it.
+
+- **A job with a `Log` (or any capability) parameter could never report fresh.**
+  The fingerprint key hashed the *whole* of the call arguments, including the
+  DI-injected capability instances, and an object's `repr` carries its memory
+  address. So the key changed every run: the job re-ran forever and its
+  `.functualize/state.json` grew without bound. The key is now a function of the
+  job's resolved config plus the arguments the **caller** passed — the executor
+  subtracts its own injections exactly, because it records them as it makes them.
+
+- **`FromJob` silently delivered nothing across processes.** Three readers
+  addressed the fingerprint record under `compute_args_hash(None, {})` while the
+  writer wrote under the resolved config, so for any job with a config class
+  they read a key nobody had written. The consumer's body did not run, no error
+  was raised, and the process **exited 0**. Every reader and the writer now
+  derive the key through one function.
+
+- **`func builtin why` contradicted the run that had just happened.** Same root
+  cause, at the explain site — and at *both* verdict sites, the dependency line
+  and the headline.
+
+- **A job annotated with a pydantic return type, or consuming a `FromJob`
+  parameter, failed with a `ValidationError` before its body ran.** There were
+  **seven** copies of "which parameter is this job's config class", and they had
+  drifted: one iterated the type-hints mapping's *values*, so a return
+  annotation became the config class; one resolved hints without
+  `include_extras=True`, so `Annotated[Envelope, FromJob(...)]` collapsed to
+  `Envelope`; one unwrapped `Annotated` deliberately and took the upstream
+  envelope as config; one read raw annotations, so under
+  `from __future__ import annotations` it could never find a config class at
+  all. One rule now, in one place.
+
+- **A pydantic model in a jobs module could not be instantiated if it referenced
+  another model by name.** The discovery scan exec'd job modules without
+  registering them in `sys.modules`, and pydantic resolves forward references
+  through `sys.modules[cls.__module__]` — which `from __future__ import
+  annotations` makes universal. The error named a class defined ten lines above
+  it.
+
+- **A job that raised exited 0, in silence, on warm boot.** The command wrapper
+  built from the discovery cache — used for every invocation after the first —
+  returned its result and inspected nothing. A gate pause exited 0 instead of 5,
+  and a refusal exited 0 instead of 3. The exit-code table is a contract with
+  scripts and agents; it held only on a project's very first run. Both command
+  builders now route through one boundary.
+
+- **A job taking `sh: Shell` broke on its second invocation** with
+  `Error: Missing argument 'SH'`, and `out: Stdout` broke on every invocation.
+  The discovery scan's list of engine-injected parameter types was one of five
+  hand-maintained copies, and was missing both. One list now.
+
+- **A job reported up to date with the artifact it promised to produce
+  deleted.** `Fingerprint(method="checksum")` never consulted `generates`;
+  `method="timestamp"` always had. Two methods of one feature disagreeing.
+
+### Fixed — the follow-up audit
+
+An independent audit re-implemented the target pipeline from scratch, against
+the branch above, and found three defects the nine-criterion gate could not see.
+Two of them are that branch's own thesis turned back on it: it consolidated the
+*result* half of the cold/warm command pair and left the *parameter* half as two
+copies, and it fixed three instances of "one fact, N hand-maintained lists"
+without changing the pattern.
+
+- **An app resolved a config field to its pydantic default from its second run
+  onward, and a required config field made the app uninvocable.** On a
+  `FunctualizeApp` + `CliAdapter` entry point, warm boot builds commands from
+  the cached descriptor, and the two parameter builders disagreed: the cold one
+  passes `default=None` so the resolution ladder stays reachable, the warm one
+  passed the model's default *explicitly* — which lands in the top precedence
+  tier and outranks the config file, the environment, and every other source. A
+  **required** field additionally became a positional argument, so the app
+  answered `Error: Missing argument 'TOKEN'` from its second run onward.
+
+  This also broke the "one fingerprint key for every reader and writer"
+  guarantee through the config half: the writer hashed the config the run
+  received, the reader hashed the config the resolver returns, so `builtin why`
+  contradicted the run and a `FromJob` consumer read a key the upstream's warm
+  runs never wrote. The bare `func` CLI was immune, which is why nothing caught
+  it. The discovery cache version is bumped (18 → 19) and rebuilds on first use.
+
+- **`Fingerprint(generates=["dist/*.whl"])` could never report fresh** — the
+  form the `@job` docstring itself advertises. `sources` were globbed;
+  `generates` were tested as literal paths, and `(root / "dist/*.whl").exists()`
+  is always false, so the job reported `output missing` and rebuilt forever with
+  no error to say why.
+
+- **Declared inputs could not live outside the project.** Absolute patterns,
+  `../` patterns and patterns reaching through a symlinked directory were all
+  globbed and then discarded by a containment check that had been there since
+  the first commit, justified by one docstring line about the storage format.
+
+- **A `@workflow` `Gate` was unresumable from an app entry point.** `--scope-id`
+  was a pre-command flag of the bare `func` CLI only, so a gate on a
+  `FunctualizeApp` blocked at exit 5 forever and the deposited input was never
+  read.
+
+### Added
+
+- **`Sources`** — a job can read the inputs its own `Fingerprint` declared,
+  without restating the glob:
+
+  ```python
+  @job(cache=Fingerprint(sources=["src/**/*.yaml"], generates=["out.json"]))
+  def parse(sources: Sources) -> Parsed:
+      files = {path: Path(path).read_text() for path in sources.keys()}
+  ```
+
+  Each entry carries `mtime`, `size` and `sha256` — the record the pre-flight
+  already computed on every run and discarded. `sources.declared` distinguishes
+  "declared no sources" from "declared sources that matched nothing".
+  See [ADR-012](contributor/adr/012-resolved-sources.md).
+
+- **`RunStatus.REFUSED`** — a job that declined to run because a declared
+  precondition for running it was not met. Exits **3**.
+
+- **`--force`** — run a job even when it is up to date. A pre-command global on
+  both CLIs (`func --force build`, `app.py --force build`). It overrides a fresh
+  fingerprint and a satisfied `status` guard; it does **not** override a failing
+  `Precondition` (still 3) or a gate awaiting input (still 5) — those say the
+  declared conditions for running were not met, which `--force` does not change.
+  Previously the only way to re-run a fresh job was to touch a source file or
+  delete a state directory whose location was reported nowhere.
+
+- **`func builtin why <job> --json`**, and `why` exited non-zero when the job
+  would run. `ExitCode.STALE` (4) had been pinned in the exit-code table since
+  the table was written and was produced nowhere; 0.1.2 gave it its first
+  producer and made `why` scriptable. **Superseded** — that producer was retired
+  again (see the unreleased change at the top of this file): every answered
+  verdict exits **0**, would-run included, and the run/not-run distinction is
+  data — `will_run` and `state` in the payload, the headline in the prose. The
+  JSON is built from the same guard verdicts the prose renders, so the two forms
+  cannot disagree.
+
+- **`--scope-id` on a job command**, on both surfaces: `app.py walk --scope-id
+  <id>`. The pre-command `func --scope-id <id> walk` still works.
+
+- **The shared `cli_run` test fixture is parameterised over both entry
+  points** (`func` | `app`), with an explicit `surfaces(...)` marker for the
+  cases where the second is not meaningful. 23 test files exercised only the
+  bare `func` CLI, which is why the config defect above survived —
+  `test_secret_surface_parity.py`, whose stated job is cross-surface config
+  agreement, was among them. Two genuine cross-surface gaps surfaced
+  immediately and are recorded rather than closed: a group listing answers
+  exit 0 on stdout from `func` and exit 2 on stderr from an app, and the app
+  surface has none of the pre-command discovery-filter flags.
+
+- **`contributor/reference/execution-lifecycle.md`** — the twenty steps of
+  `_execute_lifecycle` and the constraint that fixes each one's position,
+  with a test that fails if the source order changes. The constraints existed
+  only as comments inside a 323-line method.
+
+- **`func builtin state show` and `builtin info` report the state-store mode.**
+  There are two — `project` (a `.functualize/` directory was found; the ledger
+  lives in your project) and `standalone` (the `$XDG_CACHE_HOME` fallback for a
+  loose script). That has always been the behaviour and was documented nowhere;
+  `mkdir .functualize` is the switch, and the task-runner guide now says so
+  beside `Fingerprint`.
+
+### Changed (breaking)
+
+- **A stage whose declared inputs resolve to no files now refuses and exits 3.**
+  It previously reported "up to date — 0 sources unchanged" and exited 0: a
+  checksum run over an empty source map compares nothing and finds nothing
+  changed. A stage could certify success having verified nothing.
+
+- **A failing `Precondition` now exits 3, not 1**, and reports
+  `RunStatus.REFUSED` rather than `RunStatus.FAILURE`. Its own docstring has
+  always described refusal semantics ("non-zero = refuse"); reported as a
+  failure it was indistinguishable from a job that ran and threw. **If your CI
+  greps for exit 1 to detect a failed precondition, it must now look for 3.**
+
+- **A job that raises now exits 1 on a warm boot**, where it previously exited
+  0. This is the fix above, stated as the compatibility break it is: a pipeline
+  that appeared to pass may now correctly fail.
+
+- **Every stored fingerprint key changes once.** Excluding capabilities and
+  unifying the readers changes the key for every job. Existing records become
+  unreachable, so each job runs one extra time after upgrading. Nothing is lost
+  and no action is needed.
+
+- **`Fingerprint.generates` entries are glob patterns.** `dist/*.whl` now means
+  a wheel whose version is not known in advance, not a file literally named
+  `*.whl`. A pattern matching **nothing** is a missing output and forces a run —
+  the same verdict as an absent literal path. Nobody can have relied on the old
+  behaviour, because the old behaviour was "rebuild every time".
+
+- **`Fingerprint.sources` and `generates` may name paths outside the project**,
+  and each path is recorded as written. A pattern that silently matched nothing
+  may now match, so a job that reported `declared sources resolved to no files`
+  may now run. Existing records are unaffected: every key in the wild came from
+  an in-project relative declaration, and those are byte-identical under the new
+  rule. A record keyed by an *absolute* path will not match on another machine,
+  so that machine re-runs the job once. See
+  [ADR-013](contributor/adr/013-declared-paths-anywhere.md).
+
+- **`func builtin why` no longer always exited 0.** It exited 4 when the job
+  would run, 3 when it would refuse, 5 when it is blocked at a gate, so a script
+  doing `func builtin why <job> && …` changed meaning: the verdict became
+  something a script could branch on. **Superseded in part** — the exit-4 branch
+  was retired with the change above. 3 and 5 still hold, a would-run job answers
+  0, and the verdict to branch on is `will_run` in the `--json` payload.
+
+- **Every run status routes through the exit-code table.** `deliver_job_result`
+  hand-coded `BLOCKED` and `REFUSED` and let every other status fall through to
+  exit 0. No currently-observable exit code changes — nothing reaches that
+  fall-through today — but an unmapped status now exits 1 rather than 0.
+
+- **`@job(matrix=...)` now raises `TypeError`**, and `NodeKind.MATRIX` is
+  removed. The keyword was accepted, validated, serialized and cached, and read
+  by nothing — matrix expansion was dropped by decision and only the declaration
+  surface survived, so a job declaring it ran once with its axis parameter
+  unbound and no error. `NodeKind.MATRIX` was constructed nowhere.
+
+  The discovery cache version is bumped (17 → 18) and rebuilds on first use.
+
+## [0.1.1] - 2026-08-29
+
+### Fixed — the job metadata cache ignored your discovery settings
+
+- **`exclude_patterns` and `--exclude` did nothing against a warm cache**, in both
+  directions. Adding `[discovery] exclude_patterns` to your config after having
+  run the tool once was silently ignored until you knew to run
+  `func builtin cache clear`.
+
+  Worse, and the reason this is a patch release: a **single `--exclude`
+  invocation removed the excluded jobs from your CLI permanently**. No flag set,
+  no config entry, no diagnostic — `func <job>` simply answered
+  `Unknown command`. The job was not shadowed or deprioritised; it was gone until
+  the cache was cleared by hand.
+
+  The filters themselves were correct, and `func builtin config show` reported
+  your settings correctly. The cache header fingerprinted the format version, the
+  package version, the Python version and your dependencies — and not the
+  discovery filter settings that decide what the cache contains. It now carries a
+  `discovery_hash`, and a mismatch discards the cache the same way a format
+  change does. See [ADR-010](contributor/adr/010-discovery-cache-filter-awareness.md).
+
+  **If you ran `--exclude` on 0.1.0, you have a poisoned cache on disk right
+  now.** The cache format version bump repairs it on your first command after
+  upgrading; you do not need to do anything.
+
+### Fixed — three more places the cache and the filters disagreed
+
+Found by an adversarial review of the fix above. All three are follow-ons from it
+rather than new ground: see
+[ADR-011](contributor/adr/011-discovery-fingerprint-completeness.md).
+
+- **`exclude_patterns` only applied to your first jobs directory.** It was matched
+  relative to `jobs_directories[0]`, and any file that was not under that
+  directory was admitted without being judged at all. So in a project with two
+  job directories, one exclusion governed the first and silently skipped the
+  second. It now matches relative to whichever scan root contains the file, which
+  is what the documentation already described.
+
+  This is a **behaviour change**: an exclusion that previously applied to one of
+  your job directories now applies to all of them. It only ever excludes more,
+  never fewer.
+
+  The same gap made the cache wrong. That first directory is not one of the
+  settings `discovery_hash` covers, so *reordering* `jobs_directories` changed
+  what the cache should hold while the fingerprint stayed identical — the warm
+  cache then replayed the wrong answer. Fixing the filter closes both.
+
+- **`func builtin cache rebuild` threw away its own work.** It wrote no
+  fingerprint, so the very next command decided the cache was stale and rescanned
+  — printing a warning, in every project, even with no filters configured. It also
+  ignored your filters while rebuilding. It now rebuilds under the filters in
+  effect, including flags on its own invocation, and the result is reused.
+
+- **Monorepo parent projects rescanned on every boot.** A child project declared
+  with `children=` wrote into its *parent's* cache file and erased the parent's
+  entries, and the parent then re-scanned every single boot with a warning on
+  stderr. Child projects now keep their own cache.
+
+The cache format version moves to 17, so the first command after upgrading
+rebuilds once. You do not need to do anything.
+
+### Fixed — examples and their guards
+
+- **`examples/plugins/file_based_plugin` published four commands**, three of which
+  were its own test suite, against the one its README documents. Its tests moved
+  under `tests/`, below the default scan depth.
+
+- Two guards added for the class of defect that produced it, both of which would
+  have caught it: a doc-verify scenario that runs the command that page
+  publishes, and a CI job that runs each published example command **from a clean
+  clone**. The originating defects were files that existed on a developer's disk
+  and not in git, which every existing job structurally could not see.
+
+
+### Fixed — the interactive shell under `GroupOptions`
+
+- **Nine defects, one cause.** A `GroupOptions` subclass declares flags at a
+  *group* that every job beneath it inherits, typed mid-path:
+  `func deploy --env prod web run v1.2`. The kernel shipped working; the shell
+  did not follow. Its **read** paths walked the group tree while every
+  **write-back** path still read the bar's first token as the job — and under a
+  group, that token is the group.
+
+  Editing any field truncated the command to `deploy`; the bar was rewritten in
+  a dotted spelling its own resolver refuses; the group flags the user typed
+  vanished; a path segment bound to the job's first positional (`image` became
+  `"web"`, silently); Ctrl+S saved a shortcut naming a group, which cannot be
+  invoked; no config panel appeared for any grouped job; readiness was computed
+  against the group, so the bar read READY whatever the job was missing;
+  missing-argument detection reported "not a command"; and completion spilled
+  path segments and a deeper group's flags into the job's own arguments,
+  retiring flags the user had not used.
+
+  None of it was reachable without a project declaring a `GroupOptions`
+  subclass, and none existed until now — see
+  `examples/standalone/group_options_lab/`.
+
+### Fixed — a scrutiny pass over the above (2026-08-28)
+
+Reviewing the work above against its own intent found eight more defects, six
+reproduced against a running app. They are recorded as amendments and new
+decisions in ADR-009 because each was a rule the branch had already written
+down and not enforced.
+
+- **Editing a group's row in the config table discarded the edit.** The row
+  was handed to the emitter as one of the job's own, so `[deploy] --env` came
+  out as `deploy web run v1.2 -e prod` — a *job* flag named `env`. The walk
+  hands that back as no group value at all, the bar still read Ready, and the
+  job ran on the group's unedited value with nothing reported anywhere.
+- **`r` on a group's row did nothing.** A value typed on the bar reached the
+  row marked as un-edited, so reset short-circuited; and the handler cleared
+  the job's overrides, which is not where a group's value lives. There was no
+  way to clear a group override from the panel.
+- **Every builtin greyed out in a project declaring `GroupOptions`.** The
+  group tree holds jobs, so `builtin env` resolved to nothing and the bar
+  refused it — and Enter, which fires only on Ready, became a silent no-op.
+- **`--image v1.2` read Ready and could not run.** A positional is a click
+  argument with no flag spelling; the new unknown-flag check compared names,
+  not shapes. A boolean carrying a short flag has no `--no-` half either, and
+  that spelling was accepted. Both are now derived from the same param builder
+  the CLI runs.
+- **A value containing a space resolved to nothing.** The emitters quote; every
+  reader split on whitespace. One shlex-based tokenizer now owns the inverse.
+- **The Config Files panel showed only the deepest group's fields.** It read
+  one section — the job's — so `[deploy]`'s `env`, in the same file two lines
+  above `[deploy.web]`'s `region`, was never listed.
+- **An app's own entry point refused mid-path flags entirely.**
+  `glab deploy --env prod web run v1.2` answered `No such option '--env'`
+  while `func` ran it: the adapter builds a real click tree and never reaches
+  the dispatcher's walk. Each group now carries its declared options as click
+  params. **The two entry points are one surface again.**
+- **The grep gate was a comment, not a check.** It is now a test, and it
+  caught a new violation the same day it was written.
+
+### Added
+
+- **Group options render in the shell's panels.** The Config Table, pre-flight
+  summary and diff show each inherited flag with a dimmed `[deploy]` prefix
+  naming the group that declared it, after the job's own fields and outermost
+  group first. Rows filter by group as well as by field name. A group option
+  declared `Secret[str]` masks exactly as a job's credential does.
+- **The Job Browser shows commands as they are typed** — `deploy web run`,
+  not `deploy.web.run` — and its filter accepts dots, spaces or hyphens.
+- **The pre-flight header renders the CLI spelling.** It printed the dotted
+  name directly beneath a bar showing the spaced one; the dotted form is a
+  spelling the shell does not accept back. This changes the header for
+  ungrouped projects too.
+- **An unknown job flag no longer reads READY.** Position is what separates a
+  group's flag from the job's own, so `deploy web run --env prod` asks for a
+  job flag named `env` and there is none. The shell used to show Ready and a
+  full pre-flight panel listing `--env` one line above under `[deploy]`, then
+  fail at dispatch. It now says `Unknown flag: --env`.
+
+  **This applies to every project, grouped or not**: `greet --nonsense bob`
+  now greys out too. A boolean's negative spelling is still accepted, because
+  click renders a job's boolean as a pair — `--verbose/--no-verbose` — and the
+  negative half is a real flag even though no field is named `no_verbose`. A
+  **group's** boolean has no such pair (`_flag_aliases` in `_cli/dispatch.py`
+  builds only the positive form), so `deploy --no-dry-run web run` is refused
+  by the shell exactly as dispatch refuses it.
+- **`examples/standalone/group_options_lab/`** — two levels of group
+  inheritance, a job under both, an ungrouped control, a required positional
+  and a group credential.
+
+### Performance
+
+- **Boot scans installed entry points once instead of seven times.** Constructing
+  a `FunctualizeApp` asks seven questions of the same package metadata — plugins,
+  domains, the ai/state/tasks provider groups, and the format and remote config
+  provider groups — and `importlib.metadata.entry_points()` walks every installed
+  distribution on each call, because the group argument filters the result rather
+  than narrowing the scan. The seven now share one snapshot taken on first use.
+  Measured over 16 interleaved runs on a 215-distribution environment: median
+  construction **111.9 ms to 73.3 ms, a 34% reduction**, paid back on every
+  surface — CLI, TUI, MCP, and direct run alike. A process that needs to observe
+  a newly installed distribution can drop the snapshot with
+  `functualize._primitives.entry_points.clear_entry_point_cache()`.
+
+### Removed — silently wrong values
+
+These three read config in ways that outranked the documented convention, so the
+correct value was *unreachable* while they stood. They are removed outright with
+no deprecation window: this project is pre-1.0, and `.spec/CONSTITUTION.md`
+forbids compat shims.
+
+- **A bare, unprefixed `FIELD` environment variable no longer populates a job
+  config field.** `_config/job_config.py` read `os.environ[FIELD.upper()]` ahead
+  of everything else, so a field named `user` resolved to your shell's `$USER`
+  and its declared default could never be reached. On a field named `token`,
+  `password`, `path`, `home` or `shell` that is credential and path
+  substitution from ambient state. No configuration made it safe.
+- **`JOB__FIELD` (double underscore) no longer resolves a job config field.**
+  It was undocumented, named only by an error message, and outranked the
+  `JOB_FIELD` form that `docs/guides/job-config.md` teaches, that
+  `func builtin env` emits, and that `info --job` reports. `JOB_FIELD` is now
+  the only spelling. *(Group options are a different feature and keep
+  `SCOPE__FIELD` — `DEPLOY__ENV`, `DEPLOY_WEB__ENV` — because a nested group
+  path is flattened with single underscores, so `DEPLOY_WEB_ENV` would be
+  ambiguous with a group `deploy` carrying a field named `web_env`.)*
+- **`.ini` and `.cfg` config files are no longer read by default** (ADR-007).
+  TOML is the only format registered at boot. `IniFormatProvider` remains
+  in-tree; register it from a plugin — boot loads plugins before it builds the
+  resolution chain, which registering on `app.config_registry` afterwards is too
+  late to do. To convert instead, quote the values by hand: TOML and INI share
+  section headers, and a project the framework cannot read now warns at boot
+  naming both ways out rather than running on model defaults in silence.
+
+The `tui.sensitive_keywords` setting is also gone. It was registered, schema'd
+and documented, and had no consumer.
+
+### Security
+
+- **Credentials were rendered in cleartext on three of the surfaces that show
+  configuration.** The inline TUI's preflight summary, the Config Table panel
+  and the source-chain detail view applied no secret test at all, so a field
+  declared `Secret[str]` or marked `json_schema_extra={"secret": True}` appeared
+  in full — on the screen a user studies immediately before running the job —
+  while `func builtin env` and `info --job` masked it. All three now mask, and
+  the source-chain view masks *losing* sources too. Provenance glyphs stay
+  visible; the value never is.
+- **A secret is masked in the SmartBar while it is being typed**, and the
+  autocomplete dropdown is suppressed for that field — a completion list under a
+  masked input would re-render the value one row below the mask.
+- **`_collect_job_secrets` always returned an empty set.** It asked a
+  `JobConfigView` for `model_fields`, found none, and fell through to iterating
+  `dir()`, which yielded four bound methods. Output redaction for job secrets
+  was therefore inert. It now reads the config model the job actually receives.
+- **A credential passed on the command line was written to stdout in full.**
+  The first fix for the above re-resolved the config from the job name with
+  `cli_values={}`, so the redaction set came from a different object than the
+  job did. The same credential in an environment variable masked, which is why
+  every test passed. Redaction is now armed from the resolved instance, after
+  config resolution — which also removes a duplicate resolution that re-fetched
+  every remote source.
+- Detection is by declaration, never by name. A name-based regex
+  (`secret|password|token|key`) masked `sort_key`, `keywords` and `monkey_patch`
+  while leaving a field named `credential` in cleartext.
+
+### Fixed
+
+- **`--scope-id` was ignored on a workflow's first run and honoured on every
+  one after it.** The pre-boot enumeration that routes a command only knows
+  file *stems*, so a function-level job whose name differs from its file's —
+  `trip_planner` inside `weather.py`, the shape every workflow example uses —
+  classifies as `Mode.UNKNOWN` until the discovery cache is warm. `main()`
+  hands UNKNOWN straight to the same `_handle_job` that `Mode.JOB` uses, but
+  passed neither `scope_id` nor `prompt_gates`, and both default to
+  `None`/`False`.
+
+  The visible effect was a workflow that blocked at its gate under a
+  *generated* scope id rather than the one the caller passed, so an id minted
+  before the run addressed nothing: `workflow list` did not show it and
+  `workflow resume <id>` could not reach the scope that had just blocked. The
+  second invocation, now warm, routed as `Mode.JOB` and behaved correctly —
+  which is why this survived: it reproduces only against a cold cache, and any
+  attempt to check it by hand warms one on the first try.
+
+  `tests/cli/test_unknown_mode_gate_flags_e2e.py` runs against an isolated
+  `XDG_CACHE_HOME` so the cold path is the path under test.
+
+- **Every surface that reports configuration now agrees with the run.** Four
+  independent resolvers disagreed about *values*, not just formatting:
+  `USER=root-ambient func builtin info --job sync` reported `service-account`
+  while the run received `root-ambient`. A display that lies in the moment
+  before execution is worse than no display.
+
+  `info --job` and `func builtin env` read one `ResolvedField` seam.
+  The **TUI panels deliberately do not**: reaching that seam means importing
+  the job module, and the panels rebuild while you type, so it would forfeit
+  true-lazy boot. They share the *detector* instead — the model's
+  `secret`/`required`/`default`, carried through the discovery cache — and read
+  values from the same `ResolutionChain` the seam reads. See ADR-008,
+  Addendum A1.
+  `tests/config/test_secret_surface_parity.py` guards the CLI surfaces and
+  `tests/config/test_descriptor_cache_fidelity.py` guards the cache the TUI
+  trusts.
+- **A required field with no default read as `••• model default`.** Both
+  `info --job` and the TUI preflight tested `default is not None and default is
+  not ...`, but a Pydantic v2 required field's default is `PydanticUndefined` —
+  neither — so "not set (required)" was unreachable for *every* required field,
+  and a missing credential rendered as though it were configured. It now reads
+  as missing and names the variable that would set it.
+- **`func builtin env` crashed on the case it exists for.** A job with an
+  unresolved required field raised `ValidationError` out of the command whose
+  whole purpose is answering "what does this job need?". It now reports the
+  field instead.
+- **`func builtin env` could not tell a set secret from an unset one.** Both
+  printed `export SYNC_TOKEN='•••'`. Unset fields are now emitted commented out
+  with why, which makes the output a ready `.env` skeleton, and an *empty*
+  secret renders as empty rather than as a mask — masking nothing manufactures
+  the appearance of a configured credential.
+- **`Secret[str]` could not be used as a config field type.** It raised
+  `PydanticSchemaGenerationError` on a plain `BaseModel`; with
+  `arbitrary_types_allowed` it then refused the plain strings that config and
+  environment resolution supply, and `SUPPORTED_TYPES` rejected it
+  independently. It now validates from `str`, serializes to the mask **in JSON**
+  (`model_dump_json()`, `model_dump(mode="json")`), and advertises itself in
+  JSON schema so the descriptor cache carries its secretness to every surface.
+  A plain `model_dump()` returns the `Secret` object: the framework passes
+  config models between jobs by dumping and rebuilding them, and masking there
+  handed a child job `•••` instead of the credential. `Secret[int]` and friends
+  are now refused at registration — `Secret` stores `str(value)`, so any other
+  parameter was a claim it could not keep.
+- **A validation error now names the environment variable that would fix it**,
+  not only which config files were read.
+- **`_config/migration.py`, `migrate_ini_to_toml` and `MigrationError` are
+  deleted, and there is no `func builtin config migrate`.** The helper had zero
+  callers and zero tests; a command was built to reach it and then removed with
+  it. A conversion command exists to carry a user population across a break, and
+  pre-1.0 — with the format narrowed by hard removal — there is none to carry,
+  so the command's only caller would again have been the test suite. What the
+  narrowing owes its users is the diagnostic below, not an automated rewrite of
+  a file small enough to have been an INI file.
+- **A project the framework could no longer read ran in silence.** With TOML the
+  only registered format, `config.base.ini` failed the extension check in
+  config-path discovery — so it never anchored a directory, never reached the
+  file reader, and `builtin info` reported "No config files found" with the file
+  in the project root. Boot now warns once per such file, naming both ways
+  out — convert to TOML, or register a provider from a plugin, with the note
+  that plugins load before the resolution chain is built — and `builtin info`
+  lists them.
+- **`builtin info` echoed every config value verbatim**, including a credential
+  written into a config file — two panels above the `JobConfig` table that masks
+  the same value. The panel was built with `configparser` and
+  `ExtendedInterpolation` over `os.environ` (so it also expanded `${VAR}` before
+  printing) and rendered as `ini`: debris from before TOML-only. It now renders
+  the provider-parsed values and masks declared secrets.
+- **A secret's default was written into `cache.json` in cleartext.** A field
+  marked `json_schema_extra={"secret": True}` with a plain-`str` default had that
+  default serialized into the discovery cache, in a predictable XDG location.
+  `Secret[str]` defaults escaped only because `json.dumps` cannot serialize a
+  `Secret`. Secret defaults are now dropped on the declaration.
+- **A `list[T]` config field ignored every source.** `list[T]` becomes a click
+  option with `multiple=True`, and click supplies `()` when the flag is absent —
+  `() is not None`, so an unpassed flag won the whole precedence ladder and the
+  field resolved to `[]` regardless of the environment, the config file, or the
+  model's own default. The documented comma-separated form
+  (`DEPLOY_TARGETS=a,b,c`) now works, for the same reason: `coerce_value`, which
+  implements it, had no production caller at all.
+- **A value set with `config.set()` was invisible to every surface.** The
+  resolution seam reached past `JobConfigView` for its private chain, skipping
+  the override layer that `get()` consults first — so the run used one value and
+  every display reported another.
+- Enum and list values render in the form that *sets* them (`thorough`,
+  `a,b,c`) rather than in Python's repr (`Mode.THOROUGH`, `['a', 'b']`). These
+  surfaces exist to tell an operator what to put in a variable.
+
+- **A namespaced job was unreachable by the only name it published.**
+  `NamespaceTransform` canonicalized the prefix when *writing* names but matched
+  the raw spelling when *reading* them, so `NamespaceTransform("my_ns")` listed
+  `my-ns.job` and then answered lookups only for `my_ns.job` — the one name it
+  advertised was the one name it refused. Matching is now on the canonical
+  prefix, with the raw spelling still accepted, so either spelling resolves and
+  the published name works. A single-word prefix was already canonical, which is
+  why the failure only appeared once a prefix needed normalizing.
+- **A multi-word `JOB_GROUP` failed registration outright.**
+  `qualified_name` validates the group it is handed as a Python identifier — by
+  design, since a non-identifier `JOB_GROUP` is an authoring mistake — but
+  `registry.py` and `sync.py` normalized the group *before* passing it, and a
+  hyphenated segment is never an identifier. The result was that
+  `JOB_GROUP = "data_ops"`, this changelog's own documented example, raised
+  `ValueError` at registration. Both call sites now pass the raw group and keep
+  the normalized form only for the descriptor's `group` field.
+  `NamespaceTransform` was already correct here. Single-word groups such as
+  `infra` and `deploy` worked throughout, which is why the fixtures missed it.
+- **Config discovery no longer stats every file between the CWD and `$HOME`.**
+  `discover_config_path` tested `is_file()` — a syscall — before the two pure
+  string predicates that reject almost every entry. Since the walk covers every
+  entry of every ancestor directory, a boot from a directory under a busy `/tmp`
+  paid roughly 17,000 stats before concluding there was no config file. The
+  predicates are pure, so reordering them cannot change which directory is
+  chosen.
+- `rc.log(...)` now emits through the job's own `Log` capability — the same
+  instance an injected `log: Log` parameter receives — instead of writing
+  straight to its stdlib logger. A job that logs both ways can no longer end
+  up with two different sinks, and anything wrapping `Log` sees both routes.
+  A job that never asks for `Log` has no instance to route to, so `rc.log()`
+  falls back to the `functualize.job.<name>` logger exactly as before.
+  `TestRunContext.captured_logs()` therefore observes `rc.log(...)`; the 0.1.0
+  known limitation is lifted.
+
+### Changed
+
+- An invalid `level` passed to `rc.log(...)` now raises `ValueError` (the error
+  the `Log` capability already raised) rather than `AttributeError`, and raises
+  it before any log callback runs. Levels that stdlib logging accepts but the
+  `Log` capability never did — `exception`, `warn`, `fatal` — are rejected
+  consistently now instead of depending on which sink was behind the call.
+  `CapturingLog` validates levels the same way, so a level production would
+  refuse can no longer pass silently in a test.
+
+## [0.1.0] - 2026-08-04
+
+First public release. Functualize turns plain Python functions into jobs that run
+from a CLI, an interactive TUI, an MCP server, or another job — without the
+function knowing which.
+
+### Jobs and execution
+
+- **Auto-discovery** of job functions by directory scan, with per-function
+  qualification rules (`require_job_prefix`, `require_job_postfix`,
+  `require_job_decorators`, `require_file_marker`) settable by config file,
+  environment variable, or CLI flag. A filtered-out job is unreachable by name,
+  not merely hidden from listings.
+- **Dependency injection by type annotation** (FastAPI / pytest-fixture style).
+  Capabilities: `Log`, `Invoke`, `Prompt`, `Perf`, `Shell`, `State`, `Stdout`,
+  `TTY`, `Live`, plus `JobConfigView` and `RunContext` itself.
+- **`FromJob`** — declare a parameter as another job's return value. The
+  annotation is both the dependency edge and the injection, so there is no second
+  place to keep in sync. `FromJob(..., run=False)` reads a recorded value without
+  causing work.
+- **`@job(...)` declarations**: `Deps`, `Fingerprint`, `Guards`, `Exec`, `Retry`,
+  `Precondition`. Fingerprints and guards give skip-if-fresh behavior, and
+  `func builtin why <job>` explains any verdict — including a return value with
+  no serializable form, which still caches but cannot feed a `FromJob` dependent.
+- **Lazy boot is the default.** Warm boot imports zero job modules; invoking a job
+  imports exactly that one module. Two consequences worth knowing: a job module's
+  import-time side effects run at first invocation rather than at boot, and
+  DI-binding errors for warm-cached jobs surface at first use rather than at boot.
+  `JobSources(lazy=False)` restores fully eager boot.
+
+### Naming
+
+- **Job and group names are canonical lowercase-hyphenated.** `def data_sync`
+  registers, displays, and is invoked as `data-sync`; a grouped
+  `JOB_GROUP = "data_ops"` job becomes `data-ops.run-etl`. Python identifiers
+  cannot contain hyphens and command names conventionally do, so the same job
+  otherwise has two spellings and each consumer picks one.
+- **Typing the Python spelling still works** — `func data_sync`,
+  `rc.invoke("data_sync")`, and `Deps("data_sync")` all reach `data-sync`. That is
+  normalization onto the one real name, not an alias.
+- Environment variables keep underscores (`DATA_SYNC_BATCH_SIZE`), since no shell
+  can export a hyphen, and config sections are read either way (`[data_sync]` and
+  `[data-sync]`).
+- Two functions that normalize to one name are rejected at registration instead of
+  one silently replacing the other.
+
+### CLI
+
+- `func` / `functualize` entry points, click-native, with single-file, group, and
+  CWD-discovery modes. Importing `functualize.app` or `functualize.job` loads no
+  CLI dependency.
+- **Global flags go before the group name** — `func --log-level DEBUG infra deploy`,
+  matching the git idiom. A global flag placed after a group is a clear error with
+  a hint, not a silent no-op. Options after the job name belong to the job.
+- **First-party commands live under `builtin`**, so no first-party name is a name a
+  job cannot have: `cache`, `state`, `config`, `domains`, `scaffold`, `workflow`,
+  `parallel`, `history`, `env`, `shell-init`, `why`, `version`, `info`.
+- **Group options** — `class DeployOptions(GroupOptions, group="deploy")` declares
+  flags every job beneath the group accepts, typed *before* the group segment that
+  owns them (`func deploy --env prod web run`). Position is what separates a
+  group's flag from the job's own. They resolve as
+  `flag > DEPLOY__ENV > [deploy] > default`, identically for `app.execute()` and
+  `rc.invoke()`, and appear in MCP tool schemas.
+- **Pinned exit codes**: `0` success · `1` the job raised · `2` usage/config error ·
+  `3` refused pre-flight · `4` stale check · `5` blocked awaiting gate input. A
+  broken pipe (`func generate | head`) exits `0` quietly.
+- **Explicit stdout.** A job writes through the injected `Stdout` capability
+  (`out.emit` / `out.write`); a return value is programmatic — for `FromJob` and
+  callers — and is never auto-printed. `--output json|ndjson|raw|none` selects the
+  emit format.
+- `sh(...)` splits its channels: the command echo (`$ git status`) goes to stderr
+  like `log()`, and `sh(..., stream=True)` sends the command's own output to
+  stdout, so `func build | grep …` sees the build output rather than the echo.
+- **Executable scripts (PEP 723)** — a script with `#!/usr/bin/env -S func` and a
+  `[tool.functualize] job = "…"` table runs as a program, handing its arguments to
+  the declared job. `dependencies` in the same block resolve through `uv run`.
+- **`func builtin shell-init <bash|zsh|fish>`** emits a static completion script
+  containing no `func` call, so TAB has no Python start-up cost.
+
+### Configuration
+
+- Layered resolution (CLI → env → files → remote → defaults) with the presets
+  `classic()`, `twelve_factor()`, `env_only()`, and `remote_first()`.
+- One Pydantic model per job drives CLI options, TUI form fields, and runtime
+  validation.
+- **Environment overlays** — `config.base.*` merges beneath the active
+  environment's `config.<env>.*`, resolved as
+  `FUNCTUALIZE_ENV` > `ENVIRONMENT` > `ENV` > `DEV`. Precedence is
+  directory-major, band-minor: the nearest directory wins overall, and within a
+  directory the overlay beats base, so the project > parents > global ladder holds.
+- `FunctualizeApp.config_files(job_name=None)` reports every discovered file with
+  its environment slot, role, merge precedence, and own values. Inactive and
+  unparsable files are included on purpose, so a file that plainly exists but is
+  not taking effect can be explained rather than omitted.
+- **Missing required config is prompted for** on an interactive surface, masked for
+  secret fields. Off one (a pipe, CI, MCP) it is a field-level error naming the
+  field and the environment variable that sets it, exit 2 — never a hang on a
+  prompt nothing can answer.
+- Boot-time `.env` loading via `dotenv` / `dotenv_path` (or `FUNCTUALIZE_DOTENV` /
+  `FUNCTUALIZE_DOTENV_PATH`), loaded with `override=False` so shell values win.
+
+### Workflows
+
+- `@workflow(steps=..., edges=...)` graphs with conditional edges and **gates** that
+  pause for human, AI, or programmatic resolution.
+- Persisted scopes are inspectable and resumable from the CLI
+  (`func builtin workflow list | state | resume | cancel`, with `--format table|json`)
+  and over MCP, through one shared code path so the two surfaces cannot drift.
+- A job that is both a dependency and a workflow node runs once per scope, and a
+  step whose `Deps` names a node the graph orders *after* it is rejected at boot as
+  the contradiction it is.
+- A gate inside a nested workflow blocks its parent rather than failing it; the
+  child scope is stable across re-entry (`<parent-scope>::<step-name>`).
+
+### Surfaces and TUI
+
+- A job declares where it renders directly in its signature. `tty: TTY` grants
+  terminal ownership for a job-owned UI and is refused pre-flight in non-terminal
+  contexts (piped, CI, MCP) with an actionable message. `tty: TTY | None` is a
+  preference, so one unmodified job renders as a full-screen app or a live view
+  depending on the surface. `live: Live` is an always-injected, degrading
+  live-display channel.
+- **Inline TUI** — SmartBar command input with autocomplete and readiness colors,
+  config inspection and editing panels, a job browser, live execution monitoring,
+  and a detail view that stages edits (`i`) and removals (`d`) against any writable
+  source and writes them atomically (`Ctrl+S`).
+- Settings are real and live in the real config files — the same layers
+  `resolve_cli_config` merges, so there is no parallel settings file the rest of
+  `func` ignores. Invalid values fall through to the next layer instead of breaking
+  the TUI.
+- Displays co-locate with jobs and are discovered through the job cache.
+  `DisplayProvider.refresh()` runs on a worker with a per-provider timeout, so a
+  display doing I/O cannot freeze the interface.
+- Selecting a `tty: TTY` job in the shell hands the terminal over and relaunches the
+  shell afterward.
+
+### Plugins and integrations
+
+- Entry-point plugin system plus zero-packaging `.functualize/plugins/*.py`
+  discovery. The `[all]` extra ships 11 first-party plugins: domain SDKs (ai,
+  interactivity, state, tasks), implementations (ai-pydantic, inline, state-sqlite,
+  tasks-local), delivery adapters (http, lambda, mcp), and flow visualization.
+- **MCP** — jobs are exposed as tools with structured group metadata
+  (`{"namespace": ["infra", "aws"], "kind": "job"}`), and plugin-declared workflows
+  report their real steps and edges. A `requires_tty` job is omitted rather than
+  offered and then failed.
+- Lifecycle hooks (`HookRegistry`) and observation events (`EventBus`), strictly
+  non-overlapping. The event vocabulary is a documented stability contract; framework
+  events reach the EventBus only and are filtered out of the surface fan-out.
+
+### Tooling
+
+- `func builtin scaffold init` generates projects, jobs, plugins, screens, and domains.
+- `func builtin parallel <job…>` runs jobs concurrently. `--timeout N` bounds the
+  batch and `--output interleaved|grouped|prefixed` chooses how concurrent output is
+  presented (`grouped` emits GitHub Actions `::group::` / `::error::` markers). The
+  per-job summary goes to stderr and the verdict to the exit code, so
+  `func builtin parallel a b | jq` sees only what the jobs emitted.
+- `func builtin history` shows recent runs newest-first across job runs and shell
+  commands. Arguments are stored only as a hash, never in the clear.
+- `func builtin env <job>` exports a job's resolved config for tools that are not
+  functualize, in print form (`eval $(func builtin env deploy)`) or exec form
+  (`func builtin env deploy -- kubectl apply …`, propagating the exit code). Secret
+  fields are masked in the print form and omitted from the exec environment unless
+  `--include-secrets` is given.
+
+### Testing
+
+- First-class test doubles in `functualize.testing`: `TestRunContext`,
+  `CapturingLog`, `MockInvoke`, `AutoPrompt`, `NoopPerf`. Each double subclasses
+  the capability it stands in for, so it satisfies the DI registry's type check
+  and can be injected anywhere the real capability is accepted.
+
+### Known limitations
+
+- `TestRunContext.captured_logs()` does not observe `rc.log(...)`.
+  `RunContext.log()` writes directly to its stdlib logger and never consults the
+  DI registry, so messages emitted that way are not recorded and the call returns
+  an empty list. Assert on log output by passing the double to the job directly
+  (`log = CapturingLog(); my_job(config, log); assert (...) in log.calls`), which
+  is the style the scaffolded job template demonstrates. Routing `RunContext.log`
+  through the injected `Log` is deferred to a later release.
+  *(Fixed in 0.1.1.)*
+
+[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/raicing-ai/functualize/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/raicing-ai/functualize/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/raicing-ai/functualize/compare/v0.2.3...v0.3.0
+[0.2.3]: https://github.com/raicing-ai/functualize/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/raicing-ai/functualize/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/raicing-ai/functualize/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/raicing-ai/functualize/compare/v0.1.3...v0.2.0
+[0.1.3]: https://github.com/raicing-ai/functualize/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/raicing-ai/functualize/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/raicing-ai/functualize/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/raicing-ai/functualize/releases/tag/v0.1.0

@@ -184,7 +184,7 @@ jobs:
             runner: macos-15-intel
             libc: ""
           - target: aarch64-apple-darwin
-            runner: macos-14
+            runner: macos-15
             libc: ""
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
@@ -264,14 +264,17 @@ jobs:
           retention-days: 1
 
   binaries:
-    needs: bake
+    needs: [build, bake]
     # `always()` without requiring the whole bake matrix to have succeeded.
     # `needs.<matrix-job>.result` is the *aggregate*: one target failing makes it
     # `failure`, which skipped all seven binaries even though six baked fine --
     # `fail-fast: false` buys nothing across a stage boundary. Each binaries job
     # downloads only its own target's artifact and fails by itself if that one is
     # missing, so a broken platform costs its own binary and nothing else.
-    if: always() && needs.bake.result != 'cancelled'
+    # Not `needs.bake.result != 'cancelled'` either: one target whose runner was
+    # cancelled (v0.5.0's retired macos-14) makes the aggregate `cancelled` and
+    # skipped all seven. Gate on the build alone; each target stands for itself.
+    if: always() && needs.build.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -292,7 +295,7 @@ jobs:
             runner: macos-15-intel
             archive: tar.gz
           - target: aarch64-apple-darwin
-            runner: macos-14
+            runner: macos-15
             archive: tar.gz
           # `.zip` rather than `.tar.gz`, per platform convention.
           - target: x86_64-pc-windows-msvc
@@ -487,11 +490,11 @@ jobs:
   # One job, so the checksum file covers every artifact in one document rather
   # than one file per platform that a user has to assemble themselves.
   checksums:
-    needs: binaries
+    needs: [build, binaries]
     # Same reasoning: checksum whatever was actually built. A release with six of
     # seven binaries and a checksum file covering those six is strictly better
     # than a release with none -- and the missing platform is visible in the run.
-    if: always() && needs.binaries.result != 'cancelled'
+    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Download every binary
