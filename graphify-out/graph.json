@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "b36bc461fc603de6ab6a37a18b2de189d46e3fc74043ed9150f7d1ab171c16c4",
+  "source_fingerprint": "591a3ef09a58eacada16d5578f034c1979583548ec4c60d42e4bb3eb7fbf7409",
   
   "directed": false,
   "multigraph": false,
@@ -84284,7 +84284,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 `toolscope.approval_required()` gates tool calls",
       "source_file": "CHANGELOG.md",
-      "source_location": "L984"
+      "source_location": "L986"
     },
     {
       "id": "plugins_domains_functualize_ai_src_functualize_ai_approval_rationale_1",
@@ -91428,7 +91428,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 the sqlite runtime store is selected by configuration, not by installation",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1084"
+      "source_location": "L1086"
     },
     {
       "id": "changelog_fixed_a_sqlite_substrate_folds_its_log_before_a_write_returns_and_reports_the_fold_a_reader_defers",
@@ -91440,7 +91440,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a sqlite substrate folds its log before a write returns, and reports the fold a reader defers",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1797"
+      "source_location": "L1799"
     },
     {
       "id": "plugins_substrates_functualize_substrate_sqlite_src_functualize_substrate_sqlite_substrate_rationale_125",
@@ -94256,7 +94256,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 `fromstep` reads a step's result or a gate's answer wherever it is written",
       "source_file": "CHANGELOG.md",
-      "source_location": "L791"
+      "source_location": "L793"
     },
     {
       "id": "changelog_changed_every_call_binds_at_one_door_before_the_job_runs",
@@ -94268,7 +94268,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 every call binds at one door before the job runs",
       "source_file": "CHANGELOG.md",
-      "source_location": "L430"
+      "source_location": "L432"
     },
     {
       "id": "contributor_adr_037_fromstep_reads_the_walk_everywhere",
@@ -97503,7 +97503,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 an interrupted effecting step stops in doubt instead of re-running",
       "source_file": "CHANGELOG.md",
-      "source_location": "L812"
+      "source_location": "L814"
     },
     {
       "id": "changelog_unreleased",
@@ -102235,7 +102235,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the jev probe asserted an exact `score` the wire does not report",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1679"
+      "source_location": "L1681"
     },
     {
       "id": "contributor_reference_jev_system_one_capability_matrix",
@@ -103041,7 +103041,7 @@
       "node_kind": "heading",
       "norm_label": "removed \u2014 `fielddescriptor.type_annotation` and its `type` alias",
       "source_file": "CHANGELOG.md",
-      "source_location": "L349"
+      "source_location": "L351"
     },
     {
       "id": "contributor_adr_002_lazy_boot_followups_decision",
@@ -109669,7 +109669,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 a scope status outside its state machine is refused, and a walk in flight says `running`",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1642"
+      "source_location": "L1644"
     },
     {
       "id": "contributing_how_this_is_enforced",
@@ -114581,7 +114581,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 vault secrets have explicit group and job identities",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1279"
+      "source_location": "L1281"
     },
     {
       "id": "contributor_adr_045_a_vault_share_carries_real_identities_checked_before_the_burn_decision",
@@ -118627,7 +118627,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 checked child results and opt-in captured output",
       "source_file": "CHANGELOG.md",
-      "source_location": "L748"
+      "source_location": "L750"
     },
     {
       "id": "changelog_changed_failed_parallel_children_now_fail_an_ignoring_parent",
@@ -118639,7 +118639,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 failed parallel children now fail an ignoring parent",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1207"
+      "source_location": "L1209"
     },
     {
       "id": "changelog_changed_invocation_failure_hooks_follow_the_shared_failure_set",
@@ -118651,7 +118651,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 invocation failure hooks follow the shared failure set",
       "source_file": "CHANGELOG.md",
-      "source_location": "L760"
+      "source_location": "L762"
     },
     {
       "id": "contributor_adr_020_engine_entrypoint_encapsulation_alternatives_considered",
@@ -136620,7 +136620,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 a job can read a group's secret from the local vault with `vault.read`",
       "source_file": "CHANGELOG.md",
-      "source_location": "L538"
+      "source_location": "L540"
     },
     {
       "id": "changelog_changed_scoped_vault_entries_resolve_by_address_and_environment",
@@ -136632,7 +136632,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 scoped vault entries resolve by address and environment",
       "source_file": "CHANGELOG.md",
-      "source_location": "L909"
+      "source_location": "L911"
     },
     {
       "id": "docs_cli_vault_share_other_options",
@@ -144764,7 +144764,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 a workflow scope shows its recorded route on every store",
       "source_file": "CHANGELOG.md",
-      "source_location": "L871"
+      "source_location": "L873"
     },
     {
       "id": "contributor_adr_005_shell_and_task_runner_stages_shipped_s0_s5_sg_s8_s9",
@@ -148036,7 +148036,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout`",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1418"
+      "source_location": "L1420"
     },
     {
       "id": "changelog_changed_the_vault_key_is_read_from_an_unlocked_keyring_with_or_without_a_terminal",
@@ -148048,7 +148048,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 the vault key is read from an unlocked keyring with or without a terminal",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1369"
+      "source_location": "L1371"
     },
     {
       "id": "contributor_adr_016_remote_source_activation_5_the_encryption_key_comes_from_a_seam_not_a_source",
@@ -150936,7 +150936,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 gate answers retain their recorded resolution",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1501"
+      "source_location": "L1503"
     },
     {
       "id": "changelog_fixed_a_gate_answers_to_the_name_it_was_declared_with",
@@ -150948,7 +150948,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a gate answers to the name it was declared with",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1510"
+      "source_location": "L1512"
     },
     {
       "id": "docs_guides_workflows_gates_input_pauses",
@@ -157871,7 +157871,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 a message-hygiene check, and the rule it reports",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1768"
+      "source_location": "L1770"
     },
     {
       "id": "changelog_added_fakekeyring_stored_key",
@@ -157907,7 +157907,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 hermetic evaluation of the decision router",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1358"
+      "source_location": "L1360"
     },
     {
       "id": "changelog_added_hermetic_router_a_declared_fallback_and_the_decision_as_evidence",
@@ -157919,7 +157919,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 hermetic router: a declared fallback and the decision as evidence",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1445"
+      "source_location": "L1447"
     },
     {
       "id": "changelog_added_jobs_declared_as_methods_of_a_class",
@@ -157931,7 +157931,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 jobs declared as methods of a class",
       "source_file": "CHANGELOG.md",
-      "source_location": "L704"
+      "source_location": "L706"
     },
     {
       "id": "changelog_added_run_tags_label_every_run_and_filter_the_run_log",
@@ -157943,7 +157943,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 run tags label every run and filter the run log",
       "source_file": "CHANGELOG.md",
-      "source_location": "L688"
+      "source_location": "L690"
     },
     {
       "id": "changelog_added_share_vault_entries_with_a_teammate_through_a_one_time_link",
@@ -157955,7 +157955,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 share vault entries with a teammate through a one-time link",
       "source_file": "CHANGELOG.md",
-      "source_location": "L556"
+      "source_location": "L558"
     },
     {
       "id": "changelog_added_the_bwpm_provider_for_the_bitwarden_password_manager_vault",
@@ -157967,7 +157967,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 the `bwpm://` provider, for the bitwarden password manager vault",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1130"
+      "source_location": "L1132"
     },
     {
       "id": "changelog_changed_credential_plugins_join_the_release_upload_aws_becomes_opt_in",
@@ -157979,7 +157979,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 credential plugins join the release upload; aws becomes opt-in",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1315"
+      "source_location": "L1317"
     },
     {
       "id": "changelog_changed_framework_settings_share_one_resolution_chain",
@@ -157991,7 +157991,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 framework settings share one resolution chain",
       "source_file": "CHANGELOG.md",
-      "source_location": "L663"
+      "source_location": "L665"
     },
     {
       "id": "changelog_changed_functualize_secrets_aws_is_tier_1",
@@ -158039,7 +158039,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 mcp tools register from the published schema and report failures",
       "source_file": "CHANGELOG.md",
-      "source_location": "L386"
+      "source_location": "L388"
     },
     {
       "id": "changelog_changed_one_arity_per_pre_boot_flag_and_one_exit_code_for_a_wrong_value",
@@ -158051,7 +158051,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 one arity per pre-boot flag, and one exit code for a wrong value",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1240"
+      "source_location": "L1242"
     },
     {
       "id": "changelog_changed_one_click_renderer_for_declared_job_inputs",
@@ -158063,7 +158063,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 one click renderer for declared job inputs",
       "source_file": "CHANGELOG.md",
-      "source_location": "L499"
+      "source_location": "L501"
     },
     {
       "id": "changelog_changed_project_settings_files_tag_runs_through_every_door",
@@ -158075,7 +158075,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 project settings files tag runs, through every door",
       "source_file": "CHANGELOG.md",
-      "source_location": "L514"
+      "source_location": "L516"
     },
     {
       "id": "changelog_changed_the_ai_tool_scope_offers_the_same_inputs_as_every_other_surface",
@@ -158087,7 +158087,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 the ai tool scope offers the same inputs as every other surface",
       "source_file": "CHANGELOG.md",
-      "source_location": "L396"
+      "source_location": "L398"
     },
     {
       "id": "changelog_changed_the_deferred_credentials_plugins_are_renamed_with_a_secrets_prefix",
@@ -158099,17 +158099,17 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 the deferred credentials plugins are renamed with a secrets prefix",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1325"
+      "source_location": "L1327"
     },
     {
-      "id": "changelog_changed_the_skill_router_evaluation_uses_its_v2_corpus",
-      "label": "Changed \u2014 the skill router evaluation uses its v2 corpus",
+      "id": "changelog_changed_the_skill_router_evaluation_follows_the_release_s_plugin_version",
+      "label": "Changed \u2014 the skill router evaluation follows the release's plugin version",
       "_origin": "ast",
       "community": 53,
       "community_name": "Community 53",
       "file_type": "document",
       "node_kind": "heading",
-      "norm_label": "changed \u2014 the skill router evaluation uses its v2 corpus",
+      "norm_label": "changed \u2014 the skill router evaluation follows the release's plugin version",
       "source_file": "CHANGELOG.md",
       "source_location": "L343"
     },
@@ -158123,7 +158123,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 workflow operators follow the selected runtime store",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1076"
+      "source_location": "L1078"
     },
     {
       "id": "changelog_deprecated_legacy_grammar_spelling_helpers_pd_2",
@@ -158147,7 +158147,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a group option reaches the job's dependencies",
       "source_file": "CHANGELOG.md",
-      "source_location": "L972"
+      "source_location": "L974"
     },
     {
       "id": "changelog_fixed_a_job_s_own_exception_is_one_line_not_a_framework_traceback",
@@ -158159,7 +158159,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a job's own exception is one line, not a framework traceback",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1158"
+      "source_location": "L1160"
     },
     {
       "id": "changelog_fixed_a_perf_budget_red_now_says_what_load_it_ran_at",
@@ -158171,7 +158171,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a `perf_budget` red now says what load it ran at",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1530"
+      "source_location": "L1532"
     },
     {
       "id": "changelog_fixed_a_refused_call_is_one_usage_line_never_a_traceback",
@@ -158183,7 +158183,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a refused call is one usage line, never a traceback",
       "source_file": "CHANGELOG.md",
-      "source_location": "L413"
+      "source_location": "L415"
     },
     {
       "id": "changelog_fixed_a_second_sqlite_walk_in_one_process_cannot_take_a_live_lease",
@@ -158195,7 +158195,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a second sqlite walk in one process cannot take a live lease",
       "source_file": "CHANGELOG.md",
-      "source_location": "L942"
+      "source_location": "L944"
     },
     {
       "id": "changelog_fixed_a_settings_table_in_a_job_config_file_is_reported_not_silently_ignored",
@@ -158207,7 +158207,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a settings table in a job config file is reported, not silently ignored",
       "source_file": "CHANGELOG.md",
-      "source_location": "L651"
+      "source_location": "L653"
     },
     {
       "id": "changelog_fixed_a_step_longer_than_one_lease_period_no_longer_loses_its_walk_s_lease",
@@ -158219,7 +158219,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a step longer than one lease period no longer loses its walk's lease",
       "source_file": "CHANGELOG.md",
-      "source_location": "L927"
+      "source_location": "L929"
     },
     {
       "id": "changelog_fixed_a_warm_cache_parallel_batch_no_longer_fails_to_materialise_a_module",
@@ -158231,7 +158231,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a warm-cache parallel batch no longer fails to materialise a module",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1021"
+      "source_location": "L1023"
     },
     {
       "id": "changelog_fixed_a_workflow_parked_on_the_sqlite_store_resumes_in_another_process",
@@ -158243,7 +158243,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a workflow parked on the sqlite store resumes in another process",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1054"
+      "source_location": "L1056"
     },
     {
       "id": "changelog_fixed_ai_configuration_examples_name_the_files_their_readers_use",
@@ -158267,7 +158267,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 an optional stdin parameter no longer hangs or overruns its default on a silent pipe",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1190"
+      "source_location": "L1192"
     },
     {
       "id": "changelog_fixed_app_injected_ai_offers_scoped_jobs_with_inherited_group_options",
@@ -158303,7 +158303,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 completion and the smartbar offer exactly the flags `--help` shows",
       "source_file": "CHANGELOG.md",
-      "source_location": "L468"
+      "source_location": "L470"
     },
     {
       "id": "changelog_fixed_decorated_run_middleware_executes_around_jobs",
@@ -158315,7 +158315,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 decorated run middleware executes around jobs",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1014"
+      "source_location": "L1016"
     },
     {
       "id": "changelog_fixed_func_builtin_why_no_longer_exits_2_on_a_healthy_job",
@@ -158327,7 +158327,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 `func builtin why` no longer exits 2 on a healthy job",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1717"
+      "source_location": "L1719"
     },
     {
       "id": "changelog_fixed_func_help_offers_the_emit_surface_and_a_bad_emit_format_value_says_so",
@@ -158339,7 +158339,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 `func --help` offers the emit surface, and a bad `--emit-format` value says so",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1742"
+      "source_location": "L1744"
     },
     {
       "id": "changelog_fixed_functualize_env_base_addresses_shared_vault_entries",
@@ -158351,7 +158351,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 `functualize_env=base` addresses shared vault entries",
       "source_file": "CHANGELOG.md",
-      "source_location": "L577"
+      "source_location": "L579"
     },
     {
       "id": "changelog_fixed_integer_choices_are_published_and_accepted_as_integers",
@@ -158363,7 +158363,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 integer choices are published and accepted as integers",
       "source_file": "CHANGELOG.md",
-      "source_location": "L476"
+      "source_location": "L478"
     },
     {
       "id": "changelog_fixed_one_job_identity_through_the_script_and_project_doors",
@@ -158387,7 +158387,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 optional job parameters receive cli flags",
       "source_file": "CHANGELOG.md",
-      "source_location": "L508"
+      "source_location": "L510"
     },
     {
       "id": "changelog_fixed_redirected_streams_cannot_answer_terminal_prompts",
@@ -158411,7 +158411,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 repeated group flags and smartbar readiness follow declared arity",
       "source_file": "CHANGELOG.md",
-      "source_location": "L454"
+      "source_location": "L456"
     },
     {
       "id": "changelog_fixed_root_true_ends_the_project_for_every_source_setting_job_config_and_state_lookup",
@@ -158423,7 +158423,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 `root = true` ends the project for every source, setting, job config and state lookup",
       "source_file": "CHANGELOG.md",
-      "source_location": "L606"
+      "source_location": "L608"
     },
     {
       "id": "changelog_fixed_runtime_store_documentation_names_the_file_read_at_boot",
@@ -158447,7 +158447,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 secret config defaults stay out of command help",
       "source_file": "CHANGELOG.md",
-      "source_location": "L448"
+      "source_location": "L450"
     },
     {
       "id": "changelog_fixed_self_update_on_a_standalone_binary_can_verify_a_release_again",
@@ -158459,7 +158459,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 `self update` on a standalone binary can verify a release again",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1222"
+      "source_location": "L1224"
     },
     {
       "id": "changelog_fixed_stale_workflow_events_cannot_enter_a_new_holder_s_log",
@@ -158471,7 +158471,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 stale workflow events cannot enter a new holder's log",
       "source_file": "CHANGELOG.md",
-      "source_location": "L632"
+      "source_location": "L634"
     },
     {
       "id": "changelog_fixed_terminal_prompts_answer_by_intent_once_for_the_run_that_asked",
@@ -158495,7 +158495,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the jev probe's sentences claimed more than its assertions",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1577"
+      "source_location": "L1579"
     },
     {
       "id": "changelog_fixed_the_message_hygiene_identity_arm_reads_prose_not_code",
@@ -158507,7 +158507,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the message-hygiene identity arm reads prose, not code",
       "source_file": "CHANGELOG.md",
-      "source_location": "L585"
+      "source_location": "L587"
     },
     {
       "id": "changelog_fixed_the_published_input_schema_is_the_parameter_s_contract",
@@ -158519,7 +158519,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the published input schema is the parameter's contract",
       "source_file": "CHANGELOG.md",
-      "source_location": "L421"
+      "source_location": "L423"
     },
     {
       "id": "changelog_fixed_the_secret_scan_no_longer_fails_a_pull_request_for_another_branch_s_finding",
@@ -158531,7 +158531,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the secret scan no longer fails a pull request for another branch's finding",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1341"
+      "source_location": "L1343"
     },
     {
       "id": "changelog_fixed_the_shell_skill_reference_teaches_a_form_the_capability_accepts",
@@ -158543,7 +158543,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the shell skill reference teaches a form the capability accepts",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1004"
+      "source_location": "L1006"
     },
     {
       "id": "changelog_fixed_the_task_graph_check_read_the_checkout_not_the_range",
@@ -158555,7 +158555,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 the task-graph check read the checkout, not the range",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1547"
+      "source_location": "L1549"
     },
     {
       "id": "changelog_fixed_the_usage_modes_guide_documents_the_http_route_the_server_serves",
@@ -158579,7 +158579,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 tui commands parse the same arguments as the cli",
       "source_file": "CHANGELOG.md",
-      "source_location": "L461"
+      "source_location": "L463"
     },
     {
       "id": "changelog_fixed_type_labels_and_gate_schemas_no_longer_depend_on_a_cached_string",
@@ -158591,7 +158591,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 type labels and gate schemas no longer depend on a cached string",
       "source_file": "CHANGELOG.md",
-      "source_location": "L404"
+      "source_location": "L406"
     },
     {
       "id": "changelog_fixed_unknown_settings_keys_are_visible_in_configuration_reports",
@@ -158603,7 +158603,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 unknown settings keys are visible in configuration reports",
       "source_file": "CHANGELOG.md",
-      "source_location": "L641"
+      "source_location": "L643"
     },
     {
       "id": "changelog_fixed_written_unicode_job_names_resolve_to_their_registered_jobs",
@@ -158615,7 +158615,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 written unicode job names resolve to their registered jobs",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1043"
+      "source_location": "L1045"
     },
     {
       "id": "docs_guides_composition_4_1_the_release_half_a_glob_a_group_flag_a_second_group_and_a_gate",
@@ -166532,7 +166532,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 gate answers are durable, evidenced, and delivered at least once",
       "source_file": "CHANGELOG.md",
-      "source_location": "L767"
+      "source_location": "L769"
     },
     {
       "id": "changelog_fixed_a_fused_resume_input_records_on_the_runtime_store_and_advances",
@@ -166544,7 +166544,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a fused resume input records on the runtime store and advances",
       "source_file": "CHANGELOG.md",
-      "source_location": "L828"
+      "source_location": "L830"
     },
     {
       "id": "contributor_adr_021_capability_duality_consequences",
@@ -169903,7 +169903,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a changed group option re-runs a cached job instead of replaying the previous result",
       "source_file": "CHANGELOG.md",
-      "source_location": "L950"
+      "source_location": "L952"
     },
     {
       "id": "changelog_fixed_a_refused_injected_parameter_is_reported_once_on_every_boot",
@@ -169915,7 +169915,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 a refused injected parameter is reported once, on every boot",
       "source_file": "CHANGELOG.md",
-      "source_location": "L488"
+      "source_location": "L490"
     },
     {
       "id": "changelog_fixed_every_shell_surface_prints_the_command_you_can_type_and_warns_about_a_job_name_collision",
@@ -169927,7 +169927,7 @@
       "node_kind": "heading",
       "norm_label": "fixed \u2014 every shell surface prints the command you can type, and warns about a job-name collision",
       "source_file": "CHANGELOG.md",
-      "source_location": "L840"
+      "source_location": "L842"
     },
     {
       "id": "docs_api_discovery_nested_group_job_duality_and_configuration_ownership",
@@ -171115,7 +171115,7 @@
       "node_kind": "heading",
       "norm_label": "changed \u2014 every parameter is one kind of input on every surface",
       "source_file": "CHANGELOG.md",
-      "source_location": "L360"
+      "source_location": "L362"
     },
     {
       "id": "contributor_adr_049_explicit_input_collection_2_wire_and_adapter_non_interactive_envelope_contract_d13_d17_d28",
@@ -173892,7 +173892,7 @@
       "node_kind": "heading",
       "norm_label": "added \u2014 decision gates: a provider proposes, the workflow decides",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1474"
+      "source_location": "L1476"
     },
     {
       "id": "contributor_architecture_codemaps_overview",
@@ -374230,7 +374230,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1004",
+      "source_location": "L1006",
       "weight": 1.0
     },
     {
@@ -374241,7 +374241,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1014",
+      "source_location": "L1016",
       "weight": 1.0
     },
     {
@@ -374252,7 +374252,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1021",
+      "source_location": "L1023",
       "weight": 1.0
     },
     {
@@ -374263,7 +374263,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1043",
+      "source_location": "L1045",
       "weight": 1.0
     },
     {
@@ -374274,7 +374274,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1054",
+      "source_location": "L1056",
       "weight": 1.0
     },
     {
@@ -374285,7 +374285,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1076",
+      "source_location": "L1078",
       "weight": 1.0
     },
     {
@@ -374296,7 +374296,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1084",
+      "source_location": "L1086",
       "weight": 1.0
     },
     {
@@ -374307,7 +374307,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1130",
+      "source_location": "L1132",
       "weight": 1.0
     },
     {
@@ -374318,7 +374318,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1158",
+      "source_location": "L1160",
       "weight": 1.0
     },
     {
@@ -374329,7 +374329,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1190",
+      "source_location": "L1192",
       "weight": 1.0
     },
     {
@@ -374340,7 +374340,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1207",
+      "source_location": "L1209",
       "weight": 1.0
     },
     {
@@ -374351,7 +374351,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1222",
+      "source_location": "L1224",
       "weight": 1.0
     },
     {
@@ -374362,18 +374362,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1240",
-      "weight": 1.0
-    },
-    {
-      "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_changed_vault_secrets_have_explicit_group_and_job_identities",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "CHANGELOG.md",
-      "source_location": "L1279",
+      "source_location": "L1242",
       "weight": 1.0
     },
     {
@@ -374389,13 +374378,24 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
+      "target": "changelog_changed_vault_secrets_have_explicit_group_and_job_identities",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "CHANGELOG.md",
+      "source_location": "L1281",
+      "weight": 1.0
+    },
+    {
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_credential_plugins_join_the_release_upload_aws_becomes_opt_in",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1315",
+      "source_location": "L1317",
       "weight": 1.0
     },
     {
@@ -374406,7 +374406,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1325",
+      "source_location": "L1327",
       "weight": 1.0
     },
     {
@@ -374417,7 +374417,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1341",
+      "source_location": "L1343",
       "weight": 1.0
     },
     {
@@ -374428,7 +374428,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1358",
+      "source_location": "L1360",
       "weight": 1.0
     },
     {
@@ -374439,7 +374439,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1369",
+      "source_location": "L1371",
       "weight": 1.0
     },
     {
@@ -374461,7 +374461,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1418",
+      "source_location": "L1420",
       "weight": 1.0
     },
     {
@@ -374472,7 +374472,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1445",
+      "source_location": "L1447",
       "weight": 1.0
     },
     {
@@ -374483,7 +374483,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1474",
+      "source_location": "L1476",
       "weight": 1.0
     },
     {
@@ -374505,7 +374505,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1501",
+      "source_location": "L1503",
       "weight": 1.0
     },
     {
@@ -374516,7 +374516,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1510",
+      "source_location": "L1512",
       "weight": 1.0
     },
     {
@@ -374527,7 +374527,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1530",
+      "source_location": "L1532",
       "weight": 1.0
     },
     {
@@ -374538,7 +374538,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1547",
+      "source_location": "L1549",
       "weight": 1.0
     },
     {
@@ -374560,7 +374560,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1577",
+      "source_location": "L1579",
       "weight": 1.0
     },
     {
@@ -374571,7 +374571,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1642",
+      "source_location": "L1644",
       "weight": 1.0
     },
     {
@@ -374582,7 +374582,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1679",
+      "source_location": "L1681",
       "weight": 1.0
     },
     {
@@ -374604,7 +374604,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1717",
+      "source_location": "L1719",
       "weight": 1.0
     },
     {
@@ -374615,18 +374615,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1742",
-      "weight": 1.0
-    },
-    {
-      "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_added_a_message_hygiene_check_and_the_rule_it_reports",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "CHANGELOG.md",
-      "source_location": "L1768",
+      "source_location": "L1744",
       "weight": 1.0
     },
     {
@@ -374642,13 +374631,24 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
+      "target": "changelog_added_a_message_hygiene_check_and_the_rule_it_reports",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "CHANGELOG.md",
+      "source_location": "L1770",
+      "weight": 1.0
+    },
+    {
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_sqlite_substrate_folds_its_log_before_a_write_returns_and_reports_the_fold_a_reader_defers",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L1797",
+      "source_location": "L1799",
       "weight": 1.0
     },
     {
@@ -374752,24 +374752,13 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_changed_the_skill_router_evaluation_uses_its_v2_corpus",
+      "target": "changelog_changed_the_skill_router_evaluation_follows_the_release_s_plugin_version",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
       "source_location": "L343",
-      "weight": 1.0
-    },
-    {
-      "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_removed_fielddescriptor_type_annotation_and_its_type_alias",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "CHANGELOG.md",
-      "source_location": "L349",
       "weight": 1.0
     },
     {
@@ -374785,13 +374774,24 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
+      "target": "changelog_removed_fielddescriptor_type_annotation_and_its_type_alias",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "CHANGELOG.md",
+      "source_location": "L351",
+      "weight": 1.0
+    },
+    {
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_every_parameter_is_one_kind_of_input_on_every_surface",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L360",
+      "source_location": "L362",
       "weight": 1.0
     },
     {
@@ -374802,7 +374802,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L386",
+      "source_location": "L388",
       "weight": 1.0
     },
     {
@@ -374813,7 +374813,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L396",
+      "source_location": "L398",
       "weight": 1.0
     },
     {
@@ -374824,7 +374824,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L404",
+      "source_location": "L406",
       "weight": 1.0
     },
     {
@@ -374835,7 +374835,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L413",
+      "source_location": "L415",
       "weight": 1.0
     },
     {
@@ -374846,7 +374846,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L421",
+      "source_location": "L423",
       "weight": 1.0
     },
     {
@@ -374857,7 +374857,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L430",
+      "source_location": "L432",
       "weight": 1.0
     },
     {
@@ -374868,7 +374868,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L448",
+      "source_location": "L450",
       "weight": 1.0
     },
     {
@@ -374879,7 +374879,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L454",
+      "source_location": "L456",
       "weight": 1.0
     },
     {
@@ -374890,7 +374890,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L461",
+      "source_location": "L463",
       "weight": 1.0
     },
     {
@@ -374901,7 +374901,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L468",
+      "source_location": "L470",
       "weight": 1.0
     },
     {
@@ -374912,7 +374912,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L476",
+      "source_location": "L478",
       "weight": 1.0
     },
     {
@@ -374923,18 +374923,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L488",
-      "weight": 1.0
-    },
-    {
-      "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_changed_one_click_renderer_for_declared_job_inputs",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "CHANGELOG.md",
-      "source_location": "L499",
+      "source_location": "L490",
       "weight": 1.0
     },
     {
@@ -374950,13 +374939,24 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
+      "target": "changelog_changed_one_click_renderer_for_declared_job_inputs",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "CHANGELOG.md",
+      "source_location": "L501",
+      "weight": 1.0
+    },
+    {
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_optional_job_parameters_receive_cli_flags",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L508",
+      "source_location": "L510",
       "weight": 1.0
     },
     {
@@ -374967,7 +374967,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L514",
+      "source_location": "L516",
       "weight": 1.0
     },
     {
@@ -374978,7 +374978,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L538",
+      "source_location": "L540",
       "weight": 1.0
     },
     {
@@ -374989,7 +374989,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L556",
+      "source_location": "L558",
       "weight": 1.0
     },
     {
@@ -375000,7 +375000,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L577",
+      "source_location": "L579",
       "weight": 1.0
     },
     {
@@ -375011,7 +375011,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L585",
+      "source_location": "L587",
       "weight": 1.0
     },
     {
@@ -375022,7 +375022,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L606",
+      "source_location": "L608",
       "weight": 1.0
     },
     {
@@ -375033,7 +375033,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L632",
+      "source_location": "L634",
       "weight": 1.0
     },
     {
@@ -375044,7 +375044,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L641",
+      "source_location": "L643",
       "weight": 1.0
     },
     {
@@ -375055,7 +375055,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L651",
+      "source_location": "L653",
       "weight": 1.0
     },
     {
@@ -375066,7 +375066,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L663",
+      "source_location": "L665",
       "weight": 1.0
     },
     {
@@ -375077,7 +375077,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L688",
+      "source_location": "L690",
       "weight": 1.0
     },
     {
@@ -375099,7 +375099,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L704",
+      "source_location": "L706",
       "weight": 1.0
     },
     {
@@ -375110,7 +375110,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L748",
+      "source_location": "L750",
       "weight": 1.0
     },
     {
@@ -375121,7 +375121,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L760",
+      "source_location": "L762",
       "weight": 1.0
     },
     {
@@ -375132,7 +375132,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L767",
+      "source_location": "L769",
       "weight": 1.0
     },
     {
@@ -375154,7 +375154,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L791",
+      "source_location": "L793",
       "weight": 1.0
     },
     {
@@ -375165,7 +375165,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L812",
+      "source_location": "L814",
       "weight": 1.0
     },
     {
@@ -375176,7 +375176,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L828",
+      "source_location": "L830",
       "weight": 1.0
     },
     {
@@ -375187,7 +375187,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L840",
+      "source_location": "L842",
       "weight": 1.0
     },
     {
@@ -375198,18 +375198,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L871",
-      "weight": 1.0
-    },
-    {
-      "source": "changelog_0_5_0_2026_12_15",
-      "target": "changelog_changed_scoped_vault_entries_resolve_by_address_and_environment",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "CHANGELOG.md",
-      "source_location": "L909",
+      "source_location": "L873",
       "weight": 1.0
     },
     {
@@ -375225,13 +375214,24 @@
     },
     {
       "source": "changelog_0_5_0_2026_12_15",
+      "target": "changelog_changed_scoped_vault_entries_resolve_by_address_and_environment",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "CHANGELOG.md",
+      "source_location": "L911",
+      "weight": 1.0
+    },
+    {
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_step_longer_than_one_lease_period_no_longer_loses_its_walk_s_lease",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L927",
+      "source_location": "L929",
       "weight": 1.0
     },
     {
@@ -375242,7 +375242,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L942",
+      "source_location": "L944",
       "weight": 1.0
     },
     {
@@ -375253,7 +375253,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L950",
+      "source_location": "L952",
       "weight": 1.0
     },
     {
@@ -375264,7 +375264,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L972",
+      "source_location": "L974",
       "weight": 1.0
     },
     {
@@ -375275,7 +375275,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L984",
+      "source_location": "L986",
       "weight": 1.0
     },
     {
@@ -530276,7 +530276,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L536",
+      "source_location": "L538",
       "weight": 1.0
     },
     {
@@ -530287,7 +530287,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L758",
+      "source_location": "L760",
       "weight": 1.0
     },
     {
@@ -530298,7 +530298,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L826",
+      "source_location": "L828",
       "weight": 1.0
     },
     {
@@ -530309,7 +530309,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "CHANGELOG.md",
-      "source_location": "L905",
+      "source_location": "L907",
       "weight": 1.0
     },
     {
@@ -539643,7 +539643,7 @@
       "confidence_score": 0.95,
       "context": "AI.run",
       "source_file": "CHANGELOG.md",
-      "source_location": "L994",
+      "source_location": "L996",
       "weight": 1.0
     },
     {
@@ -540027,7 +540027,7 @@
       "confidence_score": 0.95,
       "context": "AgentStep",
       "source_file": "CHANGELOG.md",
-      "source_location": "L900",
+      "source_location": "L902",
       "weight": 1.0
     },
     {
@@ -540291,7 +540291,7 @@
       "confidence_score": 0.95,
       "context": "Arg()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L371",
+      "source_location": "L373",
       "weight": 1.0
     },
     {
@@ -540759,7 +540759,7 @@
       "confidence_score": 0.95,
       "context": "ChoiceDecision",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1496",
+      "source_location": "L1498",
       "weight": 1.0
     },
     {
@@ -540807,7 +540807,7 @@
       "confidence_score": 0.95,
       "context": "ChoiceRequest",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1493",
+      "source_location": "L1495",
       "weight": 1.0
     },
     {
@@ -542031,7 +542031,7 @@
       "confidence_score": 0.95,
       "context": "DecisionFailure",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1494",
+      "source_location": "L1496",
       "weight": 1.0
     },
     {
@@ -542043,7 +542043,7 @@
       "confidence_score": 0.95,
       "context": "DecisionGateResolver",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1495",
+      "source_location": "L1497",
       "weight": 1.0
     },
     {
@@ -542091,7 +542091,7 @@
       "confidence_score": 0.95,
       "context": "DecisionProvenance",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1494",
+      "source_location": "L1496",
       "weight": 1.0
     },
     {
@@ -542103,7 +542103,7 @@
       "confidence_score": 0.95,
       "context": "DecisionProvider",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1493",
+      "source_location": "L1495",
       "weight": 1.0
     },
     {
@@ -542199,7 +542199,7 @@
       "confidence_score": 0.95,
       "context": "DecisionResult",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1493",
+      "source_location": "L1495",
       "weight": 1.0
     },
     {
@@ -542223,7 +542223,7 @@
       "confidence_score": 0.95,
       "context": "DecisionUnavailableError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1494",
+      "source_location": "L1496",
       "weight": 1.0
     },
     {
@@ -544323,7 +544323,7 @@
       "confidence_score": 0.95,
       "context": "FieldDescriptor",
       "source_file": "CHANGELOG.md",
-      "source_location": "L356",
+      "source_location": "L358",
       "weight": 1.0
     },
     {
@@ -545031,7 +545031,7 @@
       "confidence_score": 0.95,
       "context": "FromJob",
       "source_file": "CHANGELOG.md",
-      "source_location": "L798",
+      "source_location": "L800",
       "weight": 1.0
     },
     {
@@ -545043,7 +545043,7 @@
       "confidence_score": 0.95,
       "context": "FromJob",
       "source_file": "CHANGELOG.md",
-      "source_location": "L956",
+      "source_location": "L958",
       "weight": 1.0
     },
     {
@@ -545055,7 +545055,7 @@
       "confidence_score": 0.95,
       "context": "FromJob",
       "source_file": "CHANGELOG.md",
-      "source_location": "L490",
+      "source_location": "L492",
       "weight": 1.0
     },
     {
@@ -545067,7 +545067,7 @@
       "confidence_score": 0.95,
       "context": "FromJob",
       "source_file": "CHANGELOG.md",
-      "source_location": "L856",
+      "source_location": "L858",
       "weight": 1.0
     },
     {
@@ -545463,7 +545463,7 @@
       "confidence_score": 0.95,
       "context": "FromStep",
       "source_file": "CHANGELOG.md",
-      "source_location": "L791",
+      "source_location": "L793",
       "weight": 1.0
     },
     {
@@ -545475,7 +545475,7 @@
       "confidence_score": 0.95,
       "context": "FromStep",
       "source_file": "CHANGELOG.md",
-      "source_location": "L438",
+      "source_location": "L440",
       "weight": 1.0
     },
     {
@@ -545643,7 +545643,7 @@
       "confidence_score": 0.95,
       "context": "FromStepUnavailableError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L805",
+      "source_location": "L807",
       "weight": 1.0
     },
     {
@@ -545823,7 +545823,7 @@
       "confidence_score": 0.95,
       "context": "FunctualizeApp",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1439",
+      "source_location": "L1441",
       "weight": 1.0
     },
     {
@@ -546963,7 +546963,7 @@
       "confidence_score": 0.95,
       "context": "Gate",
       "source_file": "CHANGELOG.md",
-      "source_location": "L900",
+      "source_location": "L902",
       "weight": 1.0
     },
     {
@@ -547287,7 +547287,7 @@
       "confidence_score": 0.95,
       "context": "GateNotFoundError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1517",
+      "source_location": "L1519",
       "weight": 1.0
     },
     {
@@ -547527,7 +547527,7 @@
       "confidence_score": 0.95,
       "context": "GroupOptions",
       "source_file": "CHANGELOG.md",
-      "source_location": "L953",
+      "source_location": "L955",
       "weight": 1.0
     },
     {
@@ -547539,7 +547539,7 @@
       "confidence_score": 0.95,
       "context": "GroupOptions",
       "source_file": "CHANGELOG.md",
-      "source_location": "L491",
+      "source_location": "L493",
       "weight": 1.0
     },
     {
@@ -547551,7 +547551,7 @@
       "confidence_score": 0.95,
       "context": "GroupOptions",
       "source_file": "CHANGELOG.md",
-      "source_location": "L860",
+      "source_location": "L862",
       "weight": 1.0
     },
     {
@@ -548427,7 +548427,7 @@
       "confidence_score": 0.95,
       "context": "IllegalTransition",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1658",
+      "source_location": "L1660",
       "weight": 1.0
     },
     {
@@ -549555,7 +549555,7 @@
       "confidence_score": 0.95,
       "context": "Invoke.parallel",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1209",
+      "source_location": "L1211",
       "weight": 1.0
     },
     {
@@ -549567,7 +549567,7 @@
       "confidence_score": 0.95,
       "context": "Invoke.parallel",
       "source_file": "CHANGELOG.md",
-      "source_location": "L764",
+      "source_location": "L766",
       "weight": 1.0
     },
     {
@@ -550203,7 +550203,7 @@
       "confidence_score": 0.95,
       "context": "JobDescriptor.command_path",
       "source_file": "CHANGELOG.md",
-      "source_location": "L861",
+      "source_location": "L863",
       "weight": 1.0
     },
     {
@@ -550599,7 +550599,7 @@
       "confidence_score": 0.95,
       "context": "JobFailedError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L751",
+      "source_location": "L753",
       "weight": 1.0
     },
     {
@@ -550707,7 +550707,7 @@
       "confidence_score": 0.95,
       "context": "JobMaterializationError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1028",
+      "source_location": "L1030",
       "weight": 1.0
     },
     {
@@ -551199,7 +551199,7 @@
       "confidence_score": 0.95,
       "context": "JobResult.raise_for_status()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L750",
+      "source_location": "L752",
       "weight": 1.0
     },
     {
@@ -551463,7 +551463,7 @@
       "confidence_score": 0.95,
       "context": "KeyAvailability",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1441",
+      "source_location": "L1443",
       "weight": 1.0
     },
     {
@@ -551979,7 +551979,7 @@
       "confidence_score": 0.95,
       "context": "Log",
       "source_file": "CHANGELOG.md",
-      "source_location": "L490",
+      "source_location": "L492",
       "weight": 1.0
     },
     {
@@ -552675,7 +552675,7 @@
       "confidence_score": 0.95,
       "context": "Notify",
       "source_file": "CHANGELOG.md",
-      "source_location": "L786",
+      "source_location": "L788",
       "weight": 1.0
     },
     {
@@ -552747,7 +552747,7 @@
       "confidence_score": 0.95,
       "context": "OnFailure",
       "source_file": "CHANGELOG.md",
-      "source_location": "L876",
+      "source_location": "L878",
       "weight": 1.0
     },
     {
@@ -552831,7 +552831,7 @@
       "confidence_score": 0.95,
       "context": "Option()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L371",
+      "source_location": "L373",
       "weight": 1.0
     },
     {
@@ -553095,7 +553095,7 @@
       "confidence_score": 0.95,
       "context": "ParameterContract",
       "source_file": "CHANGELOG.md",
-      "source_location": "L353",
+      "source_location": "L355",
       "weight": 1.0
     },
     {
@@ -555555,7 +555555,7 @@
       "confidence_score": 0.95,
       "context": "RetentionPolicy",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1669",
+      "source_location": "L1671",
       "weight": 1.0
     },
     {
@@ -555615,7 +555615,7 @@
       "confidence_score": 0.95,
       "context": "RunContext",
       "source_file": "CHANGELOG.md",
-      "source_location": "L696",
+      "source_location": "L698",
       "weight": 1.0
     },
     {
@@ -556371,7 +556371,7 @@
       "confidence_score": 0.95,
       "context": "RunRequest",
       "source_file": "CHANGELOG.md",
-      "source_location": "L528",
+      "source_location": "L530",
       "weight": 1.0
     },
     {
@@ -557235,7 +557235,7 @@
       "confidence_score": 0.95,
       "context": "RunStore.close_run",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1659",
+      "source_location": "L1661",
       "weight": 1.0
     },
     {
@@ -557295,7 +557295,7 @@
       "confidence_score": 0.95,
       "context": "RunStore.open_run",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1661",
+      "source_location": "L1663",
       "weight": 1.0
     },
     {
@@ -557631,7 +557631,7 @@
       "confidence_score": 0.95,
       "context": "SQLiteSubstrate",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1106",
+      "source_location": "L1108",
       "weight": 1.0
     },
     {
@@ -557643,7 +557643,7 @@
       "confidence_score": 0.95,
       "context": "SQLiteSubstrate",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1799",
+      "source_location": "L1801",
       "weight": 1.0
     },
     {
@@ -557691,7 +557691,7 @@
       "confidence_score": 0.95,
       "context": "SQLiteSubstrate.checkpoint()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1836",
+      "source_location": "L1838",
       "weight": 1.0
     },
     {
@@ -557703,7 +557703,7 @@
       "confidence_score": 0.95,
       "context": "SQLiteSubstrate.close()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1809",
+      "source_location": "L1811",
       "weight": 1.0
     },
     {
@@ -558027,7 +558027,7 @@
       "confidence_score": 0.95,
       "context": "ScopeStore.set_scope_status",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1659",
+      "source_location": "L1661",
       "weight": 1.0
     },
     {
@@ -558291,7 +558291,7 @@
       "confidence_score": 0.95,
       "context": "SecretsVault._session",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1862",
+      "source_location": "L1864",
       "weight": 1.0
     },
     {
@@ -559371,7 +559371,7 @@
       "confidence_score": 0.95,
       "context": "SqliteCheckpointBusyError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1837",
+      "source_location": "L1839",
       "weight": 1.0
     },
     {
@@ -559515,7 +559515,7 @@
       "confidence_score": 0.95,
       "context": "State",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1065",
+      "source_location": "L1067",
       "weight": 1.0
     },
     {
@@ -559815,7 +559815,7 @@
       "confidence_score": 0.95,
       "context": "Stdin",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1192",
+      "source_location": "L1194",
       "weight": 1.0
     },
     {
@@ -559947,7 +559947,7 @@
       "confidence_score": 0.95,
       "context": "StdinCollector",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1203",
+      "source_location": "L1205",
       "weight": 1.0
     },
     {
@@ -560139,7 +560139,7 @@
       "confidence_score": 0.95,
       "context": "Stdout.emit()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L754",
+      "source_location": "L756",
       "weight": 1.0
     },
     {
@@ -560175,7 +560175,7 @@
       "confidence_score": 0.95,
       "context": "Stdout.write()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L754",
+      "source_location": "L756",
       "weight": 1.0
     },
     {
@@ -560295,7 +560295,7 @@
       "confidence_score": 0.95,
       "context": "Step",
       "source_file": "CHANGELOG.md",
-      "source_location": "L900",
+      "source_location": "L902",
       "weight": 1.0
     },
     {
@@ -561663,7 +561663,7 @@
       "confidence_score": 0.95,
       "context": "ToolCallContext",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1001",
+      "source_location": "L1003",
       "weight": 1.0
     },
     {
@@ -561687,7 +561687,7 @@
       "confidence_score": 0.95,
       "context": "ToolDef",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1000",
+      "source_location": "L1002",
       "weight": 1.0
     },
     {
@@ -561735,7 +561735,7 @@
       "confidence_score": 0.95,
       "context": "ToolScope",
       "source_file": "CHANGELOG.md",
-      "source_location": "L398",
+      "source_location": "L400",
       "weight": 1.0
     },
     {
@@ -561771,7 +561771,7 @@
       "confidence_score": 0.95,
       "context": "ToolScope.approval_required()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L984",
+      "source_location": "L986",
       "weight": 1.0
     },
     {
@@ -561903,7 +561903,7 @@
       "confidence_score": 0.95,
       "context": "UnlockAbandonedError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1430",
+      "source_location": "L1432",
       "weight": 1.0
     },
     {
@@ -561975,7 +561975,7 @@
       "confidence_score": 0.95,
       "context": "Vault.read",
       "source_file": "CHANGELOG.md",
-      "source_location": "L538",
+      "source_location": "L540",
       "weight": 1.0
     },
     {
@@ -561987,7 +561987,7 @@
       "confidence_score": 0.95,
       "context": "VaultDecryptionError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L548",
+      "source_location": "L550",
       "weight": 1.0
     },
     {
@@ -562023,7 +562023,7 @@
       "confidence_score": 0.95,
       "context": "VaultEntryMissingError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L546",
+      "source_location": "L548",
       "weight": 1.0
     },
     {
@@ -562047,7 +562047,7 @@
       "confidence_score": 0.95,
       "context": "VaultEntryUnreadableError",
       "source_file": "CHANGELOG.md",
-      "source_location": "L548",
+      "source_location": "L550",
       "weight": 1.0
     },
     {
@@ -562107,7 +562107,7 @@
       "confidence_score": 0.95,
       "context": "VaultIdentity",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1304",
+      "source_location": "L1306",
       "weight": 1.0
     },
     {
@@ -562179,7 +562179,7 @@
       "confidence_score": 0.95,
       "context": "VaultKeyProbe",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1441",
+      "source_location": "L1443",
       "weight": 1.0
     },
     {
@@ -562227,7 +562227,7 @@
       "confidence_score": 0.95,
       "context": "VaultKeyProvider.get_key",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1398",
+      "source_location": "L1400",
       "weight": 1.0
     },
     {
@@ -562251,7 +562251,7 @@
       "confidence_score": 0.95,
       "context": "VaultKeyUnlocker",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1442",
+      "source_location": "L1444",
       "weight": 1.0
     },
     {
@@ -562575,7 +562575,7 @@
       "confidence_score": 0.95,
       "context": "WorkflowReader.branches",
       "source_file": "CHANGELOG.md",
-      "source_location": "L891",
+      "source_location": "L893",
       "weight": 1.0
     },
     {
@@ -564915,7 +564915,7 @@
       "confidence_score": 0.95,
       "context": "advanceable_scopes",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1650",
+      "source_location": "L1652",
       "weight": 1.0
     },
     {
@@ -564975,7 +564975,7 @@
       "confidence_score": 0.95,
       "context": "answer",
       "source_file": "CHANGELOG.md",
-      "source_location": "L775",
+      "source_location": "L777",
       "weight": 1.0
     },
     {
@@ -564987,7 +564987,7 @@
       "confidence_score": 0.95,
       "context": "answer",
       "source_file": "CHANGELOG.md",
-      "source_location": "L833",
+      "source_location": "L835",
       "weight": 1.0
     },
     {
@@ -565047,7 +565047,7 @@
       "confidence_score": 0.95,
       "context": "answer_gate",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1518",
+      "source_location": "L1520",
       "weight": 1.0
     },
     {
@@ -565383,7 +565383,7 @@
       "confidence_score": 0.95,
       "context": "approval_gate",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1000",
+      "source_location": "L1002",
       "weight": 1.0
     },
     {
@@ -566187,7 +566187,7 @@
       "confidence_score": 0.95,
       "context": "cancelled",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1424",
+      "source_location": "L1426",
       "weight": 1.0
     },
     {
@@ -566199,7 +566199,7 @@
       "confidence_score": 0.95,
       "context": "cancelled",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1664",
+      "source_location": "L1666",
       "weight": 1.0
     },
     {
@@ -566451,7 +566451,7 @@
       "confidence_score": 0.95,
       "context": "choice",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1713",
+      "source_location": "L1715",
       "weight": 1.0
     },
     {
@@ -567243,7 +567243,7 @@
       "confidence_score": 0.95,
       "context": "deposit_gate_input",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1507",
+      "source_location": "L1509",
       "weight": 1.0
     },
     {
@@ -567255,7 +567255,7 @@
       "confidence_score": 0.95,
       "context": "deposit_gate_input",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1518",
+      "source_location": "L1520",
       "weight": 1.0
     },
     {
@@ -567975,7 +567975,7 @@
       "confidence_score": 0.95,
       "context": "evidence",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1462",
+      "source_location": "L1464",
       "weight": 1.0
     },
     {
@@ -568395,7 +568395,7 @@
       "confidence_score": 0.95,
       "context": "field",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1288",
+      "source_location": "L1290",
       "weight": 1.0
     },
     {
@@ -568851,7 +568851,7 @@
       "confidence_score": 0.95,
       "context": "functualize.app.vault.vault_key_state()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1431",
+      "source_location": "L1433",
       "weight": 1.0
     },
     {
@@ -568911,7 +568911,7 @@
       "confidence_score": 0.95,
       "context": "functualize.plugin",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1495",
+      "source_location": "L1497",
       "weight": 1.0
     },
     {
@@ -568923,7 +568923,7 @@
       "confidence_score": 0.95,
       "context": "functualize.plugin",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1441",
+      "source_location": "L1443",
       "weight": 1.0
     },
     {
@@ -569187,7 +569187,7 @@
       "confidence_score": 0.95,
       "context": "gate_draft",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1518",
+      "source_location": "L1520",
       "weight": 1.0
     },
     {
@@ -570843,7 +570843,7 @@
       "confidence_score": 0.95,
       "context": "group",
       "source_file": "CHANGELOG.md",
-      "source_location": "L914",
+      "source_location": "L916",
       "weight": 1.0
     },
     {
@@ -570855,7 +570855,7 @@
       "confidence_score": 0.95,
       "context": "group",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1287",
+      "source_location": "L1289",
       "weight": 1.0
     },
     {
@@ -571395,7 +571395,7 @@
       "confidence_score": 0.95,
       "context": "info",
       "source_file": "CHANGELOG.md",
-      "source_location": "L670",
+      "source_location": "L672",
       "weight": 1.0
     },
     {
@@ -571407,7 +571407,7 @@
       "confidence_score": 0.95,
       "context": "info",
       "source_file": "CHANGELOG.md",
-      "source_location": "L428",
+      "source_location": "L430",
       "weight": 1.0
     },
     {
@@ -571755,7 +571755,7 @@
       "confidence_score": 0.95,
       "context": "invoke_parallel",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1047",
+      "source_location": "L1049",
       "weight": 1.0
     },
     {
@@ -572127,7 +572127,7 @@
       "confidence_score": 0.95,
       "context": "key_state",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1434",
+      "source_location": "L1436",
       "weight": 1.0
     },
     {
@@ -572283,7 +572283,7 @@
       "confidence_score": 0.95,
       "context": "list_scopes",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1648",
+      "source_location": "L1650",
       "weight": 1.0
     },
     {
@@ -577275,7 +577275,7 @@
       "confidence_score": 0.95,
       "context": "put",
       "source_file": "CHANGELOG.md",
-      "source_location": "L921",
+      "source_location": "L923",
       "weight": 1.0
     },
     {
@@ -577287,7 +577287,7 @@
       "confidence_score": 0.95,
       "context": "put",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1282",
+      "source_location": "L1284",
       "weight": 1.0
     },
     {
@@ -577299,7 +577299,7 @@
       "confidence_score": 0.95,
       "context": "put",
       "source_file": "CHANGELOG.md",
-      "source_location": "L583",
+      "source_location": "L585",
       "weight": 1.0
     },
     {
@@ -577407,7 +577407,7 @@
       "confidence_score": 0.95,
       "context": "ran",
       "source_file": "CHANGELOG.md",
-      "source_location": "L820",
+      "source_location": "L822",
       "weight": 1.0
     },
     {
@@ -577911,7 +577911,7 @@
       "confidence_score": 0.95,
       "context": "remote_first()",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1407",
+      "source_location": "L1409",
       "weight": 1.0
     },
     {
@@ -578271,7 +578271,7 @@
       "confidence_score": 0.95,
       "context": "resolution",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1503",
+      "source_location": "L1505",
       "weight": 1.0
     },
     {
@@ -579003,7 +579003,7 @@
       "confidence_score": 0.95,
       "context": "run_agent_loop",
       "source_file": "CHANGELOG.md",
-      "source_location": "L995",
+      "source_location": "L997",
       "weight": 1.0
     },
     {
@@ -579255,7 +579255,7 @@
       "confidence_score": 0.95,
       "context": "run_with_history",
       "source_file": "CHANGELOG.md",
-      "source_location": "L995",
+      "source_location": "L997",
       "weight": 1.0
     },
     {
@@ -579603,7 +579603,7 @@
       "confidence_score": 0.95,
       "context": "shape",
       "source_file": "CHANGELOG.md",
-      "source_location": "L354",
+      "source_location": "L356",
       "weight": 1.0
     },
     {
@@ -580707,7 +580707,7 @@
       "confidence_score": 0.95,
       "context": "vault_inspect",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1300",
+      "source_location": "L1302",
       "weight": 1.0
     },
     {
@@ -580719,7 +580719,7 @@
       "confidence_score": 0.95,
       "context": "vault_put",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1300",
+      "source_location": "L1302",
       "weight": 1.0
     },
     {
@@ -580731,7 +580731,7 @@
       "confidence_score": 0.95,
       "context": "vault_remove",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1300",
+      "source_location": "L1302",
       "weight": 1.0
     },
     {
@@ -580827,7 +580827,7 @@
       "confidence_score": 0.95,
       "context": "will_run",
       "source_file": "CHANGELOG.md",
-      "source_location": "L1737",
+      "source_location": "L1739",
       "weight": 1.0
     },
     {
@@ -594004,5 +594004,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "90672329760cada05e4a13ecdb7363d242bafa21"
+  "built_at_commit": "8b8ead3942c592466f6d8081d7d48306473e9516"
 }
