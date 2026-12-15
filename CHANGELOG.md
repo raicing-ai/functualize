@@ -340,11 +340,13 @@ inputs, matching `func builtin info schema` and MCP. Explicit
 `job_registry=[]` still selects no job tools. Directly constructed AI and
 contextless `ToolScope.to_tool_defs(registry)` retain descriptor-only schemas.
 
-### Changed — the skill router evaluation uses its v2 corpus
+### Changed — the skill router evaluation follows the release's plugin version
 
-The shipped skills identify as 0.5.0. The live, unmeasured v2 corpus lock now
-records those skill bytes and the release's hermetic comparator identity. The
-measured v1 lock remains byte-identical to its historical record.
+The release renumbers `functualize-decision-jev` to 0.5.0, and that version is
+part of the hermetic comparator's identity. The v1 and v3 corpus locks re-pin
+that one digest; nothing the comparator measures changed. The four shipped skills
+keep `metadata.version: "0.4.0"`, the version corpus v3 was frozen under, because
+the lock digests every `SKILL.md` whole.
 
 ### Removed — `FieldDescriptor.type_annotation` and its `type` alias
 

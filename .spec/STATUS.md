@@ -1826,16 +1826,19 @@ Phase 4 of the decision-layer experiment. The instrument is
 corpus replayed through one five-option selection gate against four comparators,
 five agent tasks run under three skill-loading arms, and a computed verdict. The
 method and the commands are `contributor/reference/skill-router-evaluation.md`.
-Corpus `v1` (`tests/skill_router_eval/corpus/v1/`, 40 scenarios) is a
-byte-pinned historical record. Its results, ledgers and verdict are the `SD`
-page *Skill Router — Corpus v1 Results*; the computed verdict is a
-recommendation. Corpus `v2` (`tests/skill_router_eval/corpus/v2/`, 40 scenarios)
-is the live corpus. Its lock records the shipped skill catalog and comparator
-identities, with declared thresholds but no measured results. Release 0.5.0
-ships all four skills at `metadata.version: "0.5.0"`, matching the package.
-Still open: disposition of the v1 verdict is the maintainer's, Phase 5, and
-two-skill requests (`TWO_SKILL.md`), which the single-skill label set does not
-score.
+Corpus `v1` and `v2` (`tests/skill_router_eval/corpus/v1/`, `v2/`, 40
+scenarios each) are byte-pinned historical records. Corpus `v3`
+(`tests/skill_router_eval/corpus/v3/`, frozen 2026-12-14 against package 0.4.0)
+is the live freeze. Its results, ledgers and verdict for `v1` are the `SD` page
+*Skill Router — Corpus v1 Results*; the computed verdict is a recommendation.
+Release 0.5.0 ships the four skills at `metadata.version: "0.4.0"`, the package
+version `v3` was frozen under, rather than restamping them to 0.5.0: the lock
+digests every `SKILL.md` whole, and a frozen corpus is not re-frozen. The
+exemption is `_HELD_AT_FROZEN_CATALOG` in `tests/skills/test_frontmatter.py`,
+which fails the moment a held skill's bytes leave the frozen catalog; it goes,
+and the labels move with it, when the next corpus version lands. Still open:
+disposition of the v1 verdict is the maintainer's, Phase 5, and two-skill
+requests (`TWO_SKILL.md`), which the single-skill label set does not score.
 
 ### Gate-name resolution — delivered
 
