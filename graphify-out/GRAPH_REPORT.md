@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `230bd486`
+- Built from commit: `90672329`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -478,7 +478,7 @@
 5. `RunContext` - 126 edges
 6. `ScopeStore` - 126 edges
 7. `RunRequest` - 109 edges
-8. `[0.5.0] - 2026-11-12` - 97 edges
+8. `[0.5.0] - 2026-12-15` - 97 edges
 9. `RunStatus` - 86 edges
 10. `PluginHost` - 81 edges
 
@@ -714,7 +714,7 @@ Nodes (48): AI, Any, T, AI capability class — provider-agnostic LLM interactio
 
 ### Community 53 - "Community 53"
 Cohesion: 0.03
-Nodes (67): [0.5.0] - 2026-11-12, Added — a message-hygiene check, and the rule it reports, Added — `FakeKeyring.stored_key`, Added — `functualize.testing.FakeKeyring`, Added — hermetic evaluation of the decision router, Added — hermetic router: a declared fallback and the decision as evidence, Added — jobs declared as methods of a class, Added — run tags label every run and filter the run log (+59 more)
+Nodes (67): [0.5.0] - 2026-12-15, Added — a message-hygiene check, and the rule it reports, Added — `FakeKeyring.stored_key`, Added — `functualize.testing.FakeKeyring`, Added — hermetic evaluation of the decision router, Added — hermetic router: a declared fallback and the decision as evidence, Added — jobs declared as methods of a class, Added — run tags label every run and filter the run log (+59 more)
 
 ### Community 54 - "Community 54"
 Cohesion: 0.04

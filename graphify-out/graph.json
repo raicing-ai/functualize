@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "62e5153c8b49ae8e88e8cd36b6e0ca276f3dced361f86b3f0e0482c9861067cc",
+  "source_fingerprint": "b36bc461fc603de6ab6a37a18b2de189d46e3fc74043ed9150f7d1ab171c16c4",
   
   "directed": false,
   "multigraph": false,
@@ -93505,7 +93505,7 @@
       "node_kind": "heading",
       "norm_label": "bootstrapping the projects",
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L295"
+      "source_location": "L297"
     },
     {
       "id": "plugins_publishing_current_classification",
@@ -93517,7 +93517,7 @@
       "node_kind": "heading",
       "norm_label": "current classification",
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L194"
+      "source_location": "L196"
     },
     {
       "id": "plugins_publishing_dependency_topology",
@@ -93601,7 +93601,7 @@
       "node_kind": "heading",
       "norm_label": "plugin-to-package mapping",
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L251"
+      "source_location": "L253"
     },
     {
       "id": "plugins_publishing_readme_template_tier_1",
@@ -93613,7 +93613,7 @@
       "node_kind": "heading",
       "norm_label": "readme template (tier 1)",
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L141"
+      "source_location": "L143"
     },
     {
       "id": "plugins_publishing_tier_1_published_pypi",
@@ -93661,7 +93661,7 @@
       "node_kind": "heading",
       "norm_label": "trusted publishing",
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L277"
+      "source_location": "L279"
     },
     {
       "id": "src_functualize_app_adapters_workflow_flags",
@@ -157850,14 +157850,14 @@
       "source_location": "L42"
     },
     {
-      "id": "changelog_0_5_0_2026_11_12",
-      "label": "[0.5.0] - 2026-11-12",
+      "id": "changelog_0_5_0_2026_12_15",
+      "label": "[0.5.0] - 2026-12-15",
       "_origin": "ast",
       "community": 53,
       "community_name": "Community 53",
       "file_type": "document",
       "node_kind": "heading",
-      "norm_label": "[0.5.0] - 2026-11-12",
+      "norm_label": "[0.5.0] - 2026-12-15",
       "source_file": "CHANGELOG.md",
       "source_location": "L3"
     },
@@ -181142,6 +181142,18 @@
       "type": "external"
     },
     {
+      "id": "getpass",
+      "label": "getpass",
+      "_origin": "semantic",
+      "community": 17,
+      "community_name": "Community 17",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "getpass",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "email_message",
       "label": "email_message",
       "_origin": "semantic",
@@ -181478,6 +181490,18 @@
       "type": "external"
     },
     {
+      "id": "posixpath",
+      "label": "posixpath",
+      "_origin": "semantic",
+      "community": 5,
+      "community_name": "Community 5",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "posixpath",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "unicodedata",
       "label": "unicodedata",
       "_origin": "semantic",
@@ -181714,28 +181738,6 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "textual_widgets_tree",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "getpass",
-      "label": "getpass",
-      "community": 17,
-      "community_name": "Community 17",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "getpass",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "posixpath",
-      "label": "posixpath",
-      "community": 5,
-      "community_name": "Community 5",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "posixpath",
       "source_file": "",
       "type": "external"
     }
@@ -374211,7 +374213,7 @@
     },
     {
       "source": "changelog",
-      "target": "changelog_0_5_0_2026_11_12",
+      "target": "changelog_0_5_0_2026_12_15",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -374221,7 +374223,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_shell_skill_reference_teaches_a_form_the_capability_accepts",
       "relation": "contains",
       "_origin": "ast",
@@ -374232,7 +374234,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_decorated_run_middleware_executes_around_jobs",
       "relation": "contains",
       "_origin": "ast",
@@ -374243,7 +374245,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_warm_cache_parallel_batch_no_longer_fails_to_materialise_a_module",
       "relation": "contains",
       "_origin": "ast",
@@ -374254,7 +374256,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_written_unicode_job_names_resolve_to_their_registered_jobs",
       "relation": "contains",
       "_origin": "ast",
@@ -374265,7 +374267,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_workflow_parked_on_the_sqlite_store_resumes_in_another_process",
       "relation": "contains",
       "_origin": "ast",
@@ -374276,7 +374278,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_workflow_operators_follow_the_selected_runtime_store",
       "relation": "contains",
       "_origin": "ast",
@@ -374287,7 +374289,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_the_sqlite_runtime_store_is_selected_by_configuration_not_by_installation",
       "relation": "contains",
       "_origin": "ast",
@@ -374298,7 +374300,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_the_bwpm_provider_for_the_bitwarden_password_manager_vault",
       "relation": "contains",
       "_origin": "ast",
@@ -374309,7 +374311,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_job_s_own_exception_is_one_line_not_a_framework_traceback",
       "relation": "contains",
       "_origin": "ast",
@@ -374320,7 +374322,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_an_optional_stdin_parameter_no_longer_hangs_or_overruns_its_default_on_a_silent_pipe",
       "relation": "contains",
       "_origin": "ast",
@@ -374331,7 +374333,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_failed_parallel_children_now_fail_an_ignoring_parent",
       "relation": "contains",
       "_origin": "ast",
@@ -374342,7 +374344,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_self_update_on_a_standalone_binary_can_verify_a_release_again",
       "relation": "contains",
       "_origin": "ast",
@@ -374353,7 +374355,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_one_arity_per_pre_boot_flag_and_one_exit_code_for_a_wrong_value",
       "relation": "contains",
       "_origin": "ast",
@@ -374364,7 +374366,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_vault_secrets_have_explicit_group_and_job_identities",
       "relation": "contains",
       "_origin": "ast",
@@ -374375,7 +374377,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_fakekeyring_stored_key",
       "relation": "contains",
       "_origin": "ast",
@@ -374386,7 +374388,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_credential_plugins_join_the_release_upload_aws_becomes_opt_in",
       "relation": "contains",
       "_origin": "ast",
@@ -374397,7 +374399,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_the_deferred_credentials_plugins_are_renamed_with_a_secrets_prefix",
       "relation": "contains",
       "_origin": "ast",
@@ -374408,7 +374410,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_secret_scan_no_longer_fails_a_pull_request_for_another_branch_s_finding",
       "relation": "contains",
       "_origin": "ast",
@@ -374419,7 +374421,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_hermetic_evaluation_of_the_decision_router",
       "relation": "contains",
       "_origin": "ast",
@@ -374430,7 +374432,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_the_vault_key_is_read_from_an_unlocked_keyring_with_or_without_a_terminal",
       "relation": "contains",
       "_origin": "ast",
@@ -374441,7 +374443,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_jev_decision_provider_becomes_tier_1",
       "relation": "contains",
       "_origin": "ast",
@@ -374452,7 +374454,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_func_builtin_vault_unlock_the_vault_key_state_vault_keyring_timeout",
       "relation": "contains",
       "_origin": "ast",
@@ -374463,7 +374465,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_hermetic_router_a_declared_fallback_and_the_decision_as_evidence",
       "relation": "contains",
       "_origin": "ast",
@@ -374474,7 +374476,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_decision_gates_a_provider_proposes_the_workflow_decides",
       "relation": "contains",
       "_origin": "ast",
@@ -374485,7 +374487,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_redirected_streams_cannot_answer_terminal_prompts",
       "relation": "contains",
       "_origin": "ast",
@@ -374496,7 +374498,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_gate_answers_retain_their_recorded_resolution",
       "relation": "contains",
       "_origin": "ast",
@@ -374507,7 +374509,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_gate_answers_to_the_name_it_was_declared_with",
       "relation": "contains",
       "_origin": "ast",
@@ -374518,7 +374520,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_perf_budget_red_now_says_what_load_it_ran_at",
       "relation": "contains",
       "_origin": "ast",
@@ -374529,7 +374531,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_task_graph_check_read_the_checkout_not_the_range",
       "relation": "contains",
       "_origin": "ast",
@@ -374540,7 +374542,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_ai_configuration_examples_name_the_files_their_readers_use",
       "relation": "contains",
       "_origin": "ast",
@@ -374551,7 +374553,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_jev_probe_s_sentences_claimed_more_than_its_assertions",
       "relation": "contains",
       "_origin": "ast",
@@ -374562,7 +374564,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_a_scope_status_outside_its_state_machine_is_refused_and_a_walk_in_flight_says_running",
       "relation": "contains",
       "_origin": "ast",
@@ -374573,7 +374575,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_jev_probe_asserted_an_exact_score_the_wire_does_not_report",
       "relation": "contains",
       "_origin": "ast",
@@ -374584,7 +374586,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_runtime_store_documentation_names_the_file_read_at_boot",
       "relation": "contains",
       "_origin": "ast",
@@ -374595,7 +374597,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_func_builtin_why_no_longer_exits_2_on_a_healthy_job",
       "relation": "contains",
       "_origin": "ast",
@@ -374606,7 +374608,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_func_help_offers_the_emit_surface_and_a_bad_emit_format_value_says_so",
       "relation": "contains",
       "_origin": "ast",
@@ -374617,7 +374619,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_a_message_hygiene_check_and_the_rule_it_reports",
       "relation": "contains",
       "_origin": "ast",
@@ -374628,7 +374630,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_ai_ai_and_tasks_tasks_are_injected",
       "relation": "contains",
       "_origin": "ast",
@@ -374639,7 +374641,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_sqlite_substrate_folds_its_log_before_a_write_returns_and_reports_the_fold_a_reader_defers",
       "relation": "contains",
       "_origin": "ast",
@@ -374650,7 +374652,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_functualize_secrets_aws_is_tier_1",
       "relation": "contains",
       "_origin": "ast",
@@ -374661,7 +374663,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_functualize_secrets_aws_ships_its_type_information",
       "relation": "contains",
       "_origin": "ast",
@@ -374672,7 +374674,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_functualize_secrets_aws_costs_nothing_until_it_syncs_and_names_every_failure",
       "relation": "contains",
       "_origin": "ast",
@@ -374683,7 +374685,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_bitwarden_package_typing_marker",
       "relation": "contains",
       "_origin": "ast",
@@ -374694,7 +374696,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_functualize_tasks_local_s_example_and_quick_start_run_again",
       "relation": "contains",
       "_origin": "ast",
@@ -374705,7 +374707,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_usage_modes_guide_documents_the_http_route_the_server_serves",
       "relation": "contains",
       "_origin": "ast",
@@ -374716,7 +374718,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_functualize_testing_fakekeyring",
       "relation": "contains",
       "_origin": "ast",
@@ -374727,7 +374729,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_lambda_event_with_a_key_the_adapter_does_not_read_is_refused",
       "relation": "contains",
       "_origin": "ast",
@@ -374738,7 +374740,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_app_injected_ai_offers_scoped_jobs_with_inherited_group_options",
       "relation": "contains",
       "_origin": "ast",
@@ -374749,7 +374751,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_the_skill_router_evaluation_uses_its_v2_corpus",
       "relation": "contains",
       "_origin": "ast",
@@ -374760,7 +374762,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_removed_fielddescriptor_type_annotation_and_its_type_alias",
       "relation": "contains",
       "_origin": "ast",
@@ -374771,7 +374773,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_single_preparation_gate_canonical_script_class_routing_and_flag_grammar_0_5_0",
       "relation": "contains",
       "_origin": "ast",
@@ -374782,7 +374784,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_every_parameter_is_one_kind_of_input_on_every_surface",
       "relation": "contains",
       "_origin": "ast",
@@ -374793,7 +374795,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_mcp_tools_register_from_the_published_schema_and_report_failures",
       "relation": "contains",
       "_origin": "ast",
@@ -374804,7 +374806,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_the_ai_tool_scope_offers_the_same_inputs_as_every_other_surface",
       "relation": "contains",
       "_origin": "ast",
@@ -374815,7 +374817,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_type_labels_and_gate_schemas_no_longer_depend_on_a_cached_string",
       "relation": "contains",
       "_origin": "ast",
@@ -374826,7 +374828,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_refused_call_is_one_usage_line_never_a_traceback",
       "relation": "contains",
       "_origin": "ast",
@@ -374837,7 +374839,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_published_input_schema_is_the_parameter_s_contract",
       "relation": "contains",
       "_origin": "ast",
@@ -374848,7 +374850,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_every_call_binds_at_one_door_before_the_job_runs",
       "relation": "contains",
       "_origin": "ast",
@@ -374859,7 +374861,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_secret_config_defaults_stay_out_of_command_help",
       "relation": "contains",
       "_origin": "ast",
@@ -374870,7 +374872,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_repeated_group_flags_and_smartbar_readiness_follow_declared_arity",
       "relation": "contains",
       "_origin": "ast",
@@ -374881,7 +374883,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_tui_commands_parse_the_same_arguments_as_the_cli",
       "relation": "contains",
       "_origin": "ast",
@@ -374892,7 +374894,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_completion_and_the_smartbar_offer_exactly_the_flags_help_shows",
       "relation": "contains",
       "_origin": "ast",
@@ -374903,7 +374905,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_integer_choices_are_published_and_accepted_as_integers",
       "relation": "contains",
       "_origin": "ast",
@@ -374914,7 +374916,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_refused_injected_parameter_is_reported_once_on_every_boot",
       "relation": "contains",
       "_origin": "ast",
@@ -374925,7 +374927,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_one_click_renderer_for_declared_job_inputs",
       "relation": "contains",
       "_origin": "ast",
@@ -374936,7 +374938,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_functualize_secrets_bitwarden_is_tier_1",
       "relation": "contains",
       "_origin": "ast",
@@ -374947,7 +374949,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_optional_job_parameters_receive_cli_flags",
       "relation": "contains",
       "_origin": "ast",
@@ -374958,7 +374960,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_project_settings_files_tag_runs_through_every_door",
       "relation": "contains",
       "_origin": "ast",
@@ -374969,7 +374971,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_a_job_can_read_a_group_s_secret_from_the_local_vault_with_vault_read",
       "relation": "contains",
       "_origin": "ast",
@@ -374980,7 +374982,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_share_vault_entries_with_a_teammate_through_a_one_time_link",
       "relation": "contains",
       "_origin": "ast",
@@ -374991,7 +374993,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_functualize_env_base_addresses_shared_vault_entries",
       "relation": "contains",
       "_origin": "ast",
@@ -375002,7 +375004,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_the_message_hygiene_identity_arm_reads_prose_not_code",
       "relation": "contains",
       "_origin": "ast",
@@ -375013,7 +375015,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_root_true_ends_the_project_for_every_source_setting_job_config_and_state_lookup",
       "relation": "contains",
       "_origin": "ast",
@@ -375024,7 +375026,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_stale_workflow_events_cannot_enter_a_new_holder_s_log",
       "relation": "contains",
       "_origin": "ast",
@@ -375035,7 +375037,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_unknown_settings_keys_are_visible_in_configuration_reports",
       "relation": "contains",
       "_origin": "ast",
@@ -375046,7 +375048,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_settings_table_in_a_job_config_file_is_reported_not_silently_ignored",
       "relation": "contains",
       "_origin": "ast",
@@ -375057,7 +375059,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_framework_settings_share_one_resolution_chain",
       "relation": "contains",
       "_origin": "ast",
@@ -375068,7 +375070,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_run_tags_label_every_run_and_filter_the_run_log",
       "relation": "contains",
       "_origin": "ast",
@@ -375079,7 +375081,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_deprecated_legacy_grammar_spelling_helpers_pd_2",
       "relation": "contains",
       "_origin": "ast",
@@ -375090,7 +375092,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_jobs_declared_as_methods_of_a_class",
       "relation": "contains",
       "_origin": "ast",
@@ -375101,7 +375103,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_checked_child_results_and_opt_in_captured_output",
       "relation": "contains",
       "_origin": "ast",
@@ -375112,7 +375114,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_invocation_failure_hooks_follow_the_shared_failure_set",
       "relation": "contains",
       "_origin": "ast",
@@ -375123,7 +375125,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_gate_answers_are_durable_evidenced_and_delivered_at_least_once",
       "relation": "contains",
       "_origin": "ast",
@@ -375134,7 +375136,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_one_job_identity_through_the_script_and_project_doors",
       "relation": "contains",
       "_origin": "ast",
@@ -375145,7 +375147,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_added_fromstep_reads_a_step_s_result_or_a_gate_s_answer_wherever_it_is_written",
       "relation": "contains",
       "_origin": "ast",
@@ -375156,7 +375158,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_an_interrupted_effecting_step_stops_in_doubt_instead_of_re_running",
       "relation": "contains",
       "_origin": "ast",
@@ -375167,7 +375169,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_fused_resume_input_records_on_the_runtime_store_and_advances",
       "relation": "contains",
       "_origin": "ast",
@@ -375178,7 +375180,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_every_shell_surface_prints_the_command_you_can_type_and_warns_about_a_job_name_collision",
       "relation": "contains",
       "_origin": "ast",
@@ -375189,7 +375191,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_a_workflow_scope_shows_its_recorded_route_on_every_store",
       "relation": "contains",
       "_origin": "ast",
@@ -375200,7 +375202,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_scoped_vault_entries_resolve_by_address_and_environment",
       "relation": "contains",
       "_origin": "ast",
@@ -375211,7 +375213,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_terminal_prompts_answer_by_intent_once_for_the_run_that_asked",
       "relation": "contains",
       "_origin": "ast",
@@ -375222,7 +375224,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_step_longer_than_one_lease_period_no_longer_loses_its_walk_s_lease",
       "relation": "contains",
       "_origin": "ast",
@@ -375233,7 +375235,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_second_sqlite_walk_in_one_process_cannot_take_a_live_lease",
       "relation": "contains",
       "_origin": "ast",
@@ -375244,7 +375246,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_changed_group_option_re_runs_a_cached_job_instead_of_replaying_the_previous_result",
       "relation": "contains",
       "_origin": "ast",
@@ -375255,7 +375257,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_fixed_a_group_option_reaches_the_job_s_dependencies",
       "relation": "contains",
       "_origin": "ast",
@@ -375266,7 +375268,7 @@
       "weight": 1.0
     },
     {
-      "source": "changelog_0_5_0_2026_11_12",
+      "source": "changelog_0_5_0_2026_12_15",
       "target": "changelog_changed_toolscope_approval_required_gates_tool_calls",
       "relation": "contains",
       "_origin": "ast",
@@ -404192,7 +404194,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L141",
+      "source_location": "L143",
       "weight": 1.0
     },
     {
@@ -404203,7 +404205,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L194",
+      "source_location": "L196",
       "weight": 1.0
     },
     {
@@ -404214,7 +404216,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L251",
+      "source_location": "L253",
       "weight": 1.0
     },
     {
@@ -404225,7 +404227,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L277",
+      "source_location": "L279",
       "weight": 1.0
     },
     {
@@ -404269,7 +404271,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "plugins/PUBLISHING.md",
-      "source_location": "L295",
+      "source_location": "L297",
       "weight": 1.0
     },
     {
@@ -594002,5 +594004,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "230bd486c70a63deb228010453b324f8044cca72"
+  "built_at_commit": "90672329760cada05e4a13ecdb7363d242bafa21"
 }
