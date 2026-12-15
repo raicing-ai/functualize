@@ -1,6 +1,6 @@
 ## [Unreleased]
 
-## [0.5.0] - 2026-11-12
+## [0.5.0] - 2026-12-15
 
 ### Changed — `functualize-secrets-bitwarden` is Tier 1
 

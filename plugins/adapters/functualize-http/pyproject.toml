@@ -9,7 +9,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "functualize>=0.1.0,<1.0.0",
+    "functualize>=0.5.0,<0.6.0",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

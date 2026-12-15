@@ -138,6 +138,8 @@ which installs break during a partial release.
 package's `[all]` extra. Unpinned names are also unclaimed names — see the note in
 Current Classification.
 
+Every plugin requires the core minor it ships with: `functualize>=0.5.0,<0.6.0` for the 0.5.0 train.
+
 ## README Template (Tier 1)
 
 All Tier 1 plugins must include a README.md with the following sections:
