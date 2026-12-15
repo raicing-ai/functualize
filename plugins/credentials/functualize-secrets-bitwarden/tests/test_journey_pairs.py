@@ -220,17 +220,6 @@ def test_an_environment_overlay_declaration_wins_in_its_environment(
     assert project.provider_touches() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "core: single-file mode names the job `<file stem>.<job>` (here "
-        "`deploy.deploy`), so a secret synced for job `deploy` in project mode is "
-        "a different vault identity and the run cannot find it; it then tries to "
-        "prompt with no terminal. Not this plugin's behaviour: recorded here so "
-        "the day core aligns the two doors, this turns into a pass and the "
-        "marker must go."
-    ),
-)
 def test_single_file_mode_reads_the_synced_value(fake_bw: Any, tmp_path: Path) -> None:
     secret = _value("single")
     item_id = _job_item(fake_bw, secret)
