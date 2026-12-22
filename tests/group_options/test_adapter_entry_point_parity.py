@@ -1,9 +1,8 @@
 """The surface `tests/group_options/` could not see: an app's own entry point.
 
 Every other probe in this package drives `functualize._cli.main` — the `func`
-command. A standalone app does not go through it. `CliAdapter` builds a real
-nested ``click.Group`` tree and click owns the parse, so mid-path flags never
-reach ``walk_group_path`` at all:
+command. Standalone apps previously diverged on mid-path group flags before both
+entry points converged on ``GrammarGroup`` / ``scan``:
 
     func deploy --env prod web run v1.2   →  env = prod
     glab deploy --env prod web run v1.2   →  Error: No such option '--env'
@@ -56,7 +55,7 @@ from _group import DeployOptions, WebOptions
 JOB_GROUP = "deploy.web"
 
 class RunConfig(BaseModel):
-    token: Secret[str] = Secret("default-job-token")
+    job_token: Secret[str] = Secret("default-job-token")
 
 
 @job
@@ -68,7 +67,7 @@ def run(
     config: RunConfig = None,
 ):
     """Deploy the web tier."""
-    print(f"image={image} replicas={replicas} env={opts.env} region={web.region} token={opts.token.get_secret_value()} job_token={config.token.get_secret_value()}")
+    print(f"image={image} replicas={replicas} env={opts.env} region={web.region} token={opts.token.get_secret_value()} job_token={config.job_token.get_secret_value()}")
     return image
 '''
 
@@ -227,7 +226,7 @@ class TestTheGroupsDefaultDoesNotOutrankItsConfigFile:
         monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", generate_key())
         vault_put(
             app_cli.app,
-            VaultIdentity("job", "deploy.web.run", "token"),
+            VaultIdentity("job", "deploy.web.run", "job_token"),
             "nested-job-token",
         )
         vault_put(
@@ -278,3 +277,21 @@ class TestARefusalIsStillARefusal:
         result = app_cli(["deploy", "--nonsense", "x", "web", "run", "v1.2"])
         assert result.exit_code != 0
         assert "No such option" in result.output
+
+    def test_group_flag_after_job_and_repeat_conflict_embedded(self, app_cli) -> None:
+        accepted = app_cli(["deploy", "web", "run", "v1.2", "--env", "prod"])
+        assert accepted.exit_code == 0, accepted.output
+        assert "env=prod" in accepted.output
+
+        conflict = app_cli(
+            ["deploy", "--env", "prod", "web", "run", "--env", "staging", "v1.2"]
+        )
+        assert conflict.exit_code == 2, conflict.output
+        assert "Error:" in conflict.output
+        assert "image=" not in conflict.output
+
+        underscore = app_cli(["deploy", "--dry_run", "web", "run", "v1.2"])
+        assert underscore.exit_code == 2, underscore.output
+        assert "Error:" in underscore.output
+        assert "--dry-run" in underscore.output
+        assert "image=" not in underscore.output

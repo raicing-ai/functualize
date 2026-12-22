@@ -25,7 +25,6 @@ from functualize._cli.tui.app import FunctualizeInlineTUI
 # in the module globals — moving them out silently un-injects the jobs.
 from functualize._engine.capabilities.live import Live  # noqa: TC001
 from functualize._engine.capabilities.runcontext import RunContext  # noqa: TC001
-from functualize._engine.surface_routing import active_live_zone
 from functualize.app.core import FunctualizeApp
 
 
@@ -102,7 +101,8 @@ async def test_live_zone_is_resolved_and_rendered_during_panel_run(
 
     def live_job(live: Live) -> None:
         # Runs on the job worker thread — exactly where the marshaling matters.
-        seen["zone"] = active_live_zone(tui._func_app)
+        # The zone this run's `Live` was bound to (lineage-scoped).
+        seen["zone"] = live._zone
         table = _Table()
         handle = live.add(table)
         table.rows.append("alpha")
@@ -132,7 +132,7 @@ async def test_live_zone_is_popped_after_the_run(
     tui = make_tui("boom", boom)
     await _run_job(tui, "boom")
 
-    assert active_live_zone(tui._func_app) is None, (
+    assert tui._func_app._surface_stack == [], (
         "the panel live zone must be popped in `finally` even when the job "
         "raises, or it leaks into the next run"
     )

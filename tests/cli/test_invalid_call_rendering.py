@@ -139,7 +139,7 @@ def test_missing_argument_refuses_cleanly(project_tree, tmp_path):
     for result in _both_boots(root, tmp_path / "home-missing", "needs"):
         _assert_usage_refusal(result)
         (line,) = _refusal_lines(result.stderr)
-        assert "Missing" in line
+        assert "Required input 'p' is missing" in line
 
 
 def test_unknown_argument_refuses_cleanly(project_tree, tmp_path):
@@ -178,6 +178,10 @@ def test_refused_job_refuses_whatever_its_arguments(args, project_tree, tmp_path
         assert "'p'" in line, result.stderr
         assert "Register one from a plugin" in line, result.stderr
         assert "_functualize_sync_" not in line, result.stderr
+        if args == ("--p", "x"):
+            assert "No such option: --p" in line
+        elif args == ("x",):
+            assert "Got unexpected extra argument (x)" in line
         reasons.append(line)
     assert reasons[0] == reasons[1]
 

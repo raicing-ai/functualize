@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping
 
     from functualize._engine.executor import JobExecutionEngine
+    from functualize._types.descriptors import JobDescriptor
     from functualize._types.persistence import RuntimeStore, StoreProfile
     from functualize._types.protocols import EngineHost, StoreSubstrate
 
@@ -436,6 +437,7 @@ def build_engine(
     from functualize._app.vault_reader import LocalVaultReaderFactory
     from functualize._config.chain import ResolutionChain
     from functualize._config.job_config import JobConfigView, resolve_job_config
+    from functualize._config.resolved_field import resolve_job_fields
     from functualize._engine.executor import JobExecutionEngine
 
     app: Any = host
@@ -451,6 +453,26 @@ def build_engine(
             resolution_chain=chain,
             default_section_prefix=section_prefix,
             scope=scope,
+        )
+
+    def _field_resolver(
+        config_class: type,
+        job_name: str,
+        *,
+        scope: Literal["group", "job"] = "job",
+        cli_values: dict[str, Any] | None = None,
+        evaluate_defaults: bool = False,
+        strict_sources: bool = False,
+    ) -> list[Any]:
+        view = _config_view_factory(section_prefix=job_name, scope=scope)
+        return resolve_job_fields(
+            config_class=config_class,
+            job_name=job_name,
+            config_view=view,
+            cli_values=cli_values,
+            scope=scope,
+            evaluate_defaults=evaluate_defaults,
+            strict_sources=strict_sources,
         )
 
     engine = JobExecutionEngine(
@@ -472,6 +494,7 @@ def build_engine(
         notifier_registry=app._notifier_registry,
         config_view_factory=_config_view_factory,
         config_resolver=resolve_job_config,
+        field_resolver=_field_resolver,
         runtime_store=runtime_store,
         substrate=substrate,
         # The reader behind an injected `Vault`. Built here because the vault
@@ -2356,6 +2379,15 @@ def adopt_descriptor_declaration(descriptor: Any, live_fn: Any) -> None:
         )
 
 
+def catalog_definition(descriptor: JobDescriptor) -> dict[str, Any]:
+    """Compare admitted metadata without cache timestamps or lazy bindings."""
+    definition = descriptor.to_dict()
+    definition.pop("source_mtime", None)
+    if not descriptor.source_file or descriptor.source_file == "<dynamic>":
+        definition["in_memory_function"] = descriptor.function
+    return definition
+
+
 def register_descriptors(app: Any, descriptors: list[Any]) -> None:
     """Register job descriptors in the registry for programmatic access.
 
@@ -2384,6 +2416,7 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
     )
     from functualize._engine.result import RegisteredJob
 
+    advance_generation = False
     for descriptor in descriptors:
         live_fn = getattr(descriptor, "function", None)
         # A class job registers its method's proxy, cold or warm, and takes no
@@ -2421,6 +2454,20 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
                 getattr(descriptor, "from_job_deps", ()),
             ),
         )
+        if not advance_generation and not getattr(app, "_refreshing_catalog", False):
+            # From the registry this function writes, not the app facade: it
+            # registers over the two registries alone (boot and its tests).
+            previous = next(
+                (
+                    known
+                    for known in reversed(app.job_registry._job_descriptors)
+                    if known.name == descriptor.name
+                ),
+                None,
+            )
+            advance_generation = previous is None or catalog_definition(
+                previous
+            ) != catalog_definition(descriptor)
         app.job_registry._registered_jobs[descriptor.name] = entry
         app.job_registry._job_descriptors.append(descriptor)
 
@@ -2432,6 +2479,9 @@ def register_descriptors(app: Any, descriptors: list[Any]) -> None:
         app.job_registry._registered_commands[registry_key] = (
             descriptor.module_path or ""
         )
+
+    if advance_generation:
+        app._catalog_generation = getattr(app, "_catalog_generation", 0) + 1
 
 
 def validate_job_deps(app: Any) -> None:

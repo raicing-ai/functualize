@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import sys
+import threading
 from typing import TYPE_CHECKING, Any
 
 from textual.widgets import RichLog, Static
@@ -60,14 +62,17 @@ def _needs_marshal(app: FunctualizeInlineTUI) -> bool:
 
 
 @contextlib.contextmanager
-def _panel_live_zone(app: FunctualizeInlineTUI, job_name: str) -> Generator[None]:
+def _panel_live_zone(
+    app: FunctualizeInlineTUI, job_name: str, lineage: object
+) -> Generator[None]:
     """Push the PANEL live zone for the duration of a job run.
 
     Makes ``active_live_zone`` resolve to the TUI's own region, so a
     ``live: Live`` job renders into the output panel instead of degrading to
     a no-op. Pushed (not registered) so it is scoped to this run and wins
     top-of-stack; popped and closed in ``finally`` so a crashing job still
-    unwinds before the shell resumes.
+    unwinds before the shell resumes. Bound to the run's ``lineage``, so only
+    this run's ``Live`` constructs draw into it.
 
     Degrades to a plain no-op when the live-zone widget isn't available (a
     unit test constructing the TUI without a full DOM) — a job must never
@@ -82,7 +87,7 @@ def _panel_live_zone(app: FunctualizeInlineTUI, job_name: str) -> Generator[None
         # Pre-mount plugin-provided ambient constructs before the body runs,
         # so a flow-viz tree (say) is already there for the first event.
         zone.adopt_ambient(app._func_app, app._func_app.get_job(job_name))
-        app._func_app.push_surface(zone)
+        app._func_app.push_surface(zone, lineage=lineage)
     except Exception as exc:
         app.log.warning(
             f"_panel_live_zone: live zone unavailable, `live:` will degrade "
@@ -96,6 +101,14 @@ def _panel_live_zone(app: FunctualizeInlineTUI, job_name: str) -> Generator[None
         if zone is not None:
             app._func_app.pop_surface(zone)
             zone.close()
+
+
+def _report_tui_delivery_failure(operation: str, exc: Exception) -> None:
+    """Report a UI failure without logging through the failing widget."""
+    stream = sys.__stderr__
+    if stream is not None:
+        with contextlib.suppress(OSError, ValueError):
+            stream.write(f"TUI could not {operation} ({type(exc).__name__}).\n")
 
 
 class _TuiLogHandler(logging.Handler):
@@ -123,8 +136,8 @@ class _TuiLogHandler(logging.Handler):
                 self._app.call_from_thread(self._log_widget.write, msg)
             else:
                 self._log_widget.write(msg)
-        except Exception:
-            pass
+        except Exception as exc:
+            _report_tui_delivery_failure("write a log record", exc)
 
 
 #: Signatures of the failure a job hits when it starts a terminal UI on the
@@ -196,6 +209,89 @@ def extract_effective_values(
     return dict(kwargs)
 
 
+class _TuiRunCollector:
+    """Run-scoped input collector bound to a single TUI worker run (Task 4.3)."""
+
+    def __init__(self, app: FunctualizeInlineTUI) -> None:
+        self._app = app
+        self._token = object()
+        self._closed = False
+        app._active_input_run_token = self._token  # type: ignore[attr-defined]
+
+    def close(self) -> None:
+        self._closed = True
+        if getattr(self._app, "_active_input_run_token", None) is self._token:
+            self._app._active_input_run_token = None  # type: ignore[attr-defined]
+
+    def collect(self, request: Any) -> Any:
+        from functualize.plugin import PromptResponse
+        from functualize.ui import PromptModal
+
+        if (
+            self._closed
+            or getattr(self._app, "_active_input_run_token", None) is not self._token
+        ):
+            return PromptResponse(value=None, source="cancelled")
+
+        event = threading.Event()
+        holder: dict[str, Any] = {"result": None}
+        severity = getattr(getattr(request, "severity", None), "value", "info")
+        intent = getattr(getattr(request, "intent", None), "value", "text_input")
+
+        def _show_modal() -> None:
+            modal = PromptModal(
+                question=request.question,
+                intent=str(intent),
+                severity=str(severity),
+                choices=request.choices,
+                default=request.default,
+                context_message=request.context_message,
+                context_data=request.context_data,
+                placeholder=request.placeholder,
+                help_text=request.help_text,
+            )
+
+            def _on_dismiss(res: dict[str, Any] | None) -> None:
+                holder["result"] = res
+                event.set()
+
+            self._app.push_screen(modal, callback=_on_dismiss)
+
+        def _dismiss_modal() -> None:
+            screen = getattr(self._app, "screen", None)
+            if isinstance(screen, PromptModal):
+                self._app.pop_screen()
+
+        try:
+            if _needs_marshal(self._app):
+                self._app.call_from_thread(_show_modal)
+            else:
+                _show_modal()
+        except Exception as exc:
+            _report_tui_delivery_failure("open the input prompt", exc)
+            return PromptResponse(value=None, source="cancelled")
+
+        responded = event.wait(timeout=getattr(request, "timeout", None))
+        if not responded:
+            with contextlib.suppress(Exception):
+                if _needs_marshal(self._app):
+                    self._app.call_from_thread(_dismiss_modal)
+                else:
+                    _dismiss_modal()
+            return PromptResponse(value=request.default, source="timeout")
+
+        if (
+            self._closed
+            or getattr(self._app, "_active_input_run_token", None) is not self._token
+        ):
+            return PromptResponse(value=None, source="cancelled")
+
+        res = holder["result"]
+        if res is None:
+            return PromptResponse(value=None, source="cancelled")
+        return PromptResponse(value=res.get("value"), source=res.get("source", "user"))
+
+
 def execute_job_sync(
     app: FunctualizeInlineTUI,
     job_name: str,
@@ -241,17 +337,24 @@ def execute_job_sync(
     # inline TUI, so the request names the tui.inline surface
     # (run-request-entry T9). The terminal-released handoff
     # (inline_tui._run_handoff) is the tui.shell door.
-    from functualize.app.utils import RunRequest
+    from functualize.app.utils import RunRequest, with_interaction
 
-    request = RunRequest(
-        job_name=job_name,
-        surface="tui.inline",
-        kwargs=job_kwargs,
-        group_option_values=group_option_values or None,
+    collector = _TuiRunCollector(app)
+    # Resolved before the zone is pushed, so the zone binds to this run.
+    request = with_interaction(
+        RunRequest(
+            job_name=job_name,
+            surface="tui.inline",
+            kwargs=job_kwargs,
+            group_option_values=group_option_values or None,
+            input_collector=collector,
+        )
     )
+    grant = request.interaction
+    lineage = grant.lineage if grant is not None else None
 
     try:
-        with _panel_live_zone(app, job_name):
+        with _panel_live_zone(app, job_name, lineage):
             result = app._func_app.execute(request)
     except Exception as e:
         # `execute()` is not meant to raise — it reports a failed run by
@@ -264,6 +367,7 @@ def execute_job_sync(
         app._snapshot_store.flush()
         return 1
     finally:
+        collector.close()
         job_logger.removeHandler(tui_handler)
         parent_logger.removeHandler(tui_handler)
         job_logger.setLevel(previous_level)

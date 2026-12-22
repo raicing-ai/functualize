@@ -36,9 +36,8 @@ clean cutover costs nothing (AGENTS.md). Found by adversarial review.
 
 ``_cli/tui/bar.py`` used to be a consumer too, and left the other way. The
 SmartBar kept its own short-flag and positional-name tables beside the
-grammar; it now reads the job's rendered click parameters
-(``build_click_params_from_fields``) and takes arity off the contract, so it
-names no spelling at all. The set therefore shrank from seven to six by
+grammar; it now reads the job's effective grammar directly and takes arity off
+the contract, so it names no spelling at all. The set therefore shrank from seven to six by
 design — the direction this feature intends — and the removal is written here
 rather than left to the list, so a reader can tell "this file stopped reading
 the vocabulary" from "someone edited the list to make a test pass". Growth is
@@ -66,6 +65,8 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
+
 _SRC = pathlib.Path(__file__).resolve().parents[2] / "src" / "functualize"
 
 # Every public spelling the grammar publishes — the union of the three pattern
@@ -85,6 +86,7 @@ _PATTERN = re.compile(
             "negative_aliases",
             "match_group_flag",
             "negative_flag_for",
+            "accepted_spellings",
         ]
     )
 )
@@ -98,13 +100,38 @@ _EXCLUDED = {
 
 #: Relative-to-``src/functualize`` paths of every current consumer, sorted.
 EXPECTED_CONSUMERS = [
-    "_cli/completions/data.py",
     "_cli/dispatch.py",
     "_cli/main.py",
     "_cli/tui/sync.py",
+    # The effective input contract: one owner per normalized flag spelling.
+    "_primitives/effective_inputs.py",
     "app/adapters/cli.py",
     "app/adapters/click_params.py",
 ]
+
+
+#: Internal modules that read the grammar directly. ``_primitives`` may not
+#: import the public corridor ("Internal never imports public"), so these are
+#: exempt from the corridor rule only on the terms the next test enforces:
+#: they are readers, never a second home for the vocabulary.
+_INTERNAL_READERS = frozenset(
+    {"_primitives/effective_inputs.py", "app/adapters/click_params.py"}
+)
+
+_GRAMMAR_NAMES = frozenset(
+    {
+        "GLOBAL_OPTIONS_ALWAYS_VALUE",
+        "GLOBAL_OPTION_ACCEPTED_VALUES",
+        "OPTIONAL_VALUE_VALID_SET",
+        "GLOBAL_OPTIONS_WITH_VALUE",
+        "GLOBAL_BOOL_FLAGS",
+        "flag_aliases",
+        "negative_aliases",
+        "match_group_flag",
+        "negative_flag_for",
+        "accepted_spellings",
+    }
+)
 
 
 def _scan() -> list[str]:
@@ -166,7 +193,7 @@ def test_no_module_re_exports_the_grammar_outside_the_corridor() -> None:
     offenders = [
         path.relative_to(_SRC).as_posix()
         for path in sorted(_SRC.rglob("*.py"))
-        if path.relative_to(_SRC).as_posix() not in corridor
+        if path.relative_to(_SRC).as_posix() not in corridor | _INTERNAL_READERS
         and pattern.search(path.read_text(encoding="utf-8"))
     ]
     assert not offenders, (
@@ -201,3 +228,85 @@ def test_every_consumer_reads_it_through_a_corridor() -> None:
                 f"{path} imports `negative_flag_for` from `_types.naming`, "
                 "which no longer publishes it"
             )
+
+
+@pytest.mark.parametrize("reader", sorted(_INTERNAL_READERS))
+def test_an_internal_reader_does_not_re_export_the_grammar(reader: str) -> None:
+    """An internal reader binds the grammar privately and publishes none of it.
+
+    A name imported as written (``from ...flag_grammar import negative_flag_for``)
+    is importable from the reader too, which is a second home; so every name
+    must be bound to a private alias, and ``__all__`` must not list any
+    grammar name.
+    """
+    import ast
+
+    tree = ast.parse((_SRC / reader).read_text(encoding="utf-8"))
+    public_bindings = [
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "functualize._types.flag_grammar"
+        for alias in node.names
+        if not (alias.asname or alias.name).startswith("_")
+    ]
+    assert public_bindings == [], f"{reader} re-exports {public_bindings}"
+    exported = {
+        element.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and any(getattr(t, "id", None) == "__all__" for t in node.targets)
+        and isinstance(node.value, ast.List)
+        for element in node.value.elts
+        if isinstance(element, ast.Constant)
+    }
+    assert not exported & _GRAMMAR_NAMES, f"{reader} lists grammar names in __all__"
+
+
+def test_no_internal_module_imports_deprecated_grammar_wrappers() -> None:
+    """PD-2: internal modules use ``accepted_spellings`` rather than deprecated wrappers.
+
+    Only the defining module (``_types/flag_grammar.py``) and the public
+    ``types/__init__.py`` surface may name the deprecated compatibility wrappers.
+    """
+    import ast
+
+    deprecated = frozenset({"flag_aliases", "negative_aliases", "match_group_flag"})
+    allowed = frozenset(
+        {
+            "_types/flag_grammar.py",
+            "types/__init__.py",
+        }
+    )
+    offenders: list[tuple[str, str]] = []
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel in allowed:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in deprecated:
+                        offenders.append((rel, alias.name))
+    assert not offenders, (
+        f"Deprecated grammar wrappers imported outside allowed surface: {offenders}"
+    )
+
+
+def test_accepted_spellings_internal_importers_are_exact() -> None:
+    """R1 tripwire: every internal module importing ``accepted_spellings`` is pinned."""
+    import ast
+
+    importers: set[str] = set()
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel == "_types/flag_grammar.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name == "accepted_spellings":
+                        importers.add(rel)
+    assert importers == _INTERNAL_READERS

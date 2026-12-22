@@ -126,11 +126,20 @@ class TestTheWarmPathOffersTheSameSpellings:
 
     @classmethod
     def _cold_choices(cls, enum_cls: type) -> list[str]:
-        """What the live-signature renderer (the eager door) offers."""
-        from functualize.app.adapters.click_params import build_click_params
+        """What the live-signature contract (the eager door) offers."""
+        from functualize._discovery.providers import extract_signature
+        from functualize._primitives.effective_inputs import build_effective_contract
+        from functualize._types.descriptors import JobDescriptor
 
-        (param,), _, _ = build_click_params(cls._job(enum_cls), None)
-        return list(param.type.choices)
+        ec = build_effective_contract(
+            JobDescriptor(
+                name="paint",
+                group=None,
+                parameters=extract_signature(cls._job(enum_cls)).parameters,
+            ),
+            {},
+        )
+        return [str(v) for v in ec.inputs[0].contract.shape.enum_values]  # type: ignore[union-attr]
 
     @classmethod
     def _cached_field(cls, enum_cls: type) -> Any:
@@ -143,13 +152,19 @@ class TestTheWarmPathOffersTheSameSpellings:
 
     @classmethod
     def _cached_choices(cls, enum_cls: type) -> list[str]:
-        """What the cached-descriptor renderer (every later run) offers."""
-        from functualize.app.adapters.click_params import (
-            build_click_params_from_fields,
-        )
+        """What the cached-descriptor contract (every later run) offers."""
+        from functualize._primitives.effective_inputs import build_effective_contract
+        from functualize._types.descriptors import JobDescriptor
 
-        (param,) = build_click_params_from_fields([cls._cached_field(enum_cls)])
-        return list(param.type.choices)
+        ec = build_effective_contract(
+            JobDescriptor(
+                name="paint",
+                group=None,
+                config_fields=[cls._cached_field(enum_cls)],
+            ),
+            {},
+        )
+        return [str(v) for v in ec.inputs[0].contract.shape.enum_values]  # type: ignore[union-attr]
 
     def test_a_string_valued_enum_reads_the_same_both_ways(self) -> None:
         import enum

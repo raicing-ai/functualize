@@ -291,16 +291,17 @@ class CliPromptExecutor:
         # import-linter contracts were green with the reach-throughs in place.
         self._host = host
 
-    def _collector(self) -> PromptCollector | None:
+    def _collector(self, request: RunRequest) -> PromptCollector | None:
+        """The collector for the run performing the step, asked with its request."""
         host = self._host
         if host is None:
             return None
         collector = getattr(host, "collector", None)
         if callable(collector):
-            return cast("PromptCollector | None", collector())
+            return cast("PromptCollector | None", collector(request))
         # An owner that is not a host (a direct construction in a test) still
         # answers the same question through the surface router.
-        return active_collector(host)
+        return active_collector(host, request)
 
     def execute(self, ctx: AgentStepContext) -> AgentStepResult:
         """Ask the active surface to perform ``ctx``'s step.
@@ -308,7 +309,7 @@ class CliPromptExecutor:
         Raises:
             InputNotAvailable: No surface can answer.
         """
-        provider = self._collector()
+        provider = self._collector(ctx.request)
         if provider is None:
             raise InputNotAvailable(
                 f"No Surface is available to perform agent step "

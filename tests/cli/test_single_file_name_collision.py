@@ -169,3 +169,111 @@ def test_a_file_with_no_collision_keeps_its_bare_identity(
     combined = result.stdout + result.stderr
     assert result.exit_code == 0, combined
     assert "TARGET FromEnv" in result.stdout, combined
+
+
+#: The target *and* a peer that share names with two different project jobs.
+#: `greet` is the function the user names; `farewell` is a public peer in the
+#: same file. Both collide with a project job, so both exercise the "never
+#: skip a colliding peer" half of the site rule: the file's own peer must be
+#: registered (under a file-qualified identity) rather than skipped, so a
+#: same-file call resolves to it and not to the project's namesake.
+_TARGET_WITH_COLLDING_PEER = """\
+from functualize.job import Invoke, job
+
+
+@job
+def farewell() -> str:
+    print("TARGET farewell")
+    return "target-farewell"
+
+
+@job
+def greet(invoke: Invoke) -> str:
+    result = invoke(farewell)
+    print(f"TARGET greet <- {result}")
+    return result
+"""
+
+#: The project job that shares the peer's name. If the peer is skipped this
+#: is what a same-file `invoke(farewell)` would run instead.
+_PROJECT_PEER = """\
+from functualize.job import job
+
+
+@job
+def farewell() -> str:
+    print("PROJECT farewell")
+    return "project-farewell"
+"""
+
+#: The project job that shares the target's name.
+_PROJECT_JOB_DIFFERENT_SHAPE_FOR_PEER = """\
+from pydantic import BaseModel, Field
+
+from functualize.job import job
+
+
+class Other(BaseModel):
+    city: str = Field(default="oslo", description="Somewhere else entirely")
+
+
+@job
+def greet(config: Other) -> str:
+    print(f"PROJECT {config.city}")
+    return config.city
+"""
+
+
+@surfaces("func")
+class TestTheSiteRule:
+    def test_a_target_whose_file_is_also_discovered_reuses_the_bare_identity(
+        self, cli_run, tmp_path: Path
+    ) -> None:
+        """Same site (shape §5 step 1): the registered name is preserved.
+
+        When the file the user names *is* a discovered job's file, the target's
+        site already matches a registered descriptor, so the identity is that
+        descriptor's registered name — not a file-qualified one. The registry
+        key doubles as the env/config prefix, so `GREET_NAME` resolving is the
+        proof the identity stayed `greet` and was not qualified to `hello.greet`.
+        """
+        jobs = tmp_path / ".functualize" / "jobs"
+        jobs.mkdir(parents=True)
+        (jobs / "hello.py").write_text(_TARGET)
+
+        result = cli_run(
+            [".functualize/jobs/hello.py", "greet"],
+            cwd=tmp_path,
+            env={"GREET_NAME": "FromEnv"},
+        )
+
+        combined = result.stdout + result.stderr
+        assert result.exit_code == 0, combined
+        assert "TARGET FromEnv" in result.stdout, combined
+
+    def test_a_colliding_peer_runs_its_own_file_not_the_project_namesake(
+        self, cli_run, tmp_path: Path
+    ) -> None:
+        """Never skip a colliding peer (shape §5 step 3 for the peer).
+
+        The target's file declares `farewell`, which collides with a project
+        job of the same name. The peer is registered under a file-qualified
+        identity rather than skipped, so the target's own `invoke(farewell)`
+        reaches the file's `farewell` — the point of the whole rule is that the
+        named file's code wins, for the target *and* its peers.
+        """
+        jobs = tmp_path / ".functualize" / "jobs"
+        jobs.mkdir(parents=True)
+        (jobs / "surfaces.py").write_text(
+            _PROJECT_PEER + "\n\n" + _PROJECT_JOB_DIFFERENT_SHAPE_FOR_PEER
+        )
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts" / "hello.py").write_text(_TARGET_WITH_COLLDING_PEER)
+
+        result = cli_run(["scripts/hello.py", "greet"], cwd=tmp_path)
+
+        combined = result.stdout + result.stderr
+        assert result.exit_code == 0, combined
+        assert "TARGET greet" in result.stdout, combined
+        assert "TARGET farewell" in combined, combined
+        assert "PROJECT farewell" not in combined, combined

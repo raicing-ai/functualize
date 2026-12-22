@@ -164,7 +164,7 @@ def _make_rc(
     app._surfaces = plugins
     # The app answers the port the way the real one does, so the stack-scoped
     # ordering stays under test here rather than being re-stated in the stub.
-    app.collector.side_effect = lambda: active_collector(app)
+    app.collector.side_effect = lambda request=None: active_collector(app, request)
 
     engine = MagicMock()
     engine.host = app

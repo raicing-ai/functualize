@@ -2,6 +2,151 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## One job, one identity, through every door
+
+**Identity contract.** Every run of a job function takes one name,
+`identity(fn)`, whichever door starts it: the project door, the script door
+(`func <file.py> <job>`, and `func <file.py>` with a PEP 723
+`[tool.functualize] job`), `rc.invoke`, the adapters and the TUI. The name is
+chosen in this order:
+
+1. the registered name of a job defined at the same site, meaning the same
+   resolved file and Python name, never the module spelling;
+2. otherwise, the function's canonical name, which is its declared group joined
+   to the normalized function name, for example `ship_by_string` →
+   `ship-by-string`, `name_` → `name`, and `provision_db` under
+   `JOB_GROUP = "infra"` → `infra.provision-db`;
+3. otherwise, when a job at a different site already holds the canonical name,
+   `normalize_name(<file stem>.<canonical>)`. This collision name runs the
+   file's own code, under its own env prefix and config section
+   (`DEPLOY_DEPLOY_<FIELD>`).
+
+The name does not depend on the working directory, on the spelling typed (the
+script door accepts every spelling `resolve_name` accepts), on the path form
+(relative, `..`, symlink) or on whether the discovery cache is warm. Every
+observable carries it: the registry key and `rc.name`, the run record and
+`--emit-format json`, the validation panel title, the env hint and the variable
+that resolves, the config section, the vault entry read and the key `vault sync`
+writes, the fingerprint, freshness and history keys, hook and event `job_name`,
+`builtin info`, and completion. A class job reads its group's section.
+
+**`invoke(fn)`.** A live registration matches by identity or `__wrapped__`. A
+lazy registration with a filesystem source matches by definition site. Only a
+lazy registration with no filesystem source (`<entry_point>`, `<dynamic>`) falls
+back to module + qualname, and never after a site miss. More than one match in
+either pass raises the existing `AmbiguousJobError`; no match raises
+`JobNotFoundError`.
+
+**Unchanged.** The script door still discovers the project from the working
+directory, and the documents that said it bypassed the project were corrected.
+These stay byte-identical: the `func <file.py>` listing, the unknown-function
+message, the group-crossing and unknown-command refusals, and every project-door
+spelling and alias. Values stored under a name that changed (`deploy.deploy`,
+`ship_by_string`, `provision_db`) are not migrated, and the user re-syncs.
+
+**Evidence.** `tests/surfaces/test_job_identity_parity.py` is the identity
+matrix. One declaration table (`tests/surfaces/_job_identity_project.py`)
+generates one project. The real `func` runs in a subprocess, cold then warm,
+and a probe plugin dumps every observable. One comparison covers the whole
+matrix: doors × working directory × file location × job shape × collision ×
+cache. Each cell is green, a refusal asserted by its exact text, unreachable
+with a stated reason, or the strict xfail for a class method through the script
+door. The observable oracle compares each carrier with an explicit table of
+registered identities, never with another carrier. Its negative cases (a wrong
+but internally consistent identity, missing or raised carriers, a missing or
+unexpected registration) are red against a checker that compares carriers with
+each other.
+
+With redirected streams, a missing required value shows the field validation
+panel (`Validation failed for push-release`, `PUSH_RELEASE_<FIELD>`), as the
+terminal-eligibility contract above requires. The resolving variable,
+`PUSH_RELEASE_API_KEY`, is proven by a resolved value. Further evidence:
+`tests/execution/test_lazy_materialization.py` and
+`tests/execution/test_get_job_fallback.py` cover the `invoke(fn)` site and
+provenance passes, including a still-lazy entry-point registration.
+`tests/cli/test_single_file_name_collision.py`,
+`tests/cli/test_single_file_cwd_isolation.py`,
+`tests/cli/test_single_file_in_own_directory.py`,
+`tests/config/test_env_name_rule_parity.py`, `tests/config/test_vault_identity.py`
+and `tests/discovery/test_class_identity.py` cover the remaining rules. Seven
+recorded sabotages each turned their named rows red. The feature artifacts are
+recoverable from the parent of the pull request's final cleanup commit.
+
+## Registered file door and explicit input preparation
+
+The script door reaches the registered tree; the decision record is
+`contributor/adr/049-explicit-input-collection.md` (explicit `PromptIfMissing`
+collection, the run-scoped `RunRequest.input_collector`, one effective input
+contract, the single `accepted_spellings` spelling rule and the
+Functualize-owned command grammar with Click as a thin shell). This section
+keeps what the ADR does not.
+
+**What it changes in the identity section above.** A file is a source filter
+over the registered tree, not a second identity. `func <file.py> <group> <job>`
+uses the same canonical command tokens as the project door, including class
+methods (`func jobs/db.py pg start-up` runs `pg.start-up`) and nested or dual
+job/group nodes. The bare method spelling (`func jobs/db.py start_up`) refuses.
+Retired raw, dotted, camel and underscore selectors refuse with the canonical
+spelling, and the file listing shows the file's registered tree. These
+replace the earlier "class method through the script door is a strict xfail"
+and "the `func <file.py>` listing and spellings stay byte-identical" records.
+Identity itself, `invoke(fn)`, the collision name and the unchanged-values
+rule stand as written above.
+
+**Prepared inputs and catalog generation.** Preparation resolves every source
+once into a private, one-use token that is disposed on every exit; a stale or
+reused token refuses that submission with `prepared_token_invalid`, with no
+reread, no retry and no job body or effect. The application host owns an
+opaque, monotonic catalog generation. It advances only on a committed semantic
+change made through registration, replacement or refresh. It does not advance
+for lazy materialization of the same admitted definition, a rejected
+registration, an ordinary read, or a failed refresh that leaves the old
+catalog installed. The engine reads the generation at preparation and again at
+use, on the normal `app.execute(request_for(...))` path; a fresh invocation
+prepares again against the new generation. A refresh concurrent with an
+execution keeps its documented restriction.
+
+**Reconciled repair decisions.**
+- Workspace isolation: the warm loader and the discovery import set aside a
+  sibling module cached from another project root while importing from a
+  root, and restore it afterwards, so two roots in one process each run their
+  own code cold and warm. Standard-library and installed modules are never
+  displaced.
+- Direct application callers keep the typed vault refusal: `app.execute`
+  resolves sources strictly, so an inline credential declaration raises
+  `ValueError` and an unreadable vault raises `VaultEntryUnreadableError`. The
+  CLI refuses with exit 3 and a redacted remediation; wire surfaces keep their
+  structured envelopes; there is no fallback and no provider contact.
+- The composition example's `lab.release` workflow injects `LabOptions`, so
+  `func lab --strict release` has a consumer. A walk's steps still do not
+  inherit a mid-path flag, and the unused-group-option refusal is unchanged.
+- The skill-router evaluation keeps the v2 lock, scenarios and notes as an
+  unaltered historical record, pinned by digest like v1; the v3 freeze is the
+  live lock for the current skill catalog.
+
+**Documentation correction.** `func deploy web run v1 --env prod` is valid and
+runs with `env = prod` (`docs/guides/group-options.md`); the group-options
+shell scenario asserts that success and keeps the sibling-group refusal.
+
+**Open.** The consolidated cross-family review of this work was performed from
+the medium reviewer tier and discloses that gap; a heavy-tier re-review is
+the maintainer's call and is not waived. Terminal-host switching and
+simultaneous terminals remain a later-release obligation.
+
+**Evidence.** The feature records are recoverable at commit `1b6809ce`
+(`git show 1b6809ce:<path>`): `.spec/features/script-class-job-door/` holds
+the shape, spec, contracts, plan and task graph, and `matrix/` holds the
+baselines, the host and grammar checkpoints, `verification.md` (the A1–A14 /
+D01–D32 obligation ledger and the M1–M16 mutation ledger),
+`combined-proof.md` (the parent's acceptance rows on the combined head),
+`reconciliation-baseline.md` and `reconciled-proof.md` (the reconciled
+repairs, the 21 historical mutations re-run red and restored, and the final
+combined verification). The parent's records are under
+`.spec/features/single-file-job-identity/` at the same commit. The original
+inputs remain on `sdd/script-class-job-door` (`760c59cf`) and
+`sdd/single-file-job-identity` (`4ddbef73`); the parent's pull request is
+#167.
+
 ## functualize-secrets-aws Tier 1 contracts
 
 **Clause inventory.** The archived `contracts.md` (revision 2) carries nine
@@ -191,6 +336,11 @@ remains effective, a secret remains masked, and typed destructive confirmation
 can succeed. Redirecting stdout from an otherwise terminal-run command now
 causes terminal-dependent prompts to refuse.
 
+*Superseded in part by* **Typed prompt answers and run-scoped prompt
+authority** *below: the terminal pair is now the run's own (stdin with stdout, or
+with stderr under machine formats), authority comes from the run's grant, and
+the stdout surface answers by intent.*
+
 **Boundary.** This change is the eligibility decision in `active_collector`,
 scripted test collectors that declare headless operation, and its public-route
 matrix. It does not change `StdoutSurface` intent semantics on a terminal,
@@ -213,6 +363,126 @@ secret plus typed confirmation on tty/tty. The tty/tty coordinate is excluded
 from the off-terminal matrix because it is interactive and is exercised by
 those separate tests. The feature artifacts are recoverable from the parent
 of the pull request's final cleanup commit.
+
+## Typed prompt answers and run-scoped prompt authority
+
+Decision record: `contributor/adr/048-a-run-owns-its-prompts.md`. This section
+carries the durable half of the feature's spec, contracts and acceptance
+evidence; it supersedes, in part, *Terminal eligibility for prompt collectors*
+above (the pair is now the run's own, and the stdout surface's intent semantics
+did change).
+
+**Answer contract (job-facing).** `rc.prompts.ask/confirm/choice/text`
+signatures are unchanged, and `PromptRequest`, `PromptResponse`,
+`PromptIntent`, `PromptChoice` and `InputNotAvailable` are unchanged
+(`_types/interactivity.py` has no diff). On every terminal route — the stdout
+surface of a `live: Live` job (cold and warm), the TUI's stdout handoff, and the
+stdin fallback — the response comes from `_primitives/prompt_answers.py`:
+
+| Intent | Typed | Empty (Enter) |
+|---|---|---|
+| neutral / proceed confirm | `y`/`yes` → `True`; else `False` (`user`) | declared default (`default`); `True` (`user`) with none |
+| destructive confirm | `yes`, any case or spacing → `True`; else, incl. `y` → `False` | `False` (`user`) |
+| select | an enabled choice's number → its `value` (`user`); unknown/disabled → asked again under one deadline | declared default (`default`); none → asked again |
+| multi-select | numbers → enabled values in choice order (`user`); select-none → `[]` (`user`), overriding any default | declared default (`default`); `[]` (`user`) with none |
+| text / secret | the text (`user`) | declared default (`default`); `""` (`user`) |
+| acknowledge | `True` | `True` |
+
+Cancel/EOF → `(None, "cancelled")` even with a default; elapsed `timeout` →
+`(default, "timeout")`. The plain presentation spells select-none `-`; that
+spelling is not product grammar. A `SELECT` default must be an enabled choice
+and every `MULTI_SELECT` default item too, else `ValueError` naming job,
+question, default and enabled values, raised by `validate_request` before
+anything is drawn, paused or read, on every path. A secret has echo turned off
+before the question is written and restored on every exit; a terminal that
+cannot hide input is never read (`no_owner` with the secret reason). On Windows
+`getpass` is used only when `sys.stdin is sys.__stdin__`, it is a console, and it
+is this run's stdin, with `GetPassWarning` escalated to a refusal. The refusal
+text is `Job '<job>' cannot ask '<question>': <reason>. Pass default= …` with
+reason `no terminal owner`, `terminal busy with another prompt`, or the secret
+reason; it never carries the default. An explicit in-job required prompt refused
+off a terminal fails the job (exit 1, as before); the missing-config refusal
+keeps exit 2.
+
+**Authority contract (internal, delivery-facing).** `RunRequest.interaction`
+(`InteractionGrant(terminal, lineage)`) is resolved by
+`resolve_interaction(request, *, ambient=None)` from each door's
+`SurfacePolicy.prompt_authority` — `terminal`: `func.*`, `app.cli`,
+`app.execute`, `func.builtin`, `tui.*`; `headless`: `mcp.*`, `http`, `lambda`,
+`event.job-submit`; `inherit`: `invoke`, `invoke.parallel`, `engine.step`,
+`engine.dependency`, `app.parallel`. It only lowers; it is outside equality,
+hash, `repr` and every wire payload; `nested_request` copies it;
+`interaction_scope`/`current_interaction` are the `ContextVar` re-entry scope set
+by `engine.run`. `app.execute_parallel` gives its batch one grant (the caller's,
+or a fresh `app.execute` grant outside any run). Public reach:
+`functualize.app.utils.with_interaction(request)`. Host protocol:
+`collector(request)`, `live_zone(request)`, `push_surface(surface, *, lineage)`;
+`None` means headless only. `stdout_live_session(app, descriptor=None, *,
+request)` takes its stream from `request.output_format` and binds to its
+lineage. A terminal collector eligible under `json`/`ndjson` exposes
+`prompt_output` on stderr; the legacy inline plugin does not and keeps only
+normal-format eligibility.
+
+**Ownership contract.** One `TerminalOwner` per app (`_primitives/terminal_owner.py`):
+an in-app single flight plus a POSIX non-blocking `flock` on a fresh open of the
+terminal device; `claim()` yields `acquired`/`busy`/`unavailable` and releases
+only what it acquired. The router wraps every terminal-dependent selection in
+it. A second simultaneous terminal prompt — same app, another app, another
+process on the same terminal — resolves busy without drawing or reading.
+Windows: one application per process prompting at a time. On the stdout surface
+one prompt owns the presentation window; event lines and writes are held and
+written once each in order afterwards, with one final live frame; producers never
+wait.
+
+**Streams.** Under `--emit-format json|ndjson` the live zone, scrollback lines
+and every prompt are on stderr and stdout carries only the document, with stdout
+redirected or on a terminal. The stdout surface's Rich `Live` redirects stdout
+only when it draws on stdout. Restriction: a process emitting a machine document
+must not run concurrent normal-format runs that write stdout themselves.
+
+**Acceptance evidence** (all in the tree): answer table and validation —
+`tests/primitives/test_prompt_answers.py`, `test_prompt_request_validation.py`,
+`test_plain_prompt.py`, `test_plain_prompt_secret.py`; collectors —
+`tests/engine/test_stdin_collector_shared.py`, `tests/ui/test_stdout_surface_ownership.py`;
+grant and engine — `tests/types/test_interaction_grant.py`,
+`tests/engine/test_interaction_resolution.py`, `tests/app/test_with_interaction.py`,
+`tests/app/test_execute_parallel_authority.py`; routing and ownership —
+`tests/primitives/test_terminal_owner.py`, `tests/app/test_app_terminal_owner.py`,
+`tests/execution/test_prompt_eligibility.py`,
+`tests/execution/test_routing_authority_integration.py`,
+`tests/execution/test_tty_live_lineage.py`, `tests/execution/test_prompt_paths.py`,
+`tests/execution/test_prompt_authority_concurrency.py`; end to end through real
+`func` processes, cold and warm (`slow`) — `tests/e2e/test_stdout_prompt_intent_pty.py`,
+`test_machine_format_prompt_streams.py`, `test_handoff_prompt_pty.py`,
+`test_prompt_eligibility_plugin.py`, `test_secret_prompt_pty.py`,
+`test_run_scoped_ownership.py`, `test_machine_purity_concurrency.py`,
+`tests/integration/test_stdout_prompt_redirect.py`. The harness
+`tests/e2e/_prompt_e2e.py` honours `PROMPT_E2E_MODULE=1` (run `func` on the
+current interpreter), which is how the Textual floor 8.0.0 and latest 8.2.8 were
+each run green over the interactive selection. Twelve sabotages (raw stdout
+answer; surface opened on stdout under json, cold door and warm door; pair TTY
+check dropped; fallback off the presenter; owner released before collecting;
+`no_owner` without validation; fallback stream fixed per process; stream check
+skipped; grant ignored; lineage ignored; supplied grant not intersected;
+fallback unwrapped) each turned named tests red and were restored. The feature
+artifacts are recoverable from the parent of the pull request's final cleanup
+commit.
+
+**Open, carried.**
+
+- *Windows console witness* for secret prompts (no echo, restore) on a real
+  console: owner-deferred and non-blocking; CI's `keyring-platforms` Windows leg
+  runs the substituted-console units and a ConPTY attempt that reports only.
+- *Spec wording*: the acceptance text said a refused required in-job prompt exits
+  2; it exits 1 as before (exit 2 is the missing-config path's). Under `func`,
+  cold and warm runs both reach the eager door (`click_params`); `lazy_command`
+  serves an embedded app's own CLI for deferred-import jobs.
+- *Measurement convention*: the `FunctualizeApp` budget is the executable-line
+  count of `tests/test_facade_loc_limits.py` (316 of 320 before and after this
+  change), not a plain line count of the class.
+- Two pre-existing timing tests (`test_invoke_capture`'s timed-out child,
+  `test_walk_claims_through_the_port`'s slow claim) failed once each under
+  `-n auto` load and pass alone.
 
 ## Selected domain providers are activated at boot
 
@@ -1556,13 +1826,19 @@ Phase 4 of the decision-layer experiment. The instrument is
 corpus replayed through one five-option selection gate against four comparators,
 five agent tasks run under three skill-loading arms, and a computed verdict. The
 method and the commands are `contributor/reference/skill-router-evaluation.md`.
-Corpus `v1` (`tests/skill_router_eval/corpus/v1/`, 40 scenarios) is frozen at
-digest `e04e65ed0c6111806ba58d5b6a90f9496b89164badc87daf994c8c3fd0e27a58` over
-catalog `47b1ea9b1535d2a0ccb50cb7d93ece6dcf84be1f31e19aaae7b2ce4a224be3b9`.
-The results, ledgers and verdict are the `SD` page *Skill Router — Corpus v1
-Results*; the computed verdict is a recommendation. Still open: its disposition
-is the maintainer's, Phase 5, and two-skill requests (`TWO_SKILL.md`), which the
-single-skill label set does not score.
+Corpus `v1` and `v2` (`tests/skill_router_eval/corpus/v1/`, `v2/`, 40
+scenarios each) are byte-pinned historical records. Corpus `v3`
+(`tests/skill_router_eval/corpus/v3/`, frozen 2026-12-14 against package 0.4.0)
+is the live freeze. Its results, ledgers and verdict for `v1` are the `SD` page
+*Skill Router — Corpus v1 Results*; the computed verdict is a recommendation.
+Release 0.5.0 ships the four skills at `metadata.version: "0.4.0"`, the package
+version `v3` was frozen under, rather than restamping them to 0.5.0: the lock
+digests every `SKILL.md` whole, and a frozen corpus is not re-frozen. The
+exemption is `_HELD_AT_FROZEN_CATALOG` in `tests/skills/test_frontmatter.py`,
+which fails the moment a held skill's bytes leave the frozen catalog; it goes,
+and the labels move with it, when the next corpus version lands. Still open:
+disposition of the v1 verdict is the maintainer's, Phase 5, and two-skill
+requests (`TWO_SKILL.md`), which the single-skill label set does not score.
 
 ### Gate-name resolution — delivered
 

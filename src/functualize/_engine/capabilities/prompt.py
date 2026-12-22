@@ -25,8 +25,8 @@ import dataclasses
 from typing import TYPE_CHECKING, Any, cast
 
 from functualize._engine.capabilities.spec import CapabilitySpec
+from functualize._primitives import prompt_answers
 from functualize._types.interactivity import (
-    InputNotAvailable,
     PromptChoice,
     PromptIntent,
     PromptRequest,
@@ -100,6 +100,10 @@ class Prompt:
         Stack-scoped: top-of-stack wins, so the phase that owns the terminal
         collects; see ``_engine/surface_routing.active_collector`` and
         contributor/adr/001-surface-architecture-collapse.md.
+
+        **Asked with this run's request**, whose interaction grant decides
+        whether any terminal may answer and whose lineage picks the pushed
+        surfaces this run may use.
         """
         if self._provider is not None:
             return self._provider
@@ -109,7 +113,8 @@ class Prompt:
         host = rc._execution_engine.host
         if host is None:
             return None
-        return cast("PromptCollector | None", host.collector())
+        request = getattr(rc, "_parent_request", None)
+        return cast("PromptCollector | None", host.collector(request))
 
     def ask(self, request: PromptRequest) -> PromptResponse:
         """Send a fully-constructed request to the surface that can answer it.
@@ -117,22 +122,21 @@ class Prompt:
         The low-level form every convenience method routes through. Use it when
         you need control over the `PromptRequest` fields.
 
+        The response is the shared answer table's, unchanged: a select returns
+        a declared choice value, a multi-select a list, a cancel ``None``.
+
         Raises:
+            ValueError: A choice default that is not an enabled choice — an
+                invalid request, raised before anything is asked.
             InputNotAvailable: Nothing can collect and the request is required
                 with no default — the case where returning a default would
                 fabricate an answer nobody gave.
         """
         filled = dataclasses.replace(request, source_job=self._job_name)
+        prompt_answers.validate_request(filled)
         provider = self._get_input_provider()
         if provider is None:
-            if filled.required and filled.default is None:
-                raise InputNotAvailable(
-                    f"No InputProvider registered and prompt requires input "
-                    f"(job={self._job_name!r}, question={filled.question!r}). "
-                    f"Prompts need either an interactive terminal or a "
-                    f"registered surface (see docs/guides/interactivity.md)."
-                )
-            return PromptResponse(value=filled.default, source="default")
+            return prompt_answers.no_owner(filled, prompt_answers.NO_TERMINAL_OWNER)
         return provider.collect(filled)
 
     def confirm(
