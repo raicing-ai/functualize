@@ -11,7 +11,7 @@ The shape is one a storage-plugin author writes and an operator reads. A plugin
 it while selecting the store — after configuration has resolved, before the
 engine is built. Installing from `APP_READY` is too late: the engine already
 holds its storage, and the install is refused rather than half-applied
-(FUN-17/T12). When the backend cannot be opened, the plugin raises `SubstrateInstallError` instead of the app continuing
+(runtime-persistence-ports/T12). When the backend cannot be opened, the plugin raises `SubstrateInstallError` instead of the app continuing
 on the filesystem substrate nobody asked for; boot then refuses, and the
 caller's `except` below is where a diagnostic comes from.
 

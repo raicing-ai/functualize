@@ -2,15 +2,15 @@
 
 What seven storage backends **actually do**, measured by running operations against them
 rather than by reading their documentation. The instrument is `tests/substrate_probe/`;
-every cell below was produced by it on `spike/substrate-capability-probe` (FUN-25). The
+every cell below was produced by it on `spike/substrate-capability-probe` (substrate-capability-probe). The
 two local columns were measured 2026-09-23 at `ecdcffd`; the two AWS columns were
-**re-measured against the real service** 2026-09-23 at `4ee9731`, in account
-`131160053496`, `us-east-1` — see *Provenance* below.
+**re-measured against the real service** 2026-09-23 at `4ee9731`, in a dedicated
+probe account in `us-east-1` — see *Provenance* below.
 
 This exists because the alternative already failed once. `Stored.revision` was an `int`
 for the whole life of the filesystem substrate — correct for a counter, wrong for
 anything whose revision is an opaque string, and invisible until a remote backend is
-attempted. It was found by reading S3's documentation and repaired in FUN-24. The
+attempted. It was found by reading S3's documentation and repaired in runtime-persistence-defects. The
 question this document answers is *what else is like that*, and the only way to find out
 is to ask the backends.
 
@@ -77,7 +77,7 @@ one column this document still reports as unasked, with its reason.
 |---|---|---|---|---|---|---|---|---|
 | **evidence level, every cell** | `measured (real service)` | `measured (real service)` | `measured (real service)` ×6 · `NOT MEASURED` ×4 | `measured (real service)` | `measured (real service)` | `measured (real service)` | `measured (real service)` | `measured (real service)` |
 | `cross_aggregate_atomicity` | no · real | **yes** · real | NOT MEASURED — D1's atomic unit is a `batch` request, which the `/query` endpoint the probe speaks does not carry | no · real | no · real | **yes** · real | **yes** · real | **yes** · real |
-| `fencing` | cross-process · real | cross-process · real | NOT MEASURED — no lock primitive was exercised; a compare-and-swap built from `WHERE revision = ?` is FUN-17's design decision | cross-process · real | cross-process · real | cross-process · real | cross-process · real | cross-process · real |
+| `fencing` | cross-process · real | cross-process · real | NOT MEASURED — no lock primitive was exercised; a compare-and-swap built from `WHERE revision = ?` is runtime-persistence-ports's design decision | cross-process · real | cross-process · real | cross-process · real | cross-process · real | cross-process · real |
 | `multi_process` | yes · real | yes · real | yes · real | yes · real | yes · real | yes · real | yes · real | yes · real |
 | `multi_machine` | no · real | no · real | yes · real | yes · real | yes · real | yes · real | yes · real | yes · real |
 | `durable_outbox` | no · real | **yes** · real | NOT MEASURED — follows from cross-key atomicity, which this column does not claim | no · real | no · real | **yes** · real | **yes** · real | **yes** · real |
@@ -106,7 +106,7 @@ than leaving a blank. In words, and in the reason text the probe emits:
   module speaks does not carry. Measuring it is a scope decision this ticket did not take, so
   the cell is unmeasured rather than borrowed from another backend's row.
 - **The fence** was not exercised. D1 offers no lock primitive, and a compare-and-swap built
-  from `WHERE revision = ?` is FUN-17's design decision rather than a property of the service.
+  from `WHERE revision = ?` is runtime-persistence-ports's design decision rather than a property of the service.
 - **The state-and-outbox pair** follows from cross-key atomicity, so this column cannot claim
   it while that is unmeasured — stated as following rather than asserted twice.
 - **The schema version** has a migrations surface this probe did not exercise.
@@ -174,12 +174,12 @@ there is no handle to hold across a Python decision.
 
 ### Turso / libSQL, against the real service
 
-Measured **2026-09-23** against a Turso Cloud database — org `viltohmyst`, group `default`,
-region `aws-us-west-2`, database `fun25-substrate-probe` — from contabo (`vmi3464921`), with
-the maintained client **`libsql` 0.1.11** and a database-scoped token:
+Measured **2026-09-23** against a Turso Cloud database in region `aws-us-west-2`, from a remote Linux host, with
+the maintained client **`libsql` 0.1.11** and a database-scoped token. `$PROBE_ENV_DIR` is
+wherever the operator keeps the probe credential files, outside the repository:
 
 ```bash
-set -a; . ~/.config/fun25/probe-tierc.env; set +a
+set -a; . $PROBE_ENV_DIR/probe-tierc.env; set +a
 uv run --with libsql --with "psycopg[binary]" pytest -q tests/substrate_probe/tier_c.py
 # 5 passed, 1 skipped in 61.84s   (the skip is Supabase)
 ```
@@ -236,7 +236,7 @@ Neither client is declared by any first-party manifest — a test reads the root
 `pyproject.toml` and every `plugins/*/*/pyproject.toml` and asserts it. They arrive through
 an ephemeral `uv run --with …` overlay, so the project does not depend on them. Note that the
 operator's runner still overlays the *archived* client, so `PROBE_TIER_C=1
-~/.config/fun25/run-probe.sh` will hang on this column until that one token is flipped; the
+$PROBE_ENV_DIR/run-probe.sh` will hang on this column until that one token is flipped; the
 command above is the one that works today.
 
 ### AWS S3, against the real service
@@ -371,11 +371,11 @@ outlier rather than the shape of the service: the run at the tip saw a 326 ms ma
 a 297 ms p95, which is why this question is answered with a distribution and not with one
 number. The vendor changelog recorded "50–500 ms"; at the top of that range a 200-transition
 workflow that reads and writes per transition spends **over a minute** in transport, and that
-consequence — not the range — is what FUN-17 has to design around.
+consequence — not the range — is what runtime-persistence-ports has to design around.
 
 ### Q3 — Does anything depend on `Stored.revision` being an `int`?
 
-**Answered, and retired before the probe ran.** Transcribed from FUN-25's specification:
+**Answered, and retired before the probe ran.** Transcribed from substrate-capability-probe's specification:
 
 > - Before `7ba663c`: `revision: int` (`git show 7ba663c~1:…/protocols.py`, line 784).
 > - Now: `Revision = NewType("Revision", str)` (`_types/protocols.py:764`).
@@ -385,7 +385,7 @@ consequence — not the range — is what FUN-17 has to design around.
 >
 > **Nothing in Python orders a revision or does arithmetic on one.**
 
-FUN-24 landed the repair, so this was answered at planning time by running the falsifier
+runtime-persistence-defects landed the repair, so this was answered at planning time by running the falsifier
 rather than by probing. What the probe added instead is a regression guard
 (`tests/primitives/test_substrate.py::test_a_revision_is_an_opaque_token` and its census
 companion), so the property cannot silently un-land when the first remote substrate
@@ -412,7 +412,7 @@ produced by.
 Measured **2026-09-23**, against the branch at `4ee9731`, by the operator's runner:
 
 ```console
-$ ~/.config/fun25/run-probe.sh
+$ $PROBE_ENV_DIR/run-probe.sh
 5 passed, 2 skipped in 14.04s
 ```
 
@@ -423,11 +423,11 @@ longer skips, it has its own provenance below.
 
 | | |
 |---|---|
-| Account | `131160053496`, region `us-east-1` |
-| S3 bucket | `fun25-substrate-probe-131160053496` — public access blocked, 7-day object lifecycle |
+| Account | a dedicated probe account, region `us-east-1` |
+| S3 bucket | `fun25-substrate-probe-<account-id>` — public access blocked, 7-day object lifecycle |
 | DynamoDB table | `fun25-substrate-probe` — `pk` S HASH, `PAY_PER_REQUEST` |
 | IAM | user `fun25-substrate-probe`, policy `Fun25SubstrateProbeAccess` — that bucket, that table, and `table/fun25-probe-*`; nothing else in the account is reachable |
-| Command | `~/.config/fun25/run-probe.sh` (equivalently: export the credentials, unset `AWS_ENDPOINT_URL`, `uv run pytest -q tests/substrate_probe/s3.py tests/substrate_probe/dynamodb.py`) |
+| Command | `$PROBE_ENV_DIR/run-probe.sh` (equivalently: export the credentials, unset `AWS_ENDPOINT_URL`, `uv run pytest -q tests/substrate_probe/s3.py tests/substrate_probe/dynamodb.py`) |
 
 **What the emulator got right, and the one thing it could not tell you.** Before this run
 both AWS columns were `measured (emulator)` against floci 2.1.0, and **all twenty values
@@ -449,12 +449,12 @@ revealed that.
 Both measured **2026-09-23**, against the branch at `dbaafb1`, in this worktree:
 
 ```console
-$ for f in ~/.config/fun25/probe-aws.env ~/.config/fun25/probe-r2.env; do set -a; . "$f"; set +a; done
+$ for f in $PROBE_ENV_DIR/probe-aws.env $PROBE_ENV_DIR/probe-r2.env; do set -a; . "$f"; set +a; done
 $ unset AWS_ENDPOINT_URL
 $ uv run pytest -q tests/substrate_probe/s3.py
 3 passed, 1 skipped in 14.62s
 
-$ for f in ~/.config/fun25/*.env; do set -a; . "$f"; set +a; done
+$ for f in $PROBE_ENV_DIR/*.env; do set -a; . "$f"; set +a; done
 $ uv run --with libsql --with "psycopg[binary]" pytest -q tests/substrate_probe/tier_c.py
 6 passed in 78.25s
 ```
@@ -462,7 +462,7 @@ $ uv run --with libsql --with "psycopg[binary]" pytest -q tests/substrate_probe/
 `AWS_ENDPOINT_URL` is unset so the R2 cells are stamped `measured (real service)` rather
 than emulator, and the two Tier C clients arrive through `uv run --with` rather than a
 declaration (see *The client finding*). **Source the env files one file at a time**, as the
-runner does: `set -a; . ~/.config/fun25/*.env; set +a` expands to several filenames and `.`
+runner does: `set -a; . $PROBE_ENV_DIR/*.env; set +a` expands to several filenames and `.`
 takes only the first, so the credentials never arrive and the run passes having measured
 nothing.
 
@@ -523,11 +523,11 @@ Turso needs its credentials and the maintained client, neither of which the proj
 declares:
 
 ```bash
-set -a; . ~/.config/fun25/probe-tierc.env; set +a
+set -a; . $PROBE_ENV_DIR/probe-tierc.env; set +a
 uv run --with libsql --with "psycopg[binary]" pytest -q tests/substrate_probe/tier_c.py
 ```
 
-Use that rather than `PROBE_TIER_C=1 ~/.config/fun25/run-probe.sh`: the runner still
+Use that rather than `PROBE_TIER_C=1 $PROBE_ENV_DIR/run-probe.sh`: the runner still
 overlays the archived `libsql-client`, which hangs against Turso Cloud rather than failing.
 A documented command that hangs is a trap, so the working one is written out here.
 

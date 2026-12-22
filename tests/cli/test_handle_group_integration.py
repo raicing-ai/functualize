@@ -454,8 +454,7 @@ class TestGlobalFlagPlacement:
 
         assert exit_code == 2, "an unknown flag before a command must not exit 0"
         captured = capsys.readouterr()
-        assert "--bogus-flag" in captured.err
-        assert "unknown option" in captured.err.lower()
+        assert "No such option: --bogus-flag" in captured.err
         assert "must come before the group name" not in captured.err, (
             "unknown flag is not a known global — no targeted hint"
         )

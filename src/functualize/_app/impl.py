@@ -189,6 +189,50 @@ def build_cached_provider(
     )
 
 
+def push_surface(app: Any, surface: Any, lineage: object) -> None:
+    """Push ``surface`` onto the app's stack, bound to ``lineage``.
+
+    The stack keeps the surfaces (event fan-out reads it unchanged) and a
+    parallel list keeps each entry's lineage; :func:`pop_surface` removes both
+    at the same index, so they cannot drift.
+    """
+    if not hasattr(app, "_surface_stack"):
+        app._surface_stack = []
+    lineages = _surface_lineages(app)
+    app._surface_stack.append(surface)
+    lineages.append(lineage)
+
+
+def _surface_lineages(app: Any) -> list[object]:
+    """The lineage list kept beside ``app._surface_stack``, padded to its length.
+
+    Padding with ``None`` (unbound) covers a stack someone assigned directly.
+    """
+    lineages: list[object] | None = getattr(app, "_surface_lineages", None)
+    if lineages is None:
+        lineages = []
+        app._surface_lineages = lineages
+    stack = getattr(app, "_surface_stack", [])
+    if len(lineages) < len(stack):
+        lineages[:0] = [None] * (len(stack) - len(lineages))
+    del lineages[: max(0, len(lineages) - len(stack))]
+    return lineages
+
+
+def pushed_surfaces(app: Any) -> list[tuple[Any, object]]:
+    """The pushed stack as ``(surface, lineage)`` pairs, bottom first.
+
+    The read side of the bookkeeping this module writes, for tests and
+    diagnostics. The router does **not** call it: ``_engine`` may not import
+    ``_app`` (import-linter, "Peer layers are independent"), so
+    ``_engine/surface_routing._pushed`` reads the same two lists itself with the
+    same pad-then-align rule. That second copy is a declared surviving smell
+    (*duplicate code*, ADR-048); a change to how lineages are stored changes both.
+    """
+    stack = list(getattr(app, "_surface_stack", []))
+    return list(zip(stack, _surface_lineages(app), strict=False))
+
+
 def pop_surface(app: Any, surface: Any = None) -> None:
     """Pop the top surface (or ``surface`` if given) off the app's stack.
 
@@ -198,10 +242,15 @@ def pop_surface(app: Any, surface: Any = None) -> None:
     stack = getattr(app, "_surface_stack", None)
     if not stack:
         return
+    lineages = _surface_lineages(app)
     if surface is None or stack[-1] is surface:
-        stack.pop()
-    elif surface in stack:
-        stack.remove(surface)
+        index = len(stack) - 1
+    else:
+        if surface not in stack:
+            return
+        index = stack.index(surface)
+    del stack[index]
+    del lineages[index]
 
 
 def shutdown_plugins(plugin_loader: Any, app: Any) -> None:
@@ -799,9 +848,6 @@ def register_dynamic_job(
             getattr(function, "__functualize_job__", None), function
         ),
     )
-    app.job_registry._registered_jobs[name] = entry
-    app._execution_engine.register_job(entry)
-
     import contextlib
 
     from functualize._discovery.providers import (
@@ -855,10 +901,14 @@ def register_dynamic_job(
         from_job_deps=from_job_names(function),
         **extract_capability_markers(function),
     )
-    app.job_registry._job_descriptors.append(descriptor)
     from functualize._app.boot import admit_job_descriptor
 
     admit_job_descriptor(app, descriptor)
+    app.job_registry._registered_jobs[name] = entry
+    app._execution_engine.register_job(entry)
+    app.job_registry._job_descriptors.append(descriptor)
+    if not getattr(app, "_refreshing_catalog", False):
+        app._catalog_generation = app.catalog_generation + 1
 
     hook_metadata: dict[str, Any] = {
         "name": name,
@@ -1308,9 +1358,14 @@ def refresh(app: Any) -> None:
     entries an in-flight execution resolves against. Call it on a
     boundary, e.g. between TUI shell cycles.
     """
-    from functualize._app.boot import resolve_and_register_jobs
+    from functualize._app.boot import (
+        catalog_definition,
+        report_unsupported_parameters,
+        resolve_and_register_jobs,
+    )
 
     registry = app.job_registry
+    before = {d.name: catalog_definition(d) for d in registry.get_descriptors()}
 
     # Retire the previous discovery generation. Jobs registered from code
     # (register_dynamic_job) also live in _job_descriptors but carry the
@@ -1332,7 +1387,18 @@ def refresh(app: Any) -> None:
     # Drop the listing memo so get_jobs() re-reads the rebuilt registry.
     app._jobs_memo = None
 
-    resolve_and_register_jobs(app)
+    app._refreshing_catalog = True
+    try:
+        resolve_and_register_jobs(app)
+    finally:
+        app._refreshing_catalog = False
+        after = {d.name: catalog_definition(d) for d in registry.get_descriptors()}
+        changed = before != after
+        if changed:
+            app._catalog_generation = app.catalog_generation + 1
+            app._execution_engine._job_graph = None
+    if changed:
+        report_unsupported_parameters(app)
 
     # Config: an explicitly-supplied chain is the caller's to manage;
     # rebuilding it would discard what they passed in.
@@ -1474,6 +1540,11 @@ def execute_parallel(
     from pathlib import Path
 
     from functualize._engine.capabilities.invoke import WiredInvoke
+    from functualize._types.run_request import (
+        RunRequest,
+        current_interaction,
+        resolve_interaction,
+    )
 
     # Under lazy boot nothing is in the engine registry until something
     # asks, and `parallel` resolves names on a worker thread where a miss
@@ -1482,9 +1553,20 @@ def execute_parallel(
     # command never builds one, so it has to ask here.
     app.get_jobs()
 
+    # The batch's one grant, which every item inherits (`app.parallel` is an
+    # `inherit` door). From a caller outside any run this is a root program
+    # door with the `app.execute` policy and a fresh lineage; from inside a
+    # run on this thread it takes that run's grant and lineage and can only
+    # lower it, so a headless job cannot mint terminal items. The items share
+    # one lineage and contend for the terminal through the app's owner.
+    batch = resolve_interaction(
+        RunRequest(job_name="app.execute_parallel", surface="app.execute"),
+        ambient=current_interaction(),
+    )
     invoke = WiredInvoke(
         execution_engine=app.execution_engine,
         gate_registry=getattr(app, "_gate_registry", None),
+        parent_request=batch,
         invoke_depth=0,
         # This door is a caller who is *not* a job — `func builtin
         # parallel`, or an embedder. Its items are top-level work the user
@@ -1714,7 +1796,7 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
 def install_substrate(app: Any, substrate: Any) -> None:
     """Set the app's substrate, refusing once the engine already has one.
 
-    `store-substrate`/T5, re-aimed by FUN-17/T12. The window is **before boot
+    `store-substrate`/T5, re-aimed by runtime-persistence-ports/T12. The window is **before boot
     step 6.5 selects a store**: that step reads this slot once and the engine
     is built with what it read, so a plugin whose install lands earlier is
     honoured and one that lands later is refused. This docstring used to say
@@ -1733,7 +1815,7 @@ def install_substrate(app: Any, substrate: Any) -> None:
     is early enough. On the *standard* path it is also before configuration is
     resolved, so a plugin that reads its own config there reads nothing — such
     a plugin uses :func:`offer_substrate` instead, which boot invokes inside
-    step 6.5 (FUN-17/T12, decided in TD-1). An install is recorded as a storage
+    step 6.5 (runtime-persistence-ports/T12, decided in TD-1). An install is recorded as a storage
     *claim* beside the offers, so step 6.5 sees both kinds together and refuses
     more than one.
 
@@ -1764,7 +1846,7 @@ def install_substrate(app: Any, substrate: Any) -> None:
 def offer_substrate(app: Any, offer: Any) -> None:
     """Record a deferred storage choice for boot step 6.5 to ask for.
 
-    FUN-17/T12. The offer is not called here: ``_app/boot._select_runtime_store``
+    runtime-persistence-ports/T12. The offer is not called here: ``_app/boot._select_runtime_store``
     calls it, after configuration has resolved and before the store is chosen,
     and uses what it returns. Only the recording lives here, with the same
     window as :func:`install_substrate` and for the same reason — once the

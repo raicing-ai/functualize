@@ -1,7 +1,7 @@
 """Throwaway storage for engines built outside a boot.
 
 ``JobExecutionEngine`` requires the store and the substrate it was built over
-(FUN-17 spec AC-4, T12): construction without storage is impossible, so every
+(runtime-persistence-ports spec AC-4, T12): construction without storage is impossible, so every
 test that builds an engine — including the ones whose subject is the DAG, the
 middleware chain or DI resolution, and which never read a document — has to
 name one. This is that name.

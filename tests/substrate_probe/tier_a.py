@@ -1,4 +1,4 @@
-"""Tier A: the two shipping substrates, measured on the real thing (FUN-25 3.1).
+"""Tier A: the two shipping substrates, measured on the real thing (substrate-capability-probe 3.1).
 
 The filesystem and local SQLite are the backends that ship today, and for those
 the real service is *this host* — no account, no endpoint, no container. That is

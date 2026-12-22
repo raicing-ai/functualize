@@ -63,7 +63,7 @@ def runtime_store(given: JsonFileSubstrate) -> Any:
 def engine(tmp_path: Path, given: JsonFileSubstrate, runtime_store: Any) -> Any:
     """An engine holding storage it was *given*, which is the only way now.
 
-    `substrate=` and `runtime_store=` because FUN-17/T12 deleted the property
+    `substrate=` and `runtime_store=` because runtime-persistence-ports/T12 deleted the property
     that used to resolve one, made both arguments required, and left
     `fresh_root` with nothing to answer — see
     `tests/engine/test_engine_receives_its_store.py`.
@@ -206,7 +206,7 @@ class TestTheEngineHoldsTheOneItWasGiven:
     A run touches the ledger, the records, the state inside them and the run
     log. Resolving per store meant four chances to be told a different answer
     halfway through; resolving *at all*, on first read, meant whichever asker
-    arrived first picked the answer (FUN-17/T11). The engine is handed its
+    arrived first picked the answer (runtime-persistence-ports/T11). The engine is handed its
     substrate at construction, so the claim is now the stronger one: the object
     it answers with is the object it was given. `substrate_for_project` builds
     a fresh object per call, so a restored resolution returns storage that looks

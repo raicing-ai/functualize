@@ -7,6 +7,352 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — release binaries
+
+- **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`
+  runner, so the `aarch64-apple-darwin` build was cancelled at the start of
+  the v0.5.0 release run.
+- **One platform no longer blocks the others.** A cancelled build on one
+  platform made the whole build stage read as cancelled, which skipped all
+  seven binaries and the checksum file, so the v0.5.0 GitHub Release has no
+  binaries. Each platform's binary now ships on its own, and `SHA256SUMS`
+  covers the binaries that were built. Standalone binaries on 0.4.0 stay on
+  0.4.0 until 0.5.1.
+- **Changelog history restored.** A merge conflict on 2026-12-13 dropped the
+  header and every version before 0.5.0 from this file. They are back, and the
+  0.5.0 Bitwarden entry now gives the core range it actually ships with.
+
+## [0.5.0] - 2026-12-15
+
+### Changed — `functualize-secrets-bitwarden` is Tier 1
+
+The Bitwarden plugin is now held to the plugin test standard's first tier.
+
+- **Every refusal is named, and has a fix.** `bitwarden-sdk` 2.x raises a
+  bare `Exception` for a malformed token, an unreachable server and a refused
+  request, and `vault sync` used to report those as `bws: Exception during
+  fetch`. They are now `BitwardenAuthError` or `BitwardenRequestError`, with
+  the access token scrubbed from the message. The README maps every exception
+  class the report can name to its fix.
+- **A changed token is a different account.** `SecretsManagerProvider` keeps
+  the client it built per access token and endpoints, so a token changed
+  within one process authenticates again rather than answering from the
+  previous account. **Removed:** `clear_client_cache`, which existed only to
+  reset the module-level client this replaces.
+- **Core range.** The plugin requires the functualize minor it is released
+  with: `functualize>=0.5.0,<0.6.0` for this release line, where it accepted
+  `>=0.1.0,<1.0.0`.
+- **Examples.** `examples/vault_sync_journey` (sync through your `bw`, run
+  offline) and `examples/refusal_guide` (every refusal and its fix; check a
+  reference before syncing).
+- The bwpm field-list message reads `notes, password, totp` rather than
+  `notes , password , totp`.
+
+### Added — `functualize.testing.FakeKeyring`
+
+A Secret Service stand-in for tests: an OS keyring that is unlocked, locked,
+empty, absent or failing, in this process or in a `func` child, without
+touching the real one. Linux only. See `docs/api/testing.md` and ADR-047.
+
+### Changed — single preparation gate, canonical script/class routing, and flag grammar (0.5.0)
+
+- **Class jobs on the script door & retired legacy selectors:** Class-job methods
+  now resolve through `func <file>.py <group> <method>` (`func jobs/db.py pg
+  start-up`) with the same identity and config/vault scope as project mode
+  (`tests/surfaces/test_script_class_job_door.py::test_canonical_c01_class_method_and_bare_refusal`).
+  Retired non-canonical script selectors (`snake_case` Python names,
+  `camelCase`, bare method names on class-job files) refuse exit `2` with
+  canonical command guidance
+  (`tests/surfaces/test_script_class_job_door.py::test_retired_file_selectors_refuse_with_canonical_guidance`).
+  Re-sync secrets whose identity changed with `func builtin vault sync`.
+- **Bare dual nodes execute when ready (`--help` to list):** Invoking a ready
+  group/job dual node (`func deploy`) runs its own job; use `--help` for
+  combined job + child listing
+  (`tests/cli/test_group_dispatch_trie.py::test_a_duality_node_runs_its_job_when_ready_and_lists_on_help`).
+- **Explicit missing-input opt-in (`PromptIfMissing` + `RunRequest.input_collector`):**
+  Automatic ambient config/group prompting (`T45`) is retired. Unmarked missing
+  inputs refuse upfront (`RunStatus.INVALID`, `BindRefusal`, zero body/factory
+  side effects). Interactive collection requires `functualize.job.PromptIfMissing`
+  on every missing target plus an explicit `RunRequest.input_collector`
+  (`tests/engine/test_effective_input_preparation.py::test_ambient_collector_does_not_authorize_unmarked_missing_config`,
+  `tests/surfaces/test_input_collection_adapters.py`).
+- **Unique input ownership, flexible group-flag placement, and strict repeats:**
+  One owner per effective wire/flag key (silent field-clash winners removed;
+  unconsumed `group_option_values` refuse with `unused_group_option`). Group
+  options are accepted at their declaring group, any deeper node, or after the
+  job token (`tests/cli/test_group_dispatch_trie.py::test_nested_group_runs_its_job`);
+  underscore group flags (`--dry_run`) refuse with a G-1 hint naming `--dry-run`
+  (`tests/group_options/test_group_options_dispatch.py::test_underscored_group_flag_is_refused_with_canonical_hint`);
+  conflicting scalar repeats refuse with `input_repeat_conflict`
+  (`tests/cli/test_group_dispatch_trie.py::test_pd1_pd3_and_grammar_refusals_across_project_and_file_doors`);
+  and G-3 usage-error wording is standardized by finding code (`unknown_option`,
+  `option_misplaced`, `option_value_missing`, `input_repeat_conflict`,
+  `surplus_argument`, `input_underscore_flag`).
+
+### Deprecated — legacy grammar spelling helpers (PD-2)
+
+- ``functualize.types.flag_aliases``, ``functualize.types.negative_aliases``, and
+  ``functualize.types.match_group_flag`` are deprecated compatibility wrappers
+  delegating to the single canonical spelling rule; internal callers and
+  ``functualize.app.utils`` no longer re-export them. Use canonical hyphenated
+  group flags on the command line (``--dry-run`` rather than ``--dry_run``).
+
+### Fixed — one job identity through the script and project doors
+
+Running a job by file now uses its registered canonical name when the file is
+already discovered: for example, `deploy.ship_by_string` becomes
+`ship-by-string`, and `rotate_keys` becomes `ops.rotate-keys`. Only a different
+file claiming the same name is qualified; its name is canonicalized, so
+`copy_of_deploy.ship_by_string` becomes `copy-of-deploy.ship-by-string`. Outside
+a project, grouped jobs also take their canonical name: `provision_db` becomes
+`infra.provision-db`, changing the environment prefix from `PROVISION_DB_` to
+`INFRA_PROVISION_DB_`. Config sections and vault entries follow the new
+identity. Values under old vault names are not migrated; re-sync the affected
+secrets with `func builtin vault sync`.
+
+### Fixed — terminal prompts answer by intent, once, for the run that asked
+
+A `live: Live` job run as `func <job>` asked every prompt through one generic
+line and handed the job the raw text: a select answered `2` returned `"2"`, a
+multi-select one string, a secret was echoed, and Ctrl-D returned the default
+labelled `cancelled`. The stdout surface and the kernel's stdin fallback now
+answer from one shared table — a select returns the chosen choice's value,
+unknown and disabled numbers are asked again, `rc.prompts.ask` returns the
+table's response unchanged, and a secret is hidden before the question is
+written and on every exit. See `docs/guides/interactivity.md` → *What an answer
+means*.
+
+Deliberate behaviour changes:
+
+- On a multi-select, Enter accepts a declared default (`"default"`); `-` selects
+  none.
+- A select default that is not an enabled choice, or a multi-select default with
+  any such item, raises `ValueError` before anything is shown.
+- The stdin fallback no longer labels an empty confirm `user`, no longer returns
+  the default for an invalid or disabled number, and a destructive confirm accepts
+  `y e s`.
+- The refusal when nothing may answer names the job, the question and the reason
+  (`no terminal owner`, `terminal busy with another prompt`, or that the terminal
+  cannot hide secret input), and never the default.
+- Under `--emit-format json|ndjson` prompts and the live zone are on stderr and
+  stdout carries only the document — including the live zone, which no longer
+  captures the job's emitted document.
+- Prompt authority belongs to the run: HTTP, MCP, Lambda and event-submitted runs
+  never ask, even with a terminal in the process, and nothing nested under them
+  gains it. A surface a run opens serves that run only.
+- A second simultaneous terminal prompt resolves as busy instead of reading. On
+  POSIX this also serializes prompts of separate processes on one terminal; on
+  Windows the supported boundary is one application per process prompting at a
+  time.
+- `stdout_live_session` takes the run's request (`request=`) instead of choosing
+  a stream itself.
+
+### Added — `FakeKeyring.stored_key`
+
+`functualize.testing.FakeKeyring` publishes the key it holds as a read-only
+`stored_key` property — the hex key, or `None` when the keyring holds nothing.
+It reads the state every process of a test shares, so a test can assert what a
+run left behind after a `func` child or an in-process `activate()`, instead of
+reading the fake's own files. It adds no writer: the fake still serves the key
+it was built with and never accepts a new one. See `docs/api/testing.md` and
+ADR-047.
+
+### Changed — Jev decision provider becomes Tier 1
+
+`functualize-decision-jev` now ships package-local tests, licence files, and a
+runnable routing example. It proposes a declared choice; the gate still applies
+its own thresholds and fallback. The provider reads the secret `[jev] api_key`
+setting through the configuration chain (`JEV_API_KEY` in the environment),
+instead of reading `OPENCODE_API_KEY` directly. Its default endpoint now targets
+the System One service itself. Upgrading from `0.1.0` with an opencode key
+requires setting `JEV_API_KEY` to that key and setting `JEV_ENDPOINT` to the
+opencode endpoint. The package remains in the `all` extra and standalone binary.
+
+### Fixed — redirected streams cannot answer terminal prompts
+
+Terminal-dependent prompt collectors now refuse a required answer when either
+standard input or standard output is redirected, including a terminal command
+whose output is piped. Declared defaults still apply without reading input, and
+collectors explicitly marked headless may still answer.
+
+### Fixed — AI configuration examples name the files their readers use
+
+The AI and domain SDK guides and the Pydantic AI plugin README now place
+provider selection in the framework settings file — `[tool.functualize]` in
+`pyproject.toml` first, `.functualize.toml` second, and the `pyproject.toml`
+table winning where both declare settings in one directory — and model
+settings in `config.base.toml`. They name the four `AI_*` spellings read by
+the application configuration chain (`AI_MODEL`, `AI_MAX_TOKENS`,
+`AI_BUDGET_USD`, `AI_TIMEOUT_SECONDS`) and state the two readers of provider
+selection: boot-time selection has no environment spelling, while the AI
+plugin's `AIConfig` accepts `AI_PROVIDER` through the same application
+configuration chain the other four spellings come from. A booted-project test
+checks the documented examples.
+
+### Fixed — runtime store documentation names the file read at boot
+
+The workflow, hosting and SQLite plugin guides now place `[runtime_store]` in
+`config.base.toml`. Putting that table in `.functualize.toml` left the document
+store selected even when the guide appeared to choose SQLite. The workflow
+guide also names the environment overlay and `RUNTIME_STORE_URL` spelling.
+
+### Fixed — `ai: AI` and `tasks: Tasks` are injected
+
+With `functualize-ai-pydantic` or `functualize-tasks-local` installed, a job
+that declares `ai: AI` or `tasks: Tasks` now receives one. Before this release
+both parameters were always refused: boot chose a provider for each domain, and
+`func domains list` reported the choice, but nothing loaded the provider. The
+published `travel_plan` example was refused before any model call. Injection
+now works the same through `func file.py job`, through `func job` from a
+project, and through a `FunctualizeApp`, on cold and warm boots.
+
+- **Selection.** A single installed provider is selected automatically. With
+  several installed, `[ai] provider` / `[tasks] provider` chooses one. With
+  several and none chosen, or with a configured name that is not installed,
+  nothing is selected and a warning names the key. Nothing falls back to a
+  provider the project did not choose.
+- **Refusals say what to do.** A refused parameter names the package to install
+  (`functualize-ai-pydantic`, `functualize-tasks-local`), the
+  `[<section>] provider` key to set, or the configured name that is not
+  installed. Every call exits nonzero with that reason.
+- **`Tasks` is bound.** `functualize-tasks-local` now provides `Tasks` itself,
+  not only the `TaskProvider` behind it.
+- **Every boot loads an installed provider, and pays nothing for AI until a job
+  asks.** That includes installs made through the `all` extra.
+  `functualize-ai-pydantic` binds `AI` as a singleton factory. The provider, its
+  `[ai]` config, `pydantic_ai`, and the in-memory-budget advisory on stderr all
+  arrive with the first job that declares `ai: AI`. Importing the plugin no
+  longer builds a pydantic model, which used to make pydantic load `logfire`. A
+  provider that fails to build now fails that call, rather than leaving `AI`
+  unbound.
+- **`PydanticAI` is no longer a DI binding of its own.** Declare `ai: AI`.
+  Binding the concrete type would need its class at boot, which is the import
+  cost above; nothing in the repository declared it.
+- **Examples.** `functualize-tasks/examples/todo` takes an injected `Tasks`
+  instead of constructing `MockTasks()` inside the job, and
+  `functualize-ai-pydantic/examples/travel_plan` has a test that runs the
+  documented command offline (`AI_MODEL=test` selects PydanticAI's `TestModel`).
+
+### Changed — `functualize-secrets-aws` is Tier 1
+
+The AWS plugin is now held to the plugin test standard's first tier. Its
+tests and examples run in CI on Python 3.11, 3.12 and 3.13 against a local AWS
+emulator pinned by digest, with no real account and no skipped test.
+
+- **Examples.** `examples/vault_sync_journey` (sync a Secrets Manager secret
+  and a `SecureString` parameter, then run offline) and
+  `examples/check_references` (check a reference and its overrides before
+  syncing).
+- **A mistyped override is refused.** An unknown query key such as
+  `?porfile=` raises `UnknownOverrideError` naming the closest known key,
+  instead of being ignored.
+
+### Fixed — `functualize-secrets-aws` ships its type information
+
+The `functualize-secrets-aws` wheel now carries the PEP 561 `py.typed`
+marker that its `Typing :: Typed` classifier already promised. Type checkers
+used to skip the installed package (mypy: `import-untyped`) and treat
+`SecretsManagerProvider`, `ParameterStoreProvider` and the rest of its API as
+`Any`; they now check code against its annotations, so a project that imports
+it may see type errors that were hidden before.
+
+### Changed — `functualize-secrets-aws` costs nothing until it syncs, and names every failure
+
+- **No boot cost.** Installed but unused, the plugin used to import boto3 on
+  every `func` command, `func --help` included, because core loads remote
+  providers at boot: about 170-250 ms. boto3 is now imported only when
+  `func builtin vault sync` fetches a value, and loading the plugin takes about
+  10 ms.
+- **A failed sync says what failed.** `vault sync` shows only the exception
+  class of a failed entry, so each failure now has its own:
+  `CredentialsNotFoundError`, `SsoSessionExpiredError`, `RegionNotSetError`,
+  `EndpointUnreachableError`, `AccessDeniedError`, `UnknownOverrideError` and
+  `BinarySecretError`, beside `InvalidReferenceError`, `AccountMismatchError`
+  and `SecretNotFoundError`. The README's failure table gives each one's cause
+  and fix. **Breaking:** a binary secret now raises `BinarySecretError`, which
+  is not an `InvalidReferenceError`.
+- **A value's own `?profile=` is honoured with no default credentials.** Such a
+  value used to be skipped as "not ready — its credentials are not present in
+  the environment", and an expired SSO login was reported the same way.
+  `is_ready()` now only asks whether boto3 is installed; credential problems
+  are reported per value. The `RemoteProvider` protocol's docstring now allows
+  this: where a provider's credentials come from is the provider's business.
+- **Assumed-role credentials are cached per provider, not per process.**
+  **Breaking:** the module function `clear_credential_cache()` is now a method,
+  `SecretsManagerProvider().clear_credential_cache()` and the same on
+  `ParameterStoreProvider`; two apps in one process no longer share a cache.
+- **Debugging.** `func --log-level DEBUG builtin vault sync` prints botocore's
+  wire log, which includes secret values and the access key id. This is
+  unchanged and now documented in the plugin's README.
+- **Published-plugin bar.** A new README, two runnable examples
+  (`vault_sync_journey`, `check_references`), and tests that run against a
+  pinned local AWS emulator and fail rather than skip in CI.
+
+### Fixed — Bitwarden package typing marker
+
+The `functualize-secrets-bitwarden` wheel now includes `py.typed`, so type
+checkers can use its annotations after installation as its `Typing :: Typed`
+classifier promises.
+
+### Fixed — `functualize-tasks-local`'s example and Quick Start run again
+
+The plugin's `examples/todo_local` example and its README Quick Start imported
+`functualize_state`, the package ADR-022 retired, so the example failed at
+collection and the Quick Start raised `ModuleNotFoundError`. Both now use the
+app's own substrate: a small to-do script builds `LocalTaskProvider` over
+`FunctualizeApp(...).substrate`, runs one process per command, and the list
+persists between them in the `tasks` document (`.functualize/tasks.json` on
+the default filesystem substrate). The README prints that script unchanged, and
+the example's test fails if the two drift. The README no longer claims a
+dependency on `functualize-state` or a `tasks:` key prefix; the provider stores
+every task in one document.
+
+### Fixed — the Usage Modes guide documents the HTTP route the server serves
+
+`docs/guides/modes.md` told readers to `POST /jobs/deploy/run` with the job's
+parameters as the whole body; the HTTP adapter answers that with `404`. The
+guide now shows the route it serves, `POST /jobs/<name>/execute`, where
+`<name>` is the job's name as `GET /jobs` lists it (`deploy.run` for a grouped
+job), and the request envelope: the job's parameters under `arguments`, beside
+`group_option_values`, `scope_id` and `force`. It also says that the HTTP
+adapter is started from Python: installing `functualize-http` adds no
+`func serve` command. No code changed.
+
+### Fixed — a Lambda event with a key the adapter does not read is refused
+
+`functualize-lambda` used to pass the legacy event
+`{"job": "greet", "kwargs": {"name": "Old"}}` **silently**. It answered
+`200 Success` and ran `greet` with its *default* arguments, so the caller's
+values were dropped and nothing in the response said so. A typo such as
+`argumnets`, or a field the adapter never reads, such as `run_tags`, was dropped
+the same way.
+
+Both handler shapes, `LambdaAdapter.run` and `make_handler(job)`, now accept
+only `job`, `arguments`, `group_option_values`, `scope_id` and `force`. An event
+carrying any other top-level key is refused, and the job does not run:
+
+```json
+{"statusCode": 400, "status": "Invalid", "body": null,
+ "error": "Unknown event key 'kwargs'. Job arguments go under 'arguments', for example {\"job\": \"greet\", \"arguments\": {...}}. Accepted keys: arguments, force, group_option_values, job, scope_id."}
+```
+
+This is the response the engine already gives an unknown *argument*.
+
+**Behaviour changes:**
+
+- A wrong-typed envelope field is the caller's fault, so it moves from `500` to
+  the same `400 Invalid`. Examples are `arguments` that is not an object and
+  `scope_id` that is not a string. A falsey wrong type such as `"arguments": []`
+  or `"group_option_values": 0` used to be read as "not given" and ran the job
+  with its defaults. It is now refused the same way. `null` still means "not
+  given".
+- A thin handler wired directly to an AWS trigger, such as an EventBridge
+  schedule, now refuses that trigger's own event. Before, it ran the job with its
+  defaults. Give the target a constant input of `{}` or `{"arguments": {...}}`.
+
+An exception raised by the run itself is still `500`. The HTTP adapter is
+unchanged. The Lambda docs and examples now show only the `arguments` envelope.
+
 ### Fixed — app-injected AI offers scoped jobs with inherited group options
 
 An app-injected `ai.run(prompt, tools=scope)` now offers matching app jobs
@@ -15,6 +361,14 @@ group declarations, each job tool includes inherited group options as optional
 inputs, matching `func builtin info schema` and MCP. Explicit
 `job_registry=[]` still selects no job tools. Directly constructed AI and
 contextless `ToolScope.to_tool_defs(registry)` retain descriptor-only schemas.
+
+### Changed — the skill router evaluation follows the release's plugin version
+
+The release renumbers `functualize-decision-jev` to 0.5.0, and that version is
+part of the hermetic comparator's identity. The v1 and v3 corpus locks re-pin
+that one digest; nothing the comparator measures changed. The four shipped skills
+keep `metadata.version: "0.4.0"`, the version corpus v3 was frozen under, because
+the lock digests every `SKILL.md` whole.
 
 ### Removed — `FieldDescriptor.type_annotation` and its `type` alias
 
@@ -182,6 +536,7 @@ input as `X`, including distinct absent, positive, and negative states for
 optional booleans.
 
 ### Changed — project settings files tag runs, through every door
+
 A project can now tag every run started inside it: `[run] tags` in each
 selected project settings file (`[tool.functualize.run] tags` in
 `pyproject.toml`) joins the run-tag sources between the global config and
@@ -205,6 +560,7 @@ amendment to
 [ADR-040](contributor/adr/040-run-tags-are-an-observation-fixed-when-the-run-opens.md).
 
 ### Added — a job can read a group's secret from the local vault with `Vault.read`
+
 A job that only learns at run time which target it is working on can now ask
 for that target's credential: declare `vault: Vault` (from `functualize.job`)
 and call `vault.read("cloudflare_dev.d1.main", "api_token")`. It returns
@@ -272,6 +628,7 @@ exactly as before. No deny-list value, workflow, job name or `::error::` shape
 changes.
 
 ### Fixed — `root = true` ends the project for every source, setting, job config and state lookup
+
 A nested project that declared `root = true` stopped only its settings merge.
 Its ancestor's jobs, libraries, plugins and declared directories still loaded
 and ran, the TUI settings resolved the ancestor's `[cli]`/`[tui]` values, an
@@ -353,6 +710,7 @@ used it. Applications declare settings at construction instead of registering
 them through the CLI module.
 
 ### Added — run tags label every run and filter the run log
+
 A run can carry `key:value` tags from three sources, merged per key with the
 later winning: `[run] tags` in the global config, the
 `FUNCTUALIZE_RUN_TAGS` environment variable, and the repeatable global
@@ -366,6 +724,7 @@ filters on every given tag exactly, and the SQLite store gains schema
 revision 5, a `run_tags` table whose rows are fixed once the run opens. Tags are
 stored in plain text: never put a secret in one. Recorded in
 [ADR-040](contributor/adr/040-run-tags-are-an-observation-fixed-when-the-run-opens.md).
+
 ### Added — jobs declared as methods of a class
 
 A **job class** is a `pydantic.BaseModel` decorated with `@job`. Each public
@@ -411,6 +770,7 @@ is the runnable version, including a class job whose name collides with a
 function.
 
 ### Added — checked child results and opt-in captured output
+
 `JobResult.raise_for_status()` returns the same result when the job did its
 work and otherwise raises `JobFailedError` carrying the child's result, name,
 status and underlying exception. The error is exported from
@@ -422,12 +782,14 @@ output and result behavior. Recorded in
 [ADR-036](contributor/adr/036-checked-invocation-and-capture.md).
 
 ### Changed — invocation failure hooks follow the shared failure set
+
 `INVOKE_FAILURE` now fires for a child ending in `TIMEOUT`, `CANCELLED` or
 `UNKNOWN`, as well as `FAILURE` and `REFUSED`. Hook subscribers may receive
 these additional statuses. The checked result and `Invoke.parallel` use the
 same failure set.
 
 ### Added — gate answers are durable, evidenced, and delivered at least once
+
 A gate's question and every answer it collects are now first-class records on
 the selected store: the request carries the causal identity of the walk that
 opened it (run, workflow, step, generation), and each candidate carries its
@@ -450,7 +812,29 @@ record-first, at-most-once rule and is documented as deliberately not the
 outbox. The decision is ADR-034; a runnable receiver ships in
 `examples/plugins/effect_receiver/`.
 
+### Added — `FromStep` reads a step's result or a gate's answer wherever it is written
+
+`FromStep("x")` used to work only in a gate tool's bound arguments; on a step
+job's parameter or the workflow epilogue it was silently ignored, so a step
+after a gate could not read the gate's answer. It is now one declared read of
+the walk's own record — a step's result or a gate's answer — in all three
+places: a step parameter, the epilogue body and a gate tool binding. A read
+never runs anything and never consults a fingerprint; `FromJob` is unchanged.
+
+Boot refuses an unknown node, a node the graph does not order before its
+reader, a gate binding that names its own gate, and a parameter declaring both
+`FromJob` and `FromStep`, each with a message naming `FromStep('<node>')`, the
+parameter and the reader. At run time a node a conditional branch skipped
+yields the declared default, and with none the run fails with
+`FromStepUnavailableError`; so does a read from a job running outside a walk.
+Two deliberate changes: a gate-tool binding whose node has no record used to
+resolve to `None` and now fails with that error, and
+`func builtin workflow resume` prints the epilogue's return value when the walk
+completes. Recorded in
+[ADR-034](contributor/adr/034-fromstep-reads-the-walk-everywhere.md).
+
 ### Changed — an interrupted effecting step stops in doubt instead of re-running
+
 `Step(job, effecting=True)` now writes an `attempting` record before its job
 runs. A resume that finds one — the runner died between the effect and the
 record's completion — stops the scope `blocked` at the derived gate
@@ -466,6 +850,7 @@ graph-changed error, once, when the declaration first changes.
 Recorded in [ADR-035](contributor/adr/035-an-interrupted-effecting-step-stops-in-doubt.md).
 
 ### Fixed — a fused resume input records on the runtime store and advances
+
 An expiry guard left over from the runtime-store cutover refused a fused
 `func builtin workflow resume <scope> --input '{...}'` on a project that
 selected the SQLite runtime store, answering `workflow_not_found` for a scope
@@ -477,6 +862,7 @@ the walk runs the remaining steps. The same fusion holds on the MCP
 relational scope is gone by design; an unknown scope still returns it.
 
 ### Fixed — every shell surface prints the command you can type, and warns about a job-name collision
+
 A grouped job has a dotted identity (`suite.inventory`) and a command path
 (`suite inventory`). Several surfaces printed the identity where a person
 needed the path, so a copied line failed: the "Did you mean" hint
@@ -562,6 +948,21 @@ active-environment key. Sync fetches only base and selected-overlay
 declarations; job runs still read the local vault offline. This extends the
 earlier scoped-identity change described below.
 
+### Fixed — a step longer than one lease period no longer loses its walk's lease
+
+A walk renewed its lease only between nodes, so a step running past the
+300-second lease let the lease expire under it and a second runner could
+claim the walk mid-step. A per-walk heartbeat now renews the lease when the
+walk starts and every 60 seconds after, during a step and while the end is
+reported, and is stopped and joined before the claim is released. A stale
+generation supersedes the old walk; a transient storage failure is retried at
+the next interval. An in-process step is still never forcibly interrupted.
+One limit is accepted, not closed: a renewal whose own durable write stalls
+past the lease (more than 240 seconds at the default settings) lands already
+expired, so a second claim is possible while the first step still runs.
+Generation fencing rejects the old runner's stored writes, but effects
+outside the store can repeat.
+
 ### Fixed — a second SQLite walk in one process cannot take a live lease
 
 Two walks in one process use the same runner identity. SQLite previously let
@@ -591,12 +992,56 @@ consumer never receives a value recorded under a different option value. Jobs
 that declare no `GroupOptions` parameter keep byte-identical keys, so their
 existing records still match; jobs that do declare one miss once, deliberately,
 because their previous records could not tell option values apart.
+
+### Fixed — a group option reaches the job's dependencies
+
+A command group's option given on the command line reached the invoked job
+but not the jobs it declares as dependencies, so in `func demo --target b
+deploy` the dependency of `deploy` resolved its `GroupOptions` as if the flag
+had never been passed. The group's option map is now passed into
+every declared dependency request, so a dependency resolves the same group
+option as the invoked job at every depth, with command-line values still
+taking precedence over the environment. Workflow steps and explicit
+invocation children keep their existing boundary. The group-options guide
+documents the dependency behaviour.
+
+### Changed — `ToolScope.approval_required()` gates tool calls
+
+`approval_required()` was documented as a safety control, but nothing consumed
+it: a tool the user marked as needing approval ran ungated. Approval is now
+enforced at the one point every in-tree agent path crosses, the
+`functualize-ai-pydantic` tool translator. The gate is called as
+`gate(tool_name, args, ToolCallContext)` and only a return of exactly `True`
+admits the call; with no gate, every call to a gated tool is refused. A refusal
+is a tool result, `Tool call refused: approval required for '<name>'.`, the
+agent loop continues, and `AI_TOOL_CALLED` reports `status="denied"`. A gate
+that raises ends the run with its own exception on `AI.run`,
+`run_agent_loop` and `run_with_history`.
+
+Approval follows each tool, not the combined scope: `a.approval_required(g) + b`
+gates only `a`'s tools, applying approval twice requires both gates, and a tool
+reached through both a gated and an ungated filter is gated. **Plugin API:**
+`ToolDef` gains `requires_approval: bool = False` and `approval_gate`
+(appended after `config_class`), and `ToolCallContext` is a new public type in
+`functualize_ai`.
+
+### Fixed — the shell skill reference teaches a form the capability accepts
+
+The shipped skill's shell reference showed `sh("ls -la")` as the common case —
+the one form the capability refuses, a bare raw string with neither
+`shell=True` nor template parameters. It now teaches the list form
+(`sh(["ls", "-la"])`), and the raw string only with `shell=True` or template
+parameters, and says why a bare string is refused. No runtime behaviour
+changes; the skills test suite now resolves every `sh(...)` example the
+shipped skills show against the capability's own command-form rules.
+
 ### Fixed — decorated run middleware executes around jobs
 
 Run middleware registered with `@app.hooks.run_middleware`, with or without a
 priority, now uses the same execution chain as
 `app.hooks.register_run_middleware`. Both forms wrap job runs in priority order,
 and middleware inspection reflects the chain the engine actually runs.
+
 ### Fixed — a warm-cache parallel batch no longer fails to materialise a module
 
 Two jobs living in the same module, run concurrently through
@@ -618,6 +1063,7 @@ held the other proxy mutex, both threads could wait forever. First
 materialization now uses the process-wide re-entrant import mutex as its sole
 guard, including publication of the callable, so nested materialization has
 one lock order. Already-materialized calls retain their fast path.
+
 ### Fixed — written Unicode job names resolve to their registered jobs
 
 Python applies NFKC normalization to identifiers before a job is registered.
@@ -764,6 +1210,7 @@ rendered by click; a closed pipe is still a quiet exit 0; a config validation
 failure is still a panel and a missing value still a one-line usage error, both
 exit 2. `--emit-format` still governs stdout only, so a failed job writes
 nothing there whatever the format.
+
 ### Fixed — an optional Stdin parameter no longer hangs or overruns its default on a silent pipe
 
 An optional `Stdin` parameter used to block forever when stdin was a pipe
@@ -780,7 +1227,6 @@ piped data passes through unchanged, multiline and UTF-8 included, and the
 rule is the same on the agent-run path's `StdinCollector`. Streaming a
 `list[...]`- or `Iterator[...]`-typed parameter stays the documented opt-in
 to waiting: those parameters read the stream to end by design.
-
 
 ### Changed — failed parallel children now fail an ignoring parent
 
@@ -853,6 +1299,7 @@ emit` gets Click's `Error: Option '--emit-format' requires an argument.`
 values in the description instead of the `[auto|json|ndjson|none|raw]`
 bracket that advertised an optional value. `OPTIONAL_VALUE_VALID_SET` keeps
 its transitional name; the rename is a separate follow-up.
+
 ### Changed — vault secrets have explicit group and job identities
 
 Vault entries now use `(scope, target, field)`: a group option and job config
@@ -1315,6 +1762,7 @@ distinction a script needs was always data — `will_run` and `state` in the
 `--json` payload, the headline in the prose — and still is. The composition
 guide, its doc-verify scenario, and the two example labs now teach that
 branch instead of the retired exit-4.
+
 ### Fixed — `func --help` offers the emit surface, and a bad `--emit-format` value says so
 
 A first-time author could not find out, from the keyboard, how a job's output
@@ -1340,6 +1788,7 @@ the same treatment.
 
 Not changed: `func greet --emit-format json` is still `No such option` — globals
 precede the job name, and help now says so.
+
 ### Added — a message-hygiene check, and the rule it reports
 
 **Contributor-facing; no runtime behaviour changes.** A PR title, a PR body and
@@ -1443,7 +1892,7 @@ control return.
 
 **Contributor-facing; no runtime behaviour changes.** `contributor/reference/substrate-capability-matrix.md`
 records what seven candidate storage backends actually do, asked by running
-operations against them rather than by reading their documentation (FUN-25).
+operations against them rather than by reading their documentation (substrate-capability-probe).
 Ten fields, eight columns, 80 cells — 76 measured and 4 explicitly not, every
 one of the latter with its reason.
 
@@ -1481,7 +1930,7 @@ which is why S3's answer was never accepted for it.
 ### Changed — a storage plugin offers its backend, and boot asks for it
 
 The engine is now built **with** its storage, at one point in boot, after
-configuration has resolved (FUN-17). That settled which backend a project uses
+configuration has resolved (runtime-persistence-ports). That settled which backend a project uses
 once rather than on first use — and it left a storage plugin that reads its own
 configuration nowhere to stand: registration runs before configuration resolves,
 and `APP_READY` runs after the choice has been made.
@@ -1512,7 +1961,7 @@ on whatever boot had picked. It now honours `db_path` again.
 ### Fixed — a superseded runner could overwrite live job state, and three more persistence defects beside it
 
 **Breaking, pre-release.** Four defects in the document stores, repaired before
-anything migrates them (`FUN-24`). A runner whose claim had been superseded was
+anything migrates them (`runtime-persistence-defects`). A runner whose claim had been superseded was
 correctly refused on its *record* write and then wrote the job's state anyway;
 two runners claiming the same scope at the same instant could both be told they
 won; a storage plugin that failed to install left the engine running on the
@@ -1566,7 +2015,7 @@ plugin was installed.
 
 **Deliberately not here:** cross-document atomicity — one commit point across
 `scopes.json` and `scope-state/<id>`, and the fence at a single place rather
-than one per document. That is `FUN-17`'s `RuntimeTransaction`. This change
+than one per document. That is `runtime-persistence-ports`'s `RuntimeTransaction`. This change
 makes each document safe on its own and leaves the two-document transaction to
 that wave.
 
@@ -3630,7 +4079,8 @@ function knowing which.
   through the injected `Log` is deferred to a later release.
   *(Fixed in 0.1.1.)*
 
-[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/raicing-ai/functualize/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/raicing-ai/functualize/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/raicing-ai/functualize/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/raicing-ai/functualize/compare/v0.2.2...v0.2.3

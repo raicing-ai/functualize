@@ -412,35 +412,49 @@ class TestANestedWorkflowIsUnaffected:
 
 
 class TestTheInMemoryScopeRegistry:
-    """RK5 — what a refused launch leaves on the app object.
+    """An invalid launch is refused before the graph creates a scope."""
 
-    `FunctualizeApp.execute` mints a `WorkflowScope` in its own registry
-    *before* delegating to the engine, so a refusal cannot prevent that entry
-    existing. The durable half — the state store — is untouched, which is what
-    the contract promises and what A1 asserts. This cell pins the in-memory
-    half so the asymmetry is documented rather than discovered.
-    """
-
-    def test_a_refused_launch_still_mints_an_in_memory_scope(
-        self, project: tuple[object, Path]
+    def test_a_refused_launch_has_no_scope_attempt_or_body(
+        self, project: tuple[object, Path], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        app, root = project
+        from functualize._engine.effect_recovery import EffectRecovery
+        from functualize.workflow import END, Edge, Step, workflow
 
-        app.execute(
+        app, root = project
+        body_calls = []
+        attempt_calls = []
+        begin = EffectRecovery.begin
+
+        def action() -> None:
+            body_calls.append("step")
+
+        @workflow(
+            steps=[Step("rk5-action", effecting=True)], edges=[Edge("rk5-action", END)]
+        )
+        def guarded() -> None:
+            body_calls.append("epilogue")
+
+        def record_attempt(self, name, previous):
+            attempt_calls.append(name)
+            return begin(self, name, previous)
+
+        monkeypatch.setattr(EffectRecovery, "begin", record_attempt)
+        app.register_dynamic_job("rk5-action", action)  # type: ignore[attr-defined]
+        app.register_dynamic_job("rk5-guarded", guarded)  # type: ignore[attr-defined]
+        result = app.execute(
             RunRequest(
-                job_name="walk",
+                job_name="rk5-guarded",
                 surface="app.execute",
                 kwargs={"zzz_nonsense": 1},
                 workflow_scope_id="rk5",
             )
         )  # type: ignore[attr-defined]
 
-        registry = app._scope_registry  # type: ignore[attr-defined]
-        assert "rk5" in registry, (
-            "app.execute mints the scope before the engine is reached; "
-            "if this ever stops being true, the contract note can be dropped"
-        )
-        assert not _scope(root, "rk5"), "the durable half must stay untouched"
+        assert "rk5" not in app._scope_registry  # type: ignore[attr-defined]
+        assert ScopeStore.for_project(root).get_scope("rk5") is None
+        assert attempt_calls == []
+        assert body_calls == []
+        assert result.status is RunStatus.INVALID
 
 
 _CONFIG_WORKFLOW = '''

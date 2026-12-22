@@ -18,13 +18,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from functualize._discovery.lazy_wrapper import LazyJobFunction
 from functualize._engine.capabilities.invoke import WiredInvoke
 from functualize._engine.executor import JobExecutionEngine
 from functualize._engine.middleware import ExecutionMiddlewareChain
 from functualize._events.bus import EventBus
 from functualize._events.hooks import HookRegistry
 from functualize._primitives import DIRegistry
-from functualize._types.descriptors import RegisteredJob
+from functualize._types.descriptors import JobDescriptor, RegisteredJob
 from functualize._types.errors import AmbiguousJobError, JobNotFoundError
 from tests._support.engine_storage import engine_storage
 
@@ -320,3 +321,113 @@ class TestCallableRefResolution:
 
         with pytest.raises(JobNotFoundError):
             invoke._resolve_job_name(unknown_func)
+
+
+# ---------------------------------------------------------------------------
+# Callable ref: the lazy two-pass fallback (3.1 / B6)
+# ---------------------------------------------------------------------------
+
+
+def _fn_from(source_file: Path, func_name: str, module_name: str):
+    """Build a function whose code object lives at ``source_file``.
+
+    ``co_filename`` fixes the definition site (the site pass compares this),
+    while ``__module__``/``__qualname__`` come from the defining namespace and
+    the function name — the metadata the module/qualname pass compares. The
+    two are set independently so a test can make one match and not the other.
+    """
+    namespace: dict = {"__name__": module_name}
+    exec(  # noqa: S102
+        compile(
+            f"def {func_name}(x: int = 1):\n    return x\n", str(source_file), "exec"
+        ),
+        namespace,
+    )
+    return namespace[func_name]
+
+
+def _lazy_entry(name: str, descriptor: JobDescriptor) -> RegisteredJob:
+    return RegisteredJob(
+        name=name,
+        function=LazyJobFunction(descriptor),
+        config_class=None,
+        group=None,
+        module_path=descriptor.module_path,
+    )
+
+
+def _invoke(engine: JobExecutionEngine) -> WiredInvoke:
+    return WiredInvoke(
+        execution_engine=engine,
+        run_context=MagicMock(),
+        invoke_depth=0,
+        max_invoke_depth=10,
+    )
+
+
+class TestLazyCallableTwoPass:
+    """Real-file lazy entries match by site; source-less by module/qualname."""
+
+    def test_real_file_lazy_entry_matches_by_site_unmaterialized(
+        self, tmp_path: Path
+    ) -> None:
+        source = tmp_path / "ship.py"
+        source.write_text("def ship(x: int = 1):\n    return x\n")
+        descriptor = JobDescriptor(
+            name="ship",
+            group=None,
+            module_path="ship",
+            source_file=str(source),
+            python_name="ship",
+        )
+        engine = _make_engine()
+        entry = _lazy_entry("ship", descriptor)
+        engine.register_job(entry)
+
+        caller = _fn_from(source, "ship", "some_other_module")
+        assert _invoke(engine)._resolve_job_name(caller) == "ship"
+        # Resolving by name must not import the lazy entry.
+        assert entry.function._real_fn is None  # noqa: SLF001
+
+    def test_sourceless_lazy_entry_matches_by_module_qualname(
+        self, tmp_path: Path
+    ) -> None:
+        """An entry-point registration (no filesystem source) keeps the
+        module/qualname lookup — G9, red under S7 (a site-only fallback)."""
+        descriptor = JobDescriptor(
+            name="ep-job",
+            group=None,
+            source="<entry_point>",
+            module_path="epmod",
+            source_file="<entry_point>",
+            python_name="ep_job",
+        )
+        engine = _make_engine()
+        engine.register_job(_lazy_entry("ep-job", descriptor))
+
+        caller = _fn_from(tmp_path / "probe.py", "ep_job", "epmod")
+        assert _invoke(engine)._resolve_job_name(caller) == "ep-job"
+
+    def test_real_file_lazy_entry_never_falls_to_module_pass(
+        self, tmp_path: Path
+    ) -> None:
+        """The one-way rule (S5's inverse): a real-source lazy entry that
+        misses on site is a miss, even when its module/qualname would match."""
+        source = tmp_path / "deploy.py"
+        source.write_text("def deploy(x: int = 1):\n    return x\n")
+        descriptor = JobDescriptor(
+            name="deploy",
+            group=None,
+            module_path="deploy",
+            source_file=str(source),
+            python_name="deploy",
+        )
+        engine = _make_engine()
+        engine.register_job(_lazy_entry("deploy", descriptor))
+
+        # Same __module__ ("deploy") and __qualname__ ("deploy") as the entry,
+        # but a different definition file — so the site differs.
+        other = tmp_path / "other.py"
+        caller = _fn_from(other, "deploy", "deploy")
+        with pytest.raises(JobNotFoundError):
+            _invoke(engine)._resolve_job_name(caller)

@@ -86,16 +86,26 @@ class _NotAZone:
 def test_active_live_zone_finds_registered_zone() -> None:
     zone = _Zone()
     app = SimpleNamespace(_surfaces=[_NotAZone(), zone], _surface_stack=[])
-    assert active_live_zone(app) is zone
+    assert active_live_zone(app, None) is zone
 
 
 def test_active_live_zone_prefers_top_of_stack() -> None:
     registered = _Zone()
     stacked = _Zone()
-    app = SimpleNamespace(_surfaces=[registered], _surface_stack=[stacked])
-    assert active_live_zone(app) is stacked
+    from functualize._types.run_request import RunRequest, resolve_interaction
+
+    request = resolve_interaction(RunRequest(job_name="j", surface="func.job"))
+    app = SimpleNamespace(
+        _surfaces=[registered],
+        _surface_stack=[stacked],
+        _surface_lineages=[request.interaction.lineage],
+    )
+    assert active_live_zone(app, request) is stacked
+    # Another run (another lineage) sees only the registered zone.
+    other = resolve_interaction(RunRequest(job_name="j", surface="func.job"))
+    assert active_live_zone(app, other) is registered
 
 
 def test_active_live_zone_none_when_no_zone() -> None:
     app = SimpleNamespace(_surfaces=[_NotAZone()], _surface_stack=[])
-    assert active_live_zone(app) is None
+    assert active_live_zone(app, None) is None

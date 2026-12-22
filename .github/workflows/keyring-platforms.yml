@@ -17,6 +17,8 @@ on:
       - "tests/config/test_keyring_platform_imports.py"
       - ".github/workflows/keyring-platforms.yml"
       - ".github/scripts/keyring_smoke.py"
+      - "src/functualize/_primitives/plain_prompt.py"
+      - "tests/primitives/test_plain_prompt_secret.py"
   workflow_dispatch:
 
 permissions:
@@ -84,3 +86,41 @@ jobs:
       - name: Real-OS smoke (Windows, Credential Manager)
         if: matrix.platform == 'windows'
         run: uv run python .github/scripts/keyring_smoke.py windows
+
+      # Secret prompts on a Windows console. The unit tests substitute the
+      # console read; the ConPTY step tries a real console. GitHub's Windows
+      # runners may not be able to drive one, so that step reports rather than
+      # gates, and a manual Windows-host witness stays a QA obligation.
+      - name: Secret prompt units (Windows)
+        if: matrix.platform == 'windows'
+        run: uv run pytest -q --no-header -p no:cacheprovider tests/primitives/test_plain_prompt_secret.py tests/primitives/test_plain_prompt.py
+
+      - name: Secret prompt ConPTY witness (Windows, reported)
+        if: matrix.platform == 'windows'
+        continue-on-error: true
+        shell: bash
+        run: |
+          cat > conpty_secret.py <<'PY'
+          import sys, time
+          from winpty import PtyProcess
+          code = (
+              "from functualize._primitives.plain_prompt import PlainPrompter;"
+              "from functualize._types.interactivity import PromptRequest, PromptIntent;"
+              "r = PlainPrompter().ask(PromptRequest('Token?', intent=PromptIntent.SECRET_INPUT));"
+              "print('GOT', len(r.value or ''), r.source)"
+          )
+          p = PtyProcess.spawn([sys.executable, "-c", code])
+          out, deadline = "", time.time() + 60
+          while "Token?" not in out and time.time() < deadline:
+              out += p.read(1024)
+          p.write("hunter2\r\n")
+          while "GOT" not in out and time.time() < deadline:
+              try:
+                  out += p.read(1024)
+              except EOFError:
+                  break
+          print(repr(out))
+          assert "hunter2" not in out, "the secret was echoed"
+          assert "GOT 7 user" in out, "the console read did not answer"
+          PY
+          uv run --with pywinpty python conpty_secret.py

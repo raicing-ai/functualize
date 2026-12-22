@@ -25,10 +25,22 @@ the group's flags come from the trie's inheritance walk. So an injection point
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 __all__ = ["CompletionData", "extract_completion_data"]
+
+
+def _normalize_field(fd: Any) -> Any:
+    contract = getattr(fd, "contract", None)
+    if (
+        contract is not None
+        and contract.json_schema is None
+        and contract.shape is not None
+        and contract.verdict.value not in ("injected", "rejected_discovery")
+    ):
+        return replace(fd, contract=replace(contract, json_schema={"type": "string"}))
+    return fd
 
 
 @dataclass(frozen=True)
@@ -56,55 +68,52 @@ class CompletionData:
 
 
 def _flag_opts(fields: list[Any]) -> list[str]:
-    """The ``--long`` / ``-s`` spellings a set of fields contributes.
+    """The canonical ``--long`` / ``-s`` spellings a set of fields contributes.
 
-    Rendered through the shared click-param builder, so a completed flag spells
-    exactly like the one that parses — the same helper the SmartBar and the CLI
-    use (C-D1). A second copy of this loop is how a completion flag would drift
-    from the flag it is supposed to complete.
-
-    Both halves of a boolean's click pair are read: the builder renders a
-    ``bool`` field as ``--x/--no-x``, click stores the positive spelling in
-    ``param.opts`` and the negative in ``param.secondary_opts``, and
-    ``negative_flag_for`` (applied inside the builder) decides whether the
-    negative half exists at all — a sibling field literally named ``no_x`` owns
-    that spelling, so the pair collapses to ``--x`` alone. Reading only ``opts``
-    silently dropped every ``--no-`` flag the builder had just rendered.
+    Derived from the shared effective-inputs grammar with zero Click object
+    construction (K5). Hidden options are omitted.
     """
-    from functualize.app.adapters.click_params import build_click_params_from_fields
+    from functualize.app.utils import JobDescriptor, build_effective_contract
 
+    norm = [_normalize_field(f) for f in fields]
+    contract = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=norm), {}
+    )
     opts: list[str] = []
-    for param in build_click_params_from_fields(fields):
-        # A hidden option parses but is not offered: `--help` omits it, so
-        # completion does too (F-06).
-        if getattr(param, "hidden", False):
+    for item in contract.inputs:
+        cli = item.contract.cli if item.contract else None
+        if cli is not None and cli.hidden:
             continue
-        # Positive spellings first, then the negative half of any `--x/--no-x`
-        # pair — a negative reads naturally after its positive.
-        for opt in (*getattr(param, "opts", ()), *getattr(param, "secondary_opts", ())):
+        for opt in item.spellings:
             if opt.startswith("-"):
                 opts.append(opt)
     return opts
 
 
 def _field_choices(fields: list[Any]) -> dict[str, list[str]]:
-    """``{--flag: [choice, …]}`` for the rendered choice options in ``fields``.
+    """``{--flag: [choice, …]}`` for choice-valued fields in ``fields`` (K5)."""
+    from functualize.app.utils import JobDescriptor, build_effective_contract
 
-    Read off the rendered parameter's ``click.Choice``, the spellings the parser
-    accepts, rather than the field's own ``choices``: the rendered type is what
-    a typed choice set (B-3) spells as ``str(value)``.
-    """
-    import click
-
-    from functualize.app.adapters.click_params import build_click_params_from_fields
-
+    norm = [_normalize_field(f) for f in fields]
+    by_name = {f.name: f for f in norm}
+    contract = build_effective_contract(
+        JobDescriptor(name="job", group=None, parameters=norm), {}
+    )
     choices: dict[str, list[str]] = {}
-    for param in build_click_params_from_fields(fields):
-        if getattr(param, "hidden", False) or not isinstance(param.type, click.Choice):
+    for item in contract.inputs:
+        cli = item.contract.cli if item.contract else None
+        if cli is not None and cli.hidden:
             continue
-        long_opts = [o for o in param.opts if o.startswith("--")]
+        sh = item.contract.shape if item.contract else None
+        enum_vals = sh.enum_values if sh is not None and sh.enum_values else ()
+        if not enum_vals:
+            raw_field = by_name.get(item.key)
+            enum_vals = tuple(getattr(raw_field, "choices", None) or ())
+        if not enum_vals:
+            continue
+        long_opts = [o for o in item.spellings if o.startswith("--")]
         if long_opts:
-            choices[long_opts[0]] = [str(choice) for choice in param.type.choices]
+            choices[long_opts[0]] = [str(c) for c in enum_vals]
     return choices
 
 
@@ -141,25 +150,29 @@ def extract_completion_data(func_app: Any) -> CompletionData:
     from functualize.app.utils import (
         build_group_trie,
         discovery_hash_for,
+        project_command_metadata,
+        read_command_projections_from_cache,
         read_group_options_from_cache,
         resolve_cache_path,
     )
 
     jobs = func_app.get_jobs()
+    cache_path = resolve_cache_path(Path.cwd())
+    d_hash = discovery_hash_for(func_app)
     specs = (
         read_group_options_from_cache(
-            resolve_cache_path(Path.cwd()),
-            discovery_hash=discovery_hash_for(func_app),
+            cache_path,
+            discovery_hash=d_hash,
         )
         or None
     )
-    # Plugin rows go in as `build_group_trie`'s second positional, the same one
-    # `_dispatch_group` fills. Leaving it defaulted is why `func mc<TAB>`
-    # completed nothing while `func mcp serve` ran perfectly well: this is a
-    # post-boot surface -- the docstring above says "from a **booted** app" --
-    # so `get_plugin_commands()` was available the whole time and simply never
-    # asked. Read through the shadow resolver so completion never offers a
-    # command a job occupies the path of.
+    projections = read_command_projections_from_cache(
+        cache_path,
+        discovery_hash=d_hash,
+    )
+    if projections is None or {j.name for j in jobs} != set(projections):
+        projections = project_command_metadata(jobs, specs or {})
+
     plugin_rows = [
         (getattr(cmd, "namespace", None), cmd.name)
         for cmd in unshadowed_plugin_commands(func_app)
@@ -170,30 +183,30 @@ def extract_completion_data(func_app: Any) -> CompletionData:
         group_options=specs,
     )
 
-    # Descriptor by canonical dotted name, for a job's own flags/choices.
     by_name = {j.name: j for j in jobs}
 
     command_tree: dict[str, list[str]] = {}
     flag_choices: dict[str, dict[str, list[str]]] = {}
 
     def job_flags(dotted: str, segments: list[str]) -> list[str]:
-        """A job's flags: its own arguments plus the group flags it inherits.
-
-        Both through the shared builder, so the partition is exactly the one
-        the CLI and TUI compute — the injection point is already absent from
-        `config_fields`, so it is absent here too.
-        """
-        descriptor = by_name.get(dotted)
-        own = list(getattr(descriptor, "config_fields", []) or []) if descriptor else []
-        opts = _flag_opts(own)
-        choices = _field_choices(own)
-        # Inherited group options: the group path is the name minus the leaf.
-        # Their enum values are choices too — `--env` is a group flag here, so
-        # scanning only the job's own fields would leave it uncompletable.
-        if len(segments) >= 2 and trie is not None:
-            for spec in trie.group_options_on_path(segments[:-1]):
-                opts.extend(_flag_opts(spec.fields))
-                choices.update(_field_choices(spec.fields))
+        """A job's flags from its admitted grammar projection (K5)."""
+        proj = projections.get(dotted)
+        if proj is not None:
+            opts = [s for opt in proj.options for s in opt.spellings]
+            choices = {k: list(v) for k, v in proj.flag_choices.items()}
+        else:
+            descriptor = by_name.get(dotted)
+            own = (
+                list(getattr(descriptor, "config_fields", []) or [])
+                if descriptor
+                else []
+            )
+            opts = _flag_opts(own)
+            choices = _field_choices(own)
+            if len(segments) >= 2 and trie is not None:
+                for spec in trie.group_options_on_path(segments[:-1]):
+                    opts.extend(_flag_opts(spec.fields))
+                    choices.update(_field_choices(spec.fields))
         if choices:
             flag_choices[" ".join(segments)] = choices
         return opts

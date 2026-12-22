@@ -107,7 +107,7 @@ class WorkflowRunner:
             steps; a graph with one refuses at its first agent step rather than
             fabricating a request.
         runtime_store: The port the walk's claim goes through
-            (FUN-17/T14, R-14.1), handed down unchanged. Required and
+            (runtime-persistence-ports/T14, R-14.1), handed down unchanged. Required and
             keyword-only, like every storage argument since T12's tripwire.
     """
 
@@ -123,8 +123,10 @@ class WorkflowRunner:
         request: RunRequest | None = None,
         emit: Any = None,
         notifiers: Any = None,
+        prepare_step: Any = None,
     ) -> None:
         self._run_step = run_step
+        self._prepare_step = prepare_step
         #: The port the walk claims through, handed down unchanged (T14,
         #: R-14.1). The runner decides nothing about storage; it is the layer
         #: that carries the orchestrator's store to the walker.
@@ -207,11 +209,13 @@ class WorkflowRunner:
             workflow_name=job_name,
             gate_registry=self._gate_registry,
             prompt_gates=self._prompt_gates,
+            request=self._request,
             emit=self._emit,
             notifiers=self._notifiers,
             # The scope object steps share with this run: the walk passes its
             # held generation into it after the claim and clears it at release.
             scope=(self._request.parent_scope if self._request is not None else None),
+            prepare_step=self._prepare_step,
         ).run()
 
         if report.outcome is not WalkOutcome.COMPLETED:

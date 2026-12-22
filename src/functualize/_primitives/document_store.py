@@ -1,6 +1,6 @@
 """The document backend behind the runtime ports — and an honest profile.
 
-FUN-17/T7. `DocumentRuntimeStore` is the `RuntimeStore` implementation over
+runtime-persistence-ports/T7. `DocumentRuntimeStore` is the `RuntimeStore` implementation over
 today's three JSON document stores: `ScopeStore` (`.functualize/scopes.json`),
 `RunStore` (`.functualize/runs.json`) and `ScopeStateStore`
 (`.functualize/scope-state/<id>.json`, reached through `ScopeStore`'s state
@@ -11,10 +11,10 @@ live. Putting it in `_engine` would place storage adaptation in the layer that
 owns lifecycle meaning — the line `plan.md` draws when it rejects Candidate C.
 
 **It is a declared middle man.** The class carries
-`# TRANSITIONAL(FUN-17/T7)`: it forwards to three existing stores and adds no
+`# TRANSITIONAL(runtime-persistence-ports/T7)`: it forwards to three existing stores and adds no
 behaviour of its own beyond the profile, the buffering transaction and the
 cross-aggregate refusal (T8). The standard answer to middle man — remove it —
-is not what happened: FUN-19 made a store *selectable* from configuration
+is not what happened: sqlite-runtime-provider made a store *selectable* from configuration
 instead of replacing this one, and with `runtime_store.url` unset this is what
 boot step 6.5 builds.
 
@@ -450,7 +450,7 @@ def _workflow_view(scope_id: str, record: dict[str, Any]) -> WorkflowView:
 
     `created_at`, `updated_at` and `terminal_at` read as `None` unless the
     record carries them: the document schema has no such fields, and the
-    columns arrive with FUN-19's tables
+    columns arrive with sqlite-runtime-provider's tables
     (`contributor/reference/runtime-persistence-data-model.md` §2). Inventing
     them from file mtimes would be a reader reconstructing what nothing
     recorded.
@@ -570,7 +570,7 @@ class _DocumentInputReader:
             request_id = f"{scope_id}::{gate_name}"
         return self.request(request_id)
 
-    # TRANSITIONAL(FUN-21): removed with the legacy deposit path (ruling R-1).
+    # TRANSITIONAL(durable-interaction): removed with the legacy deposit path (ruling R-1).
     def deposited_answer(self, scope_id: str, gate_name: str) -> Any | None:
         """The answer this gate's record holds that no candidate records.
 
@@ -1051,7 +1051,7 @@ class _DocumentTransaction:
                 f"{command.namespace}/{command.topic} cannot be recorded "
                 f"durably. This store declares durable_outbox=False; a "
                 f"feature needing one must select a store that has one "
-                f"(FUN-19). Refused rather than dropped: an unrecorded "
+                f"(sqlite-runtime-provider). Refused rather than dropped: an unrecorded "
                 f"intent is a side effect nobody can replay."
             )
         else:  # pragma: no cover - the union above is closed
@@ -1410,9 +1410,9 @@ def _utcnow() -> datetime:
 # ------------------------------------------------------------------
 
 
-# TRANSITIONAL(FUN-17/T7): a declared middle man over the three document
+# TRANSITIONAL(runtime-persistence-ports/T7): a declared middle man over the three document
 # stores. It forwards and adds no behaviour of its own beyond the profile, the
-# buffering transaction and T8's refusal. FUN-19 makes a store *selectable*
+# buffering transaction and T8's refusal. sqlite-runtime-provider makes a store *selectable*
 # rather than replacing this one: with `runtime_store.url` unset, the document
 # store is what boot step 6.5 builds, so this class and this file stay. It is
 # now the walk's only path to the `ScopeStore` methods a walk uses
@@ -1459,7 +1459,7 @@ class DocumentRuntimeStore:
         a file per operation and closes it, so there is no cached handle to
         release. The method exists because the *port* needs the lifecycle —
         `SQLiteSubstrate` caches one connection per thread in
-        `threading.local()` and nothing closes them, and FUN-19's store is
+        `threading.local()` and nothing closes them, and sqlite-runtime-provider's store is
         where that finally has an answer.
         """
         return

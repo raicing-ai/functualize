@@ -411,7 +411,7 @@ class TestToolScopeApprovalRequired:
 class TestToolScopeToToolDefs:
     """Tests for ToolScope.to_tool_defs() resolution."""
 
-    def test_group_context_keeps_job_field_on_collision(self) -> None:
+    def test_group_context_refuses_silent_winner_on_collision(self) -> None:
         from tests._support.declared_fields import declared
 
         own = declared("env", default="own", from_config_model=True)
@@ -434,8 +434,37 @@ class TestToolScopeToToolDefs:
         ].parameters_schema
 
         assert set(without_context["properties"]) == {"env"}
-        assert set(with_context["properties"]) == {"env", "replicas"}
-        assert with_context["properties"]["env"] == without_context["properties"]["env"]
+        assert with_context == {"type": "object", "properties": {}, "required": []}
+
+    def test_group_context_includes_disjoint_ancestor_options(self) -> None:
+        from tests._support.declared_fields import declared
+
+        own = declared("image", default="nginx", from_config_model=True)
+        group_env = declared("env", default="group", group=True)
+        group_replicas = declared("replicas", "int", default=1, group=True)
+        descriptor = _make_descriptor(
+            "deploy.web.run", group="deploy.web", config_fields=[own]
+        )
+        scope = ToolScope.only([descriptor.name])
+        registry = MockRegistry([descriptor])
+        context = {
+            "deploy": SimpleNamespace(
+                class_name="DeployOptions", fields=[group_env, group_replicas]
+            )
+        }
+
+        without_context = scope.to_tool_defs(registry)[0].parameters_schema
+        with_context = scope.to_tool_defs(registry, group_context=context)[
+            0
+        ].parameters_schema
+
+        assert set(without_context["properties"]) == {"image"}
+        assert set(with_context["properties"]) == {"image", "env", "replicas"}
+        assert (
+            with_context["properties"]["image"]
+            == without_context["properties"]["image"]
+        )
+        assert "env" not in with_context.get("required", [])
         assert "replicas" not in with_context.get("required", [])
 
     def test_generates_schema_from_the_jobs_contracts(self) -> None:

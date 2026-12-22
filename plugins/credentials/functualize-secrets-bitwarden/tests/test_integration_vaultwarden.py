@@ -1,131 +1,84 @@
-"""Against a real ``bw`` CLI — the Vaultwarden option (spec A4).
+"""Against a real ``bw`` CLI and a real Vaultwarden (spec A4).
 
 The fakes in ``test_pm_provider.py`` prove this plugin's own logic. They
 cannot prove that ``bw status`` really distinguishes "not logged in" from
 "locked" on today's CLI, that ``bw get item --raw`` really emits the JSON
 shape the extraction reads, or that the listed shapes hold against
-**Vaultwarden** and against bitwarden.com — every one of those is an
-assertion about `bw` and the server, and a fake restates the assumption
-instead of testing it.
+**Vaultwarden** — every one of those is an assertion about ``bw`` and the
+server, and a fake restates the assumption instead of testing it.
 
-The setup mirrors the AWS suite's emulator module, with one difference that
-matters: the AWS emulator is a throwaway container this suite points at with
-an env var, while a working ``bw`` session here is the operator's *real*
-vault. So this module runs only when all three hold:
+The account is this run's own: the ``vaultwarden`` fixture signs one up on the
+configured server and logs in through a ``bw`` profile of its own
+(``tests/_harness/backends.py``), so no operator credential and no operator
+``bw`` profile is involved. Start a server — current ``bw`` refuses plain HTTP,
+so it serves TLS with a throwaway certificate::
 
-1. a ``bw`` executable on ``PATH``;
-2. ``bw status`` reporting ``unlocked``;
-3. an explicit opt-in — ``FUNCTUALIZE_BWPM_INTEGRATION=1`` — because the
-   default must never be "write a test item into whatever vault the shell
-   finds".
-
-Vaultwarden in Docker is the expected backend (it implements exactly this
-API, which is the reason the provider exists):
-
-    docker run -d --name vaultwarden -p 8222:80 vaultwarden/server:latest
-    bw config server http://localhost:8222
-    bw login            # human: credentials and 2FA belong to you
-    export BW_SESSION=$(bw unlock --raw)
-    FUNCTUALIZE_BWPM_INTEGRATION=1 \
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \\
+        -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \\
+        -addext basicConstraints=critical,CA:TRUE -keyout key.pem -out cert.pem
+    docker run -d --name vaultwarden -p 127.0.0.1:8322:80 -v "$PWD:/ssl:ro" \\
+        -e ROCKET_TLS='{certs="/ssl/cert.pem",key="/ssl/key.pem"}' \\
+        -e SIGNUPS_ALLOWED=true -e SIGNUPS_VERIFY=false \\
+        --tmpfs /data vaultwarden/server:1.37.5
+    FUNCTUALIZE_BWPM_VAULTWARDEN_URL=https://localhost:8322 \\
+    FUNCTUALIZE_BWPM_VAULTWARDEN_CA=$PWD/cert.pem \\
         uv run pytest plugins/credentials/functualize-secrets-bitwarden
 
-Without all three the module skips. It does not fall back to a fake: a green
-run that silently tested nothing is worse than a skip that says so.
+``bw`` must be on ``PATH``. Without a server the module skips; it never falls
+back to a fake, because a green run that tested nothing is worse than a skip
+that says so. Under ``FUNCTUALIZE_REQUIRE_EMULATOR=1`` — set on the CI leg that
+provides the server — the skip is a failure.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
 import uuid
 from typing import Any
 
 import pytest
-from functualize_secrets_bitwarden import PasswordManagerProvider
+from functualize_secrets_bitwarden import InvalidReferenceError, PasswordManagerProvider
 
 pytestmark = pytest.mark.integration
 
-_OPT_IN = os.environ.get("FUNCTUALIZE_BWPM_INTEGRATION") == "1"
-_TAG = uuid.uuid4().hex[:8]
-_ITEM_NAME = f"functualize-integration-{_TAG}"  # gitleaks:allow
-
-
-def _unlocked() -> bool:
-    from shutil import which
-
-    if which("bw") is None:
-        return False
-    probe = subprocess.run(
-        ["bw", "--nointeraction", "status", "--raw"],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if probe.returncode != 0:
-        return False
-    try:
-        return json.loads(probe.stdout).get("status") == "unlocked"
-    except json.JSONDecodeError:
-        return False
-
-
-if not (_OPT_IN and _unlocked()):
-    pytest.skip(
-        "No opted-in unlocked `bw` session. Set FUNCTUALIZE_BWPM_INTEGRATION=1 "
-        "with `bw` on PATH, signed in and unlocked (BW_SESSION exported); a "
-        "locked vault skips rather than prompts.",
-        allow_module_level=True,
-    )
-
-
-def _bw(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["bw", "--nointeraction", *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+_ITEM_NAME = f"functualize-integration-{uuid.uuid4().hex[:8]}"  # gitleaks:allow
 
 
 @pytest.fixture(scope="module")
-def seeded() -> Any:
-    """Create this run's own item through ``bw`` itself, then remove it.
+def item(vaultwarden: Any) -> Any:
+    """This module's own item, created through ``bw`` itself, then removed.
 
-    The name carries a uuid tag so a re-run against a long-lived vault
-    cannot pass on a previous run's leftovers.
+    Once per module: every ``bw`` call is a Node start, so the read-only tests
+    share one item. The name carries a uuid tag so nothing can pass on another
+    run's leftovers.
     """
-    template = _bw("get", "template", "item", "--raw")
-    if template.returncode != 0:
-        pytest.fail(f"`bw get template item` failed: {template.stderr}")
-    item = json.loads(template.stdout)
-    item["name"] = _ITEM_NAME
-    item["login"] = {
-        "username": "integration-user",
-        "password": "bwpm-integration-password",  # gitleaks:allow
-        "totp": "otpauth://totp/integration:fixture?secret=JBSWY3DPEHPK3PXP",
-        "uris": [{"uri": "https://integration.example.com"}],
-    }
-    item["notes"] = "created by the functualize integration suite"
-    item["fields"] = [
-        {"name": "api-key", "value": "integration-field-value", "type": 1}
-    ]
-
-    encoded = _bw("encode", stdin=json.dumps(item))
-    if encoded.returncode != 0:
-        pytest.fail("`bw encode` failed while preparing the integration item")
-    created = _bw("create", "item", encoded.stdout.strip(), "--raw")
-    if created.returncode != 0:
-        pytest.fail("`bw create item` failed while seeding the integration item")
-    item_id = str(json.loads(created.stdout)["id"])
-
+    vaultwarden.unlock()
+    item_id = vaultwarden.add_item(
+        {
+            "name": _ITEM_NAME,
+            "login": {
+                "username": "integration-user",
+                "password": "bwpm-integration-password",  # gitleaks:allow
+                "totp": "otpauth://totp/integration:fixture?secret=JBSWY3DPEHPK3PXP",
+                "uris": [{"uri": "https://integration.example.com"}],
+            },
+            "notes": "created by the functualize integration suite",
+            "fields": [
+                {"name": "api-key", "value": "integration-field-value", "type": 1}
+            ],
+        }
+    )
     try:
         yield item_id
     finally:
-        _bw("delete", "item", item_id, "--permanent")
+        vaultwarden.delete_item(item_id)
+
+
+@pytest.fixture
+def seeded(item: Any, vaultwarden: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The item, with this test's process environment pointed at the server."""
+    for name, value in vaultwarden.env().items():
+        monkeypatch.setenv(name, value)
+    return item
 
 
 class TestAgainstTheRealCli:
@@ -157,8 +110,6 @@ class TestAgainstTheRealCli:
         )
 
     def test_an_unknown_field_refuses(self, seeded: Any) -> None:
-        from functualize_secrets_bitwarden import InvalidReferenceError
-
         with pytest.raises(InvalidReferenceError, match="Unknown field"):
             PasswordManagerProvider().fetch(f"{seeded}/bogus")
 

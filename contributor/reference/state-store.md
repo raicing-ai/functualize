@@ -277,7 +277,7 @@ One is deliberately weaker than that row, and it is the field worth knowing abou
   it in parts would be the same defect under a new name.
 - **`interactive_transaction=True`** is a local lock, not a protocol promise, and
   **`versioned_migrations=False`** is because this backend has no schema version at all: the
-  tables and their runner arrive with FUN-19. **`offline_capable=True`** is the reason it is the
+  tables and their runner arrive with sqlite-runtime-provider. **`offline_capable=True`** is the reason it is the
   default store — the only one that works with no network.
 
 The port carries the fence as **values**, not exceptions: losing a claim is a `Conflict` the caller
@@ -288,7 +288,7 @@ carries** — the produced `Conflict` has no `held_until`, so a refused caller l
 scope and at which generation, not until when. [`workflow-walker.md`](workflow-walker.md) §10 covers
 what that means for someone reading a refused walk, and what they can do instead.
 
-This backend is `# TRANSITIONAL(FUN-17/T7)` and says so at its class: a declared middle man over
-these three stores, existing so the ports could land before FUN-19's `SqliteRuntimeStore`. It adds
+This backend is `# TRANSITIONAL(runtime-persistence-ports/T7)` and says so at its class: a declared middle man over
+these three stores, existing so the ports could land before sqlite-runtime-provider's `SqliteRuntimeStore`. It adds
 nothing of its own beyond the profile, the buffering transaction and the refusal at the crossing.
-FUN-19 removes it, and then §8 of this page goes back to describing the only state store there is.
+sqlite-runtime-provider removes it, and then §8 of this page goes back to describing the only state store there is.

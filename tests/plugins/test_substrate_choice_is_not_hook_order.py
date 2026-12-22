@@ -31,7 +31,7 @@ Two changes remove it, and this file asserts both:
 2. The sqlite plugin no longer swallows a failed install, so if a future caller
    reintroduces an early read the result is an error rather than silence.
 
-FUN-17/T12 moved the window to step 6.5, and the SQLite runtime provider then
+runtime-persistence-ports/T12 moved the window to step 6.5, and the SQLite runtime provider then
 moved the *decision* out of the plugin altogether: the shipped plugin registers a
 store factory from `__call__` (`app.register_runtime_store_factory`), and
 configuration (`runtime_store.url = "sqlite:"`) selects it at step 6.5, which

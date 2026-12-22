@@ -7,6 +7,9 @@ installed provider is auto-selected, no config needed.
 Run with:
     export OPENAI_API_KEY=sk-...          # or ANTHROPIC_API_KEY
     func travel_plan.py run --city Tokyo
+
+Without a key, `AI_MODEL=test func travel_plan.py run --city Tokyo` uses
+PydanticAI's offline `TestModel` (this is what `test_travel_plan.py` runs).
 """
 
 from functualize_ai import AI

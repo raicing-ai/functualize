@@ -1,4 +1,4 @@
-"""Three vendor-driver constraints, as instruments (FUN-25 tasks 2.1 and 2.2).
+"""Three vendor-driver constraints, as instruments (substrate-capability-probe tasks 2.1 and 2.2).
 
 None of these is a backend and none is a port: `StoreSubstrate` is deliberately
 not implemented (`plan.md` §4 — the fakes model *vendor drivers*, not our port).

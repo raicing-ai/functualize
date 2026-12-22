@@ -500,7 +500,7 @@ def cancel_scope(store: Any, scope_id: str) -> dict[str, Any]:
     # defensive lookup against a type we control hides exactly the breakage it
     # looks like it is protecting against.
     previous = store.generation_for(scope_id)
-    # **Uncaught on purpose** (FUN-17/T16, R-14.3). A `force=True` claim cannot
+    # **Uncaught on purpose** (runtime-persistence-ports/T16, R-14.3). A `force=True` claim cannot
     # *lose* — `lease.claim` refuses only `if … not force`
     # (`_primitives/lease.py:222`) — so there is no `Conflict` to branch on
     # here, and a branch for one would be dead code. What a failed claim means

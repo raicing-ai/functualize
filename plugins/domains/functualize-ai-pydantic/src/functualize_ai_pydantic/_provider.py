@@ -18,14 +18,19 @@ from functualize_ai._types import (
     ToolCallRecord,
     ToolDef,
 )
-from pydantic_ai import Agent
-from pydantic_ai.usage import UsageLimits
 
 from functualize_ai_pydantic._async_bridge import run_sync
 from functualize_ai_pydantic._tool_translator import ToolScopeTranslator
 
 if TYPE_CHECKING:
     from functualize_ai._config import AIConfig
+    from pydantic_ai import Agent
+    from pydantic_ai.usage import UsageLimits
+
+# `pydantic_ai` is imported where an agent is built, never at module level. The
+# plugin is activated on every boot of a project that has it installed, and the
+# import costs ~2.5 s — a tax on every `func` run, including the ones that never
+# call a model. First use pays it instead.
 
 __all__ = ["PydanticAIProvider"]
 
@@ -64,6 +69,8 @@ class PydanticAIProvider:
         """
         model = kwargs.pop("model", None) or self._config.model
         model_settings = self._build_model_settings(**kwargs)
+
+        from pydantic_ai import Agent
 
         agent: Agent[None, Any]
         if response_model is not None:
@@ -126,6 +133,8 @@ class PydanticAIProvider:
         if response_model is not None:
             agent_kwargs["output_type"] = response_model
 
+        from pydantic_ai import Agent
+
         agent: Agent[None, Any] = Agent(model, **agent_kwargs)
 
         # Run and measure
@@ -162,6 +171,8 @@ class PydanticAIProvider:
         model = kwargs.pop("model", None) or self._config.model
         model_settings = self._build_model_settings(**kwargs)
 
+        from pydantic_ai import Agent
+
         agent: Agent[None, str] = Agent(model, model_settings=model_settings)
 
         # Use the async bridge to collect streamed chunks
@@ -190,6 +201,8 @@ class PydanticAIProvider:
         """
         llm_model = self._config.model
         model_settings = self._build_model_settings()
+
+        from pydantic_ai import Agent
 
         agent: Agent[None, Any] = Agent(
             llm_model,
@@ -247,6 +260,8 @@ class PydanticAIProvider:
 
         if not kwargs:
             return None
+
+        from pydantic_ai.usage import UsageLimits
 
         return UsageLimits(**kwargs)
 

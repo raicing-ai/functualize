@@ -148,22 +148,89 @@ Budget is tracked per `WorkflowScope` via the `ai:budget_spent` state key.
 
 ## Configuration
 
-Configure via the `[ai]` section in your config file:
+Select the implementation in the framework settings file. This is read before
+the application configuration chain exists. In each project directory,
+`[tool.functualize]` in `pyproject.toml` is the first choice and
+`.functualize.toml` the second: where both files declare settings in the same
+directory, the `pyproject.toml` table wins and `.functualize.toml` is not read.
+(The declaration table in
+[Where project configuration is declared](configuration.md#where-project-configuration-is-declared)
+covers this precedence; rows 1–3 are the ones that apply here.)
 
+<!-- ai-config:pyproject -->
 ```toml
+# pyproject.toml
+[tool.functualize.ai]
+provider = "pydantic"
+```
+
+The same key as a standalone file, the second choice in its directory:
+
+<!-- ai-config:provider -->
+```toml
+# .functualize.toml
 [ai]
 provider = "pydantic"
+```
+
+Configure the provider's behavior in the application configuration file (or
+`config.<env>.toml` for an environment-specific value):
+
+<!-- ai-config:settings -->
+```toml
+# config.base.toml
+[ai]
 model = "gpt-4o"
-max_tokens = 4096
+max_tokens = 2048
 budget_usd = 5.00
 timeout_seconds = 120
 ```
 
-Or via environment variables:
+Provider selection is read twice, and the readers differ. Boot-time selection —
+which installed implementation loads — reads the framework settings walk and
+nothing else: the three declarations of
+[Where project configuration is declared](configuration.md#where-project-configuration-is-declared)
+(rows 1–3: `[tool.functualize]` in `pyproject.toml` first, `.functualize.toml`
+second, `.functualize/.functualize.toml` third, one per directory) from the
+working directory upward, stopping at the first layer that declares
+`root = true` — that layer included. No environment variable selects the boot
+provider, and it does not read the application configuration file. When no
+root stops the walk, the trailing layer is the user data directory, searched
+for the same three declarations as every project directory — `pyproject.toml`
+first, `.functualize.toml` second, `.functualize/.functualize.toml` third. The
+directory is `$XDG_DATA_HOME/functualize` when `XDG_DATA_HOME` is set,
+`%LOCALAPPDATA%\functualize` on Windows (falling back to
+`~/AppData/Local/functualize`), and `~/.local/share/functualize` as the Unix
+default. A project file outranks it. One of the three candidates, at the path
+the variable spells:
 
+<!-- ai-config:user-data -->
+```toml
+# $XDG_DATA_HOME/functualize/.functualize.toml
+[ai]
+provider = "pydantic"
+```
+
+The AI plugin's own `AIConfig`, the object `resolve_ai_provider(app)` selects
+from, is read through the application configuration chain, so it accepts
+`AI_PROVIDER` like any other key:
+
+<!-- ai-config:provider-environment -->
 ```bash
-export FUNCTUALIZE_AI_PROVIDER=pydantic
-export FUNCTUALIZE_AI_MODEL=gpt-4o
+export AI_PROVIDER=pydantic
+```
+
+`AI_PROVIDER` therefore does not change which provider boots; it changes what
+`resolve_ai_provider(app)` selects, and a provider name that is not installed
+raises `AINotAvailableError` there. The `FUNCTUALIZE_AI_*` spellings configure
+neither path.
+
+<!-- ai-config:environment -->
+```bash
+export AI_MODEL=gpt-4o
+export AI_MAX_TOKENS=2048
+export AI_BUDGET_USD=5.00
+export AI_TIMEOUT_SECONDS=120
 ```
 
 ---

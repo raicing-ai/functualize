@@ -126,3 +126,27 @@ def test_launch_loop_runs_handoff_then_relaunches() -> None:
     mock_handoff.assert_called_once_with(app, ["editor"])
     app.refresh.assert_called_once()  # staleness hook after the handoff
     assert mock_class.call_count == 2  # shell relaunched after the handoff
+
+
+def test_run_handoff_opens_the_surface_from_the_request_it_runs(monkeypatch) -> None:
+    """T8.2: the handoff resolves the grant first and binds its surface to it."""
+    import contextlib
+
+    sessions: list = []
+
+    @contextlib.contextmanager
+    def session(app, descriptor=None, *, request):  # type: ignore[no-untyped-def]
+        sessions.append(request)
+        yield None
+
+    monkeypatch.setattr("functualize.ui.stdout_live_session", session)
+    app = MagicMock()
+    app.get_job.return_value = SimpleNamespace(
+        config_fields=[], uses_live=True, requires_tty=False
+    )
+    _run_handoff(app, ["editor"])
+    request = app.execute.call_args[0][0]
+    assert sessions == [request]
+    assert request.interaction is not None
+    assert request.interaction.terminal is True
+    assert request.output_format == "auto"

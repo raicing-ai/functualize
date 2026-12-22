@@ -788,6 +788,29 @@ class TestSync:
         with pytest.raises(ValueError, match=r"\[\[vault_secret\]\]"):
             _app().execute(request_for("report"))
 
+    def test_cli_refuses_inline_secret_below_environment_without_fetch(
+        self,
+        project: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        register: Callable[..., list[_FakeProvider]],
+    ) -> None:
+        from functualize.app.adapters import CliAdapter
+
+        provider = register()[0]
+        monkeypatch.setenv("REPORT_PASSWORD", "environment-credential")
+        (project / "config.dev.toml").write_text(
+            '[report]\npassword = "fake-sm://old"\n'
+        )
+        adapter = CliAdapter()
+        adapter(_app())
+        result = CliRunner().invoke(adapter.cli_command, ["report"], input="unused\n")
+
+        assert result.exit_code == ExitCode.REFUSED, result.output
+        assert "[[vault_secret]]" in result.output
+        assert "fake-sm://old" not in result.output
+        assert "environment-credential" not in result.output
+        assert provider.fetched == []
+
     def test_it_fetches_a_declared_annotation_and_stores_it(
         self, register: Callable[..., list[_FakeProvider]]
     ) -> None:
@@ -2529,7 +2552,7 @@ class TestUnlockSaysHowItEnded:
 
 
 class TestBaseIsTheSharedSlot:
-    """SD/12779576: the environment name ``base`` addresses shared entries.
+    """Vault identity design: the environment name ``base`` addresses shared entries.
 
     Measured before the fix: ``FUNCTUALIZE_ENV=base … vault put`` stored a
     four-part ``…,"base"]`` key that a ``prod`` run never consulted.

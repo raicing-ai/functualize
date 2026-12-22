@@ -20,6 +20,8 @@ pip install functualize-substrate-sqlite
 
 ## Selecting the store
 
+Set the URL in your project's `config.base.toml`:
+
 ```toml
 [runtime_store]
 url = "sqlite:"

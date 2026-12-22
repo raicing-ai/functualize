@@ -69,6 +69,77 @@ The invariant that makes the table safe to rely on: **the kernel stdin collector
 activates only at a TTY.** MCP, CI, and background runs stay inert — there is no
 context in which a prompt silently waits on a terminal nobody is watching.
 
+### What an answer means
+
+Every terminal collector — the CLI's stdout surface for a `live: Live` job, the
+kernel stdin collector — answers from one shared table, so the value a job gets
+does not depend on which of them asked. `rc.prompts.ask(PromptRequest(...))`
+returns that response unchanged:
+
+| Intent | Typed answer | Empty answer (Enter) |
+|---|---|---|
+| neutral / proceed confirm | `y`/`yes` → `True`; anything else → `False` | the declared default (`"default"`); `True` with none |
+| destructive confirm | only `yes` (any case or spacing) → `True`; `y` → `False` | `False` |
+| select | the number of an enabled choice → that choice's **value** | the declared default; with none, asked again |
+| multi-select | comma-separated numbers → the enabled values, in choice order; `-` selects none | the declared default (`"default"`); `[]` with none |
+| text / secret | the text | the declared default; `""` with none |
+| acknowledge | `True` | `True` |
+
+- An unknown or disabled number is asked again under the same deadline; it never
+  picks the default for you.
+- Ctrl-C or end of input is `value=None, source="cancelled"`, even with a default.
+  An elapsed `timeout=` is the default with `source="timeout"`.
+- `-` is the plain terminal's spelling of *select none*; other presentations offer
+  their own equivalent action.
+- A secret is never echoed: on a POSIX terminal echo is turned off before the
+  question is written and restored on every exit. If the terminal cannot hide
+  input, nothing is read and the prompt resolves like an unanswerable one (its
+  default, or `InputNotAvailable` saying the terminal cannot hide secret input).
+  On Windows the console's own no-echo read is used, only for the real console
+  stdin.
+- A `select` default must be one of its enabled choices, and every item of a
+  `multi-select` default too: anything else raises `ValueError` naming the job,
+  the question, the default and the enabled values — before anything is drawn,
+  and the same at a terminal, headless, on timeout or busy.
+
+### Machine formats and concurrent prompts
+
+Under `--emit-format json` or `ndjson`, stdout carries only the document: the
+live zone, scrollback lines and every prompt move to **stderr**, and a run asks
+only when stdin and stderr are terminals. In normal formats the pair is stdin and
+stdout, as before. The format is the run's own, resolved once, so two runs in one
+process can use different pairs.
+
+Each run carries its own authority to prompt. A run started from a terminal door
+(`func <job>`, the TUI, `app.execute`) may ask; a run started over HTTP, MCP, Lambda
+or an event submission never asks, even when the server process happens to own a
+TTY — and nothing nested under it, or re-entered from it, gains that authority.
+A surface a run opens (the stdout surface, a job-owned app, the TUI's live panel)
+answers prompts and hosts `Live` constructs **for that run only**.
+
+One prompt owns the terminal at a time. A second prompt that arrives while one is
+open — another run, another parallel item, another app in the same process, or
+another `func` process on the same terminal — does not wait and does not read:
+it resolves at once like an unanswerable one, with the reason *terminal busy with
+another prompt*. On POSIX this uses an advisory lock on the terminal device, so it
+also serializes prompts of separate processes sharing one terminal. On Windows the
+supported boundary is one application per process prompting at a terminal at a
+time. While a prompt is open on the stdout surface, live updates and event lines
+are held and drawn once afterwards, in order.
+
+One restriction keeps stdout pure: a process that emits a machine document must
+not also run concurrent normal-format runs that write to stdout themselves (for
+example `out.emit` from an `auto` run started with `app.execute`). Event-only
+concurrent runs are fine.
+
+Embedders opening the stdout surface themselves pass the run's request:
+`stdout_live_session(app, descriptor, request=request)`, where `request` comes
+from `functualize.app.utils.with_interaction(RunRequest(...))` and is the same
+request handed to the run. Its `output_format` picks the stream and its grant
+binds the surface to the run. A terminal collector that wants to be eligible
+under machine formats exposes `prompt_output`, the stream it writes questions to,
+which must be stderr there.
+
 ## Live output — the `Live` capability
 
 A job that wants a live-updating view declares `live: Live` and pushes a

@@ -304,24 +304,28 @@ class TestTheThreeFoundBySweep:
 
 
 class TestARefusalIsVisibleBeforeItIsFatal:
-    """SBP.4 — position is what makes a flag the group's or the job's."""
+    """R7-C / B7 — post-job group flags stay valid; unknown flags are refused."""
 
     async def test_a_group_flag_after_the_job_is_not_ready(self, glab_tui) -> None:
-        """`deploy web run v1 --env prod` is a *job* flag called `env`, and no
-        such thing exists. The CLI errors on it; the bar used to call it
-        Ready, which sent the user to a click error with no warning.
-        """
+        """Under R7-C / B7, a group flag after the job binds to its owner and stays READY,
+        while an unknown flag after the job turns the bar GREY."""
         from functualize._cli.tui.bar import BarReadiness
 
         async with glab_tui.run_test(size=(120, 40)) as pilot:
             glab_tui._smart_bar.value = "deploy web run v1 --env prod"
             await pilot.pause()
 
-            readiness = glab_tui._smart_bar.readiness
-            reason = str(glab_tui._smart_bar.placeholder)
+            readiness_group = glab_tui._smart_bar.readiness
 
-        assert readiness is not BarReadiness.READY
-        assert "env" in reason
+            glab_tui._smart_bar.value = "deploy web run v1 --bogus prod"
+            await pilot.pause()
+
+            readiness_unknown = glab_tui._smart_bar.readiness
+            reason_unknown = str(glab_tui._smart_bar.placeholder)
+
+        assert readiness_group is BarReadiness.READY
+        assert readiness_unknown is BarReadiness.GREY
+        assert "bogus" in reason_unknown
 
     async def test_the_same_flag_before_the_job_is_ready(self, glab_tui) -> None:
         """The control: mid-path, it is the group's and perfectly valid."""

@@ -59,6 +59,10 @@ class GateContext:
             no rung is running — a reader projecting a context, or a caller
             building one by hand; the registry always hands a rung a live
             sink, and what the rung records there lands on its candidate.
+        run_request: The ``RunRequest`` of the run whose gate this is. A
+            strategy that asks a person routes with it, so the run's own
+            interaction grant, terminal pair and lineage decide who may
+            answer. ``None`` outside a run.
     """
 
     model_class: type[BaseModel]
@@ -69,3 +73,4 @@ class GateContext:
     workflow_context: dict[str, Any] = field(default_factory=dict)
     decision: ChoiceDecision | None = None
     evidence: RungEvidence | None = None
+    run_request: Any = None

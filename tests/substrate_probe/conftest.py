@@ -1,4 +1,4 @@
-"""The probe's credential gate, reachability gate and marker (FUN-25 task 1.2).
+"""The probe's credential gate, reachability gate and marker (substrate-capability-probe task 1.2).
 
 One idiom, one place, used by every measurement module after it. The idiom is
 not invented here — it is lifted from
