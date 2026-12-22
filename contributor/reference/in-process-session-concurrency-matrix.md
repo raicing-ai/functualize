@@ -2,6 +2,7 @@
 
 **Status:** research / proposed coverage, not an implementation contract.  
 **Baseline:** `raicing-ai/functualize` `origin/master` at `d58500f76ba65ba169451e3cb4af3820e271e266` (#145), fetched 2026-11-29. Code citations below refer to that SHA.  
+**Rechecked:** against `master` at `c66b0e38` (0.5.0, #168) on 2026-12-22; see [Status at 0.5.0](#status-at-050). Line numbers are still the baseline's.  
 **Research record:** the full audit, raw probe output and reproducible probe scripts live off `master` on a research branch (`contributor/architecture/research/**` is never tracked on `master`, per AGENTS.md). This page is the durable half: the findings that tests and designs must cite, and the matrix itself.
 
 ## Purpose and boundary
@@ -24,9 +25,9 @@ A green adapter test must not imply the core can safely route prompts/events acr
 | MCP | `_server.py:189-203,268` has `async def run` call synchronous `_execute_job` → `app.execute`. In-process two-session probe: 1.5s jobs entered serially and event-loop ticker max gap was 1.519s. Real streamable-HTTP two-session probe also showed sequential server-side marks and a multi-second loop stall. | **Measured defect:** MCP blocks the event loop and serializes jobs/protocol work. Move synchronous execution off-loop (HTTP's thread bridge is the model), then test server-side overlap and liveness. |
 | Lambda | `functualize-lambda/__init__.py:194-200,225-237` directly calls `app.execute`; one app is reused by a warm adapter/container. Three sequential invocations produced distinct default scopes, no implicit state bleed, and three records; explicit same-scope resume read stored state. | Warm reuse is app-per-container, not app-per-invocation. AWS process replication is external platform behavior; do not claim this local probe measures AWS scheduling. Test adapter reuse, isolation, and store-backed resume separately. |
 | Core `app.execute` | Eight independent 1s jobs overlapped on file and SQLite stores (1.249s / 1.466s; 8/8 success). | Independent-run concurrency works on this probe; this does not certify all plugins/capabilities or shared scopes. |
-| Shared scope/state | Eight threads using one `workflow_scope_id` failed on both stores; duplicate scope construction can raise `ValueError` and `_ensure_scope` catches broadly, then runs scopeless. `rc.state` read-modify-write lost updates. | **Measured core defect:** serialize/idempotently create one scope per id; define atomicity or prohibit concurrent writes to one scope. Preserve error classification; don't silently continue without scope. |
+| Shared scope/state | Eight threads using one `workflow_scope_id` failed on both stores; duplicate scope construction can raise `ValueError` and `_ensure_scope` catches broadly, then runs scopeless. `rc.state` read-modify-write lost updates. | **Measured core defect:** serialize/idempotently create one scope per id; define atomicity or prohibit concurrent writes to one scope. Preserve error classification; don't silently continue without scope. A separate probe on 2026-12-22, at the 0.5.0 code, reproduced the lost update inside one run: two parallel children (`Invoke.parallel`) of one workflow, each adding 1 to the same `State` key 200 times, left 201 of 400. |
 | Raced gate answers | File store: 5/5 races deployed once; loser returned `gate_already_answered`. SQLite: deployed once, but loser raised raw `IntegrityError` in 5/5. | Side effect did not duplicate in these probes, but SQLite's losing answer must become a typed refusal/outcome, not leak a driver exception. |
-| Surface/collector | One run pushed a surface+collector; a second run's prompt was answered by the first run's collector, and the first surface observed both runs' events. | **Measured cross-run leak:** `_surface_stack`/collector are app-wide (`app/core.py:717-735`, `_engine/surface_routing.py:46-95`). Concurrent session runs are unsafe until routing becomes run-scoped. |
+| Surface/collector | One run pushed a surface+collector; a second run's prompt was answered by the first run's collector, and the first surface observed both runs' events. | **Measured cross-run leak:** `_surface_stack`/collector are app-wide (`app/core.py:717-735`, `_engine/surface_routing.py:46-95`). Concurrent session runs are unsafe until routing becomes run-scoped. **Fixed in 0.5.0** by #166 (ADR 048): a pushed surface answers and hosts `Live` only for its own run's lineage. |
 | Flow-viz | Interleaved two-run lifecycle/custom events into one `FlowVizConstruct`; second root replaced first and first run's custom event became a child of the second. | Plugin stores one tree per construct; it needs per-run state or an explicit single-run refusal. Also note lifecycle framework events are filtered in `runcontext.py:130-137` at this baseline. |
 | CLI/TUI | Inline TUI refuses a second job while a worker runs (`_cli/tui/job_execution.py:549-551`). Two CLI processes on one file project ran distinct jobs concurrently and produced two records. | TUI's single-run limit is current UI policy; CLI concurrency is process-level. Preserve/refine the refusal until internal concurrency guarantees exist. |
 | Discovery cache | Four cold CLI processes concurrently populated discovery cache; all returned the same four jobs and cache JSON parsed. Warm runs succeeded. | No corruption in this sample; this is a smoke result, not a proof for all filesystems. |
@@ -99,7 +100,7 @@ Adapter standard: extend K-A7 into subcriteria: (1) real concurrency, (2) declar
 2. A host switch is not a workflow transition: do not cancel, release lease, change generation, or rewrite run tags. A competing process that supersedes a generation is a visible refusal, not a silent retry.
 3. Preserve ADR-034 synchronous at-least-once outbox semantics and ADR-035 explicit in-doubt resolution. Audit actual drain-on-close paths before changing cadence; never add a resident dispatcher in this session scope.
 4. Gates are durable workflow state; ordinary prompts are not yet durable. Decide whether prompts are host-local/session-local in 0.6.0 or require a new store port/migration before promising cross-process answers.
-5. Refresh only at a safe between-runs boundary; plugin, DI, store, and boot environment changes require fresh process unless separately designed. Any config fingerprint/session stale indicator must align with clone-to-run project identity.
+5. Refresh only at a safe between-runs boundary, and never move existing work onto new code: the maintainer has decided that a nonterminal workflow, including one parked at a durable Gate, is not upgraded to newer code. New code serves new runs; an old scope continues with its original code or is refused; plugin, DI, store, and boot environment changes require fresh process unless separately designed. Any config fingerprint/session stale indicator must align with clone-to-run project identity.
 6. Retention differs: file rings trim on write; SQLite pruning is prepare-time today (verify implementation before asserting long-lived behavior). Set retention policy at a session boundary and ensure history readers tolerate eviction.
 7. D1/Turso distributed resume, Cloudflare Workers, AgentFS/workspace persistence and identity/vault work remain independent roadmap work. The session must not become a boot requirement or prevent CLI-only cross-machine resume; Worker threading capability is an open question for the Workers adapter spike, not an assumed fact.
 8. History `redact=auto` needs “on this machine” semantics; `StoreProfile.remote` means networked operations, not localness. Avoid introducing an unmeasured profile property without measured evidence (StoreProfile values are measured, not asserted).
@@ -113,6 +114,22 @@ Adapter standard: extend K-A7 into subcriteria: (1) real concurrency, (2) declar
 - Then the herdr-app integration can consume the stable operator contract; session work stays in-process and functualize does not depend on herdr.
 
 Open decisions to record before implementation: (a) whether a session runs multiple jobs concurrently in 0.6.0 (recommend defer until run-scoped routing and shared-scope semantics are specified); (b) what a session does when every host detaches while a job is awaiting user input; (c) whether pending prompts are durable across processes or only across host switches; (d) retention and retry policy for long-lived app/store; (e) how to represent “local machine” for redaction; (f) how Workers renew leases if threads are unavailable; (g) how to classify SQLite's raced second gate answer.
+
+## Status at 0.5.0
+
+Rechecked against `master` at `c66b0e38` on 2026-12-22. Code was read, not re-probed, unless a row says so.
+
+| Finding | At 0.5.0 |
+|---|---|
+| HTTP thread bridge | Unchanged: `asyncio.to_thread(self._app.execute, request)` in `functualize_http/__init__.py`. |
+| MCP blocks the event loop | Still open: `async def run` calls `_execute_job`, which calls `app.execute` synchronously (`_server.py` 188, 268). |
+| Lambda warm reuse | Unchanged design; not re-probed. |
+| Shared scope/state | Still open; lost update reproduced on 2026-12-22 (row above). `_ensure_scope` is now at `_engine/executor.py:1055`. |
+| Raced gate answers | `gate_already_answered` is the typed outcome in `app/_workflow_answer.py` and `app/_workflow_resume.py`; the SQLite race was not re-probed. |
+| Surface/collector cross-run leak | Fixed by #166 (ADR 048): surfaces are bound to the run's interaction lineage (`app/core.py` `push_surface`, `_engine/surface_routing.py`). The `test_surface_collector_is_run_scoped` row is now a regression guard, not a red test. |
+| Event run identity | Still open: `StructuredEvent` carries trace and span ids, no run or scope id (`_events/bus.py`). |
+| Flow-viz single tree | Not rechecked by probe; no flow-viz change since the baseline beyond #158's config fix. |
+| Refresh during a run | Unchanged rule: refresh only between runs (`_app/impl.py:1336`), and existing work is never moved to new code (constraint 5). |
 
 ## Sources / existing tests
 
