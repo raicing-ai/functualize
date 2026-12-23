@@ -2,6 +2,101 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Inline TUI panel print capture
+
+Durable contract record migrated from the cleared `.spec/features/panel-print-capture/contracts.md`
+(clauses C1–C3). Complete feature artifacts are recoverable from commit
+`aa5a9e82ec905f4d2af70f740f45ddca1fb12257` (`git show aa5a9e82:<path>`); the
+approved shape is at `03700ff08ef7ecd486b8cbe5058f64882b423570`.
+
+**C1 — `PanelPrintCapture` (`src/functualize/_cli/tui/panel_print_capture.py`).**
+Exports `__all__ = ["PanelPrintCapture"]` and `WAIT_SECONDS: float = 2.0`. Class
+interface: `__init__(self, app: FunctualizeInlineTUI) -> None`,
+`open(self) -> int`, `close(self, token: int) -> None`, and
+`post_message(self, message: Any) -> bool`. It is a print target, not a widget,
+implementing the `post_message(message)` target contract expected by Textual's
+`App.begin_capture_print`.
+
+- **`open() -> int`:** Serialized under `self._lock`. Increments monotonic
+  integer `self._token`, flushes any residual partial lines of the previously
+  active session into `self._pending` (`stdout` before `stderr`), moves
+  `self._pending` into the single FIFO `self._outbox`, advances `self._handed`,
+  sets `self._active = token`, and resets `self._buffers = {False: "", True: ""}`.
+  Releases `self._lock` and calls `self._deliver_until(target)` so any earlier
+  session's output (including output already being written on the app thread)
+  finishes before `open()` returns (bounded by `WAIT_SECONDS` when waiting
+  off-thread). Returns the unique session token `int`.
+- **`close(token: int) -> None`:** Serialized under `self._lock`. If
+  `self._active != token`, returns immediately (inert for stale, duplicate, or
+  post-takeover closes). Otherwise flushes residual partial lines (`stdout`
+  before `stderr`), sets `self._active = None`, hands `self._pending` into
+  `self._outbox`, advances `self._handed`, releases `self._lock`, and calls
+  `self._deliver_until(target)`. Never raises.
+- **`post_message(message: Any) -> bool`:** Reads
+  `text = getattr(message, "text", None)` and
+  `stderr = bool(getattr(message, "stderr", False))`, returning `False` if
+  `not isinstance(text, str)`. Under `self._lock`, returns `False` if
+  `self._active is None`. Splits `self._buffers[stderr] + text` on `"\n"`,
+  retains the trailing fragment in `self._buffers[stderr]`, and appends
+  `(stderr, line)` for each complete line to `self._pending`. When
+  `self._pending` is non-empty and `not self._scheduled`, marks
+  `self._scheduled = True` and calls `self._app.call_later(self._drain)`; if
+  `call_later` returns falsy or raises, clears `self._pending` and resets
+  `self._scheduled = False`. Returns `True` when accepted into the active
+  session. Never touches widgets or waits on the event loop while holding
+  `self._lock`.
+- **Single ordered delivery path (`_outbox`, `_handed`, `_done`, `_written`):**
+  `_drain()` moves `self._pending` to `self._outbox` under lock and invokes
+  `_deliver_until(target)`. `_deliver_until(target)` returns immediately when
+  `self._done >= target`. On the app thread (or when
+  `getattr(app, "_thread_id", None) is None`), it calls `_flush_on_ui()`
+  directly. Off the app thread, it checks `loop = getattr(app, "_loop", None)`;
+  if `loop is None or loop.is_closed() or not loop.is_running()`, it calls
+  `_discard_app_gone()` and returns. Otherwise it schedules
+  `loop.call_soon_threadsafe(self._flush_on_ui)` (calling `_discard_app_gone()`
+  and returning on any exception such as `RuntimeError` or `CancelledError`)
+  and waits on `self._written.wait_for(lambda: self._done >= target, WAIT_SECONDS)`.
+  On timeout, it stops waiting without discarding queued output or disabling
+  capture; the queued callback delivers in FIFO order when the app thread
+  catches up.
+- **`_flush_on_ui()`:** Loops while `self._outbox` is non-empty: snapshots and
+  clears `batch` under lock, releases the lock, looks up
+  `self._app.query_one("#output-log")`, and writes
+  `Text(line, style="red" if stderr else "")` literally for each
+  `(stderr, line)` in `batch`. On any exception from `query_one` or `write`,
+  drops only the failing batch (never writes to `self._app.log` or stdlib
+  logging; reports only the exception class name to `sys.__stderr__` via
+  `_report_capture_failure`) and keeps capture usable for subsequent lines and
+  sessions. Under lock, increments `self._done += len(batch)` and calls
+  `self._written.notify_all()`.
+- **`_discard_app_gone()`:** Under lock, clears `self._pending` and
+  `self._outbox`, sets `self._done = self._handed`, and calls
+  `self._written.notify_all()`. Never sets a permanent disabled latch.
+
+**C2 — App lifetime subscription (`src/functualize/_cli/tui/app.py`).**
+In `FunctualizeInlineTUI.__init__`, immediately after
+`self._func_app = func_app` (before Textual redirects process streams),
+constructs `self._panel_print_capture = PanelPrintCapture(self)` and calls
+`self.begin_capture_print(self._panel_print_capture, stdout=True, stderr=True)`
+once. No other call to `begin_capture_print` or `end_capture_print` exists
+anywhere in `src/functualize/_cli/tui/`.
+
+**C3 — Execution bracket (`src/functualize/_cli/tui/job_execution.py`).**
+Inside `execute_job_sync`, inside `with _panel_live_zone(app, job_name, lineage):`,
+reads `capture = getattr(app, "_panel_print_capture", None)`; when present,
+brackets `app._func_app.execute(request)` with `capture_token = capture.open()`
+and `finally: capture.close(capture_token)`. This runs inside `_panel_live_zone`
+and strictly before the `✓ Done`, `✗ Failed`, and `✗ Error` footer writes,
+preserves execution outcome and return code unchanged, and keeps the edit
+minimal and local around `app._func_app.execute(request)`.
+
+**Evidence.** Covered by `tests/tui_audit/test_panel_print_capture.py` (20
+protected tests, byte-for-byte unchanged) and
+`tests/_cli/test_panel_print_capture_regression.py` (27 regression tests
+covering pre-start sessions, panel write errors, modal screen stacking,
+shutdown, slow UI, stalled/closed loops, takeover barriers, single-outbox
+ordering, serialized ownership, and non-recursive diagnostics).
+
 ## One job, one identity, through every door
 
 **Identity contract.** Every run of a job function takes one name,
