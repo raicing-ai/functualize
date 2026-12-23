@@ -53,5 +53,7 @@ An entry stored under a raw spelling would stop resolving. No released command
 could write one: `put` and `sync` only stored a declaration found under its
 canonical key.
 
-`vault put --undeclared` imports the modules of jobs that take an injected type,
-because a cached job names that type but not its fields. Nothing else does.
+`vault put --undeclared`, and `vault sync` for a block with `undeclared = true`,
+import the modules of jobs that take an injected type, because a cached job names
+that type but not its fields. One that does not load refuses the store, so a
+permanently broken job file has to be fixed or removed first.

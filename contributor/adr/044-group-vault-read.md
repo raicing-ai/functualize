@@ -116,13 +116,14 @@ never have its own entry.
    the address or in any group below it, is refused: a group lookup walks up, so
    that field would receive the value and print it. A job can take the options of
    a group it is not in, so the check reads what every job takes, not where jobs
-   sit. It covers the code as it is when the secret is stored; a plain field
-   declared below later is not caught.
+   sit. A job or file that does not load blocks the store, because it may load
+   on the next run and print the value. The check covers the code as it is when
+   the secret is stored; a plain field declared below later is not caught.
 3. **One spelling.** `VaultIdentity.for_group` gives the stored spelling of an
    address, and `GroupOptions` holds its group in canonical form. Storage format,
    environment rule and candidate order are unchanged. An entry written straight
-   into the store under another spelling is not found by `read` or `inspect`; no
-   released command writes one.
+   into the store under another spelling is not found by `read` or `inspect`, nor
+   by `remove` where the group is declared; no released command writes one.
 
 Not chosen: accept any address and print a notice (a typo is stored, and shows
 up only as a missing secret in a later run); list allowed address roots in the

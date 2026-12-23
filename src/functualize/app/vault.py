@@ -331,7 +331,8 @@ def _undeclared_identity(
     # for every declared group below, whether or not a job is in that group. One
     # that declares this field without the secret marker would receive the value
     # and print it.
-    for spec in list_group_options_specs(app):
+    specs, unread = list_group_options_specs(app)
+    for spec in specs:
         if not f"{spec.group}.".startswith(f"{target}."):
             continue
         match = _match_field(list(spec.fields), field)
@@ -343,6 +344,14 @@ def _undeclared_identity(
                 f"{target!r}, where it could be printed.",
                 path=label,
             )
+    if unread:
+        raise VaultPathError(
+            "unchecked_jobs",
+            f"Nothing was stored, because these did not load: {'; '.join(unread)}. "
+            f"One of them could take a group option that prints a value stored at "
+            f"{target!r}. Fix or remove them, then store it again.",
+            path=label,
+        )
     return identity
 
 

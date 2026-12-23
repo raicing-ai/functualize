@@ -115,6 +115,9 @@ def parse_vault_declarations(
                     if job is not None
                     else VaultIdentity.for_group(target, field, environment)
                 )
+            except ValueError as exc:
+                raise VaultDeclarationError(f"{location}: {exc}") from exc
+            try:
                 chain = parse_annotation(source)
             except ValueError as exc:
                 raise VaultDeclarationError(

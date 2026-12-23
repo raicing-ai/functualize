@@ -6,6 +6,7 @@ job that reads the entry are separate runs, as they are for a user.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -147,18 +148,23 @@ def test_a_plain_option_of_a_group_below_refuses_the_value(func: _Func) -> None:
     assert func("ops", "leak")[1].strip() == "unset"
 
 
-def test_a_plain_option_declared_outside_the_jobs_directory_counts(
-    func: _Func,
-) -> None:
-    """The scan never records such a class; only the job that takes it names it."""
+def _add_report_job(func: _Func, *, on_import: str = "") -> None:
+    """A job whose options class is outside the jobs directory.
+
+    The scan never records such a class; only the job that takes it names it.
+    ``on_import`` runs as the module loads.
+    """
     (func.cwd / "shared_options.py").write_text(
         "from functualize.job import GroupOptions\n\n\n"
         'class SharedOptions(GroupOptions, group="shared.web"):\n'
         '    api_token: str = "unset"\n'
     )
     (func.cwd / "jobs" / "report.py").write_text(
+        "import os\n"
+        "import sys\n\n"
         "from functualize.job import job\n"
-        "from shared_options import SharedOptions\n\n\n"
+        "from shared_options import SharedOptions\n\n"
+        f"{on_import}\n\n\n"
         '@job(group="ops")\n'
         "def report(options: SharedOptions) -> None:\n"
         "    print(options.api_token)\n"
@@ -166,6 +172,12 @@ def test_a_plain_option_declared_outside_the_jobs_directory_counts(
     func.env["PYTHONPATH"] = os.pathsep.join(
         filter(None, [str(func.cwd), func.env.get("PYTHONPATH")])
     )
+
+
+def test_a_plain_option_declared_outside_the_jobs_directory_counts(
+    func: _Func,
+) -> None:
+    _add_report_job(func)
     assert func("ops", "report")[1].strip() == "unset"
 
     # The run above filled the discovery cache, so the job is not yet imported.
@@ -174,6 +186,62 @@ def test_a_plain_option_declared_outside_the_jobs_directory_counts(
     assert code == 2, err
     assert "shared.web" in err
     assert func("ops", "report")[1].strip() == "unset"
+
+
+@pytest.mark.parametrize(
+    ("failure", "warm"),
+    [
+        ('raise ImportError("no driver")', True),
+        ('raise ImportError("no driver")', False),
+        ("sys.exit(0)", True),
+    ],
+)
+def test_a_job_that_does_not_load_now_blocks_the_store(
+    func: _Func, failure: str, warm: bool
+) -> None:
+    """It may load on the next run, and then it prints what it inherits."""
+    _add_report_job(func, on_import=f'if os.environ.get("BROKEN"):\n    {failure}')
+    if warm:
+        assert func("ops", "report")[1].strip() == "unset"
+
+    func.env["BROKEN"] = "1"
+    code, _, err = func.put("shared", "would-be-printed", "--undeclared")
+    del func.env["BROKEN"]
+
+    assert code == 2, err
+    assert "did not load" in err
+    assert ("ops.report" if warm else "report.py") in err
+    assert func("ops", "report")[1].strip() == "unset"
+
+
+@pytest.mark.parametrize("failure", ['raise ImportError("no driver")', "sys.exit(0)"])
+def test_sync_is_blocked_by_a_job_that_does_not_load(func: _Func, failure: str) -> None:
+    _add_report_job(func, on_import=f'if os.environ.get("BROKEN"):\n    {failure}')
+    (func.cwd / "config.base.toml").write_text(
+        '[[vault_secret]]\ngroup = "shared.db"\nfield = "api_token"\n'
+        'source = "no-such-provider://x"\nundeclared = true\n'
+    )
+    # Control: with every job readable, sync gets past the check.
+    _, out, err = func("builtin", "vault", "sync")
+    assert "did not load" not in out + err
+
+    func.env["BROKEN"] = "1"
+    code, out, err = func("builtin", "vault", "sync")
+
+    assert code != 0
+    assert "did not load" in out + err
+    assert "ops.report" in out + err
+
+
+def test_what_a_job_module_prints_stays_out_of_the_json(func: _Func) -> None:
+    _add_report_job(func, on_import='print("module noise")')
+    func("ops", "report")
+
+    code, out, err = func.put("elsewhere", "stored", "--undeclared", "--json")
+
+    assert code == 0, err
+    assert json.loads(out)["ok"] is True
+    assert "module noise" in err
 
 
 @pytest.mark.parametrize(

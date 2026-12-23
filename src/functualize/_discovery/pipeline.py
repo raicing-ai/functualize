@@ -155,6 +155,15 @@ class ResolutionPipeline:
                 specs.extend(lister())
         return specs
 
+    def unread_files(self) -> list[DiscoveryFailure]:
+        """Files the last scan could not load, so what they declare is unknown."""
+        return [
+            failure
+            for entry in self._providers
+            for failure in getattr(entry.provider, "discovery_failures", ()) or ()
+            if failure.unread
+        ]
+
     @property
     def collisions(self) -> list[DiscoveryFailure]:
         """Job-name collisions resolved by the last :meth:`resolve_all`."""

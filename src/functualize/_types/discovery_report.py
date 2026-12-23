@@ -127,6 +127,8 @@ class DiscoveryFailure:
         error_type: The exception class name. ``"SyntaxError"`` is the marker
             that separates a parse failure from an import one.
         message: ``str(exc)``, unmodified.
+        unread: The file did not load, so what it declares is unknown. False
+            for a finding about a module that did.
     """
 
     module: str
@@ -134,6 +136,7 @@ class DiscoveryFailure:
     error_type: str
     message: str
     collision: JobNameCollisionDetail | ClassJobCollisionDetail | None = None
+    unread: bool = False
 
     def as_dict(self) -> dict[str, str]:
         """The payload shape published by ``builtin info``."""
@@ -392,6 +395,7 @@ def record_discovery_failure(source_file: Path | str, exc: BaseException) -> Non
             path=text,
             error_type=type(exc).__name__,
             message=str(exc),
+            unread=True,
         )
         # A composite pre-filter is several filters, each of which parses the
         # file itself -- so one broken module is genuinely rejected three or

@@ -1755,25 +1755,24 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
     )
 
 
-def list_group_options_specs(app: Any) -> list[Any]:
-    """Every group declaration the app knows, wherever its group's jobs are.
+def list_group_options_specs(app: Any) -> tuple[list[Any], list[str]]:
+    """Every group declaration the app knows, and what could not be read.
 
     A job may take the options of a group it is not in, from a class the scan
     never sees (a shared package), so jobs are asked as well as declarations.
     One path may appear more than once. Imports the modules of jobs that take
     such options, so this is for a command that must be sure, not for boot.
+
+    Returns:
+        The declarations, and one phrase per job or file that did not load. It
+        may load on the next run, so its options are unknown, not absent.
     """
-    return [
-        *app._resolution_pipeline.list_group_options_specs(),
-        *_runtime_group_options(app),
-        *_job_group_options(app),
+    pipeline = app._resolution_pipeline
+    specs = [*pipeline.list_group_options_specs(), *_runtime_group_options(app)]
+    unread = [
+        f"{failure.path} ({failure.error_type}: {failure.message})"
+        for failure in pipeline.unread_files()
     ]
-
-
-def _job_group_options(app: Any) -> Iterator[Any]:
-    """The group options discovered jobs take, read from the jobs themselves."""
-    from functualize._discovery.lazy_wrapper import LazyJobFunction
-
     for job in app.get_jobs():
         # A cached descriptor names each injected type but not its fields. An
         # entry point's has not read the function at all, so it says nothing.
@@ -1785,11 +1784,27 @@ def _job_group_options(app: Any) -> Iterator[Any]:
         ):
             continue
         try:
-            function, _ = LazyJobFunction(job).materialize()
-        except Exception as exc:  # noqa: BLE001 - it cannot run, so cannot print
-            logger.warning("Group options of job %r were not read: %s", job.name, exc)
-            continue
-        yield from _group_options_taken_by(function)
+            specs.extend(_group_options_of_job(job))
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - reported below
+            cause = exc.__cause__ or exc
+            unread.append(f"job {job.name!r} ({type(cause).__name__}: {cause})")
+    return specs, unread
+
+
+def _group_options_of_job(job: JobDescriptor) -> list[Any]:
+    """The group options a discovered job takes. Imports its module.
+
+    What the module prints on import goes to stderr: stdout belongs to the
+    command that asks, and may be carrying JSON.
+    """
+    import contextlib
+    import sys
+
+    from functualize._discovery.lazy_wrapper import LazyJobFunction
+
+    with contextlib.redirect_stdout(sys.stderr):
+        function, _ = LazyJobFunction(job).materialize()
+    return list(_group_options_taken_by(function))
 
 
 def _group_options_taken_by(function: Any) -> Iterator[Any]:

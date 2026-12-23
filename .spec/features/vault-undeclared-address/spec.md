@@ -32,7 +32,8 @@ v0.5.0's:
   the secret marker at the address, or at a declared group below it that would
   inherit the entry, is refused: the value would reach an unmasked field. A group
   counts wherever its jobs are, also when its options class is outside the jobs
-  directory. A declaration added after the entry was stored is not covered.
+  directory. A job or file that does not load blocks the store, for `put`
+  and `sync` alike. A declaration added after the entry was stored is not covered.
 - **B4.** The opt-in is for groups only. With a job it is refused, because a
   job entry is only ever read through that job's declared config field.
 - **B5.** An undeclared address must have no empty segment once it is in its
