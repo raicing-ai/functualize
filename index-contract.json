@@ -1,0 +1,6 @@
+{
+  "serena": {
+    "probe_symbol": "FunctualizeApp",
+    "why": "The application kernel every entrypoint constructs (src/functualize/app/core.py): stable across feature work, central to the composition root, and resolvable in one LSP round trip, so a probe that cannot find it proves the session's symbol data no longer describes this tree."
+  }
+}
