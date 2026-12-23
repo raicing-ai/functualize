@@ -38,7 +38,7 @@ class VaultIdentity:
     def __post_init__(self) -> None:
         if self.scope not in ("group", "job"):
             raise ValueError(f"Unknown vault scope: {self.scope!r}")
-        if not self.target or not self.field:
+        if not self.target.strip() or not self.field.strip():
             raise ValueError("Vault target and field must both be nonempty")
         if self.environment is not None:
             if not isinstance(self.environment, str) or not self.environment.strip():

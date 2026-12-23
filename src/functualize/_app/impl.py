@@ -37,7 +37,7 @@ from functualize._primitives.project_root import (
 from functualize._types.errors import SubstrateInstallError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from functualize._config.chain import ResolutionChain
     from functualize._engine.result import JobResult
@@ -1744,30 +1744,75 @@ def get_job(app: Any, name: str) -> JobDescriptor | None:
 
 def get_group_options_spec(app: Any, group_path: str) -> Any | None:
     """Find a group declaration from the scan or a registered runtime job."""
-    import inspect
-
-    from functualize._discovery.group_options_extractor import (
-        extract_group_options_spec,
-    )
-    from functualize._primitives.group_options_detection import is_group_options_class
-    from functualize._types.annotations import resolved_hints
-    from functualize._types.descriptors import GroupOptionsSpec
     from functualize._types.naming import normalize_name
 
     wanted = ".".join(normalize_name(part) or part for part in group_path.split("."))
     spec = app._resolution_pipeline.get_group_options_spec(wanted)
     if spec is not None:
         return spec
+    return next(
+        (spec for spec in _runtime_group_options(app) if spec.group == wanted), None
+    )
+
+
+def list_group_options_specs(app: Any) -> list[Any]:
+    """Every group declaration the app knows, wherever its group's jobs are.
+
+    A job may take the options of a group it is not in, from a class the scan
+    never sees (a shared package), so jobs are asked as well as declarations.
+    One path may appear more than once. Imports the modules of jobs that take
+    such options, so this is for a command that must be sure, not for boot.
+    """
+    return [
+        *app._resolution_pipeline.list_group_options_specs(),
+        *_runtime_group_options(app),
+        *_job_group_options(app),
+    ]
+
+
+def _job_group_options(app: Any) -> Iterator[Any]:
+    """The group options discovered jobs take, read from the jobs themselves."""
+    from functualize._discovery.lazy_wrapper import LazyJobFunction
+
+    for job in app.get_jobs():
+        # A cached descriptor names each injected type but not its fields. An
+        # entry point's has not read the function at all, so it says nothing.
+        if job.source_file != "<entry_point>" and not any(
+            contract.injection is not None
+            and contract.injection.capability is None
+            and contract.injection.from_job is None
+            for contract in job.omitted_contracts
+        ):
+            continue
+        try:
+            function, _ = LazyJobFunction(job).materialize()
+        except Exception as exc:  # noqa: BLE001 - it cannot run, so cannot print
+            logger.warning("Group options of job %r were not read: %s", job.name, exc)
+            continue
+        yield from _group_options_taken_by(function)
+
+
+def _group_options_taken_by(function: Any) -> Iterator[Any]:
+    """One declaration per group-options parameter of a job function."""
+    from functualize._discovery.group_options_extractor import (
+        extract_group_options_spec,
+    )
+    from functualize._primitives.group_options_detection import is_group_options_class
+    from functualize._types.annotations import resolved_hints
+
+    hints = resolved_hints(function)
+    for name, parameter in inspect.signature(function).parameters.items():
+        annotation = hints.get(name, parameter.annotation)
+        if is_group_options_class(annotation):
+            yield extract_group_options_spec(annotation)
+
+
+def _runtime_group_options(app: Any) -> Iterator[Any]:
+    """The declarations the scan does not hold: runtime jobs, then class jobs."""
+    from functualize._types.descriptors import GroupOptionsSpec
 
     for registered in app.job_registry._registered_jobs.values():
-        function = registered.function
-        hints = resolved_hints(function)
-        for name, parameter in inspect.signature(function).parameters.items():
-            annotation = hints.get(name, parameter.annotation)
-            if not is_group_options_class(annotation):
-                continue
-            if getattr(annotation, "__group_path__", None) == wanted:
-                return extract_group_options_spec(annotation)
+        yield from _group_options_taken_by(registered.function)
 
     # A class job's typed fields are the configuration of every method job in
     # its group, and a secret field's vault identity is that group's — so the
@@ -1780,17 +1825,16 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
     # The descriptors, not the registry: the CLI boots lazy, so
     # `_registered_jobs` is still empty when `vault put` validates its target,
     # while discovery already carries each method job's class fields.
-    fields: dict[str, Any] = {}
+    fields: dict[str, dict[str, Any]] = {}
     for job in app.get_jobs():
-        if job.owner_class is None or job.group != wanted:
+        if job.owner_class is None or job.group is None:
             continue
         for declared in job.config_fields or job.parameters:
-            fields.setdefault(declared.name, declared)
-    if fields:
-        return GroupOptionsSpec(
-            group=wanted, class_name="", fields=list(fields.values())
+            fields.setdefault(job.group, {}).setdefault(declared.name, declared)
+    for group, declared_fields in fields.items():
+        yield GroupOptionsSpec(
+            group=group, class_name="", fields=list(declared_fields.values())
         )
-    return None
 
 
 def install_substrate(app: Any, substrate: Any) -> None:

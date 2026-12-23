@@ -58,6 +58,7 @@ from functualize._config.vault import (
     VaultOriginConflictError,
 )
 from functualize._primitives.vault_identity import VaultIdentity
+from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -246,7 +247,7 @@ def resolve_vault_identity(
                 "group" if group is not None else "job", group or job or "", field
             ),
         )
-    if not field:
+    if not field.strip():
         raise VaultPathError(
             "unknown_field",
             "A field name is required.",
@@ -314,7 +315,12 @@ def _undeclared_identity(
     app: Any, address: str, field: str, label: str
 ) -> VaultIdentity:
     """The identity of an address nothing declares, or why it is refused."""
-    if not all(part.strip("_- ") for part in address.split(".")):
+    from functualize._app.impl import list_group_options_specs
+
+    # Checked on the stored spelling: normalization turns a full-width dot into
+    # a separator and strips a segment of underscores to nothing.
+    target = normalize_name(address) or ""
+    if not all(part.strip() for part in target.split(".")):
         raise VaultPathError(
             "malformed_group",
             f"Group address {address!r} has an empty segment.",
@@ -322,26 +328,19 @@ def _undeclared_identity(
         )
     identity = VaultIdentity.for_group(address, field)
     # A group lookup walks up to its ancestors, so an entry here also answers
-    # for every declared group below. One that declares this field without the
-    # secret marker would receive the value and print it.
-    below = f"{identity.target}."
-    for group in sorted(
-        {
-            ".".join(parts[:depth])
-            for parts in (_descriptor_name(j).split(".") for j in app.get_jobs())
-            for depth in range(1, len(parts))
-        }
-    ):
-        if not group.startswith(below):
+    # for every declared group below, whether or not a job is in that group. One
+    # that declares this field without the secret marker would receive the value
+    # and print it.
+    for spec in list_group_options_specs(app):
+        if not f"{spec.group}.".startswith(f"{target}."):
             continue
-        spec = app.get_group_options_spec(group)
-        match = _match_field(list(spec.fields), field) if spec is not None else None
+        match = _match_field(list(spec.fields), field)
         if match is not None and not match.secret:
             raise VaultPathError(
                 "field_not_secret",
-                f"Group {group!r} declares {match.name!r} without a secret "
+                f"Group {spec.group!r} declares {match.name!r} without a secret "
                 f"marker and would inherit a value stored at "
-                f"{identity.target!r}, where it could be printed.",
+                f"{target!r}, where it could be printed.",
                 path=label,
             )
     return identity

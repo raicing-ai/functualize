@@ -52,3 +52,6 @@ persists group paths, so its version is bumped to drop raw ones.
 An entry stored under a raw spelling would stop resolving. No released command
 could write one: `put` and `sync` only stored a declaration found under its
 canonical key.
+
+`vault put --undeclared` imports the modules of jobs that take an injected type,
+because a cached job names that type but not its fields. Nothing else does.

@@ -146,6 +146,15 @@ class ResolutionPipeline:
                     return spec
         return None
 
+    def list_group_options_specs(self) -> list[GroupOptionsSpec]:
+        """Every cached group declaration, from every capable provider."""
+        specs: list[GroupOptionsSpec] = []
+        for entry in self._providers:
+            lister = getattr(entry.provider, "list_group_options_specs", None)
+            if lister is not None:
+                specs.extend(lister())
+        return specs
+
     @property
     def collisions(self) -> list[DiscoveryFailure]:
         """Job-name collisions resolved by the last :meth:`resolve_all`."""

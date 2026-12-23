@@ -5688,7 +5688,7 @@ A job that decides an address while it runs can have a secret stored at that
 exact address. `vault put --undeclared`, `undeclared = true` in a
 `[[vault_secret]]` block and `undeclared=True` on `resolve_vault_identity` and
 `vault_put` opt in; without it an unknown group is refused as before. A declared
-non-secret field, at the address or in a group with jobs below it, is refused
+non-secret field, at the address or in any group below it, is refused
 either way (`field_not_secret`); a job target is `undeclared_job`; an empty
 address segment is `malformed_group`.
 

@@ -276,6 +276,8 @@ class TestUndeclaredAddress:
             ({"job": "missing", "field": "token"}, "undeclared_job"),
             ({"group": "a..b", "field": "token"}, "malformed_group"),
             ({"group": "a._", "field": "token"}, "malformed_group"),
+            ({"group": "a\uff0e\uff0eb", "field": "token"}, "malformed_group"),
+            ({"group": "a", "field": "  "}, "unknown_field"),
         ],
     )
     def test_what_it_still_refuses(
@@ -291,6 +293,31 @@ class TestUndeclaredAddress:
 
         with pytest.raises(VaultPathError, match=r"edge\.web") as exc:
             resolve_vault_identity(app, group="edge", field="region", undeclared=True)
+        assert exc.value.reason == "field_not_secret"
+
+    def test_a_plain_field_below_counts_when_the_job_is_in_another_group(self) -> None:
+        """The options class decides who inherits, not where its job sits."""
+        app = FunctualizeApp("elsewhere", job_sources=JobSources(directories=[]))
+        app.register_dynamic_job("ops.run", _edge_run)
+
+        with pytest.raises(VaultPathError, match=r"edge\.web") as exc:
+            resolve_vault_identity(app, group="edge", field="region", undeclared=True)
+        assert exc.value.reason == "field_not_secret"
+
+    def test_a_plain_field_below_counts_when_no_job_takes_it_yet(
+        self, tmp_path: Path
+    ) -> None:
+        jobs = tmp_path / "idle_jobs"
+        jobs.mkdir()
+        (jobs / "group.py").write_text(
+            "from functualize.job import GroupOptions\n\n\n"
+            'class IdleOptions(GroupOptions, group="idle.web"):\n'
+            '    region: str = "eu"\n'
+        )
+        app = FunctualizeApp("idle", job_sources=JobSources(directories=[str(jobs)]))
+
+        with pytest.raises(VaultPathError, match=r"idle\.web") as exc:
+            resolve_vault_identity(app, group="idle", field="region", undeclared=True)
         assert exc.value.reason == "field_not_secret"
 
     def test_put_inspect_and_remove_agree_on_either_spelling(

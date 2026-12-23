@@ -30,10 +30,14 @@ v0.5.0's:
   for `vault sync`. Any other type for the key is a declaration error.
 - **B3.** The opt-in never overrides a declaration. A field declared **without**
   the secret marker at the address, or at a declared group below it that would
-  inherit the entry, is refused: the value would reach an unmasked field.
+  inherit the entry, is refused: the value would reach an unmasked field. A group
+  counts wherever its jobs are, also when its options class is outside the jobs
+  directory. A declaration added after the entry was stored is not covered.
 - **B4.** The opt-in is for groups only. With a job it is refused, because a
   job entry is only ever read through that job's declared config field.
-- **B5.** An undeclared address must have no empty segment.
+- **B5.** An undeclared address must have no empty segment once it is in its
+  stored spelling, and the field name must not be blank. Both are refused before
+  the value is read.
 - **B6.** `GroupOptions` groups are canonical from class creation, as job
   groups are, so flags, config, environment and vault agree on one spelling.
 - **B7.** `Vault.read`, `vault inspect` and `vault remove` accept either

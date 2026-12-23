@@ -31,6 +31,15 @@ def show(options: CloudOptions) -> None:
     print(options.region, len(options.api_token.get_secret_value() or ""))
 
 
+class PlainOptions(GroupOptions, group="plain.web"):
+    api_token: str = "unset"
+
+
+@job(group="ops")
+def leak(options: PlainOptions) -> None:
+    print(options.api_token)
+
+
 @job
 def read(vault: Vault, address: str) -> None:
     try:
@@ -127,3 +136,70 @@ def test_an_undeclared_entry_can_be_removed_by_either_spelling(func: _Func) -> N
     assert code == 0, err
     assert "Removed" in out
     assert "missing" in func("read", "cloud_dev.kv.main")[1]
+
+
+def test_a_plain_option_of_a_group_below_refuses_the_value(func: _Func) -> None:
+    """No job is in ``plain.web``; one in ``ops`` takes its options and prints them."""
+    code, _, err = func.put("plain", "would-be-printed", "--undeclared")
+
+    assert code == 2, err
+    assert "plain.web" in err
+    assert func("ops", "leak")[1].strip() == "unset"
+
+
+def test_a_plain_option_declared_outside_the_jobs_directory_counts(
+    func: _Func,
+) -> None:
+    """The scan never records such a class; only the job that takes it names it."""
+    (func.cwd / "shared_options.py").write_text(
+        "from functualize.job import GroupOptions\n\n\n"
+        'class SharedOptions(GroupOptions, group="shared.web"):\n'
+        '    api_token: str = "unset"\n'
+    )
+    (func.cwd / "jobs" / "report.py").write_text(
+        "from functualize.job import job\n"
+        "from shared_options import SharedOptions\n\n\n"
+        '@job(group="ops")\n'
+        "def report(options: SharedOptions) -> None:\n"
+        "    print(options.api_token)\n"
+    )
+    func.env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(func.cwd), func.env.get("PYTHONPATH")])
+    )
+    assert func("ops", "report")[1].strip() == "unset"
+
+    # The run above filled the discovery cache, so the job is not yet imported.
+    code, _, err = func.put("shared", "would-be-printed", "--undeclared")
+
+    assert code == 2, err
+    assert "shared.web" in err
+    assert func("ops", "report")[1].strip() == "unset"
+
+
+@pytest.mark.parametrize(
+    ("address", "field"), [("a\uff0e\uff0eb", "api_token"), ("cloud_dev.kv", " ")]
+)
+def test_a_malformed_name_is_refused_before_the_value_is_read(
+    func: _Func, address: str, field: str
+) -> None:
+    """No input option is given, so asking for the value first would say so."""
+    target = ("--group", address, "--field", field, "--undeclared")
+    code, _, err = func("builtin", "vault", "put", *target)
+
+    assert code == 2
+    assert "empty segment" in err or "field name is required" in err
+    assert "Traceback" not in err
+    assert "pass --undeclared" not in err
+
+
+def test_a_wrong_key_at_an_undeclared_address_is_an_error_not_a_miss(
+    func: _Func,
+) -> None:
+    assert func.put("cloud_dev.kv.main", "never-shown", "--undeclared")[0] == 0
+    func.env["FUNCTUALIZE_VAULT_KEY"] = "cd" * 32
+
+    code, out, err = func("read", "cloud_dev.kv.main")
+
+    assert code != 0
+    assert "missing" not in out
+    assert "never-shown" not in out + err

@@ -2209,6 +2209,7 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
                 " If a job reads this address with `Vault.read`, add "
                 "`undeclared = true` to the block."
                 if identity.scope == "group"
+                and not declaration.undeclared
                 and getattr(exc, "reason", None) in ("unknown_group", "unknown_field")
                 else ""
             )

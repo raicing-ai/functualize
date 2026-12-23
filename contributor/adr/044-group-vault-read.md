@@ -113,11 +113,16 @@ never have its own entry.
    address or field nothing declares. Without it the refusal stands, before the
    value is read, so a typo is still caught.
 2. **A declaration always wins.** A field declared without the secret marker, at
-   the address or in a group with jobs below it, is refused: a group lookup walks
-   up, so that field would receive the value and print it.
+   the address or in any group below it, is refused: a group lookup walks up, so
+   that field would receive the value and print it. A job can take the options of
+   a group it is not in, so the check reads what every job takes, not where jobs
+   sit. It covers the code as it is when the secret is stored; a plain field
+   declared below later is not caught.
 3. **One spelling.** `VaultIdentity.for_group` gives the stored spelling of an
    address, and `GroupOptions` holds its group in canonical form. Storage format,
-   environment rule and candidate order are unchanged.
+   environment rule and candidate order are unchanged. An entry written straight
+   into the store under another spelling is not found by `read` or `inspect`; no
+   released command writes one.
 
 Not chosen: accept any address and print a notice (a typo is stored, and shows
 up only as a missing secret in a later run); list allowed address roots in the

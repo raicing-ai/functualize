@@ -319,6 +319,11 @@ class CachedDirectoryScanProvider:
         self.list_jobs()
         return self._group_options_entries.get(group_path)
 
+    def list_group_options_specs(self) -> list[GroupOptionsSpec]:
+        """Return every live group declaration, including group-only modules."""
+        self.list_jobs()
+        return list(self._group_options_entries.values())
+
     def _admits(self, descriptor: JobDescriptor) -> bool:
         """Return True if the job-level filter admits this descriptor."""
         return self._job_filter is None or self._job_filter.should_register(descriptor)

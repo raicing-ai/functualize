@@ -874,7 +874,10 @@ def vault_put_command(
     except VaultPathError as exc:
         hint = (
             " If a job reads this address with `Vault.read`, pass --undeclared."
-            if job is None and exc.reason in ("unknown_group", "unknown_field")
+            if job is None
+            and not undeclared
+            and field.strip()
+            and exc.reason in ("unknown_group", "unknown_field")
             else ""
         )
         _fail(exc.reason, f"{exc}{hint}", json_out=json_out, code=ExitCode.USAGE)
