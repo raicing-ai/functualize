@@ -20,8 +20,9 @@ import pytest
 from fastmcp import Client, FastMCP
 from functualize_mcp._config import MCPConfig
 from functualize_mcp._tools import MCPToolRegistry
-from functualize._types.errors import ScopeCancelledError
+
 from functualize._types.enums import RunStatus
+from functualize._types.errors import ScopeCancelledError
 from functualize.app.core import FunctualizeApp
 
 # ── Real app: the failure paths the engine returns, never raises ────────
@@ -73,21 +74,19 @@ def _served(app: Any) -> FastMCP:
     return mcp
 
 
-def _call(
-    mcp: FastMCP, tool: str, arguments: dict[str, Any] | None = None
-) -> Any:
+def _call(mcp: FastMCP, tool: str, arguments: dict[str, Any] | None = None) -> Any:
     async def call() -> Any:
         async with Client(mcp) as client:
-            return await client.call_tool(
-                tool, arguments or {}, raise_on_error=False
-            )
+            return await client.call_tool(tool, arguments or {}, raise_on_error=False)
 
     return asyncio.run(call())
 
 
 def test_a_failed_run_is_an_error_with_its_reason(failure_app: Any) -> None:
     result = _call(
-        _served(failure_app), "run_job", {"name": "failing", "arguments": {"host": "db1"}}
+        _served(failure_app),
+        "run_job",
+        {"name": "failing", "arguments": {"host": "db1"}},
     )
     assert result.is_error is True
     assert result.content[0].text == "host not found: db1"
@@ -111,9 +110,7 @@ def test_a_refused_argument_is_an_error_with_its_reason(
 
 
 def test_a_successful_run_is_not_an_error(failure_app: Any) -> None:
-    result = _call(
-        _served(failure_app), "run_job", {"name": "quick", "arguments": {}}
-    )
+    result = _call(_served(failure_app), "run_job", {"name": "quick", "arguments": {}})
     assert result.is_error is False
     assert result.structured_content["status"] == "success"
     assert "error" not in result.structured_content
@@ -210,7 +207,9 @@ def test_a_timed_out_run_is_an_error_with_its_reason() -> None:
 
 def test_a_failed_async_run_reports_its_reason(failure_app: Any) -> None:
     mcp = _served(failure_app)
-    started = _call(mcp, "run_job_async", {"name": "failing", "arguments": {"host": "db1"}})
+    started = _call(
+        mcp, "run_job_async", {"name": "failing", "arguments": {"host": "db1"}}
+    )
     execution_id = started.structured_content["execution_id"]
     deadline = time.time() + 10
     while time.time() < deadline:
@@ -229,7 +228,9 @@ def test_a_running_poll_is_not_an_error(failure_app: Any) -> None:
     mcp = _served(failure_app)
     started = _call(mcp, "run_job_async", {"name": "slow"})
     status = _call(
-        mcp, "get_execution_status", {"execution_id": started.structured_content["execution_id"]}
+        mcp,
+        "get_execution_status",
+        {"execution_id": started.structured_content["execution_id"]},
     )
     assert status.is_error is False
     assert status.structured_content["status"] == "running"

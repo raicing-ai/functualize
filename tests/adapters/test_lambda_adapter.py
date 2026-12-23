@@ -12,7 +12,6 @@ Tests the LambdaAdapter implementation covering:
 
 from __future__ import annotations
 
-import enum
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -395,7 +394,6 @@ class TestLambdaAdapterShutdown:
 class _LambdaHostReport(BaseModel):
     host: str
     free_gb: int
-
 
 
 class TestLambdaHandlerReturnValues:

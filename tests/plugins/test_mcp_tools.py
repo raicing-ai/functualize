@@ -487,9 +487,7 @@ class TestRunJobAsync:
         result = asyncio.run(registry._run_job_async("failing_job"))
 
         time.sleep(0.2)
-        status = asyncio.run(
-            registry._get_execution_status(result["execution_id"])
-        )
+        status = asyncio.run(registry._get_execution_status(result["execution_id"]))
         assert status.is_error is True
         assert status.content[0].text == "host not found: db1"
         assert status.structured_content["error"] == "host not found: db1"
