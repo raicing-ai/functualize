@@ -59,10 +59,10 @@ def json_safe(value: Any) -> Any:
     branches, so a ``str``- or ``int``-based enum answers with its *value*
     like every other enum rather than leaking a JSON-hostile subclass.
     """
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
     if isinstance(value, enum.Enum):
         return json_safe(value.value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
     if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, (list, tuple)):
