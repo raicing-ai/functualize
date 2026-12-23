@@ -37,6 +37,10 @@ class _IntLevel(enum.IntEnum):
     LOW = 1
 
 
+class _StrColour(enum.StrEnum):
+    RED = "red"
+
+
 @dataclass(frozen=True)
 class _Report:
     host: str
@@ -94,11 +98,21 @@ def test_datetime_date_and_time_become_iso_strings() -> None:
 
 
 def test_enum_becomes_its_value() -> None:
-    assert json_safe(_Colour.RED) == "red"
+    result = json_safe(_Colour.RED)
+    assert result == "red"
+    assert type(result) is str
 
 
 def test_int_enum_becomes_its_value() -> None:
-    assert json_safe(_IntLevel.LOW) == 1
+    result = json_safe(_IntLevel.LOW)
+    assert result == 1
+    assert type(result) is int
+
+
+def test_str_enum_becomes_its_value() -> None:
+    result = json_safe(_StrColour.RED)
+    assert result == "red"
+    assert type(result) is str
 
 
 def test_enum_nested_inside_containers() -> None:
