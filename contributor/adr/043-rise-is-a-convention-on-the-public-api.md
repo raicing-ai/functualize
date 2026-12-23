@@ -2,9 +2,8 @@
 
 **Status**: accepted — specified, not implemented; Execute is gated on a released Functualize 0.5.0
 **Date**: 2026-10-30
-**Deciders**: owner, through the Rise shape intent v28 and the canonical
-Rise model v22 (both `Authority: Approved`), the §7 deltas confirmed
-in the tracker on 2026-10-19, and the answers recorded there on 2026-10-30.
+**Deciders**: owner, through the approved Rise design, its changes confirmed on
+2026-10-19 and the answers of 2026-10-30.
 
 ## Context
 
@@ -52,7 +51,7 @@ provider package ------------> Rise -> public Functualize API
   ordinary jobs; Rise does not scan, rebind, or create a second loader.
 - **The address stays in Rise.** Rise dispatches to the canonical job with
   explicit field values and the operation name; the subject address does not
-  cross into core as an invocation input (the canonical Rise model v22, Decision 23). The
+  cross into core as an invocation input (owner decision). The
   only core-side read derived from a subject address is the vault secret read
   at that address (F6). Rise adds no invocation input.
 - **Secrets.** An unset secret comes from a public core vault read for
@@ -90,7 +89,7 @@ All plugin-to-core arrows use public API. Core-to-Rise arrows are forbidden.
 - Realizations go through a persistence Protocol with a local backend, because
   the shape requires a port that can support a later shared backend.
 - Module names, builders, JSON schema details, and the F6 function name remain
-  provisional where the Rise shape intent §7 says so. Released 0.5.0 owns core API
+  provisional where the Rise specification says so. Released 0.5.0 owns core API
   spelling.
 
 ## Alternatives Considered
@@ -98,7 +97,7 @@ All plugin-to-core arrows use public API. Core-to-Rise arrows are forbidden.
 | Alternative | Pros | Cons | Why rejected |
 |-------------|------|------|-------------|
 | Rise scans subject classes and binds their methods itself | No wait on core class discovery | A second loader beside core discovery; jobs would differ with and without Rise | B6: Rise adds no discovery path or job loader |
-| Pass the subject address into core as an invocation input | Core could resolve per-address configuration directly | A Rise concept leaks into every core invocation | the canonical Rise model v22 Decision 23: the address stays in Rise; F6 is the only address-derived core read |
+| Pass the subject address into core as an invocation input | Core could resolve per-address configuration directly | A Rise concept leaks into every core invocation | Owner decision: the address stays in Rise; F6 is the only address-derived core read |
 | One `functualize-rise` distribution holding the toolkit and providers | Fewer packages | Providers would force RiseKit on users and tie provider releases to Rise | B3/B5: a provider works without RiseKit, and RiseKit carries no provider |
 
 The full revision 7 record (spec, contracts, plan) is recoverable from
@@ -106,82 +105,41 @@ PR #132 at `673d2fc9`; see `.spec/STATUS.md` → *Rise / RiseKit foundation*.
 
 ## Addendum — where Rise's source lives (2026-11-12)
 
-**Deciders**: maintainer, 2026-11-12, recorded in the tracker. It chooses option C
-of the topology recommendation posted there on 2026-11-11. The approved Rise
-shape intent sets Rise's boundary but not its source repository; this addendum
-records that choice.
+**Deciders**: maintainer, 2026-11-12. The approved Rise design sets Rise's
+boundary but not its source repository; this addendum records that choice.
 
-**Decision.** Three repositories, each with one job:
+**Decision.** Rise's source lives in its own repository, not in this one.
 
-| Repository | Visibility | Owns |
-|---|---|---|
-| `raicing-ai/functualize` (this one) | public | the Functualize public API that Rise depends on, and the durable record of the Rise convention: this ADR, ADR-044 and the `.spec/STATUS.md` entry |
-| `raicing-ai/rise` | private | the source, tests, release workflow and product documentation of `functualize-rise`, `functualize-risekit` and provider distributions such as `functualize-rise-cloudflare`, during development |
-| `raicing-ai/funccloud` | private | the workspace: pinned `functualize/` and `rise/` submodules, a check that builds the pinned pair together, and the private documentation wiki and coordination runbooks |
+| Repository | Owns |
+|---|---|
+| `raicing-ai/functualize` (this one) | the Functualize public API that Rise depends on, and the durable record of the Rise convention: this ADR, ADR-044 and the `.spec/STATUS.md` entry |
+| the Rise repository | the source, tests, release workflow and product documentation of `functualize-rise`, `functualize-risekit` and provider distributions such as `functualize-rise-cloudflare` |
 
-- **Rise stays private until it is usable.** Making it public, and publishing
-  its packages, is a separate maintainer decision.
+- **Rise is not published until it is usable.** Publishing its packages is a
+  separate maintainer decision.
 - **Rise keeps its own release cadence.** It does not ride Functualize's tags.
   It depends on a *released* Functualize, so the entry gate above is
   unchanged: a released 0.5.0 must contain class-based discovery
   and scoped vault v3, and F6 must exist as a public read.
-- **A submodule is how FuncCloud consumes Rise, not where Rise lives.** The
-  Rise source repository comes first; FuncCloud pins an existing commit of it.
 
 **What this repository does not depend on.** No build step, test, CI job,
-package dependency, submodule or documentation link in
-`raicing-ai/functualize` reaches into `raicing-ai/rise` or
-`raicing-ai/funccloud`. Everything here builds, tests and reads without
-access to either. The boundary above (B1–B6) is unchanged: core imports no
-Rise package, and Rise depends on the public Functualize API only.
-
-**Private knowledge stays out of this repository.**
-
-- Curated project memory, the private documentation wiki, repository maps
-  and agent coordination runbooks live in FuncCloud's `docs/wiki/`. They are
-  readable by members and agents granted FuncCloud access.
-- Raw agent memory and transcripts live in the controlled memory service,
-  outside Git.
-- Secrets live outside every repository.
-- Nothing of the above is committed here. A public commit cannot be
-  retracted from existing clones, forks or caches, so internal plans, tenant
-  details, transcripts or a copied token placed here would stay exposed.
-
-**Order of work.**
-
-1. This record, in this repository.
-2. Seed `raicing-ai/rise`, which is empty today, with its default branch.
-   Then open a scaffold PR there: repository rules, the spec workflow, a uv
-   workspace, distribution skeletons, CI, and a check that Rise imports only
-   the public Functualize API.
-3. Open a FuncCloud PR that adds `rise/` as a submodule at an existing Rise
-   commit, pins a compatible Functualize commit, adds the wiki repository
-   map and bootstrap notes, and checks the pinned pair together.
-4. After a released 0.5.0 meets the entry gate, implement Rise in Rise PRs.
-   Advance FuncCloud's pins through reviewed FuncCloud PRs.
-
-`raicing-ai/rise` therefore ends development as an **active private source
-repository and FuncCloud submodule target**, neither empty nor archived.
+package dependency or submodule in `raicing-ai/functualize` reaches into the
+Rise repository. Everything here builds, tests and reads without it. The
+boundary above (B1–B6) is unchanged: core imports no Rise package, and Rise
+depends on the public Functualize API only.
 
 ### Consequences
 
-- **Positive.** Rise develops privately on its own cadence. One FuncCloud
-  checkout gives a reading workspace with both sources and the private wiki.
+- **Positive.** Rise develops on its own cadence.
 - **Negative.** A change that crosses the boundary is no longer one PR. It
-  needs a source PR in each affected repository, then a FuncCloud pin PR,
-  and that pin PR must report the exact pair of SHAs it tested. A recursive
-  clone of FuncCloud is a reading workspace only: a superproject worktree
-  does not create editable child worktrees, so parallel edits use separate
-  source worktrees.
+  needs a source PR in each affected repository, and the pair must be tested
+  together.
 - **Superseded.** The earlier in-tree placement of the three distributions
   under `plugins/` in this repository, and their lockstep release with
-  Functualize, are superseded. That placement appeared in the revision 6
-  working record and in a 2026-11-01 recommendation.
+  Functualize, are superseded.
 
 ### Alternatives considered
 
 | Alternative | Why rejected |
 |---|---|
-| Rise under `plugins/` in public `raicing-ai/functualize` | The first commit would publish Rise before the maintainer considers it usable, and Rise would inherit Functualize's tags and release workflow. Its one advantage, atomic core-and-Rise PRs, does not outweigh that. |
-| Rise source inside private `raicing-ai/funccloud` | FuncCloud would become Rise's release owner, and extracting Rise later would be a migration. |
-| A new umbrella repository of submodules | It adds a second coordination home and another set of pins, and still makes no cross-repository change atomic. FuncCloud already serves that role. |
+| Rise under `plugins/` in `raicing-ai/functualize` | The first commit would publish Rise before the maintainer considers it usable, and Rise would inherit Functualize's tags and release workflow. Its one advantage, atomic core-and-Rise PRs, does not outweigh that. |

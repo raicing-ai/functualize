@@ -16,13 +16,9 @@ The files committed here are the canonical design reference. The [spec-driven-de
 `shape-intents/` describes design documents that are "specified, not yet implemented" —
 behavior changes written up at the assertion level, with per-assertion PASS/GAP verification
 against the current codebase. **The directory itself is kept empty in this repository.**
-Once such a document is written, it is published to Confluence (raicing-ai's *Software
-Development* space → *Functualize & FuncCloud — Product Design Workspace* → *10 — Shape
-Intents*) rather than committed here, so an open design question doesn't sit as a stale,
-unlinked file on the branch that specified it. This repo's own contributor docs (this README
-included) reference `.spec/` and `contributor/` paths, never Confluence URLs, because a
-Confluence link is not reachable by anyone without access to that instance; ask a maintainer
-for the Confluence link if you need to read a shape intent.
+An open design question is kept outside the repository, so it doesn't sit as a stale, unlinked
+file on the branch that specified it. `STATUS.md` summarizes the open ones; ask a maintainer in
+an issue if you need more than the summary.
 
 When a shape intent graduates to implementation, it is atomized into a task list under
 `.spec/features/<name>/` and executed via the spec-driven-developer workflow. Before the
@@ -43,7 +39,7 @@ New features follow the spec-driven-development phases described in `.claude/age
 | 4: Execute | Tasks ready | Implementation + `[x]` checkmarks |
 | 5: Verify | All `[x]` | Gate passes, ROADMAP.md updated |
 
-Session-local files (`STATE.md`, `proposals/`, `scrutiny-reports/`) are gitignored. `features/` is tracked on the working branch so its acceptance gates can be reviewed, then cleared in a deletion-only final commit after validation and archive. That final push skips redundant validation only when the previous PR run's validation jobs were green; `spec-artifacts-cleared` still runs, and so does `research-artifacts-cleared`. That second gate is the research half of the 2026-09-22 member rule: `contributor/architecture/research/**` is working material and never reaches `master`, so a durable half migrates to `contributor/reference/` or `contributor/adr/` and the tree is deleted (the same final commit may carry both deletions). Master keeps only permanent design decisions; shape intents live in Confluence, not on any branch.
+Session-local files (`STATE.md`, `proposals/`, `scrutiny-reports/`) are gitignored. `features/` is tracked on the working branch so its acceptance gates can be reviewed, then cleared in a deletion-only final commit after validation and archive. That final push skips redundant validation only when the previous PR run's validation jobs were green; `spec-artifacts-cleared` still runs, and so does `research-artifacts-cleared`. That second gate is the research half of the 2026-09-22 member rule: `contributor/architecture/research/**` is working material and never reaches `master`, so a durable half migrates to `contributor/reference/` or `contributor/adr/` and the tree is deleted (the same final commit may carry both deletions). Master keeps only permanent design decisions; shape intents live on no branch.
 
 ## Session documents vs. the committed record
 
@@ -55,7 +51,7 @@ Session-local files (`STATE.md`, `proposals/`, `scrutiny-reports/`) are gitignor
 | A scrutiny, audit, or review report | `.spec/scrutiny-reports/` | **No** — gitignored |
 | The decision a proposal argued for | `contributor/adr/NNN-*.md` | **Yes** |
 | A behaviour rule the review produced | `contributor/guides/*.md` | **Yes** |
-| A design "specified, not yet implemented" | Confluence (`10 — Shape Intents`) | **No** — repo-committed only via `.spec/features/` once it graduates |
+| A design "specified, not yet implemented" | Outside the repository, summarized in `STATUS.md` | **No** — repo-committed only via `.spec/features/` once it graduates |
 
 The reason is that a proposal is an *argument at a moment* — it cites line numbers, it is superseded by its own implementation, and it goes stale the day it lands. An ADR is a *decision*, and stays true. Committing the argument means the repository accumulates documents that contradict the code and each other, and a reader cannot tell which one is current.
 

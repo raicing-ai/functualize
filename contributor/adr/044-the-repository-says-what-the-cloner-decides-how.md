@@ -2,11 +2,9 @@
 
 **Status**: accepted — specified, not implemented; Execute is gated on a released Functualize 0.5.0
 **Date**: 2026-10-30
-**Deciders**: owner, through the Rise shape intent v28 (§5.2, §5.6, §7) and
-the canonical Rise model v22 (Decisions 23 and 25), the §7 deltas
-confirmed in the tracker, owner inline
-comments on the registry Git source and the package install
-targets, and the answers of 2026-10-30 recorded in the tracker.
+**Deciders**: owner, through the approved Rise design, its confirmed changes,
+decisions on the registry Git source and the package install targets, and the
+answers of 2026-10-30.
 
 ## Context
 
@@ -74,8 +72,7 @@ still diagnoses required dependencies and refuses if they fail. `--wait` and
 `down` refuses in v1. Several positional addresses are allowed. The prior
 `validate`/`diagnose` command names are superseded by `ps`/`config`. The prior
 `--scope` flag is replaced by positional addresses. The owner approved this on
-2026-10-30, and the canonical Rise model v22 specifies
-positional addresses in Decisions 23 and 25.
+2026-10-30.
 
 There is no Rise `--env` flag, `--scope` flag, or `--yes` choice shortcut.
 Rise uses Functualize exit codes: 0 success, 1 failure or findings, 2 usage
@@ -97,7 +94,7 @@ error, and 3 refusal.
   preference and no binding must choose once.
 - Registry index JSON, the `rise-lock.json` path and schema, the Git source
   spelling and folder convention, and the implicit dependency address spelling
-  remain provisional under the Rise shape intent §7; tests must assert behavior without
+  remain provisional under the Rise specification; tests must assert behavior without
   freezing those spellings.
 
 ### Neutral
@@ -111,8 +108,8 @@ error, and 3 refusal.
 
 | Alternative | Pros | Cons | Why rejected |
 |-------------|------|------|-------------|
-| `--scope <address>` flag | One spelling for a single subtree | Departs from the `docker compose up <service>...` shape the canonical model names | Owner answer of 2026-10-30; the canonical Rise model v22 Decisions 23 and 25 specify positional addresses |
-| Repository preference outranks the cloner's | The repository author controls every clone | The repository says *what*; the person who cloned it decides *how* (the Rise shape intent §5.6) | Hard constraints stay with the repository as `require`/`forbid`; soft `prefer` ranks below the cloner |
+| `--scope <address>` flag | One spelling for a single subtree | Departs from the `docker compose up <service>...` shape the Rise design follows | Owner answer of 2026-10-30: addresses are positional |
+| Repository preference outranks the cloner's | The repository author controls every clone | The repository says *what*; the person who cloned it decides *how* | Hard constraints stay with the repository as `require`/`forbid`; soft `prefer` ranks below the cloner |
 | `up` installs a selected registry candidate | One command to converge | An implicit install side effect on a convergent operation | §7: `up` never adds a package; only explicit `add` installs |
 | A committed, portable lockfile | Reproducible bindings across clones | Bindings are machine provenance, and two clones may legitimately differ | `rise-lock.json` is local, never committed |
 
