@@ -2,18 +2,18 @@
 
 ## Wave 0 — Bug Reproduction
 
-- [ ] **0.1** Author `tests/_cli/test_panel_print_capture_regression.py` covering pre-start sessions, panel write errors, modal rendering, shutdown, slow UI, stalled loop, takeover ordering, and ownership concurrency. Temporarily apply the earlier prototype and confirm both lifecycle bugs (pre-start open/close disables capture; single panel write error disables capture) fail against a real running app.
+- [x] **0.1** Author `tests/_cli/test_panel_print_capture_regression.py` covering pre-start sessions, panel write errors, modal rendering, shutdown, slow UI, stalled loop, takeover ordering, and ownership concurrency. Temporarily apply the earlier prototype and confirm both lifecycle bugs (pre-start open/close disables capture; single panel write error disables capture) fail against a real running app.
 
 ## Wave 1 — Production Implementation and Changelog
 
-- [ ] **1.1** Implement tidied `src/functualize/_cli/tui/panel_print_capture.py` using one FIFO outbox, monotonic counters, bounded condition wait, non-latching error/pre-start handling, literal `Text` rendering (`style="red"` for `stderr`, `style=""` for `stdout`), and no dead `_closed` state.
-- [ ] **1.2** Wire `PanelPrintCapture` once in `FunctualizeInlineTUI.__init__` (`src/functualize/_cli/tui/app.py`) and bracket `app._func_app.execute(request)` inside `_panel_live_zone` (`src/functualize/_cli/tui/job_execution.py`).
-- [ ] **1.3** Add an `## [Unreleased]` entry in `CHANGELOG.md` describing panel print capture and lifecycle recovery in plain prose.
+- [x] **1.1** Implement tidied `src/functualize/_cli/tui/panel_print_capture.py` using one FIFO outbox, monotonic counters, bounded condition wait, non-latching error/pre-start handling, literal `Text` rendering (`style="red"` for `stderr`, `style=""` for `stdout`), non-recursive `sys.__stderr__` failure diagnostics, and no dead `_closed` state.
+- [x] **1.2** Wire `PanelPrintCapture` once in `FunctualizeInlineTUI.__init__` (`src/functualize/_cli/tui/app.py`) and bracket `app._func_app.execute(request)` inside `_panel_live_zone` (`src/functualize/_cli/tui/job_execution.py`).
+- [x] **1.3** Add an `## [Unreleased]` entry in `CHANGELOG.md` describing panel print capture and lifecycle recovery in plain prose.
 
 ## Wave 2 — Test Suite
 
-- [ ] **2.1** Add `tests/tui_audit/test_panel_print_capture.py` byte-for-byte unchanged and verify its SHA-256 digest matches the source file.
-- [ ] **2.2** Confirm `tests/_cli/test_panel_print_capture_regression.py` passes hygiene checks and contains all regression cases (including pre-start, write-error, modal, shutdown, slow UI, stalled loop, takeover ordering, and timed-out batch ordering).
+- [x] **2.1** Add `tests/tui_audit/test_panel_print_capture.py` byte-for-byte unchanged and verify its SHA-256 digest matches the source file.
+- [x] **2.2** Confirm `tests/_cli/test_panel_print_capture_regression.py` passes hygiene checks and contains all regression cases (including pre-start, write-error, modal, shutdown, slow UI, stalled loop, takeover ordering, timed-out batch ordering, and non-recursive diagnostics).
 
 ## Wave 3 — Verification, Sabotage, and Checks
 

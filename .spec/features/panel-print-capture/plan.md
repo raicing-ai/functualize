@@ -76,9 +76,10 @@ AFTER — _cli/tui/ delivery layer
 
 ## Surviving smells
 
-1. **Broad `except Exception` without logging in `PanelPrintCapture._flush_on_ui` and `_deliver_until` / `post_message`** (`src/functualize/_cli/tui/panel_print_capture.py`) — *accepted compromise* (not on the Constitution's forbidden-patterns list): writing to `self._app.log` requires UI availability, and writing to stdlib `logging` can emit to captured `sys.stderr` and re-enter `PanelPrintCapture.post_message`. Dropping only the failing batch while advancing `_done` and notifying waiters is the smallest safe behaviour required by the shutdown and app-state rules. Maintainer review: not needed (mandated by the approved shape).
-2. **Reads of private Textual attributes `_thread_id` and `_loop`** (`src/functualize/_cli/tui/panel_print_capture.py`) — *accepted compromise*: mirrors existing `src/functualize/_cli/tui/thread_marshal.py:39-42`. Textual does not expose a public bounded cross-thread flush without `call_from_thread`'s unbounded wait. Maintainer review: not needed.
-3. **Defensive `getattr(app, "_panel_print_capture", None)`** (`src/functualize/_cli/tui/job_execution.py`) — *accepted compromise*: allows minimal test doubles calling `execute_job_sync` directly without constructing a full `FunctualizeInlineTUI`. Maintainer review: not needed.
+1. **Reads of private Textual attributes `_thread_id` and `_loop`** (`src/functualize/_cli/tui/panel_print_capture.py`) — *accepted compromise*: mirrors existing `src/functualize/_cli/tui/thread_marshal.py:39-42`. Textual does not expose a public bounded cross-thread flush without `call_from_thread`'s unbounded wait. Maintainer review: not needed.
+2. **Defensive `getattr(app, "_panel_print_capture", None)`** (`src/functualize/_cli/tui/job_execution.py`) — *accepted compromise*: allows minimal test doubles calling `execute_job_sync` directly without constructing a full `FunctualizeInlineTUI`. Maintainer review: not needed.
+
+*Resolved during wave verification:* the three broad `except Exception` handlers in `panel_print_capture.py` now emit a non-recursive diagnostic (`type(exc).__name__` only) to `sys.__stderr__` via `_report_capture_failure`, matching `job_execution._report_tui_delivery_failure` — satisfying the exception-hygiene AST guard without touching `app.log` or re-entering `post_message`.
 
 ## Files to change
 
@@ -88,6 +89,7 @@ AFTER — _cli/tui/ delivery layer
 - **Add:** `tests/tui_audit/test_panel_print_capture.py` (protected suite, byte-for-byte unchanged)
 - **Add:** `tests/_cli/test_panel_print_capture_regression.py` (clean public regression suite)
 - **Modify:** `CHANGELOG.md` (`## [Unreleased]` entry)
+- **Modify:** `pyproject.toml` (per-file `TC001` ignore for unchanged protected test file `tests/tui_audit/test_panel_print_capture.py`, where `RunContext` is resolved at runtime via type-hint inspection)
 
 ## Risks
 

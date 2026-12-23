@@ -63,6 +63,7 @@ from functualize._cli.tui.key_handler import KeyDispatcher
 # is already used here.
 from functualize._cli.tui.new_file_picker import NewFileCandidate, NewFilePickerView
 from functualize._cli.tui.panel_host import PanelHost
+from functualize._cli.tui.panel_print_capture import PanelPrintCapture
 from functualize._cli.tui.panels.config_files import (
     ConfigFilesPanel,
     _make_display_name,
@@ -247,6 +248,14 @@ class FunctualizeInlineTUI(App[int]):
         """Accept the booted FunctualizeApp for job discovery and execution."""
         super().__init__()
         self._func_app = func_app
+        self._panel_print_capture = PanelPrintCapture(self)
+        # Textual's MessageTarget protocol also declares async _post_message,
+        # while App._print dispatches solely via post_message().
+        self.begin_capture_print(
+            self._panel_print_capture,  # type: ignore[arg-type]
+            stdout=True,
+            stderr=True,
+        )
 
         # Orchestrator handoff: when a job that owns the terminal (tty: TTY) is
         # selected, the shell records it here and exits so the orchestrator can
