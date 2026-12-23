@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — release candidates
+
+- **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same
+  tree as the final, and the release workflow writes the candidate's version
+  into the build, so the wheels, the binaries and `func builtin version` all
+  say `X.Y.ZrcN`. The GitHub Release is marked as a prerelease, so
+  `self update` never offers a candidate. Install one with
+  `pip install --pre 'functualize[all]==X.Y.ZrcN'`.
+- **A tag that does not match the tree is refused before anything is built.**
+  That covers a tag for another version, version declarations out of
+  lockstep, and a plugin floor that would not admit the release.
+- **Every binary carries its own release's plugins.** The binary build pins
+  every first-party package to the wheel built in the same run, and fails if
+  the installed core is not the version being released.
+- **The GitHub Release carries the wheels and sdists.** `SHA256SUMS` covers
+  them as well as the binaries, and every file in it has a signed build
+  provenance attestation (`gh attestation verify`).
+
 ### Fixed — release binaries
 
 - **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`

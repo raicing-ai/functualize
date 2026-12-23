@@ -92,6 +92,25 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      # A tag is either a final (`vX.Y.Z`) or a release candidate
+      # (`vX.Y.ZrcN`), and both sit on a tree that declares `X.Y.Z`: the bump
+      # rides the feature PR and nothing is committed between a candidate and
+      # its final, so the final ships the tree that was tested. The check
+      # refuses a tag whose `X.Y.Z` is not the tree's, declarations out of
+      # lockstep, and a plugin floor that would not admit the release. For a
+      # candidate it then writes `X.Y.ZrcN` into this checkout -- every
+      # workspace `pyproject.toml` and `__version__` -- so the wheels, the
+      # binaries and `self update`'s idea of the running version all say so.
+      # Nothing is committed. Skipped on workflow_dispatch, which has no tag.
+      - name: Check the tag and stamp a release candidate's version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --with packaging \
+            python .github/scripts/release_version.py stamp --tag "$TAG"
+
       # Builds the core package plus every workspace plugin (plugins/*/*)
       # into dist/ — all of them are published to PyPI together below.
       - name: Build all workspace packages
@@ -496,6 +515,10 @@ jobs:
     # than a release with none -- and the missing platform is visible in the run.
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Download every binary
         uses: actions/download-artifact@v4
@@ -503,6 +526,16 @@ jobs:
           pattern: binary-*
           path: release/
           merge-multiple: true
+
+      # The wheels and sdists PyPI received, beside the binaries, so one
+      # checksum file and one attestation cover everything a version ships.
+      # PyPI keeps its own copy; this one lets a user compare the two, and
+      # lets a candidate's tester fetch exactly what was built for it.
+      - name: Download the wheels and sdists
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release/
 
       # Bare names, not `./*`: sha256sum writes the path it is given, and the
       # updater in every standalone binary up to 0.4.0 matches a line only by
@@ -515,6 +548,15 @@ jobs:
           cd release
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
+
+      # Signed build provenance for every line of SHA256SUMS, verifiable with
+      # `gh attestation verify <file> --repo <owner>/<repo>`. Tags only: a
+      # manual run builds nothing anyone will download.
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-checksums: release/SHA256SUMS
 
       - name: Upload the release bundle
         uses: actions/upload-artifact@v4
@@ -554,7 +596,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          # Every binary plus the checksum file covering all of them.
+          # A candidate (`vX.Y.ZrcN`) is a prerelease: `releases/latest`, which
+          # `self update` reads, skips it, so no installed binary is offered a
+          # candidate. The final is tagged on the same tree and becomes latest.
+          prerelease: ${{ contains(github.ref_name, 'rc') }}
+          # Every binary and every wheel and sdist, plus the checksum file
+          # covering all of them.
           #
           # `fail_on_unmatched_files` is the action's default, stated explicitly
           # because this job now *relies* on it: when the binary pipeline did not
