@@ -170,8 +170,7 @@ ledger is not self-consistent and no report is written. Exit 4 is a finding to
 report, never a line to patch.
 
 The evidence is **not committed**. Run directories and report output live
-outside the repository; they are delivered to the maintainer on the work tracker
-and published as one page in the project's Confluence space. The durable half
+outside the repository; they are delivered to the maintainer. The durable half
 committed here is the method — this page, the corpus, the protocol and the
 commands — and no measured number.
 
