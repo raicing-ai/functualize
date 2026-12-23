@@ -1,4 +1,4 @@
-# Graph Report - fz-170-graph  (2026-12-23)
+# Graph Report - fz-172-graph  (2026-12-23)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c848582a`
+- Built from commit: `5823a535`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -2198,7 +2198,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Why does `FunctualizeInlineTUI` connect `Community 3` to `Community 0`, `Community 133`, `Community 7`, `Community 8`, `Community 9`, `Community 10`, `Community 264`, `Community 144`, `Community 26`, `Community 33`, `Community 36`, `Community 41`, `Community 298`, `Community 45`, `Community 50`, `Community 306`, `Community 52`, `Community 58`, `Community 59`, `Community 62`, `Community 75`, `Community 82`, `Community 86`, `Community 87`, `Community 220`, `Community 92`, `Community 224`, `Community 109`, `Community 240`, `Community 254`?**
   _High betweenness centrality (0.044) - this node is a cross-community bridge._
 - **Why does `JobExecutionEngine` connect `Community 4` to `Community 2`, `Community 131`, `Community 132`, `Community 7`, `Community 9`, `Community 266`, `Community 11`, `Community 14`, `Community 16`, `Community 17`, `Community 19`, `Community 20`, `Community 278`, `Community 23`, `Community 24`, `Community 27`, `Community 28`, `Community 31`, `Community 32`, `Community 34`, `Community 37`, `Community 424`, `Community 42`, `Community 44`, `Community 46`, `Community 309`, `Community 57`, `Community 186`, `Community 61`, `Community 192`, `Community 65`, `Community 193`, `Community 68`, `Community 80`, `Community 209`, `Community 84`, `Community 213`, `Community 86`, `Community 88`, `Community 92`, `Community 348`, `Community 107`, `Community 113`, `Community 243`, `Community 115`, `Community 119`, `Community 127`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **Are the 173 inferred relationships involving `FunctualizeApp` (e.g. with `Mandatory reading by task` and `Added — `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout``) actually correct?**
   _`FunctualizeApp` has 173 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 70 inferred relationships involving `FunctualizeInlineTUI` (e.g. with `A. Invocation surface inventory` and ``_cli/tui/` — Full-Screen TUI Subsystem (largest single subsystem)`) actually correct?**
