@@ -466,6 +466,34 @@ class TestRunJobAsync:
         assert status.structured_content["status"] == "failure"
         assert "kaboom" in status.structured_content["error"]
 
+    def test_a_returned_failure_carries_its_reason(self):
+        """The engine reports a failed run by *returning* a result — read it.
+
+        The worker used to copy status and return value and drop
+        ``result.exception``, so a failed async run showed its status with
+        no reason (adapter-result-fidelity, spec AC-5).
+        """
+
+        class ReturningApp(FakeApp):
+            def execute(self, request: RunRequest) -> FakeJobResult:
+                result = FakeJobResult(status="failure")
+                result.exception = RuntimeError("host not found: db1")  # type: ignore[attr-defined]
+                return result
+
+        app = ReturningApp(
+            descriptors=[FakeDescriptor(name="failing_job", docstring="Fails.")]
+        )
+        registry = MCPToolRegistry(app, config=MCPConfig())
+        result = asyncio.run(registry._run_job_async("failing_job"))
+
+        time.sleep(0.2)
+        status = asyncio.run(
+            registry._get_execution_status(result["execution_id"])
+        )
+        assert status.is_error is True
+        assert status.content[0].text == "host not found: db1"
+        assert status.structured_content["error"] == "host not found: db1"
+
 
 # ---------------------------------------------------------------------------
 # Tests for get_execution_status

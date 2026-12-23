@@ -12,14 +12,19 @@ Tests the LambdaAdapter implementation covering:
 
 from __future__ import annotations
 
+import enum
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from functualize_lambda import LambdaAdapter
+from pydantic import BaseModel
 
 from functualize.app.adapters import AdapterPlugin, validate_adapter
+from functualize.app.core import FunctualizeApp
 from functualize.types import RunStatus
 
 # =============================================================================
@@ -380,3 +385,62 @@ class TestLambdaAdapterShutdown:
         adapter = LambdaAdapter()
         result = adapter.shutdown()
         assert result is None
+
+
+# =============================================================================
+# Return values through the real handler (adapter-result-fidelity)
+# =============================================================================
+
+
+class _LambdaHostReport(BaseModel):
+    host: str
+    free_gb: int
+
+
+
+class TestLambdaHandlerReturnValues:
+    """What ``body`` reads on the Lambda wire — through ``make_handler``.
+
+    Before the shared conversion, ``_response`` put the raw return value
+    into ``body``: a returned model made ``json.dumps(response)`` raise
+    ``TypeError: Object of type M is not JSON serializable``. The response
+    a Lambda caller now receives carries the model's fields, the same form
+    HTTP and MCP deliver for the same job (spec AC-3).
+    """
+
+    @pytest.fixture
+    def handler(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        project = tmp_path / "lambda-fidelity"
+        project.mkdir()
+        (project / ".functualize.toml").write_text("[run]\n")
+        monkeypatch.chdir(project)
+        app = FunctualizeApp("lambda-fidelity")
+
+        def model_report(host: str) -> _LambdaHostReport:
+            return _LambdaHostReport(host=host, free_gb=42)
+
+        def plain_report(host: str) -> dict:
+            return {"host": host, "count": 2}
+
+        app.register_dynamic_job("model_report", model_report)
+        app.register_dynamic_job("plain_report", plain_report)
+        adapter = LambdaAdapter()
+        adapter(app)
+        return adapter
+
+    def _call(self, adapter: LambdaAdapter, job: str) -> dict[str, Any]:
+        return adapter.make_handler(job)({"arguments": {"host": "db1"}}, None)
+
+    def test_a_returned_model_arrives_as_its_fields(self, handler):
+        response = self._call(handler, "model_report")
+        assert response["statusCode"] == 200
+        assert response["body"] == {"host": "db1", "free_gb": 42}
+
+    def test_the_response_survives_json_dumps(self, handler):
+        response = self._call(handler, "model_report")
+        json.dumps(response)  # must not raise
+
+    def test_plain_values_are_unchanged(self, handler):
+        response = self._call(handler, "plain_report")
+        assert response["statusCode"] == 200
+        assert response["body"] == {"host": "db1", "count": 2}

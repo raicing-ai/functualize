@@ -9,16 +9,48 @@ starting a server. Uses a mock FunctualizeApp to isolate adapter behavior.
 from __future__ import annotations
 
 import asyncio
+import datetime
+import enum
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from functualize_http import HttpAdapter, HttpServerCore, HttpServerPlugin
+from pydantic import BaseModel
 
 from functualize.app.adapters import AdapterPlugin
+from functualize.app.core import FunctualizeApp
 from functualize.types import RunStatus
+
+
+class HostReport(BaseModel):
+    """A model a test job returns."""
+
+    host: str
+    free_gb: int
+
+
+class Colour(enum.Enum):
+    RED = "red"
+
+
+@dataclass(frozen=True)
+class MachineStatus:
+    """A dataclass a test job returns, with a date and an enum."""
+
+    host: str
+    when: datetime.date
+    colour: Colour
+
+
+class _OpaqueThing:
+    """An object the JSON-safe rule cannot convert."""
+
+    def __str__(self) -> str:
+        return "opaque-thing-repr"
 
 
 def _sole_request(app):
@@ -353,50 +385,124 @@ class TestHttpServerCoreRequestHandling:
         assert status == 404
 
 
-# =============================================================================
-# Unit Tests: HttpServerCore Serialization
-# =============================================================================
+class TestHttpServerCoreReturnValues:
+    """What ``return_value`` reads on the HTTP wire — through the real door.
 
+    The old rows here called the serializer directly against a fake with
+    plain values, which is how a model became ``"host='db1' free_gb=42"`` on
+    the wire with a green suite: the stand-in could only produce what the
+    tests already assumed. These rows run a real ``FunctualizeApp`` with
+    dynamically registered jobs through ``HttpServerCore.handle_request``
+    (feature: adapter-result-fidelity, spec AC-1); the rule itself is
+    ``functualize.types.json_safe``, row-tested in
+    ``tests/types/test_return_wire.py``.
+    """
 
-class TestHttpServerCoreSerialization:
-    """Test return value serialization in HttpServerCore."""
+    @pytest.fixture
+    def project_app(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        project = tmp_path / "http-fidelity"
+        project.mkdir()
+        (project / ".functualize.toml").write_text("[run]\n")
+        monkeypatch.chdir(project)
+        app = FunctualizeApp("http-fidelity")
 
-    def test_serialize_none(self):
-        """None values serialize to None."""
-        assert HttpServerCore._serialize_return_value(None) is None
+        def model_report(host: str) -> HostReport:
+            return HostReport(host=host, free_gb=42)
 
-    def test_serialize_primitives(self):
-        """Primitive values pass through unchanged."""
-        assert HttpServerCore._serialize_return_value("hello") == "hello"
-        assert HttpServerCore._serialize_return_value(42) == 42
-        assert HttpServerCore._serialize_return_value(3.14) == 3.14
-        assert HttpServerCore._serialize_return_value(True) is True
+        def nested_reports(host: str) -> dict:
+            return {"reports": [HostReport(host=host, free_gb=42)]}
 
-    def test_serialize_list(self):
-        """Lists are recursively serialized."""
-        result = HttpServerCore._serialize_return_value([1, "two", None])
-        assert result == [1, "two", None]
+        def machine_log(host: str) -> MachineStatus:
+            return MachineStatus(
+                host=host,
+                when=datetime.date(2026, 12, 23),
+                colour=Colour.RED,
+            )
 
-    def test_serialize_dict(self):
-        """Dicts are recursively serialized with string keys."""
-        result = HttpServerCore._serialize_return_value({"a": 1, "b": "two"})
-        assert result == {"a": 1, "b": "two"}
+        def plain(host: str) -> dict:
+            return {"host": host, "count": 2, "items": [1, "two", None]}
 
-    def test_serialize_nested_structure(self):
-        """Nested structures are recursively serialized."""
-        value = {"items": [1, 2], "meta": {"count": 2}}
-        result = HttpServerCore._serialize_return_value(value)
-        assert result == {"items": [1, 2], "meta": {"count": 2}}
+        def opaque(host: str):
+            return _OpaqueThing()
 
-    def test_serialize_non_serializable_falls_back_to_str(self):
-        """Non-serializable values fall back to str()."""
+        for name, fn in [
+            ("model_report", model_report),
+            ("nested_reports", nested_reports),
+            ("machine_log", machine_log),
+            ("plain", plain),
+            ("opaque", opaque),
+        ]:
+            app.register_dynamic_job(name, fn)
+        return app
 
-        class Custom:
-            def __str__(self):
-                return "custom-repr"
+    def _execute(self, app, job: str) -> dict[str, Any]:
+        status, body = asyncio.run(
+            HttpServerCore(app).handle_request(
+                "POST",
+                f"/jobs/{job}/execute",
+                json.dumps({"arguments": {"host": "db1"}}).encode(),
+            )
+        )
+        assert status == 200
+        assert body["status"] == "Success"
+        return body
 
-        result = HttpServerCore._serialize_return_value(Custom())
-        assert result == "custom-repr"
+    def test_a_model_arrives_as_its_fields(self, project_app):
+        body = self._execute(project_app, "model_report")
+        assert body["return_value"] == {"host": "db1", "free_gb": 42}
+
+    def test_a_model_nested_in_a_list_in_a_dict_converts(self, project_app):
+        body = self._execute(project_app, "nested_reports")
+        assert body["return_value"] == {
+            "reports": [{"host": "db1", "free_gb": 42}]
+        }
+
+    def test_a_dataclass_with_a_date_and_an_enum_arrives_json_safe(
+        self, project_app
+    ):
+        body = self._execute(project_app, "machine_log")
+        assert body["return_value"] == {
+            "host": "db1",
+            "when": "2026-12-23",
+            "colour": "red",
+        }
+
+    def test_plain_values_are_unchanged(self, project_app):
+        body = self._execute(project_app, "plain")
+        assert body["return_value"] == {
+            "host": "db1",
+            "count": 2,
+            "items": [1, "two", None],
+        }
+
+    def test_an_unconvertible_object_still_answers_as_str(self, project_app):
+        body = self._execute(project_app, "opaque")
+        assert body["return_value"] == str(_OpaqueThing())
+
+    def test_the_response_is_json_encodable(self, project_app):
+        body = self._execute(project_app, "model_report")
+        json.dumps(body)  # must not raise
+
+    def test_none_value_serializes_to_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        project = tmp_path / "http-none"
+        project.mkdir()
+        (project / ".functualize.toml").write_text("[run]\n")
+        monkeypatch.chdir(project)
+        app = FunctualizeApp("http-none")
+
+        def nothing() -> None:
+            return None
+
+        app.register_dynamic_job("nothing", nothing)
+        status, body = asyncio.run(
+            HttpServerCore(app).handle_request(
+                "POST", "/jobs/nothing/execute", b""
+            )
+        )
+        assert status == 200
+        assert body["return_value"] is None
 
 
 # =============================================================================

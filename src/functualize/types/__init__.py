@@ -91,6 +91,7 @@ __all__ = [
     # Every delivery surface that answers over HTTP maps a terminal RunStatus
     # to a status code. Exported here, beside RunStatus itself, so a trigger
     # plugin consumes the one table instead of writing a second opinion.
+    "http_status_for_status",
     # The one JSON-safe form of a job's return value, shared by every wire
     # surface: models and dataclasses as fields, dates as ISO strings,
     # enums as values, recursing through containers.
