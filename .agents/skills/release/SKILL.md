@@ -234,6 +234,12 @@ governs how that commit reaches `master`: through a pull request.
 
 Determine the target version, then:
 
+> **Releasing a candidate first?** Phase 0 is the same for `vX.Y.ZrcN` as for
+> `vX.Y.Z`: the tree is bumped to the *final* version `X.Y.Z`, never to
+> `X.Y.ZrcN`. The candidate's version is stamped from the tag by the release
+> workflow and is never committed. See *Release candidates* below for when to
+> cut one and how it reaches the final.
+
 1. **Confirm the target version with the maintainer** if it is not unambiguous from the
    branch name, the changelog, or an explicit instruction. Never infer a major or minor
    bump silently.
@@ -283,9 +289,26 @@ Determine the target version, then:
    standalone `chore(release)` PR that bumps the version cannot satisfy this and
    would be refused; see `CONTRIBUTING.md` § *Spec-driven PR validation and
    cleanup* before planning one.
-4. **On a minor or major bump, raise the child-project floors too.** They are
-   *dependency constraints*, not version declarations, so the grep above does
-   not find them and the count in step 3 does not include them:
+4. **On a minor or major bump, raise the floors too.** They are *dependency
+   constraints*, not version declarations, so the grep above does not find them
+   and the count in step 3 does not include them. There are two kinds.
+
+   **The plugins' floor on core** (`plugins/*/*/pyproject.toml`) becomes
+   `functualize>=X.Y.0rc1,<X.(Y+1).0` — `rc1`, not `X.Y.0`. A pre-release sorts
+   below its final, so `>=0.6.0` refuses `0.6.0rc1` and a candidate's plugins
+   could not be installed beside its core. `>=0.6.0rc1` admits every candidate
+   and the final, and nothing has to change between them. Set it at every minor
+   bump, whether or not this release will cut a candidate: it costs nothing and
+   keeps the option open. A patch bump leaves the floors alone (`0.5.1rc1` is
+   inside `>=0.5.0,<0.6.0`). The release workflow refuses a tag whose version
+   a plugin floor does not admit, so a forgotten floor fails before anything is
+   built:
+
+   ```bash
+   grep -rn 'functualize>=' plugins/*/*/pyproject.toml
+   ```
+
+   **The example child projects' floors** (`examples/`):
 
    ```bash
    grep -rn 'functualize>=' --include='pyproject.toml' examples/ | grep -v plugins/
@@ -393,10 +416,16 @@ uv run pytest -x -q --no-header
 
 #### Gate 6: Tag Format
 
-- **Pass:** Constructed tag `vX.Y.Z` matches `^v\d+\.\d+\.\d+$` and does not exist locally or on the remote.
-- **Fail:** Invalid format or tag already exists. Remediation:
-  - Invalid format → "Ensure pyproject.toml version is valid semver (e.g., `1.2.3`)"
-  - Tag exists → "Delete existing tag with `git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z` or choose a new version"
+- **Pass:** The constructed tag is `vX.Y.Z` (a final) or `vX.Y.ZrcN` (a candidate, `N` ≥ 1, no separator before `rc`), where `X.Y.Z` equals the pyproject.toml version; it matches `^v\d+\.\d+\.\d+(rc[1-9]\d*)?$`, and it does not exist locally or on the remote. Run the same check the release workflow will run, so a refusal happens here rather than after the push:
+
+  ```bash
+  uv run --no-project --with packaging python .github/scripts/release_version.py check --tag <tag>
+  ```
+
+- **Fail:** Invalid format, version mismatch, a plugin floor that does not admit the version, or tag already exists. Remediation:
+  - Invalid format → "Use `vX.Y.Z` or `vX.Y.ZrcN` (e.g. `v1.2.3`, `v1.2.3rc1`), with `X.Y.Z` equal to pyproject.toml"
+  - Floor refuses a candidate → "Set `functualize>=X.Y.0rc1,<X.(Y+1).0` in every plugin (Phase 0 step 4) through the PR that carries the cut"
+  - Tag exists → "Choose the next candidate number, or a new version. A published tag is never moved: PyPI has no unpublish, so the version it named is spent."
 
 ---
 
@@ -466,6 +495,48 @@ Upon confirmation, execute in order:
 | Push fails | Report reason, leave local tag in place |
 
 
+### Release candidates
+
+A candidate is the release you are about to make, published under a
+pre-release version so it can be tested as the real artifacts — wheels on PyPI,
+seven binaries, the GitHub release — before the final takes the name.
+
+**When to cut one:**
+
+| Release | Candidate? |
+|---|---|
+| Minor or major (`0.6.0`, `1.0.0`) | **Always.** Plugin floors move here, and pipeline changes have historically landed after the tag. |
+| Patch that touches the release pipeline, the standalone binaries, or the plugin contract | **Yes.** |
+| Any other patch (bug fixes only) | **No.** CI plus a smoke test of the built artifact is enough. |
+
+**How it runs:**
+
+1. Phase 0 as for any release: the tree says `X.Y.Z`, the floors are set
+   (step 4), and the PR carrying the cut is merged.
+2. Gates 1–6 with the tag `vX.Y.Zrc1`, then confirmation and the tag push as
+   usual. The workflow checks the tag against the tree, stamps `X.Y.Zrc1` into
+   its checkout (nothing is committed), and publishes to PyPI and to a GitHub
+   release marked **prerelease**. `self update` reads `releases/latest`, which
+   skips prereleases, so no installed binary is offered the candidate.
+3. Test the candidate. Install it with the pre-release explicitly allowed, or
+   the plugins resolve to the last stable release instead of the candidate's:
+
+   ```bash
+   uv tool install --prerelease allow 'functualize[all]==X.Y.Zrc1'
+   # or: pip install --pre 'functualize[all]==X.Y.Zrc1'
+   ```
+
+   The binaries are on the candidate's GitHub release.
+4. **Go:** tag `vX.Y.Z` on the **same commit**. Confirm the tree is unchanged
+   since the candidate, which is the point of the exercise:
+
+   ```bash
+   git diff --stat vX.Y.Zrc1 HEAD   # must print nothing
+   ```
+
+   **No-go:** fix through a PR as usual, then tag `vX.Y.Zrc2` on the new
+   commit. Never move a pushed tag.
+
 ## Invocation Variants
 
 - **`release pre-release`** or **`release audit`** → Execute the Pre-Release Audit Workflow. Produces a readiness report without modifying the repository.
@@ -485,7 +556,7 @@ Upon confirmation, execute in order:
   6. `HYPOTHESIS_PROFILE=ci uv run pytest --run-slow -n auto -q --no-header` (the `ci` profile is what CI runs — not optional; the tip tier runs far past one tool call, so it is dispatched or chunked per the Phase 4 rule; tiers and measured costs: `.agents/skills/test-tiers/SKILL.md`)
 - **Plugin workspace**: enumerate all directories under `plugins/` containing a `pyproject.toml`; each plugin is an independent package with its own version and metadata
 - **Version source of truth**: static `version` field in root `pyproject.toml`
-- **Release trigger**: `git tag vX.Y.Z` → `.github/workflows/release.yml` (GitHub Actions Trusted Publishing to PyPI)
+- **Release trigger**: `git tag vX.Y.Z` (or `vX.Y.ZrcN` for a candidate) → `.github/workflows/release.yml` (GitHub Actions Trusted Publishing to PyPI)
 - **Report output location**: `.release/reports/pre-release-<YYYY-MM-DD>.md`
 - **Documentation corpus**: `README.md`, all files under `contributor/architecture/`, `contributor/guides/`, `contributor/reference/`, `contributor/adr/`, and `docs/`
 - **Architecture docs**: `contributor/architecture/dependency-graph.md` (import relationships), `contributor/reference/layer-rules.md` (allowed imports matrix enforced by `import-linter`)
