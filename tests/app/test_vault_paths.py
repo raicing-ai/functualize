@@ -306,9 +306,11 @@ class TestUndeclaredAddress:
             vault_put(app, typed, "x", cwd=tmp_path)
         stored = vault_put(app, typed, "x", undeclared=True, cwd=tmp_path)
 
-        report = vault_inspect(app, typed, cwd=tmp_path)
-        assert (report.exists, report.eligible) == (True, False)
-        assert report.identity == stored.identity
+        flag_spelling = VaultIdentity("group", "cloud_dev.d1", "api-token")
+        for asked in (typed, flag_spelling):
+            report = vault_inspect(app, asked, cwd=tmp_path)
+            assert (report.exists, report.eligible) == (True, False)
+            assert report.identity == stored.identity
         assert vault_remove(app, typed, cwd=tmp_path).removed is True
         assert vault_inspect(app, typed, cwd=tmp_path).exists is False
 

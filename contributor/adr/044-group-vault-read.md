@@ -101,7 +101,8 @@ Three things in the codebase decide how that can be built:
 
 ## Amendment — storing at an address nothing declares (2026-12-23)
 
-**Status**: proposed; accepted when its pull request merges.
+**Status**: the `--undeclared` flag was decided by the maintainer on 2026-12-23;
+the rest of this amendment is accepted when its pull request merges.
 
 `read` takes an address the job decides while it runs, but `vault put` and
 `vault sync` stored only at a declared group. A single resource could therefore
@@ -118,7 +119,7 @@ never have its own entry.
    address, and `GroupOptions` holds its group in canonical form. Storage format,
    environment rule and candidate order are unchanged.
 
-Alternatives: accept any address and print a notice (a typo is stored, and shows
+Not chosen: accept any address and print a notice (a typo is stored, and shows
 up only as a missing secret in a later run); list allowed address roots in the
 project config (each new environment needs a config edit first).
 

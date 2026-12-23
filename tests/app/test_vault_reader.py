@@ -152,6 +152,16 @@ class TestCandidateOrder:
         assert isinstance(secret, Secret)
         assert secret.get_secret_value() == "active-exact"
 
+    @pytest.mark.parametrize("group", [_GROUP, "cloudflare-dev.d1.main"])
+    @pytest.mark.parametrize("field", [_FIELD, "api-token"])
+    def test_either_spelling_reads_the_same_entry(
+        self, tmp_path: Path, group: str, field: str
+    ) -> None:
+        path = tmp_path / "vault.db"
+        _put(path, _GROUP, "stored", environment="prod")
+
+        assert _read(_app(path), group, field).get_secret_value() == "stored"
+
     def test_an_active_ancestor_beats_a_shared_exact_entry(
         self, tmp_path: Path
     ) -> None:

@@ -1,8 +1,8 @@
 # vault-undeclared-address
 
-Status: draft for maintainer review. B1's spelling (an explicit opt-in) is a
-provisional choice, not a maintainer decision. The alternatives are accepting any
-address with a notice, and listing allowed address roots in the project config.
+Status: draft for maintainer review. Decided by the maintainer on 2026-12-23:
+B1's explicit opt-in, the `--undeclared` flag. Not chosen: accepting any address
+with a notice, and listing allowed address roots in the project config.
 
 ## Problem
 
