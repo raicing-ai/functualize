@@ -142,14 +142,34 @@ fi
 # From the wheels this release built, not from the index: the binary must
 # contain exactly what `publish` uploaded, and a resolver reaching PyPI could
 # pick a different build of a plugin.
+#
+# Every first-party package is pinned to the version of its built wheel. The
+# `all` extra names the plugins without versions, so for a release candidate
+# the resolver would otherwise prefer the index's stable plugins -- which
+# refuse an rc core -- and the pinned install would fail into the unpinned one
+# below. A pin is a constraint, not a requirement: it installs nothing `all`
+# does not already ask for, and it lets the resolver take the pre-release
+# because every stable candidate is ruled out.
+# Beside the distribution, not inside it: `bake/$TARGET` is what gets archived.
+constraints="bake/first-party-constraints-$TARGET.txt"
+: > "$constraints"
+for wheel in dist/*.whl; do
+    file=$(basename "$wheel")
+    rest=${file#*-}
+    echo "${file%%-*}==${rest%%-*}" >> "$constraints"
+done
+cat "$constraints"
+
 # Unquoted on purpose: `extra_requirements` is a word list, empty on every
 # target but aarch64-musl (see above).
 # shellcheck disable=SC2086
 uv pip install --python "$python_bin" --break-system-packages \
-    --find-links dist/ "functualize[all]==$FUNCTUALIZE_VERSION" \
+    --find-links dist/ --constraint "$constraints" \
+    "functualize[all]==$FUNCTUALIZE_VERSION" \
     ${extra_requirements:-} \
     || uv pip install --python "$python_bin" --break-system-packages \
-        --find-links dist/ "functualize[all]" ${extra_requirements:-}
+        --find-links dist/ --constraint "$constraints" \
+        "functualize[all]" ${extra_requirements:-}
 
 # An editable install would leave a `.pth` pointing at a build-machine path and
 # no package at all in site-packages -- a binary that starts, then imports
@@ -178,4 +198,14 @@ JSON
 # than in somebody's `self install`.
 "$python_bin" -c "import pip" || { echo "no pip in the distribution" >&2; exit 1; }
 
-"$python_bin" -c "import functualize; print(functualize.__version__)"
+# The fallback install above is unpinned, so it is the one place a binary
+# could quietly carry a version other than the one it is named for. Refuse
+# that here rather than ship it.
+# `write`, not `print`: on Windows `print` ends the line with `\r\n`, and the
+# command substitution strips only the `\n`.
+baked=$("$python_bin" -c "import sys, functualize; sys.stdout.write(functualize.__version__)")
+echo "baked functualize $baked"
+if [ "$baked" != "$FUNCTUALIZE_VERSION" ]; then
+    echo "baked functualize $baked, but this release is $FUNCTUALIZE_VERSION" >&2
+    exit 1
+fi

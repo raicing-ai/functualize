@@ -384,7 +384,7 @@ def rotate_keys() -> str:
     return "rotated"
 '''
 
-#: ``jobs/db.py`` — class job with a method (the MCH-343 cell).
+#: ``jobs/db.py`` — class job with a method (the class-job cell).
 JOBS_DB = '''
 from pydantic import BaseModel
 

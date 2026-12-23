@@ -9,8 +9,8 @@
 
 `func builtin vault share` / `redeem` / `show` hand a project's vault entries to
 a teammate through a one-time FuncCloud Vault link, without an account. The
-wire API v1 and the EnvelopeV1 crypto are frozen and owned by the funccloud
-repository; this repository consumes them (`functualize.app.vault_remote`,
+wire API v1 and the EnvelopeV1 crypto are frozen and owned by the FuncCloud
+Vault service; this repository consumes them (`functualize.app.vault_remote`,
 vendored, with the vector file pinned in `tests/vault_remote/vectors.json`) and
 never redefines them. What a sender puts in an item and a label, and what a
 receiver does with a redeemed bundle, are local choices — this record.
@@ -56,8 +56,8 @@ only `POST …/redeem` issues.
    usable. **Not checkable before the burn under v1**, and disclosed rather
    than hidden: whether the link's own key is right (a wrong one spends a
    redemption and fails `open_failed`), and which items the bundle holds
-   (`no_match` and `malformed` rows appear only after it). Closing that gap is
-   a funccloud wire v2 question, proposed there (in the maintainers' wiki).
+   (`no_match` and `malformed` rows appear only after it). Closing that gap needs
+   a v2 wire format.
 
 5. **Redeem stores real identities after a confirmation.** Each item becomes a
    row validated with `vault put`'s own checks: `storable` (ticked by
@@ -123,8 +123,8 @@ only `POST …/redeem` issues.
 - **A `vault.remote_origin` settings key.** Origin is `--origin` >
   `FUNC_VAULT_ORIGIN` > the public FuncCloud vault; the settings key is not
   declared, so it is reported as unknown.
-- Account-bound sync, team wrapping and passphrase (`k2.`) links are later
-  funccloud chain items.
+- Account-bound sync, team wrapping and passphrase (`k2.`) links are not
+  part of this decision.
 
 ## Alternatives Considered
 

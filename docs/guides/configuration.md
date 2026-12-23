@@ -766,9 +766,11 @@ undeclared = true
 The opt-in never overrides a declaration. A field that is declared without
 `Secret[str]`, at that address or in a group below it, is still refused, because
 the value would reach a field that is printed. For the same reason nothing is
-stored while a job file does not load: its options cannot be checked. The
-opt-in works for groups only, not with `--job`. `vault inspect` reports such an entry as `Eligible: no`, meaning
-that nothing declares it, and `vault share` does not send it yet.
+stored while a job file does not load: its options cannot be checked.
+
+The opt-in works for groups only, not with `--job`. `vault inspect` reports such
+an entry as `Eligible: no`, meaning that nothing declares it, and `vault share`
+does not send it yet.
 
 **Which entry it returns.** The same group lookup config resolution uses, and
 nothing past it:
