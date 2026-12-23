@@ -33,7 +33,6 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import enum
-from collections.abc import Callable
 from typing import Any
 
 __all__ = ["json_safe"]
@@ -60,18 +59,18 @@ def json_safe(value: Any) -> Any:
     branches, so a ``str``- or ``int``-based enum answers with its *value*
     like every other enum rather than leaking a JSON-hostile subclass.
     """
-    if value is None or isinstance(value, str | int | float | bool):
+    if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, enum.Enum):
         return json_safe(value.value)
-    if isinstance(value, datetime.datetime | datetime.date | datetime.time):
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
         return value.isoformat()
-    if isinstance(value, list | tuple):
+    if isinstance(value, (list, tuple)):
         return [json_safe(item) for item in value]
     if isinstance(value, dict):
         return {str(key): json_safe(item) for key, item in value.items()}
     dump = getattr(value, "model_dump", None)
-    if isinstance(dump, Callable):
+    if callable(dump):
         return json_safe(dump())
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return json_safe(dataclasses.asdict(value))

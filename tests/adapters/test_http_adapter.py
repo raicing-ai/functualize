@@ -453,13 +453,9 @@ class TestHttpServerCoreReturnValues:
 
     def test_a_model_nested_in_a_list_in_a_dict_converts(self, project_app):
         body = self._execute(project_app, "nested_reports")
-        assert body["return_value"] == {
-            "reports": [{"host": "db1", "free_gb": 42}]
-        }
+        assert body["return_value"] == {"reports": [{"host": "db1", "free_gb": 42}]}
 
-    def test_a_dataclass_with_a_date_and_an_enum_arrives_json_safe(
-        self, project_app
-    ):
+    def test_a_dataclass_with_a_date_and_an_enum_arrives_json_safe(self, project_app):
         body = self._execute(project_app, "machine_log")
         assert body["return_value"] == {
             "host": "db1",
@@ -497,9 +493,7 @@ class TestHttpServerCoreReturnValues:
 
         app.register_dynamic_job("nothing", nothing)
         status, body = asyncio.run(
-            HttpServerCore(app).handle_request(
-                "POST", "/jobs/nothing/execute", b""
-            )
+            HttpServerCore(app).handle_request("POST", "/jobs/nothing/execute", b"")
         )
         assert status == 200
         assert body["return_value"] is None
