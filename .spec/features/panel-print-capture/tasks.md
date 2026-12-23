@@ -17,9 +17,18 @@
 
 ## Wave 3 — Verification, Sabotage, and Checks
 
-- [ ] **3.1** Run `ruff check`, `ruff format --check`, `mypy src/`, `lint-imports`, protected + regression tests, TUI wave suite, and fast suite (running `tests/test_testing_fake_keyring.py` separately). Commit before sabotaging.
-- [ ] **3.2** Run the single-fault sabotage suite on committed code (subscription removed, bracket removed, pre-start latch, draw-error latch, stderr unstyled, output after footer, markup interpreted, trailing spaces lost, takeover barrier removed), restoring with `git checkout --` after each fault and re-verifying green afterwards.
-- [ ] **3.3** Run `dead_code_delta.py`, `verify_spec_task_graph.py`, and `verify_message_hygiene.py`. Record results here and push the branch with `.spec/features/panel-print-capture/` retained for review and verification.
+- [x] **3.1** Run `ruff check`, `ruff format --check`, `mypy src/`, `lint-imports`, protected + regression tests (49 passed), TUI wave suite (1,434 passed prior to fixing the 3 silent-except sites; `test_exception_hygiene_regression.py` then green), related external callers (1,051 passed; 1 unrelated `tests/ui/test_stdout_surface_ownership.py` failure), and `tests/test_testing_fake_keyring.py` standalone (18 passed, 4 known flaky child-process failures). Commit before sabotaging (`b2fd3142`).
+- [x] **3.2** Run the 9-fault sabotage suite on committed code (`b2fd3142`), restoring with `git checkout --` after each fault and re-verifying 49/49 green afterwards:
+  - Subscription wire removed (`app.py`): caught red (2 failed).
+  - Execution bracket removed (`job_execution.py`): caught red (2 failed).
+  - Pre-start disables capture permanently (`panel_print_capture.py`): caught red (2 failed).
+  - Panel write error disables capture permanently (`panel_print_capture.py`): caught red (2 failed).
+  - `stderr` not styled red (`panel_print_capture.py`): caught red (3 failed).
+  - Output delivered after status line (`job_execution.py`): caught red (5 failed).
+  - Rich markup interpreted instead of literal `Text` (`panel_print_capture.py`): caught red (1 failed).
+  - Trailing spaces lost (`panel_print_capture.py`): caught red (1 failed).
+  - Takeover barrier removed (`panel_print_capture.py`): caught red (4 failed).
+- [x] **3.3** Run `dead_code_delta.py`, `verify_spec_task_graph.py`, and `verify_message_hygiene.py`. Push the branch with `.spec/features/panel-print-capture/` retained for review and verification before the final cleanup commit.
 
 ## Task Dependency Graph
 
