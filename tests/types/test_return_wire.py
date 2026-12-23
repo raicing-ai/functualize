@@ -12,9 +12,10 @@ spec R1). Two properties matter more than the rows themselves:
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
+
 import datetime
 import enum
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -115,9 +116,7 @@ def test_model_becomes_its_fields() -> None:
 
 
 def test_dataclass_becomes_its_fields_with_json_safe_scalars() -> None:
-    report = _Report(
-        host="db1", when=datetime.date(2026, 12, 23), colour=_Colour.RED
-    )
+    report = _Report(host="db1", when=datetime.date(2026, 12, 23), colour=_Colour.RED)
     assert json_safe(report) == {
         "host": "db1",
         "when": "2026-12-23",
@@ -127,9 +126,7 @@ def test_dataclass_becomes_its_fields_with_json_safe_scalars() -> None:
 
 def test_model_nested_in_list_in_dict_converts_at_every_level() -> None:
     value = {"reports": [_Model(host="db1", free_gb=42)]}
-    assert json_safe(value) == {
-        "reports": [{"host": "db1", "free_gb": 42}]
-    }
+    assert json_safe(value) == {"reports": [{"host": "db1", "free_gb": 42}]}
 
 
 def test_dataclass_nested_in_model_converts() -> None:
@@ -137,9 +134,7 @@ def test_dataclass_nested_in_model_converts() -> None:
         report: _Report
 
     value = _Outer(
-        report=_Report(
-            host="db1", when=datetime.date(2026, 12, 23), colour=_Colour.RED
-        )
+        report=_Report(host="db1", when=datetime.date(2026, 12, 23), colour=_Colour.RED)
     )
     assert json_safe(value) == {
         "report": {

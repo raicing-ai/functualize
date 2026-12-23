@@ -19,9 +19,9 @@ from functualize._types.errors import ScopeCancelledError
 from functualize.types import RunRequest
 from functualize_mcp._history_tools import MCPHistoryToolRegistry
 from functualize_mcp._management_tools import MCPManagementToolRegistry
-from functualize_mcp._task_tools import MCPTaskToolRegistry
 from functualize_mcp._run_outcome import ERROR_STATUSES as _ERROR_STATUSES
 from functualize_mcp._run_outcome import outcome_envelope
+from functualize_mcp._task_tools import MCPTaskToolRegistry
 from functualize_mcp._tools import MCPToolRegistry
 from functualize_mcp._translator import (
     JobToolTranslator,
