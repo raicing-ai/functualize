@@ -94,8 +94,13 @@ def _put(
     scope: str = "group",
     origin: VaultOrigin = VaultOrigin.DIRECT,
 ) -> None:
+    identity = (
+        VaultIdentity.for_group(target, _FIELD, environment)
+        if scope == "group"
+        else VaultIdentity(scope, target, _FIELD, environment)  # type: ignore[arg-type]
+    )
     SecretsVault(path).put(
-        VaultIdentity(scope, target, _FIELD, environment).encode(),  # type: ignore[arg-type]
+        identity.encode(),
         value,
         encryption_key=_KEY,
         origin=origin,
@@ -348,7 +353,7 @@ class TestSourceSelection:
         monkeypatch.setattr(source, "get", _spy)
         _read(app)
 
-        assert calls == [(_FIELD, _GROUP, "group")]
+        assert calls == [(_FIELD, "cloudflare-dev.d1.main", "group")]
 
 
 class TestSecrecyAndInput:

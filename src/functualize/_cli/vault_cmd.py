@@ -822,6 +822,12 @@ def vault_unlock_command(ctx: click.Context, json_out: bool) -> None:
 @click.option("--stdin", "use_stdin", is_flag=True, default=False, help="Read stdin.")
 @click.option("--file", default=None, help="Read the value from a file.")
 @click.option("--replace", is_flag=True, default=False, help="Overwrite an entry.")
+@click.option(
+    "--undeclared",
+    is_flag=True,
+    default=False,
+    help="Accept a --group address nothing declares, for a job that reads it.",
+)
 @click.option("--json", "json_out", is_flag=True, default=False, help="Emit JSON.")
 @click.pass_context
 def vault_put_command(
@@ -832,6 +838,7 @@ def vault_put_command(
     use_stdin: bool,
     file: str | None,
     replace: bool,
+    undeclared: bool,
     json_out: bool,
 ) -> None:
     """Store one secret group option or job config field.
@@ -839,9 +846,12 @@ def vault_put_command(
     \b
       func builtin vault put --group deploy --field token
       func builtin vault put --group deploy --job service --field iam_key --stdin
+      func builtin vault put --group cloud_dev.d1.main --field token --undeclared
 
     The target and field are validated against the live schema **before** the
-    value is read, so a typo costs you nothing you have already typed.
+    value is read, so a typo costs you nothing you have already typed. A job
+    that reads an address it decides while it runs (`Vault.read`) has nothing
+    to validate against; --undeclared stores a secret there anyway.
     """
     from functualize.app.utils import vault_entries
     from functualize.app.vault import (
@@ -858,9 +868,16 @@ def vault_put_command(
     app = _vault_app(ctx, "vault put")
 
     try:
-        identity = resolve_vault_identity(app, group=group, job=job, field=field)
+        identity = resolve_vault_identity(
+            app, group=group, job=job, field=field, undeclared=undeclared
+        )
     except VaultPathError as exc:
-        _fail(exc.reason, str(exc), json_out=json_out, code=ExitCode.USAGE)
+        hint = (
+            " If a job reads this address with `Vault.read`, pass --undeclared."
+            if job is None and exc.reason in ("unknown_group", "unknown_field")
+            else ""
+        )
+        _fail(exc.reason, f"{exc}{hint}", json_out=json_out, code=ExitCode.USAGE)
     identity = VaultIdentity(
         identity.scope,
         identity.target,
@@ -880,7 +897,7 @@ def vault_put_command(
     )
 
     try:
-        report = vault_put(app, identity, value, replace=replace)
+        report = vault_put(app, identity, value, replace=replace, undeclared=undeclared)
     except VaultEntryExistsError as exc:
         _fail(
             "entry_exists",

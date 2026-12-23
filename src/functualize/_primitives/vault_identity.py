@@ -6,13 +6,15 @@ import json
 from dataclasses import dataclass
 from typing import Literal
 
+from functualize._types.naming import normalize_name
+
 VaultScope = Literal["group", "job"]
 
 #: The environment name that addresses **shared** entries (the vault identity design): as
 #: ``config.base.*`` applies to every environment, an entry written under
 #: ``FUNCTUALIZE_ENV=base`` serves every environment. Matches
-#: ``_config.roles.BASE_SLOT`` by rule, not by import — ``_primitives`` imports
-#: nothing internal — and a test pins the two equal.
+#: ``_config.roles.BASE_SLOT`` by rule, not by import — ``_primitives`` may not
+#: import a peer layer — and a test pins the two equal.
 SHARED_SLOT = "base"
 
 
@@ -44,6 +46,23 @@ class VaultIdentity:
             # `base` is the shared slot, so it is stored as no environment —
             # the one spelling put, remove, inspect, reads and declarations use.
             object.__setattr__(self, "environment", _slot(self.environment))
+
+    @classmethod
+    def for_group(
+        cls, address: str, field: str, environment: str | None = None
+    ) -> VaultIdentity:
+        """The one stored spelling of a group address and field name.
+
+        Every group entry is stored under its canonical address
+        (``cloud_dev.d1`` as ``cloud-dev.d1``) and the Python field name
+        (``api-token`` as ``api_token``), so whoever names one starts here.
+        """
+        return cls(
+            "group",
+            normalize_name(address) or "",
+            field.replace("-", "_"),
+            environment,
+        )
 
     def encode(self) -> str:
         """Return the SQLite key and AES-GCM associated data spelling."""

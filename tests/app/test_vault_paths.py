@@ -19,6 +19,7 @@ from functualize.app.vault import (
     resolve_vault_identity,
     vault_inspect,
     vault_put,
+    vault_remove,
 )
 from functualize.app.vault_handoff import ImportReport
 from functualize.app.vault_remote import ShareReport
@@ -249,4 +250,72 @@ def test_resolution_precedes_secret_input() -> None:
         "group",
         "job",
         "field",
+        "undeclared",
     ]
+
+
+class TestUndeclaredAddress:
+    """The opt-in for an address a job decides while it runs."""
+
+    def test_it_accepts_an_address_nothing_declares(self, app: FunctualizeApp) -> None:
+        assert resolve_vault_identity(
+            app, group="cloud_dev.d1.main", field="api-token", undeclared=True
+        ) == VaultIdentity("group", "cloud-dev.d1.main", "api_token")
+
+    def test_a_declared_secret_field_keeps_its_identity(
+        self, app: FunctualizeApp
+    ) -> None:
+        assert resolve_vault_identity(
+            app, group="deploy", field="token", undeclared=True
+        ) == resolve_vault_identity(app, group="deploy", field="token")
+
+    @pytest.mark.parametrize(
+        ("kwargs", "reason"),
+        [
+            ({"group": "deploy", "field": "region"}, "field_not_secret"),
+            ({"job": "missing", "field": "token"}, "undeclared_job"),
+            ({"group": "a..b", "field": "token"}, "malformed_group"),
+            ({"group": "a._", "field": "token"}, "malformed_group"),
+        ],
+    )
+    def test_what_it_still_refuses(
+        self, app: FunctualizeApp, kwargs: dict[str, str], reason: str
+    ) -> None:
+        with pytest.raises(VaultPathError) as exc:
+            resolve_vault_identity(app, **kwargs, undeclared=True)
+        assert exc.value.reason == reason
+
+    def test_a_plain_field_below_would_inherit_the_value(self) -> None:
+        app = FunctualizeApp("below", job_sources=JobSources(directories=[]))
+        app.register_dynamic_job("edge.web.run", _edge_run)
+
+        with pytest.raises(VaultPathError, match=r"edge\.web") as exc:
+            resolve_vault_identity(app, group="edge", field="region", undeclared=True)
+        assert exc.value.reason == "field_not_secret"
+
+    def test_put_inspect_and_remove_agree_on_either_spelling(
+        self, app: FunctualizeApp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize._config.vault_keys import ENV_VAR, generate_key
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv(ENV_VAR, generate_key())
+        typed = VaultIdentity("group", "cloud_dev.d1", "api_token")
+
+        with pytest.raises(VaultPathError):
+            vault_put(app, typed, "x", cwd=tmp_path)
+        stored = vault_put(app, typed, "x", undeclared=True, cwd=tmp_path)
+
+        report = vault_inspect(app, typed, cwd=tmp_path)
+        assert (report.exists, report.eligible) == (True, False)
+        assert report.identity == stored.identity
+        assert vault_remove(app, typed, cwd=tmp_path).removed is True
+        assert vault_inspect(app, typed, cwd=tmp_path).exists is False
+
+
+class _EdgeOptions(GroupOptions, group="edge.web"):
+    region: str = "eu"
+
+
+def _edge_run(options: _EdgeOptions) -> None:
+    pass

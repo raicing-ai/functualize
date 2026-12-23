@@ -2200,11 +2200,19 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
                 app,
                 **target,
                 field=identity.field,
+                undeclared=declaration.undeclared,
             )
         except ValueError as exc:
             from functualize._config.vault_declarations import VaultDeclarationError
 
-            raise VaultDeclarationError(f"{declaration.location}: {exc}") from exc
+            hint = (
+                " If a job reads this address with `Vault.read`, add "
+                "`undeclared = true` to the block."
+                if identity.scope == "group"
+                and getattr(exc, "reason", None) in ("unknown_group", "unknown_field")
+                else ""
+            )
+            raise VaultDeclarationError(f"{declaration.location}: {exc}{hint}") from exc
         encoded = VaultIdentity(
             validated.scope,
             validated.target,
@@ -2340,9 +2348,14 @@ def _reject_legacy_inline(
                 and isinstance(value, str)
                 and scan_annotations({key: value}, registered)
             ):
-                for scope in ("group", "job"):
+                for target in ({"group": section}, {"job": section}):
                     try:
-                        resolve_vault_identity(app, **{scope: section}, field=key)
+                        resolve_vault_identity(
+                            app,
+                            group=target.get("group"),
+                            job=target.get("job"),
+                            field=key,
+                        )
                     except VaultPathError:
                         continue
                     raise VaultDeclarationError(

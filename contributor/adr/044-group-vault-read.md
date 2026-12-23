@@ -98,3 +98,29 @@ Three things in the codebase decide how that can be built:
 - **`RunContext.vault` as well** — a second door to the same read (Middle Man)
   that ADR-021 would then oblige to share one object; the approved contract has
   one call surface.
+
+## Amendment — storing at an address nothing declares (2026-12-23)
+
+**Status**: proposed; accepted when its pull request merges.
+
+`read` takes an address the job decides while it runs, but `vault put` and
+`vault sync` stored only at a declared group. A single resource could therefore
+never have its own entry.
+
+1. **An explicit opt-in.** `--undeclared` on `vault put`, `undeclared = true` in
+   a `[[vault_secret]]` block and `undeclared=True` in Python accept a group
+   address or field nothing declares. Without it the refusal stands, before the
+   value is read, so a typo is still caught.
+2. **A declaration always wins.** A field declared without the secret marker, at
+   the address or in a group with jobs below it, is refused: a group lookup walks
+   up, so that field would receive the value and print it.
+3. **One spelling.** `VaultIdentity.for_group` gives the stored spelling of an
+   address, and `GroupOptions` holds its group in canonical form. Storage format,
+   environment rule and candidate order are unchanged.
+
+Alternatives: accept any address and print a notice (a typo is stored, and shows
+up only as a missing secret in a later run); list allowed address roots in the
+project config (each new environment needs a config edit first).
+
+`vault share` and `redeem` still refuse undeclared entries: the receiver has no
+way to confirm an address its project does not declare.

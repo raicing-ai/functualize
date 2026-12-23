@@ -121,6 +121,23 @@ def test_the_target_is_chosen_for_each_run(project: Path) -> None:
     )
 
 
+def test_one_target_can_have_a_credential_of_its_own(project: Path) -> None:
+    """Nothing declares a single target, so storing there is an explicit opt-in."""
+    app = _app(project)
+    _provision(app)
+    own = VaultIdentity("group", _TARGET, "api_token")
+    vault_put(app, own, "own", undeclared=True)
+    app.refresh()
+
+    mine = _succeeded(app.execute(request_for("publish")))
+    other = _succeeded(
+        app.execute(request_for("publish", target="cloudflare.d1.canary"))
+    )
+
+    assert "3-character" in str(mine.return_value)
+    assert f"{len(_MARKER)}-character" in str(other.return_value)
+
+
 def test_an_address_with_nothing_stored_is_skipped(project: Path) -> None:
     """No entry for the target or any ancestor: recoverable, and reported."""
     app = _app(project)

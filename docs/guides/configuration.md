@@ -626,7 +626,10 @@ source = "aws-ssm:///platform/deploy-token"
 Each block names `group`, a leaf `job`, or both, plus `field` and `source`.
 For example, `group = "deploy"` with `job = "web"` addresses the grouped
 job `deploy.web`. A dotted `job` value is refused with the split spelling.
-The target and field must exist and be marked secret. `config.base.toml`
+The target and field must exist and be marked secret, unless a group block sets
+`undeclared = true` for
+[an address a job decides at run time](#reading-a-groups-secret-from-a-job).
+`config.base.toml`
 declarations are shared (`base`); `config.prod.toml` declarations belong to
 `prod`. Sync reads base and the selected overlay and never fetches another
 environment's provider. Duplicate identities within the same environment,
@@ -737,6 +740,34 @@ def deploy_target(vault: Vault, log: Log) -> None:
 `vault` is supplied by the framework, never by the caller: it is not a CLI flag,
 an MCP argument or a TUI field. `read(group, field)` takes the group path (or a
 subject address) and the field, and nothing else — no environment, no source.
+Underscores and hyphens in the address are one spelling, as in job names:
+`cloudflare_dev.d1` and `cloudflare-dev.d1` name the same entry.
+
+**Storing a secret at such an address.** Nothing in your code declares
+`cloudflare_dev.d1.main`, so `vault put` cannot check it and refuses it, as it
+refuses a typo. Say that you mean it:
+
+```console
+$ func builtin vault put --group cloudflare_dev.d1.main --field api_token --undeclared
+$ func builtin vault put --group cloudflare_dev.d1.logs --field api_token --undeclared
+```
+
+Each address now has its own token. To fetch one from a provider, put the same
+opt-in in its block:
+
+```toml
+[[vault_secret]]
+group = "cloudflare_dev.d1.main"
+field = "api_token"
+source = "aws-sm://dev/d1-main-token"
+undeclared = true
+```
+
+The opt-in never overrides a declaration. A field that is declared without
+`Secret[str]`, at that address or in a group below it, is still refused, because
+the value would reach a field that is printed. It works for groups only, not
+with `--job`. `vault inspect` reports such an entry as `Eligible: no`, meaning
+that nothing declares it, and `vault share` does not send it yet.
 
 **Which entry it returns.** The same group lookup config resolution uses, and
 nothing past it:

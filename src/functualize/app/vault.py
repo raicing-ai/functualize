@@ -36,7 +36,6 @@ plaintext by being added carelessly.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import signal
 import threading
@@ -224,8 +223,21 @@ def resolve_vault_identity(
     group: str | None = None,
     job: str | None = None,
     field: str,
+    undeclared: bool = False,
 ) -> VaultIdentity:
-    """Validate a group, a leaf job, or a job within a group."""
+    """Validate a group, a leaf job, or a job within a group.
+
+    Args:
+        app: The app whose declarations are checked.
+        group: A group path, or an address a job reads with ``Vault.read``.
+        job: A leaf job name.
+        field: The secret field's name.
+        undeclared: Accept a group address or field that nothing declares. A
+            job may decide the address it reads while it runs, so no
+            declaration can exist for it. It never overrides a declaration:
+            a field declared without the secret marker, here or in a group
+            below that would inherit the entry, is still refused.
+    """
     if group is None and job is None:
         raise VaultPathError(
             "scope_required",
@@ -246,10 +258,21 @@ def resolve_vault_identity(
             "--job must be a leaf name; use --group deploy --job web.",
             path=_label("job", job, field),
         )
+    if undeclared and job is not None:
+        raise VaultPathError(
+            "undeclared_job",
+            "Only a group address can be undeclared. A job entry is read "
+            "through that job's own config field, so the field must exist.",
+            path=_label("job", job, field),
+        )
     if job is None:
         assert group is not None
         label = _label("group", group, field)
         spec = app.get_group_options_spec(group)
+        if undeclared and (
+            spec is None or _match_field(list(spec.fields), field) is None
+        ):
+            return _undeclared_identity(app, group, field, label)
         if spec is None:
             raise VaultPathError(
                 "unknown_group",
@@ -287,6 +310,43 @@ def resolve_vault_identity(
     return VaultIdentity("job", _descriptor_name(descriptor), match.name)
 
 
+def _undeclared_identity(
+    app: Any, address: str, field: str, label: str
+) -> VaultIdentity:
+    """The identity of an address nothing declares, or why it is refused."""
+    if not all(part.strip("_- ") for part in address.split(".")):
+        raise VaultPathError(
+            "malformed_group",
+            f"Group address {address!r} has an empty segment.",
+            path=label,
+        )
+    identity = VaultIdentity.for_group(address, field)
+    # A group lookup walks up to its ancestors, so an entry here also answers
+    # for every declared group below. One that declares this field without the
+    # secret marker would receive the value and print it.
+    below = f"{identity.target}."
+    for group in sorted(
+        {
+            ".".join(parts[:depth])
+            for parts in (_descriptor_name(j).split(".") for j in app.get_jobs())
+            for depth in range(1, len(parts))
+        }
+    ):
+        if not group.startswith(below):
+            continue
+        spec = app.get_group_options_spec(group)
+        match = _match_field(list(spec.fields), field) if spec is not None else None
+        if match is not None and not match.secret:
+            raise VaultPathError(
+                "field_not_secret",
+                f"Group {group!r} declares {match.name!r} without a secret "
+                f"marker and would inherit a value stored at "
+                f"{identity.target!r}, where it could be printed.",
+                path=label,
+            )
+    return identity
+
+
 def _label(scope: str, target: str, field: str) -> str:
     """A readable identity for errors; never parsed and never a storage key."""
     parts = [
@@ -296,13 +356,22 @@ def _label(scope: str, target: str, field: str) -> str:
     return " ".join(part for part in parts if part)
 
 
-def _revalidate(app: Any, identity: VaultIdentity) -> VaultIdentity:
+def _revalidate(
+    app: Any, identity: VaultIdentity, *, undeclared: bool = False
+) -> VaultIdentity:
     """Check an identity a caller built, returning its canonical spelling."""
     if identity.scope == "job" and "." in identity.target:
         group, job = identity.target.rsplit(".", 1)
-        return resolve_vault_identity(app, group=group, job=job, field=identity.field)
-    scope = {identity.scope: identity.target}
-    return resolve_vault_identity(app, **scope, field=identity.field)
+        return resolve_vault_identity(
+            app, group=group, job=job, field=identity.field, undeclared=undeclared
+        )
+    return resolve_vault_identity(
+        app,
+        group=identity.target if identity.scope == "group" else None,
+        job=identity.target if identity.scope == "job" else None,
+        field=identity.field,
+        undeclared=undeclared,
+    )
 
 
 def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
@@ -831,6 +900,7 @@ def vault_put(
     value: str,
     *,
     replace: bool = False,
+    undeclared: bool = False,
     cwd: str | Path | None = None,
 ) -> VaultMutationReport:
     """Store one value against a scoped identity.
@@ -841,6 +911,8 @@ def vault_put(
             else happens.
         value: The plaintext. Never logged, never returned, never in a report.
         replace: Permit overwriting an existing direct entry.
+        undeclared: Accept a group address nothing declares; see
+            :func:`resolve_vault_identity`.
         cwd: Project directory. Defaults to the working directory.
 
     Raises:
@@ -855,7 +927,7 @@ def vault_put(
     not cost someone the secret they already typed. This re-validates anyway,
     because a public function cannot assume its caller did.
     """
-    resolved = _active_identity(app, _revalidate(app, identity))
+    resolved = _active_identity(app, _revalidate(app, identity, undeclared=undeclared))
     resolution = _resolve_key(app, cwd)
     store = _open_store(cwd)
 
@@ -979,19 +1051,29 @@ def vault_remove(
     the entries most needing removal are the ones whose job has since been
     renamed or deleted — validating against the current schema would make the
     orphans it exists to clear unreachable. An identity that resolves is
-    canonicalized so flag spelling works; one that does not is used verbatim
-    and simply matches nothing if it was a typo.
+    canonicalized so flag spelling works. A group address nothing declares
+    (``vault_put(..., undeclared=True)`` stores those) is tried in its stored
+    spelling and the active environment first, then verbatim; a typo simply
+    matches nothing.
     """
-    with contextlib.suppress(VaultPathError):
+    active = identity.environment or app.configuration.active_environment()
+    attempts = [identity]
+    try:
         canonical = _revalidate(app, identity)
-        identity = VaultIdentity(
-            canonical.scope,
-            canonical.target,
-            canonical.field,
-            identity.environment or app.configuration.active_environment(),
-        )
-    target = identity.encode()
-    removed = _open_store(cwd).delete(target)
+        attempts = [
+            VaultIdentity(canonical.scope, canonical.target, canonical.field, active)
+        ]
+    except VaultPathError:
+        if identity.scope == "group":
+            stored = VaultIdentity.for_group(identity.target, identity.field, active)
+            attempts = [stored, identity]
+    store = _open_store(cwd)
+    removed = None
+    for attempt in attempts:
+        removed = store.delete(attempt.encode())
+        if removed is not None:
+            break
+    identity = attempt if removed is not None else attempts[0]
     if removed is None:
         return VaultMutationReport(identity=identity, origin=None, removed=False)
 
@@ -1033,6 +1115,10 @@ def vault_inspect(
         eligible = True
     except VaultPathError:
         resolved, eligible = identity, False
+        if identity.scope == "group":
+            resolved = VaultIdentity.for_group(
+                identity.target, identity.field, identity.environment
+            )
 
     active = app.configuration.active_environment()
     candidates = (

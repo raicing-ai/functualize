@@ -5681,3 +5681,21 @@ Four post-commit sabotages went red: forcing `_enabled` true broke file false
 unexpected construct); reading `app.settings` broke file false (`True is
 False`); and removing the ready-hook registration broke default-on (`False is
 True`). The plugin file was restored to the committed version after each.
+
+## vault-undeclared-address — implementation branch 2026-12-23
+
+A job that decides an address while it runs can have a secret stored at that
+exact address. `vault put --undeclared`, `undeclared = true` in a
+`[[vault_secret]]` block and `undeclared=True` on `resolve_vault_identity` and
+`vault_put` opt in; without it an unknown group is refused as before. A declared
+non-secret field, at the address or in a group with jobs below it, is refused
+either way (`field_not_secret`); a job target is `undeclared_job`; an empty
+address segment is `malformed_group`.
+
+`GroupOptions` groups are canonical from class creation, which also restores the
+flags of a group written with an underscore. `CACHE_VERSION` 29 -> 30 drops
+cached specs that hold the written spelling. `VaultIdentity.for_group` is the one
+place a typed address becomes the stored one; `Vault.read`, declarations,
+`inspect` and `remove` use it. Decision: ADR-044, amendment 2026-12-23.
+
+Not done: `vault share` and `redeem` refuse undeclared entries.

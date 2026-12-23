@@ -136,3 +136,24 @@ def test_ordinary_sections_are_not_declarations() -> None:
         )
         == []
     )
+
+
+def _undeclared(value: object) -> list[tuple[str, dict[str, object]]]:
+    block = {
+        "group": "cloud_dev.d1",
+        "field": "api-token",
+        "source": "fake-sm://a",
+        "undeclared": value,
+    }
+    return [("config.base.toml", {"vault_secret": [block]})]
+
+
+def test_an_undeclared_block_is_canonical_and_marked() -> None:
+    [item] = parse_vault_declarations(_undeclared(True))
+    assert item.undeclared is True
+    assert item.identity == VaultIdentity("group", "cloud-dev.d1", "api_token")
+
+
+def test_undeclared_must_be_a_boolean() -> None:
+    with pytest.raises(VaultDeclarationError, match="true or false"):
+        parse_vault_declarations(_undeclared("yes"))
