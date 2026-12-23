@@ -133,13 +133,13 @@ Rechecked against `master` at `c66b0e38` on 2026-12-22. Code was read, not re-pr
 
 ## Findings of 2026-12-22: parallel children and scope completion
 
-Probes at the 0.5.0 code (default document store; SQLite not yet run) add two findings and two open owner decisions. They sharpen the shared-scope rows above and the `test_parallel_children_carry_trace_and_run_identity` and `test_same_scope_state_concurrency_contract` cases.
+Probes at the 0.5.0 code (default document store; SQLite not yet run) add two findings, and the owner has since decided both questions they raised. They sharpen the shared-scope rows above and the `test_parallel_children_carry_trace_and_run_identity` and `test_same_scope_state_concurrency_contract` cases.
 
 1. **A child can write after its parent's scope has completed.** A parent called `Invoke.parallel` with a 0.5 s timeout on a child that slept 2 s. The parent saw `TIMEOUT`, its epilogue ran and the scope was recorded `completed`. The child then kept running: its `State.set` succeeded, its external effect ran, and the late value is in the completed scope's stored state. Whether the SQLite substrate's walk generation refuses that late write is untested.
 2. **Parallel children share one scope's `State` without isolation.** Two parallel children each adding 1 to the same key 200 times left 201 of 400 (the shared-scope row above).
 3. **Two invariants frame the fixes.** A run's admission (identity, parent, binding, authority, inputs) is fixed when it starts and can only narrow afterwards; and a run reads and writes only inside a scope that is still live, so a scope completes only after its running children have finished or been stopped. Effects stay behind the outbox boundary.
 
-Open owner decisions, not settled here: whether parallel children get isolated `State` or a declared shared contract, and what "scope complete" means while a child is still running. Until they are decided, the matrix should treat both cases as required red tests (a write after completion is refused; a concurrent update is either atomic or refused), not as supported behaviour.
+Owner decisions of 2026-12-23 settle both. A scope completes only after every child it started has stopped: a timed-out child gets a cancel request, and a write to a completed scope is refused. A parallel child reads the parent's `State` as of its start plus its own writes; its writes merge into the parent's `State` at the join, and the same key written by two children is a typed conflict. An explicitly shared scope gets version-checked writes, atomic or refused. No release is set for either. Until they are implemented, the matrix keeps both cases as required red tests (a write after completion is refused; a concurrent update is either atomic or refused), not as supported behaviour.
 
 ## Sources / existing tests
 
