@@ -247,6 +247,15 @@ class TestThisRepository:
         assert stamp_at != -1, "build job does not run the stamp"
         assert stamp_at < build.index("uv build --all-packages")
 
+    def test_a_manual_run_publishes_only_when_asked(self) -> None:
+        """A rehearsal of the binaries must not be able to upload a wheel."""
+        text = _WORKFLOW.read_text(encoding="utf-8")
+        trigger = text[text.index("\n  workflow_dispatch:") : text.index("\njobs:")]
+        assert re.search(r"^\s*publish:$", trigger, re.MULTILINE)
+        assert re.search(r"^\s*default: false$", trigger, re.MULTILINE)
+        publish = text[text.index("\n  publish:") : text.index("\n  bake:")]
+        assert "(github.event_name == 'push' || inputs.publish)" in publish
+
     def test_a_candidate_is_published_as_a_prerelease(self) -> None:
         text = _WORKFLOW.read_text(encoding="utf-8")
         release = text[text.index("\n  github-release:") :]

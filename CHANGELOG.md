@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binaries. Each platform's binary now ships on its own, and `SHA256SUMS`
   covers the binaries that were built. Standalone binaries on 0.4.0 stay on
   0.4.0 until 0.5.1.
+- **The release can be rehearsed.** A manual run of the release workflow
+  builds every binary and `SHA256SUMS` and uploads nothing to PyPI unless
+  asked to.
 - **Changelog history restored.** A merge conflict on 2026-12-13 dropped the
   header and every version before 0.5.0 from this file. They are back, and the
   0.5.0 Bitwarden entry now gives the core range it actually ships with.
