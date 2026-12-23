@@ -23,8 +23,10 @@ except ImportError as _exc:  # pragma: no cover - exercised only without the ext
         "Install with: pip install functualize[cli]"
     ) from _exc
 
+from functualize.ui._inline_prompt import inline_prompt_session
 from functualize.ui._prompt_modal import MODAL_CSS, PromptModal
 from functualize.ui.display import Display
+from functualize.ui.prompt_dock import PromptDock
 from functualize.ui.stdout_surface import StdoutSurface, stdout_live_session
 from functualize.ui.textual_app import FuncEvent, TextualApp
 
@@ -32,8 +34,10 @@ __all__ = [
     "MODAL_CSS",
     "Display",
     "FuncEvent",
+    "PromptDock",
     "PromptModal",
     "StdoutSurface",
     "TextualApp",
+    "inline_prompt_session",
     "stdout_live_session",
 ]

@@ -498,12 +498,14 @@ functualize/
 ├── src/functualize/        # Core framework
 ├── plugins/
 │   ├── functualize-substrate-sqlite/       # SQLite runtime store, selected by configuration
-│   ├── functualize-inline/             # Textual inline PromptCollector
+│   ├── functualize-inline/             # Inactive compatibility tombstone
 │   └── functualize-flow-viz/           # Inline flow tree Surface
 └── pyproject.toml
 ```
 
-Each plugin directory contains its own `pyproject.toml` with entry point declarations and can be installed independently.
+Each plugin directory contains its own `pyproject.toml` and can be installed
+independently. Active plugins declare entry points; the inactive inline
+compatibility package has none.
 
 ### Official Plugins
 
@@ -520,7 +522,7 @@ Each plugin directory contains its own `pyproject.toml` with entry point declara
 | `functualize-tasks` | Tasks Domain SDK for functualize — task management capabilities |
 | `functualize-tasks-local` | Local state-backed task storage plugin for functualize |
 | `functualize-flow-viz` | Inline flow visualization plugin for functualize job execution |
-| `functualize-inline` | Textual inline interactivity plugin for functualize prompts (full-screen support is now in `functualize[cli]` via `functualize.ui.TextualApp`) |
+| `functualize-inline` | Inactive compatibility tombstone; prompts now ship in `functualize[cli]` via `functualize.ui` |
 
 ---
 
@@ -539,7 +541,8 @@ independent, single-method protocols (both re-exported from
 
 They are independent capabilities: a render-only surface has no `collect`; the
 stdin fallback collects but renders nothing; a full-screen app satisfies both.
-An object may register as either or both.
+An object may register as either or both. A registered collector answers only
+when no host collector owns the current prompt window.
 
 A job never touches these. Its whole conversational API is the `RunContext`
 (`rc.log` / `rc.events.emit` / `rc.prompt_*`); the engine turns those into

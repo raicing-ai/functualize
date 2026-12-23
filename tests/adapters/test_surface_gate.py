@@ -235,3 +235,147 @@ class TestCreateJobCommandPath:
     def test_no_preference_pushes_nothing(self) -> None:
         session = self._run(_descriptor())
         session.assert_not_called()
+
+
+# =============================================================================
+# terminal_host — the one door decision (spec B2 H1–H3, B5)
+# =============================================================================
+
+
+class _Host(SimpleNamespace):
+    def __init__(self, setting: str | None = None) -> None:
+        super().__init__(settings=_app_with_surface(setting).settings)
+        self._surface_stack: list[Any] = []
+        self.lineages: list[object] = []
+
+    def push_surface(self, s: Any, *, lineage: object = None) -> None:
+        self._surface_stack.append(s)
+        self.lineages.append(lineage)
+
+    def pop_surface(self, s: Any = None) -> None:
+        self._surface_stack.remove(s)
+
+
+def _terminal(
+    monkeypatch: pytest.MonkeyPatch, *, stdin: bool, stdout: bool, stderr: bool
+) -> None:
+    import sys
+
+    class _Stream:
+        def __init__(self, tty: bool) -> None:
+            self._tty = tty
+
+        def isatty(self) -> bool:
+            return self._tty
+
+        def write(self, s: str) -> int:
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+    monkeypatch.setattr(sys, "stdin", _Stream(stdin))
+    monkeypatch.setattr(sys, "stdout", _Stream(stdout))
+    monkeypatch.setattr(sys, "stderr", _Stream(stderr))
+
+
+def _request(output_format: str = "auto") -> Any:
+    """A direct run's request, grant resolved as the door resolves it."""
+    from functualize.app.utils import RunRequest, with_interaction
+
+    return with_interaction(
+        RunRequest(job_name="j", surface="app.cli", output_format=output_format)
+    )
+
+
+class TestTerminalHost:
+    def test_terminal_and_no_live_attaches_the_inline_collector(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host()
+        request = _request()
+        with terminal_host(host, _descriptor(), request, uses_live=False) as attached:
+            assert isinstance(attached, InlinePromptCollector)
+            assert host._surface_stack == [attached]
+            # Bound to this run's lineage: it answers no other run (ADR-048).
+            assert host.lineages == [request.interaction.lineage]
+        assert host._surface_stack == []
+
+    def test_live_attaches_the_stdout_zone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui import StdoutSurface
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host()
+        with terminal_host(host, _descriptor(), _request(), uses_live=True) as attached:
+            assert isinstance(attached, StdoutSurface)
+            assert attached._console.stderr is False
+
+    def test_requires_tty_gets_the_inline_collector_never_the_zone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host(setting="stdout")
+        with terminal_host(
+            host, _descriptor(requires_tty=True), _request(), uses_live=False
+        ) as a:
+            assert isinstance(a, InlinePromptCollector)
+
+    def test_piped_pushes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+
+        _terminal(monkeypatch, stdin=False, stdout=True, stderr=True)
+        host = _Host()
+        with terminal_host(
+            host, _descriptor(), _request(), uses_live=False
+        ) as attached:
+            assert attached is None
+            assert host._surface_stack == []
+
+    def test_machine_format_judges_ownership_on_stderr(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.ui._inline_prompt import InlinePromptCollector
+
+        _terminal(monkeypatch, stdin=True, stdout=False, stderr=True)
+        host = _Host()
+        with terminal_host(host, _descriptor(), _request("json"), uses_live=False) as a:
+            assert isinstance(a, InlinePromptCollector)
+        with terminal_host(host, _descriptor(), _request(), uses_live=False) as a:
+            assert a is None  # default format: stdout redirected → nobody
+
+    def test_machine_format_puts_the_zone_on_stderr(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from functualize.app.adapters.surface_gate import terminal_host
+
+        _terminal(monkeypatch, stdin=True, stdout=False, stderr=True)
+        host = _Host()
+        with terminal_host(
+            host, _descriptor(), _request("ndjson"), uses_live=True
+        ) as z:
+            assert z._console.stderr is True
+
+    def test_a_headless_grant_pushes_nothing_even_at_a_terminal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A run whose door may not ask at a terminal gets no inline host."""
+        from functualize.app.adapters.surface_gate import terminal_host
+        from functualize.app.utils import RunRequest, with_interaction
+
+        _terminal(monkeypatch, stdin=True, stdout=True, stderr=True)
+        host = _Host()
+        request = with_interaction(RunRequest(job_name="j", surface="http"))
+        with terminal_host(host, _descriptor(), request, uses_live=False) as a:
+            assert a is None
+            assert host._surface_stack == []

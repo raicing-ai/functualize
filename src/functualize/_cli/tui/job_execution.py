@@ -33,10 +33,11 @@ import contextlib
 import logging
 import sys
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from textual.widgets import RichLog, Static
 
+from functualize._cli.tui.panel_prompt import panel_prompt_window
 from functualize._cli.tui.thread_marshal import needs_marshal
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 
     from functualize._cli.data.pending_execution import PendingExecution
     from functualize._cli.tui.app import FunctualizeInlineTUI
+    from functualize._cli.tui.panel_live_zone import PanelLiveZone
 
 #: Worker name used for the job-execution thread worker; also used by the
 #: re-entry guard to detect an already-running execution.
@@ -64,7 +66,7 @@ def _needs_marshal(app: FunctualizeInlineTUI) -> bool:
 @contextlib.contextmanager
 def _panel_live_zone(
     app: FunctualizeInlineTUI, job_name: str, lineage: object
-) -> Generator[None]:
+) -> Generator[PanelLiveZone | None]:
     """Push the PANEL live zone for the duration of a job run.
 
     Makes ``active_live_zone`` resolve to the TUI's own region, so a
@@ -96,7 +98,7 @@ def _panel_live_zone(
         zone = None
 
     try:
-        yield
+        yield zone
     finally:
         if zone is not None:
             app._func_app.pop_surface(zone)
@@ -354,7 +356,10 @@ def execute_job_sync(
     lineage = grant.lineage if grant is not None else None
 
     try:
-        with _panel_live_zone(app, job_name, lineage):
+        with (
+            _panel_live_zone(app, job_name, lineage) as zone,
+            panel_prompt_window(app, zone, lineage=lineage),
+        ):
             result = app._func_app.execute(request)
     except Exception as e:
         # `execute()` is not meant to raise — it reports a failed run by
@@ -685,31 +690,11 @@ def run_job(app: FunctualizeInlineTUI, tokens: list[str]) -> None:
         )
         return
 
-    # EXCLUSIVE handoff: a job that owns the terminal (declares tty: TTY) cannot
-    # run on the TUI worker thread — Textual/curses need the main thread. Step
-    # the shell aside; the orchestrator runs it after the terminal is released,
-    # then relaunches the shell. Read from the cached descriptor flag.
+    # A job that owns or may own the terminal, or that resolved to STDOUT, runs
+    # after the shell steps aside (`_route_for`); everything else runs in the
+    # panel on the worker below.
     descriptor = app._func_app.get_job(job_name)
-    if descriptor is not None and getattr(descriptor, "requires_tty", False):
-        app.request_handoff(tokens)
-        return
-
-    # Surface-resolution ladder (surface-architecture §2): a job resolved to
-    # STDOUT — by a job hint or the ``tui.default_surface = "stdout"`` setting —
-    # renders to the real terminal scrollback, not the panel. Hand off like
-    # EXCLUSIVE, but non-exclusive: the shell steps aside, runs the job to
-    # stdout, then relaunches. PANEL (the framework default in the TUI) falls
-    # through to the in-panel worker below.
-    from functualize.app.adapters.surface_gate import resolve_surface
-    from functualize.types import RenderSurface
-
-    surface = resolve_surface(
-        requires_tty=False,
-        hint=getattr(descriptor, "surface_hint", None),
-        setting=app.resolved_default_surface(),
-        framework_default=RenderSurface.PANEL,
-    )
-    if surface is RenderSurface.STDOUT:
+    if _route_for(app, descriptor) == "handoff":
         app.request_handoff(tokens)
         return
 
@@ -774,6 +759,46 @@ def run_job(app: FunctualizeInlineTUI, tokens: list[str]) -> None:
         exclusive=True,
         thread=True,
     )
+
+
+def _route_for(
+    app: FunctualizeInlineTUI, descriptor: Any
+) -> Literal["handoff", "panel"]:
+    """Decide where a job started from the TUI runs: a handoff or the panel.
+
+    Handed off — the shell steps aside, the orchestrator runs the job on the
+    main thread with the real terminal, then relaunches the shell:
+
+    - ``tty: TTY`` (EXCLUSIVE): Textual/curses need the main thread and the
+      terminal, so the job cannot run on the TUI worker thread.
+    - ``tty: TTY | None``: a job that *may* own the terminal is handed the real
+      one (spec B3, member decision A). On the worker it would receive a live
+      handle onto Textual's pretend terminal, and ``tty.run`` would start a
+      second app. If it never calls ``tty.run`` its output goes to the
+      scrollback, as for STDOUT. A job that wants to stay in the TUI declares
+      ``live: Live`` instead.
+    - resolved STDOUT (surface-architecture §2) — by a job hint or the
+      ``tui.default_surface = "stdout"`` setting: renders to the real terminal
+      scrollback, not the panel.
+
+    Everything else is PANEL, the framework default in the TUI.
+    """
+    if descriptor is not None and (
+        getattr(descriptor, "requires_tty", False)
+        or getattr(descriptor, "optional_tty", False)
+    ):
+        return "handoff"
+
+    from functualize.app.adapters.surface_gate import resolve_surface
+    from functualize.types import RenderSurface
+
+    surface = resolve_surface(
+        requires_tty=False,
+        hint=getattr(descriptor, "surface_hint", None),
+        setting=app.resolved_default_surface(),
+        framework_default=RenderSurface.PANEL,
+    )
+    return "handoff" if surface is RenderSurface.STDOUT else "panel"
 
 
 def _is_non_job_command(app: FunctualizeInlineTUI, name: str) -> bool:

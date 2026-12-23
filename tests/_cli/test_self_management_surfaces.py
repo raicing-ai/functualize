@@ -141,7 +141,7 @@ class TestAConsumerApplication:
 
     def test_it_can_list_its_own_extensions(self, cli_run, tmp_path: Path) -> None:
         assert (
-            "functualize-inline"
+            "functualize-flow-viz"
             in cli_run(["builtin", "plugin", "list"], cwd=tmp_path).stdout
         )
 

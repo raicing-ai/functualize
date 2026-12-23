@@ -449,7 +449,7 @@ class TestSelfManagementFromTheInlineShell:
         async with tui.run_test() as pilot:
             await _execute(pilot, tui, "builtin plugin list")
 
-            assert "functualize-inline" in _output_text(tui)
+            assert "functualize-flow-viz" in _output_text(tui)
 
     @pytest.mark.asyncio
     async def test_doctor_output_is_escaped_not_interpreted(

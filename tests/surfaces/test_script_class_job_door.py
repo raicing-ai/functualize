@@ -371,7 +371,7 @@ async def test_tui_live_submission_uses_shared_preparation_post_64(
             screen: object, callback: Any = None, **kwargs: Any
         ) -> Any:
             if isinstance(screen, PromptModal):
-                prompts_seen.append(str(screen._question))
+                prompts_seen.append(str(screen.request.question))
                 if callback is not None:
                     callback({"value": "prod-target", "source": "user"})
                 return None

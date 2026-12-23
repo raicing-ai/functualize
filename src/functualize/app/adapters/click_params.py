@@ -274,17 +274,17 @@ def build_job_engine_callback(
             if scope_id is None:
                 scope_id = getattr(app_ref, "_workflow_scope_id", None)
 
-            from functualize.app.adapters.surface_gate import wants_stdout_surface
+            # Who owns the terminal for this run — StdoutSurface zone, inline
+            # prompt, or nobody. One decision shared with the warm path and the
+            # TUI handoff (`surface_gate.terminal_host`, pitfalls.md §23).
+            from functualize.app.adapters.surface_gate import terminal_host
 
             job_desc = (
                 app_ref.get_job(name)
                 if app_ref is not None and getattr(app_ref, "get_job", None)
                 else None
             )
-            from functualize.app.adapters._request_builder import (
-                build_request,
-                request_stdout_session,
-            )
+            from functualize.app.adapters._request_builder import build_request
 
             # The format is resolved once, here, before any surface opens (P5):
             # the surface takes its stream and lineage from this request, and
@@ -303,12 +303,7 @@ def build_job_engine_callback(
                 run_tags=run_tags,
                 app=app_ref,
             )
-            with request_stdout_session(
-                app_ref,
-                job_desc,
-                request,
-                enabled=wants_stdout_surface(app_ref, job_desc, uses_live=uses_live),
-            ):
+            with terminal_host(app_ref, job_desc, request, uses_live=uses_live):
                 result = app_ref.execution_engine.run(request)  # type: ignore[union-attr]
         return deliver_job_result(result, name, app_ref)
 

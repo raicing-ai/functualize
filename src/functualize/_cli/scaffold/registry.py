@@ -30,7 +30,6 @@ TEMPLATES: dict[str, TemplateManifest] = {
         description="All interactivity plugins with samples demonstrating prompts, events, workflow steps",
         template_dir="full-interactivity",
         dependencies=[
-            "functualize-inline",
             "functualize-flow-viz",
             "functualize-substrate-sqlite",
         ],

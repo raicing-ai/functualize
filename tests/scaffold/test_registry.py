@@ -102,7 +102,8 @@ class TestTemplateManifestFields:
         assert t.name == "full-interactivity"
         assert t.template_dir == "full-interactivity"
         assert len(t.dependencies) > 0
-        assert "functualize-inline" in t.dependencies
+        # Prompts are built into functualize[cli]; the retired plugin is gone.
+        assert not any("inline" in d for d in t.dependencies)
         assert "functualize-substrate-sqlite" in t.dependencies
 
     def test_plugin_project_template_manifest(self) -> None:

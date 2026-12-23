@@ -105,6 +105,65 @@ def test_the_probe_errors_of_a_custom_stream_refuse_terminal_collection(
     assert app.collector(request) is headless
 
 
+# --- the stdin rung (spec B1 rung 2) ----------------------------------------
+
+
+def test_stdin_rung_answers_at_a_terminal(monkeypatch) -> None:
+    """No host, no registered collector, stdin and stdout a real PTY: the plain
+    prompt asks and answers."""
+    import os
+    import pty
+    import sys
+
+    from functualize._engine.capabilities.stdin_collector import StdinCollector
+    from functualize._primitives.terminal_owner import TerminalOwner
+    from functualize._types.interactivity import (
+        PromptIntent,
+        PromptRequest,
+        PromptResponse,
+    )
+    from functualize.app.utils import RunRequest, with_interaction
+
+    master, slave = pty.openpty()
+    tty_in = os.fdopen(slave, "r")
+    tty_out = os.fdopen(os.dup(slave), "w")
+    try:
+        monkeypatch.setattr(sys, "stdin", tty_in)
+        monkeypatch.setattr(sys, "stdout", tty_out)
+        app = _app([_Render("panel")], [])
+        app._terminal_owner = TerminalOwner()
+        request = with_interaction(RunRequest(job_name="j", surface="func.job"))
+        collector = active_collector(app, request)
+        # Arbitrated by the app's terminal owner (ADR-048), around the plain
+        # prompt on the run's own pair.
+        assert isinstance(getattr(collector, "inner", None), StdinCollector)
+        assert collector is not None
+        os.write(master, b"eu\n")
+        response = collector.collect(
+            PromptRequest(question="Region?", intent=PromptIntent.TEXT_INPUT, timeout=5)
+        )
+        assert response == PromptResponse("eu", "user")
+    finally:
+        tty_in.close()
+        tty_out.close()
+        os.close(master)
+
+
+def test_stdin_rung_is_none_off_a_terminal() -> None:
+    # pytest captures stdin/stdout, so neither is a TTY here.
+    from functualize.app.utils import RunRequest, with_interaction
+
+    app = _app([_Render("panel")], [])
+    request = with_interaction(RunRequest(job_name="j", surface="func.job"))
+    assert active_collector(app, request) is None
+
+
+def test_stdin_collector_is_not_cached() -> None:
+    from functualize._engine.capabilities import stdin_collector
+
+    assert not hasattr(stdin_collector, "_STDIN_COLLECTOR")
+
+
 # --- TTY.run pushes the app as the active surface ---------------------------
 
 
