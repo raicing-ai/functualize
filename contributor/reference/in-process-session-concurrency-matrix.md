@@ -96,7 +96,7 @@ Adapter standard: extend K-A7 into subcriteria: (1) real concurrency, (2) declar
 
 ## Persistence alignment constraints
 
-1. Store selection remains boot-time and adapter-neutral (DP-3). No session-owned event/prompt/history file outside the selected runtime store/history port (DP-5).
+1. Store selection remains boot-time and adapter-neutral. No session-owned event/prompt/history file outside the selected runtime store/history port.
 2. A host switch is not a workflow transition: do not cancel, release lease, change generation, or rewrite run tags. A competing process that supersedes a generation is a visible refusal, not a silent retry.
 3. Preserve ADR-034 synchronous at-least-once outbox semantics and ADR-035 explicit in-doubt resolution. Audit actual drain-on-close paths before changing cadence; never add a resident dispatcher in this session scope.
 4. Gates are durable workflow state; ordinary prompts are not yet durable. Decide whether prompts are host-local/session-local in 0.6.0 or require a new store port/migration before promising cross-process answers.
@@ -110,7 +110,7 @@ Adapter standard: extend K-A7 into subcriteria: (1) real concurrency, (2) declar
 - Run-scoped event and prompt identity precedes concurrent session runs.
 - The shared adapter × store harness gets concurrency and verified-store-selection cells before session claims adapter coverage.
 - MCP off-loop execution is independently actionable; keep its regression red until fixed.
-- The session and the full-screen host can develop together (DP-16), but ship concurrent session execution only after the core scope/event/prompt tests pass. Until then, serialize one run per attached TUI session; HTTP's concurrency remains separately tested.
+- The session and the full-screen host can develop together, but ship concurrent session execution only after the core scope/event/prompt tests pass. Until then, serialize one run per attached TUI session; HTTP's concurrency remains separately tested.
 - Then the herdr-app integration can consume the stable operator contract; session work stays in-process and functualize does not depend on herdr.
 
 Open decisions to record before implementation: (a) whether a session runs multiple jobs concurrently in 0.6.0 (recommend defer until run-scoped routing and shared-scope semantics are specified); (b) what a session does when every host detaches while a job is awaiting user input; (c) whether pending prompts are durable across processes or only across host switches; (d) retention and retry policy for long-lived app/store; (e) how to represent “local machine” for redaction; (f) how Workers renew leases if threads are unavailable; (g) how to classify SQLite's raced second gate answer.
