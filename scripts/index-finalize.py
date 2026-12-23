@@ -30,7 +30,12 @@ Targets
     passes ``--rebuild`` so the rebuilt index is coherent rather than
     incremental. The model comes from the same resolution the checker uses
     (``INDEX_PREFLIGHT_EMBEDDING`` > ``ZVEC_GREP_EMBEDDING`` > the default),
-    so writer and checker cannot diverge.
+    so writer and checker cannot diverge. After the build,
+    ``.zvec-grep/freshness.json`` records the eligible-file hashes
+    (``{root, fingerprint, embedding, files, built_at_commit, updated_at}``)
+    that the index covers; ``.zvec-grep/`` is a generated directory, so the
+    sidecar can never enter the graph fingerprint. Without that stamp the
+    checker has only mtimes, which every branch switch rewrites.
 
 ``serena``
     ``uvx --from git+https://github.com/oraios/serena serena project index
@@ -58,7 +63,32 @@ Default: rebuild stale targets in place, write nothing else.
 Exit status: 0 when every requested target ends fresh (or planned, in
 read-only mode); 1 when a rebuild fails or a check still reports stale,
 missing or corrupt afterwards; 2 when the arguments or the tree cannot be
-used.
+used; 130 when a rebuild is interrupted by SIGINT/SIGTERM.
+
+Lease
+-----
+Rebuilds of one checkout are serialised, and a second request is queued rather
+than dropped. One lease per resolved root, keyed ``sha256(realpath(root))``,
+lives outside the tree — an in-tree lease file would itself be eligible source
+and stale the graph it protects:
+
+``${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/fz-index/<key>/``
+    ``lease.lock``   ``flock`` held for the duration of the rebuild
+    ``lease.guard``  short-lived ``flock`` serialising writes to ``lease.json``
+    ``lease.json``   ``{pid, start_epoch, root, targets, phase, requested,
+                     requested_targets}``
+
+A second caller that cannot take the lock sets ``requested`` and its targets,
+prints ``queued`` (exit 0) — no duplicate embedding build, and no lost request:
+the holder re-reads ``requested`` after each target and runs one extra pass (at
+most two). ``flock`` is released by the kernel on death; a leftover lease
+whose ``pid`` is gone, or whose recorded ``start_epoch`` does not match that
+pid's real start (PID reuse), is overwritten and the output records
+``recovered: true``. An
+interrupted graph rebuild is never reported fresh: a marker
+(``graphify-out/.rebuild-in-progress``) is written before the extractor runs
+and cleared only after the stamp is written, so a killed build reads as
+``corrupt`` and the next finalize repairs it without manual cleanup.
 
 Usage::
 
@@ -88,21 +118,41 @@ choose the subject.
 from __future__ import annotations
 
 import argparse
+import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import Any, cast
 
 GRAPHIFY_ENV = {"GRAPHIFY_VIZ_NODE_LIMIT": "12000", "PYTHONHASHSEED": "0"}
 DEFAULT_COMMIT_MESSAGE = "chore(index): refresh committed knowledge graph artifacts"
 PORTABLE_ARTIFACTS = ("graphify-out/graph.json", "graphify-out/GRAPH_REPORT.md")
 
+LEASE_LOCK = "lease.lock"
+LEASE_GUARD = "lease.guard"
+LEASE_STATE = "lease.json"
+#: One pass serves the caller's own targets; up to two more serve requests that
+#: arrived while the lock was held. A third request is left for the next run
+#: rather than extending one process indefinitely.
+LEASE_EXTRA_PASSES = 2
 
-def _load_preflight() -> object:
+#: The rebuild child currently running, for the interruption handler.
+_CHILD: subprocess.Popen[str] | None = None
+#: The lease this process holds, if any, for the interruption handler.
+_ACTIVE_LEASE: Lease | None = None
+
+
+def _load_preflight() -> ModuleType:
     """The sibling checker module, loaded out-of-tree under a name of its own.
 
     Shared helpers (``eligible_files``, ``fingerprint``, ``_graph_integrity``,
@@ -140,27 +190,272 @@ def _tool_command(env_var: str, default: str) -> list[str]:
 
 
 def _run_tool(cmd: list[str], root: Path) -> None:
-    """Run one rebuild command to completion; raise on non-zero exit."""
+    """Run one rebuild command to completion; raise on non-zero exit.
+
+    The child is held in ``_CHILD`` rather than run through a blocking
+    ``subprocess.run`` so an interrupting signal can stop it before the lease
+    is dropped: a rebuild left running after finalize exits would keep
+    rewriting the artifact whose stamp it never got to write.
+    """
+    global _CHILD
     env = dict(os.environ)
     if Path(cmd[0]).name == "graphify":
         env.update(GRAPHIFY_ENV)
     try:
-        result = subprocess.run(
-            [*cmd], cwd=root, env=env, capture_output=True, text=True
+        proc = subprocess.Popen(
+            [*cmd],
+            cwd=root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
     except OSError as error:
         raise TargetFailureError(f"could not run {cmd[0]} ({error})") from error
-    if result.returncode != 0:
-        tail = [ln for ln in result.stderr.splitlines() if ln.strip()]
-        detail = tail[-1] if tail else f"exit {result.returncode}"
+    _CHILD = proc
+    try:
+        _, stderr = proc.communicate()
+    finally:
+        _CHILD = None
+    if proc.returncode != 0:
+        tail = [ln for ln in stderr.splitlines() if ln.strip()]
+        detail = tail[-1] if tail else f"exit {proc.returncode}"
         raise TargetFailureError(f"{' '.join(cmd)} failed: {detail}")
 
 
-def _verdict(check: object, root: Path) -> dict[str, object]:
+def _verdict(
+    check: Callable[[Path], dict[str, object]], root: Path
+) -> dict[str, object]:
     try:
-        return check(root)  # type: ignore[operator]
+        return check(root)
     except pf.UnusableError as error:
         return {"state": "corrupt", "detail": str(error)}
+
+
+def _proc_started(pid: int) -> float | None:
+    """The kernel's start time for ``pid``, in clock ticks since boot.
+
+    Compared rather than trusted on its own: ``pid`` alone is not an identity,
+    because the kernel recycles it, but the pair (pid, start time) is. Returns
+    ``None`` when the process is gone or ``/proc`` cannot answer.
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        # The comm field may contain spaces and parentheses, so split after its
+        # closing one; ``starttime`` is field 22, i.e. index 19 from state.
+        fields = stat[stat.rindex(")") + 2 :].split()
+        return float(fields[19])
+    except (ValueError, IndexError):
+        return None
+
+
+def _lease_dir(root: Path) -> Path:
+    """Where one checkout's lease lives: outside the tree, keyed by identity.
+
+    In-tree the lease would itself be eligible source and would stale the
+    graph it protects, and a path inside the checkout would not survive two
+    worktrees of the same repository. ``realpath`` makes two spellings of one
+    checkout share a lease.
+    """
+    base = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("TMPDIR") or "/tmp"
+    key = hashlib.sha256(str(root).encode("utf-8", "surrogateescape")).hexdigest()
+    return Path(base) / "fz-index" / key
+
+
+def _lease_stale(state: dict[str, object]) -> bool:
+    """Was the lease this file describes left behind by a dead process?"""
+    pid = state.get("pid")
+    started = state.get("start_epoch")
+    if not isinstance(pid, int) or pid <= 0:
+        return True
+    if not Path("/proc/self/stat").exists():
+        # No procfs: the flock is already the whole answer (the kernel drops it
+        # on death), and PID reuse cannot be judged without a start time.
+        return False
+    live = _proc_started(pid)
+    if live is None:
+        return True
+    return isinstance(started, (int, float)) and abs(live - float(started)) > 0.5
+
+
+class Lease:
+    """An exclusive claim on one checkout's rebuild, or a queued request.
+
+    ``held`` False means another process owns ``lease.lock``; this caller
+    recorded its targets in ``lease.json`` and must do no rebuilding itself.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        directory: Path,
+        *,
+        held: bool,
+        handle: object | None = None,
+        recovered: bool = False,
+    ) -> None:
+        self.root = root
+        self.directory = directory
+        self.held = held
+        self.recovered = recovered
+        self._handle = handle
+
+    def _read(self) -> dict[str, object]:
+        try:
+            data = json.loads(
+                (self.directory / LEASE_STATE).read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _update(self, mutate: Callable[[dict[str, object]], None]) -> dict[str, object]:
+        """Merge a change into ``lease.json`` under the guard, then rename.
+
+        Two processes write this file — the holder rewriting ``phase`` and a
+        queued caller setting ``requested`` — so a reader must never catch a
+        half-written lease and neither writer may clobber the other's field.
+        """
+        guard = self.directory / LEASE_GUARD
+        with open(guard, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                state = self._read()
+                mutate(state)
+                tmp = self.directory / f"{LEASE_STATE}.{os.getpid()}.tmp"
+                tmp.write_text(
+                    json.dumps(state, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                os.replace(tmp, self.directory / LEASE_STATE)
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+        return state
+
+    def begin(self, targets: list[str]) -> None:
+        def mutate(state: dict[str, object]) -> None:
+            state.clear()
+            state.update(
+                {
+                    "pid": os.getpid(),
+                    "start_epoch": _proc_started(os.getpid()),
+                    "root": str(self.root),
+                    "targets": list(targets),
+                    "phase": "starting",
+                    "requested": False,
+                    "requested_targets": [],
+                }
+            )
+
+        self._update(mutate)
+
+    def phase(self, phase: str) -> None:
+        def mutate(state: dict[str, object]) -> None:
+            state["phase"] = phase
+
+        self._update(mutate)
+
+    def request(self, targets: list[str]) -> None:
+        """Record a queued caller's targets, for the holder to serve."""
+
+        def mutate(state: dict[str, object]) -> None:
+            wanted = state.get("requested_targets")
+            merged = set(wanted) if isinstance(wanted, list) else set()
+            merged.update(targets)
+            state["requested"] = True
+            state["requested_targets"] = sorted(merged)
+
+        self._update(mutate)
+
+    def take_request(self) -> list[str]:
+        """Claim the queued request, clearing it so it is served exactly once."""
+        taken: list[str] = []
+
+        def mutate(state: dict[str, object]) -> None:
+            wanted = state.get("requested_targets")
+            if state.get("requested") and isinstance(wanted, list):
+                taken.extend(str(name) for name in wanted)
+            state["requested"] = False
+            state["requested_targets"] = []
+
+        self._update(mutate)
+        return taken
+
+    def release(self) -> None:
+        global _ACTIVE_LEASE
+        if not self.held:
+            return
+        (self.directory / LEASE_STATE).unlink(missing_ok=True)
+        if self._handle is not None:
+            self._handle.close()  # type: ignore[attr-defined]
+            self._handle = None
+        if _ACTIVE_LEASE is self:
+            _ACTIVE_LEASE = None
+
+
+def _lease_acquire(root: Path, targets: list[str]) -> Lease:
+    """Take the checkout's rebuild lease, or join the queue behind its holder."""
+    global _ACTIVE_LEASE
+    directory = _lease_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    # The handle is the lease: it outlives this function by design and is
+    # closed by `Lease.release`, so it cannot be scoped to a `with` block.
+    handle = (directory / LEASE_LOCK).open("a+", encoding="utf-8")  # noqa: SIM115
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        # No lock, so no right to write anything but a request: this is the
+        # difference between "the index is being rebuilt" and "two rebuilds
+        # raced over one .zvec-grep/".
+        lease = Lease(root, directory, held=False)
+        lease.request(targets)
+        return lease
+    recovered = _lease_stale(Lease(root, directory, held=True)._read())
+    lease = Lease(root, directory, held=True, handle=handle, recovered=recovered)
+    lease.begin(targets)
+    _ACTIVE_LEASE = lease
+    return lease
+
+
+def _interrupted(signum: int, _frame: object) -> None:
+    """Stop a rebuild honestly: no child, no lease, and the marker left.
+
+    The graph marker is deliberately not removed. It is what makes the next
+    check read ``corrupt`` rather than trusting a half-written graph.json, and
+    what makes the next finalize rebuild without a human clearing anything.
+    """
+    child = _CHILD
+    if child is not None and child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+    if _ACTIVE_LEASE is not None:
+        _ACTIVE_LEASE.release()
+    print(f"index-finalize: interrupted (signal {signum})", file=sys.stderr)
+    sys.exit(130)
+
+
+class _InterruptGuard:
+    """Install the SIGINT/SIGTERM handler for the duration of the rebuild."""
+
+    def __init__(self) -> None:
+        self._previous: dict[int, Any] = {}
+
+    def __enter__(self) -> None:
+        self._previous = {
+            sig: signal.signal(sig, _interrupted)
+            for sig in (signal.SIGINT, signal.SIGTERM)
+        }
+
+    def __exit__(self, *_exc: object) -> None:
+        for sig, previous in self._previous.items():
+            signal.signal(sig, previous)
 
 
 def _stamp_graph(root: Path) -> dict[str, str]:
@@ -193,9 +488,14 @@ def _stamp_graph(root: Path) -> dict[str, str]:
     for key, value in keys.items():
         dumped = json.dumps(value)
         if re.search(rf'"{re.escape(key)}"\s*:', text):
+            literal = dumped
+
+            def _replace(match: re.Match[str], *, _literal: str = literal) -> str:
+                return match.group(1) + _literal
+
             text = re.sub(
                 rf'("{re.escape(key)}"\s*:\s*)"(?:[^"\\]|\\.)*"',
-                lambda m, _d=dumped: m.group(1) + _d,
+                _replace,
                 text,
                 count=1,
             )
@@ -215,12 +515,21 @@ def _stamp_graph(root: Path) -> dict[str, str]:
 
 def _rebuild_graph(root: Path) -> str:
     graphify = _tool_command("INDEX_FINALIZE_GRAPHIFY", "graphify")
+    marker = root / pf.GRAPHIFY_DIR / pf.REBUILD_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    # Written before the extractor runs and cleared only after the stamp: a
+    # rebuild killed midway leaves an artifact that looks structurally valid
+    # but describes a tree that no longer exists, and this marker is the only
+    # witness to that. ``graphify-out/`` is generated, so the marker can never
+    # enter the fingerprint it guards.
+    marker.write_text(f"{os.getpid()}\n", encoding="utf-8")
     for args in (
         ("update", str(root), "--no-cluster"),
         ("cluster-only", str(root), "--no-label", "--no-viz"),
     ):
         _run_tool([*graphify, *args], root)
     stamped = _stamp_graph(root)
+    marker.unlink(missing_ok=True)
     return f"stamped {', '.join(sorted(stamped))}"
 
 
@@ -231,7 +540,37 @@ def _rebuild_zvec(root: Path) -> str:
         args.append("--rebuild")
     args += ["--embedding", pf._expected_embedding()]
     _run_tool([*zg, *args], root)
-    return f"zg {' '.join(args[1:])}"
+    stamped = _write_zvec_stamp(root)
+    return f"zg {' '.join(args[1:])}; {stamped}"
+
+
+def _write_zvec_stamp(root: Path) -> str:
+    """Record which content the index just built covers.
+
+    ``manifest.json`` says the index exists; only the hashes say what it
+    covers, so the stamp is the whole of zvec's freshness evidence. It lives in
+    ``.zvec-grep/``, a generated directory, so it can never enter the graph
+    fingerprint and never stales the artifact it documents.
+    """
+    files = pf.eligible_files(root)
+    try:
+        head = pf._git(root, "rev-parse", "HEAD")
+    except pf.UnusableError:
+        head = []
+    stamp = {
+        "root": str(root),
+        "fingerprint": pf._digest(files),
+        "embedding": pf._expected_embedding(),
+        "files": files,
+        "built_at_commit": head[0] if head else None,
+        "updated_at": int(time.time()),
+    }
+    path = root / pf.ZVEC_DIR / pf.FRESHNESS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(stamp, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return f"stamped {len(files)} file(s)"
 
 
 def _rebuild_serena(root: Path) -> str:
@@ -257,9 +596,11 @@ def _rebuild_serena(root: Path) -> str:
 def _planned_graph(root: Path) -> list[str]:
     graphify = _tool_command("INDEX_FINALIZE_GRAPHIFY", "graphify")
     return [
+        f"touch {pf.GRAPHIFY_DIR}/{pf.REBUILD_MARKER}",
         " ".join([*graphify, "update", str(root), "--no-cluster"]),
         " ".join([*graphify, "cluster-only", str(root), "--no-label", "--no-viz"]),
         "stamp graph.json with built_at_commit + source_fingerprint",
+        f"rm {pf.GRAPHIFY_DIR}/{pf.REBUILD_MARKER}",
     ]
 
 
@@ -323,6 +664,164 @@ def _commit(root: Path, message: str) -> dict[str, object]:
     }
 
 
+def _run_pass(
+    root: Path,
+    names: list[str],
+    *,
+    force: bool,
+    read_only: bool,
+    lease: Lease | None,
+) -> tuple[dict[str, dict[str, object]], bool]:
+    """Check, and unless planning only, rebuild each named target once."""
+    results: dict[str, dict[str, object]] = {}
+    failed = False
+    for name in names:
+        check, rebuild, planned = TARGETS[name]
+        before = _verdict(cast("Callable[[Path], dict[str, object]]", check), root)
+        if before["state"] == "fresh" and not force:
+            results[name] = {
+                "state": "skipped",
+                "detail": f"already fresh ({before['detail']})",
+                "actions": [],
+            }
+            continue
+        if read_only:
+            results[name] = {
+                "state": "planned",
+                "detail": f"would rebuild ({before['state']}: {before['detail']})",
+                "actions": planned(root),  # type: ignore[operator]
+            }
+            continue
+        if lease is not None:
+            lease.phase(name)
+        actions = planned(root)  # type: ignore[operator]
+        try:
+            note = rebuild(root)  # type: ignore[operator]
+        except TargetFailureError as error:
+            results[name] = {
+                "state": "failed",
+                "detail": str(error),
+                "actions": actions,
+            }
+            failed = True
+            continue
+        after = _verdict(cast("Callable[[Path], dict[str, object]]", check), root)
+        if after["state"] == "fresh":
+            results[name] = {
+                "state": "fresh",
+                "detail": f"{after['detail']}; {note}",
+                "actions": actions,
+            }
+        else:
+            results[name] = {
+                "state": "failed",
+                "detail": (
+                    f"rebuilt but check reports {after['state']}: {after['detail']}"
+                ),
+                "actions": actions,
+            }
+            failed = True
+    return results, failed
+
+
+def finalize(
+    root: Path,
+    names: list[str],
+    *,
+    force: bool = False,
+    read_only: bool = False,
+    commit: bool = False,
+    commit_message: str = DEFAULT_COMMIT_MESSAGE,
+) -> dict[str, object]:
+    """Bring the named indexes to fresh, under this checkout's lease.
+
+    The single code path behind both the CLI and ``scripts/index-session.py``:
+    a session-triggered ensure and a human finalize take the same lease, apply
+    the same skip rule and return the same payload, so the two cannot drift
+    into separate policies.
+    """
+    results: dict[str, dict[str, object]] = {}
+    failed = False
+    lease_report: dict[str, object]
+    if read_only:
+        # Planning writes nothing at all, so it takes no lease: a lease file is
+        # still a write, and a read-only probe must stay safe to run in a
+        # checkout somebody else is rebuilding.
+        results, failed = _run_pass(
+            root, names, force=force, read_only=True, lease=None
+        )
+        lease_report = {"state": "unclaimed", "detail": "read-only"}
+    else:
+        lease = _lease_acquire(root, names)
+        if not lease.held:
+            lease_report = {
+                "state": "queued",
+                "detail": "another rebuild holds this checkout's lease",
+                "targets": names,
+            }
+            results = {
+                name: {
+                    "state": "queued",
+                    "detail": "another process is rebuilding; request recorded",
+                    "actions": [],
+                }
+                for name in names
+            }
+        else:
+            passes = 0
+            pending = list(names)
+            try:
+                with _InterruptGuard():
+                    while pending and passes <= LEASE_EXTRA_PASSES:
+                        served, pass_failed = _run_pass(
+                            root,
+                            pending,
+                            force=force,
+                            read_only=False,
+                            lease=lease,
+                        )
+                        results.update(served)
+                        failed = failed or pass_failed
+                        passes += 1
+                        # A caller that arrived while the lock was held asked
+                        # for its own targets; serve them rather than answer
+                        # "queued" and let its request evaporate.
+                        pending = [
+                            name for name in lease.take_request() if name in TARGETS
+                        ]
+                        if pending:
+                            lease.phase("extra pass")
+            finally:
+                lease.release()
+            lease_report = {
+                "state": "held",
+                "recovered": lease.recovered,
+                "passes": passes,
+            }
+    commit_report: dict[str, object] | None = None
+    if commit:
+        if read_only:
+            commit_report = {"state": "skipped", "detail": "read-only"}
+        elif lease_report["state"] != "held":
+            commit_report = {
+                "state": "skipped",
+                "detail": "queued behind another rebuild; nothing to commit here",
+            }
+        else:
+            try:
+                commit_report = _commit(root, commit_message)
+            except pf.UnusableError as error:
+                commit_report = {"state": "failed", "detail": str(error)}
+                failed = True
+    return {
+        "root": str(root),
+        "read_only": bool(read_only),
+        "targets": results,
+        "lease": lease_report,
+        "commit": commit_report,
+    }
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="index-finalize",
@@ -358,6 +857,12 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _actions(result: dict[str, object]) -> list[str]:
+    """The planned commands a result carries, as strings, for the human view."""
+    actions = result.get("actions")
+    return [str(action) for action in actions] if isinstance(actions, list) else []
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     root = Path(args.root).resolve()
@@ -371,73 +876,31 @@ def main(argv: list[str] | None = None) -> int:
             f"index-finalize: unknown target(s): {', '.join(unknown)}", file=sys.stderr
         )
         return 2
-    results: dict[str, dict[str, object]] = {}
-    failed = False
-    for name in names:
-        check, rebuild, planned = TARGETS[name]
-        before = _verdict(check, root)
-        if before["state"] == "fresh" and not args.force:
-            results[name] = {
-                "state": "skipped",
-                "detail": f"already fresh ({before['detail']})",
-                "actions": [],
-            }
-            continue
-        if args.read_only:
-            results[name] = {
-                "state": "planned",
-                "detail": f"would rebuild ({before['state']}: {before['detail']})",
-                "actions": planned(root),  # type: ignore[operator]
-            }
-            continue
-        actions = planned(root)  # type: ignore[operator]
-        try:
-            note = rebuild(root)  # type: ignore[operator]
-        except TargetFailureError as error:
-            results[name] = {
-                "state": "failed",
-                "detail": str(error),
-                "actions": actions,
-            }
-            failed = True
-            continue
-        after = _verdict(check, root)
-        if after["state"] == "fresh":
-            results[name] = {
-                "state": "fresh",
-                "detail": f"{after['detail']}; {note}",
-                "actions": actions,
-            }
-        else:
-            results[name] = {
-                "state": "failed",
-                "detail": (
-                    f"rebuilt but check reports {after['state']}: {after['detail']}"
-                ),
-                "actions": actions,
-            }
-            failed = True
-    commit: dict[str, object] | None = None
-    if args.commit and not args.read_only:
-        try:
-            commit = _commit(root, args.commit_message)
-        except pf.UnusableError as error:
-            commit = {"state": "failed", "detail": str(error)}
-            failed = True
-    payload = {
-        "root": str(root),
-        "read_only": bool(args.read_only),
-        "targets": results,
-        "commit": commit,
-    }
+    payload = finalize(
+        root,
+        names,
+        force=args.force,
+        read_only=args.read_only,
+        commit=args.commit,
+        commit_message=args.commit_message,
+    )
+    results: dict[str, dict[str, object]] = payload["targets"]  # type: ignore[assignment]
+    commit: dict[str, object] | None = payload["commit"]  # type: ignore[assignment]
+    lease: dict[str, object] = payload["lease"]  # type: ignore[assignment]
+    failed = any(result["state"] == "failed" for result in results.values())
+    failed = failed or (commit is not None and commit["state"] == "failed")
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         print(f"index-finalize: {root}{' (read-only)' if args.read_only else ''}")
+        if lease["state"] == "queued":
+            print(f"  lease   queued   {lease['detail']}")
+        elif lease.get("recovered"):
+            print("  lease   held     recovered a stale lease")
         for name in names:
             result = results[name]
             print(f"  {name:7s} {result['state']:8s} {result['detail']}")
-            for action in result["actions"]:  # type: ignore[index]
+            for action in _actions(result):
                 print(f"          $ {action}")
         if commit is not None:
             print(f"  commit  {commit['state']:8s} {commit['detail']}")

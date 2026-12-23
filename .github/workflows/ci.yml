@@ -146,13 +146,12 @@ jobs:
   # and root markdown are graph-eligible source (`.graphifyignore` indexes them
   # deliberately), so a docs-only PR is exactly where the committed graph falls
   # behind and where a lane exemption would hide it. It also runs on the
-  # final-artifact cleanup lane: the graph's eligibility rule is asymmetric.
-  # `.spec/features/**` is outside the extraction scope (`.graphifyignore`
-  # excludes `.spec/`), so a cleanup that clears only that tree cannot change
-  # the fingerprint and leaves the graph fresh — but a deletion under
-  # `contributor/architecture/research/` does stale it (that tree is
-  # graph-eligible), and the next full-lane run reports `stale` and self-heals
-  # via `index-finalize.py`. Reporting that honestly beats exempting the lane.
+  # final-artifact cleanup lane, where it must be able to pass: the trees a
+  # cleanup deletes (`.spec/features/**`, `contributor/architecture/research/`)
+  # are both outside the extraction scope, so clearing them cannot change the
+  # fingerprint. `docs/` and `contributor/architecture/dependency-graph.md` are
+  # still graph-eligible: deleting either stales the graph, and the next
+  # full-lane run says so and self-heals via `index-finalize.py`.
   #
   # Checkout depth: `fetch-depth: 0` keeps the legacy fallback — the
   # names-vs-built_at_commit comparison in `index-preflight.py` — honest. A
@@ -164,10 +163,11 @@ jobs:
   # local caches, untracked and absent on runners, and would report `missing`
   # — correct for a machine, noise on CI.
   #
-  # Check status: not in the master ruleset's required contexts. Adding it
-  # there is a member decision, not this file's — the ruleset is external and
-  # a required context GitHub never reports deadlocks the merge queue. This
-  # job reports and fails visibly; promotion to required is a review note.
+  # Check status: not in the master ruleset's required contexts, and promotion
+  # is an owner decision — a required context GitHub never reports deadlocks
+  # the merge queue, so the ruleset is external and member-owned. This job
+  # reports and fails visibly; promoting it is a review note, not this file's
+  # change.
   #
   # No path filters here or anywhere in this workflow: see the note above
   # `spec-only-change` — a filtered job never reports and deadlocks required

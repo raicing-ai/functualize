@@ -40,6 +40,14 @@ examples/
 site/
 dist/
 
+# --- per-feature research scratch ---
+# contributor/architecture/research/ holds evidence collected for one feature
+# and is deleted wholesale by the cleanup lane after merge. A deleted tree
+# cannot be a graph-staling event if it was never the graph's subject: scope it
+# out here, so the cleanup commit's eligible set -- and therefore its
+# source_fingerprint -- is unchanged by the deletion.
+contributor/architecture/research/
+
 # --- agent + repo tooling, not product code ---
 .agents/
 .claude/
