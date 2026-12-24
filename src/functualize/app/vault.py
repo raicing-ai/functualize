@@ -1164,7 +1164,8 @@ def vault_remove(
             raise VaultPathError(
                 "short_job_name",
                 f"Nothing is stored for job {identity.target!r} in environment "
-                f"{environment!r}. An entry is stored for {other.target!r}. To remove that one, use --group {group} "
+                f"{environment!r}. An entry is stored for {other.target!r}. "
+                f"To remove that one, use --group {group} "
                 f"--job {leaf} --field {other.field}.",
                 path=_label("job", identity.target, identity.field),
             )
