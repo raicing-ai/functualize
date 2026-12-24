@@ -592,16 +592,18 @@ The vault fills a field only when **that field** is marked secret, with
 `Secret[str]`, `Secret[str] | None` or `Field(json_schema_extra={"secret": True})`.
 A plain field prints, so it never receives a stored value: not at the exact
 address, and not one it would inherit from a parent group. The vault is passed
-over, the next source answers, and the run says so once:
+over, the next source answers, and the run says so once, naming the entry and the
+field that asked:
 
 ```text
-The vault holds a value for 'group deploy.web.token', but it was read as a plain
-value, so the vault's value was not used. Declare the field Secret[str] in the
-config or options class to use it, or rename the field.
+The vault's value for 'group deploy.token' was not used here: 'group
+deploy.web.token' is not marked secret. To use it, declare that field Secret[str]
+in its config or options class. Otherwise rename the field.
 ```
 
 `func builtin vault inspect` reports the same as
-`Would win:  not the vault (the field is not declared secret)`.
+`Would win:  not the vault (the field is not marked secret)`. It also says so for
+an entry no job reads, and for one of another environment.
 
 `rc.config.get("token")` asks by name, with no declaration, so it never returns a
 vault value either. Read the secret one of these ways instead:

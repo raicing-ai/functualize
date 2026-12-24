@@ -10,14 +10,21 @@ from __future__ import annotations
 import ast
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Annotated, Any
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, WithJsonSchema
 
 import functualize
 from functualize._app.state import AppState
-from functualize._config.job_config import JobConfigView, resolve_job_config
+from functualize._config.chain import ResolutionChain
+from functualize._config.job_config import (
+    JobConfigView,
+    coerce_value,
+    resolve_job_config,
+)
+from functualize._config.resolved_field import resolve_job_fields
+from functualize._config.sources import CliSource
 from functualize._config.vault import SecretsVault, VaultOrigin
 from functualize._config.vault_key_resolver import resolve_vault_key
 from functualize._config.vault_keys import ENV_VAR, generate_key
@@ -27,9 +34,6 @@ from functualize._types.redaction import is_secret_field
 from functualize.app import FunctualizeApp, JobSources
 from functualize.app.core import request_for
 from functualize.types import Secret
-
-if TYPE_CHECKING:
-    from functualize._config.chain import ResolutionChain
 
 STORED = "stored-value-never-printed"
 
@@ -56,11 +60,13 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     AppState.reset()
 
 
-def _store(scope: Any, target: str, field: str = "token") -> None:
+def _store(
+    scope: Any, target: str, field: str = "token", environment: str | None = None
+) -> None:
     key = resolve_vault_key("p").key
     assert key is not None
     SecretsVault(vault_path_for_project()).put(
-        VaultIdentity(scope, target, field).encode(),
+        VaultIdentity(scope, target, field, environment).encode(),
         STORED,
         encryption_key=key,
         origin=VaultOrigin.DIRECT,
@@ -127,7 +133,7 @@ def test_plugin_config_reads_secrets_only(caplog: pytest.LogCaptureFixture) -> N
 
     assert plain.token == "plain-default"  # type: ignore[attr-defined]
     assert secret.token.get_secret_value() == STORED  # type: ignore[attr-defined]
-    assert "The vault holds a value for 'notifier.token'" in caplog.text
+    assert "The vault's value for 'notifier.token' was not used" in caplog.text
     assert STORED not in caplog.text
 
 
@@ -171,8 +177,8 @@ def test_the_warning_comes_once_per_address_and_never_asks_for_the_key(
             view.get("token")
             view.get("unstored")
 
-    assert caplog.text.count("The vault holds a value for") == 1
-    assert "group pg.child.token" in caplog.text
+    assert caplog.text.count("The vault's value for 'group pg.token' was not used") == 1
+    assert "'group pg.child.token' was looked up by name" in caplog.text
     assert vault._lookup_result is None  # type: ignore[attr-defined]
 
 
@@ -254,32 +260,273 @@ def test_which_declarations_count_as_secret(annotation: Any, secret: bool) -> No
     assert is_secret_field(model.model_fields["f"]) is secret
 
 
-_PLAIN_SETTINGS = {"strict_hierarchy_validation", "max_invoke_depth"}
+_NOT_A_CHAIN = {
+    "_app/boot.py:VersionResolver.resolve",
+    "_cli/tui/dynamic_input_bar.py:self._registry.resolve",
+    "_cli/tui/smart_bar_autocomplete.py:self.input_modes.resolve",
+    "_config/sources.py:self._path_resolver.resolve",
+    "_engine/agent_step.py:self.resolve",
+    "_engine/capabilities/runcontext.py:self._di_registry.resolve",
+    "_engine/executor.py:self._di_registry.resolve",
+    "_engine/job_graph.py:self.resolve",
+    "_engine/job_middleware.py:di_registry.resolve",
+    "_engine/middleware.py:di_registry.resolve",
+    "_engine/notify.py:self.resolve",
+    "_engine/workflow_validation.py:resolve",
+    "_gate/_registry.py:resolver.resolve",
+}
+"""Calls that share the method's name and look up something else."""
+
+_PLAIN_SETTINGS = {
+    ("strict_hierarchy_validation", "general"),
+    ("max_invoke_depth", "general"),
+    ("url", "runtime_store"),
+}
+"""Lookups of framework settings that no vault entry may answer."""
+
+_SAYS = {
+    "resolve": "secret",
+    "introspect": "secret",
+    "resolve_with_source": "secret",
+    "resolve_section": "fields",
+}
 
 
-def test_every_chain_call_says_whether_the_field_is_secret() -> None:
+def _unmarked_lookups(source: str, name: str) -> list[str]:
+    """Every config lookup in ``source`` that leaves out what it is filling.
+
+    By method name, whatever the receiver is called: a new call that is not a
+    config lookup has to be listed above, which is the point of looking.
+    """
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not (isinstance(node, ast.Call) and node.args):
+            continue
+        call = ast.unparse(node.func)
+        wanted = _SAYS.get(call.rpartition(".")[2])
+        setting = tuple(ast.literal_eval(a) for a in node.args if _is_text(a))
+        if (
+            wanted
+            and wanted not in {kw.arg for kw in node.keywords}
+            and f"{name}:{call}" not in _NOT_A_CHAIN
+            and setting not in _PLAIN_SETTINGS
+        ):
+            found.append(f"{name}:{node.lineno}: {call}")
+    return found
+
+
+def _is_text(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def test_every_config_lookup_says_whether_the_field_is_secret() -> None:
     """Leaving it out is safe, but then a real secret quietly stops arriving."""
     root = Path(functualize.__file__).parent
-    unsaid = []
-    for path in root.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and "chain" in ast.unparse(node.func.value)
-            ):
-                continue
-            wanted = {
-                "resolve": "secret",
-                "introspect": "secret",
-                "resolve_section": "fields",
-            }.get(node.func.attr)
-            first = node.args[0] if node.args else None
-            name = first.value if isinstance(first, ast.Constant) else None
-            if (
-                wanted
-                and wanted not in {kw.arg for kw in node.keywords}
-                and name not in _PLAIN_SETTINGS
-            ):
-                unsaid.append(f"{path.relative_to(root)}:{node.lineno}")
-    assert unsaid == []
+    assert [
+        found
+        for path in sorted(root.rglob("*.py"))
+        for found in _unmarked_lookups(
+            path.read_text(encoding="utf-8"), path.relative_to(root).as_posix()
+        )
+    ] == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'chain.resolve("token", "web")',
+        'anything.resolve(key, section, scope="job")',
+        'resolve("token", "web")',
+        "source_order.resolve_section(section)",
+        "view.resolve_with_source(name)",
+    ],
+)
+def test_an_unmarked_lookup_is_found_whatever_it_is_called_on(call: str) -> None:
+    assert len(_unmarked_lookups(call, "new.py")) == 1
+
+
+def _sets_secret(schema: dict[str, Any]) -> None:
+    schema["secret"] = True
+
+
+def _adds_an_example(schema: dict[str, Any]) -> None:
+    schema["example"] = schema["type"]
+
+
+class Declarations(BaseModel):
+    """Each way to declare a field; the name says whether it is secret."""
+
+    secret_plain: Secret[str]
+    secret_optional: Secret[str] | None = None
+    secret_alias: Secret[str] | None = Field(None, validation_alias="one")
+    secret_choices: Secret[str] | None = Field(
+        None, validation_alias=AliasChoices("two", "three")
+    )
+    secret_marked: str = Field("", json_schema_extra={"secret": True})
+    secret_function: str = Field("", json_schema_extra=_sets_secret)
+    secret_schema: Annotated[
+        str, WithJsonSchema({"type": "string", "secret": True})
+    ] = ""
+    open_text: str = ""
+    open_alias: str | None = Field(None, validation_alias="four")
+    open_function: str = Field("", json_schema_extra=_adds_an_example)
+    open_either: Secret[str] | str = ""
+
+
+def test_a_running_job_and_the_discovery_cache_agree_on_what_is_secret() -> None:
+    from functualize._discovery.schema_extractor import extract_field_descriptors
+
+    fields = Declarations.model_fields
+    cached = [d.secret for d in extract_field_descriptors(Declarations)]
+    running = [is_secret_field(info) for info in fields.values()]
+
+    assert dict(zip(fields, running, strict=True)) == {
+        name: name.startswith("secret") for name in fields
+    }
+    assert cached == running
+
+
+class OptionalSecret(BaseModel):
+    token: Secret[str] | None = None
+
+
+def test_an_optional_secret_stays_wrapped_on_its_way_to_the_job() -> None:
+    _store("group", "pg")
+
+    [shown] = resolve_job_fields(OptionalSecret, "pg", _view(), scope="group")
+    assert isinstance(shown.value, Secret)
+    assert STORED not in repr(shown)
+    annotated = Annotated[Secret[str], "note"] | None
+    for annotation in (Secret[str] | None, annotated):
+        assert isinstance(coerce_value(STORED, annotation), Secret)
+        assert coerce_value("", annotation) is None
+
+
+def test_no_warning_when_a_stronger_source_had_already_answered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _store("job", "web")
+    vault = next(s for s in _chain().sources if s.source_id == "vault")
+    typed = CliSource({"web.token": "typed"})
+
+    with caplog.at_level(logging.WARNING):
+        value = ResolutionChain([typed, vault]).resolve("token", "web", secret=False)
+        assert (value.value, caplog.text) == ("typed", "")
+        ResolutionChain([vault, typed]).resolve("token", "web", secret=False)
+    assert "The vault's value for 'web.token' was not used" in caplog.text
+
+
+def test_inspect_says_why_nothing_would_use_an_entry(project: Path) -> None:
+    from functualize.app.vault import WinningSource, vault_inspect
+
+    (project / "jobs" / "pg.py").write_text(_CLASS_JOB)
+    app = FunctualizeApp(name="p", job_sources=JobSources(directories=["jobs"]))
+    environment = app.configuration.active_environment()
+    cases = {
+        VaultIdentity("group", "pg", "token"): None,
+        VaultIdentity("group", "nobody.declares", "token"): None,
+        VaultIdentity("job", "shell", "sudo_password"): None,
+        VaultIdentity("group", "pg", "port"): "plain_field",
+        VaultIdentity("job", "pg.show", "token"): "no_reader",
+        VaultIdentity("job", "removed", "token"): "no_reader",
+        VaultIdentity("group", "pg", "token", "elsewhere"): "other_environment",
+        VaultIdentity("group", "pg", "token", environment): None,
+    }
+    for identity in cases:
+        _store(identity.scope, identity.target, identity.field, identity.environment)
+
+    for identity, reason in cases.items():
+        report = vault_inspect(app, identity)
+        assert report.exists, identity
+        assert report.unused_reason == reason, identity
+        assert (report.winning_source is WinningSource.VAULT) is (reason is None)
+
+
+_CLASS_JOB = """
+from pydantic import BaseModel
+
+from functualize.job import job
+from functualize.types import Secret
+
+
+@job(group="pg")
+class Pg(BaseModel):
+    token: Secret[str] = Secret("")
+    port: str = "5432"
+
+    def show(self) -> None:
+        pass
+"""
+
+
+def test_a_synced_secret_does_not_reach_a_plain_field_below_it(
+    project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from functualize._config.registry import ProviderRegistry
+    from functualize.app.presets import remote_first
+    from functualize.app.utils import vault_sync
+
+    class Provider:
+        def identifier(self) -> str:
+            return "fake-sm"
+
+        def is_ready(self) -> bool:
+            return True
+
+        def fetch(self, reference: str) -> str:
+            return STORED
+
+    monkeypatch.setattr(
+        ProviderRegistry,
+        "_discover_remote_entry_points",
+        lambda self: self.register_remote_provider(Provider()),
+    )
+    (project / "jobs" / "deploy.py").write_text(_JOBS.format("Secret[str]"))
+    (project / "config.base.toml").write_text(
+        '[[vault_secret]]\ngroup = "deploy"\nfield = "key"\nsource = "fake-sm://x"\n'
+    )
+    app = FunctualizeApp(
+        name="p",
+        config_sources=remote_first(),
+        job_sources=JobSources(directories=["jobs"]),
+    )
+    assert vault_sync(app, cwd=project).failed == ()
+    app.refresh()
+    view = JobConfigView(app.resolution_chain(), "deploy.web", scope="group")
+
+    class Plain(BaseModel):
+        key: str = "plain-default"
+
+    class Marked(BaseModel):
+        key: Secret[str] = Secret("")
+
+    with caplog.at_level(logging.WARNING):
+        assert resolve_job_config(Plain, "deploy.web", view, {}).key == "plain-default"
+    assert "The vault's value for 'group deploy.key' was not used" in caplog.text
+    marked = resolve_job_config(Marked, "deploy.web", view, {})
+    assert marked.key.get_secret_value() == STORED
+
+
+async def test_the_terminal_lists_no_stored_value_beside_the_one_that_won(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functualize._cli.tui.app import FunctualizeInlineTUI
+    from functualize._cli.tui.chain_resolution import build_command_panels
+
+    (project / "jobs" / "deploy.py").write_text(_JOBS.format("str"))
+    (project / "config.base.toml").write_text('[solo]\ntoken = "from-file"\n')
+    monkeypatch.setenv("SOLO_TOKEN", "from-env")
+    _store("job", "solo")
+    app = FunctualizeApp(name="p", job_sources=JobSources(directories=["jobs"]))
+    app.get_jobs()
+    tui = FunctualizeInlineTUI(app)
+
+    async with tui.run_test(size=(120, 40)) as pilot:
+        tui._smart_bar.value = "solo"
+        await pilot.pause()
+        fields = build_command_panels(tui)[0][1].fields
+
+    [token] = [f for f in fields if f.name == "token"]
+    values = [entry.value for entry in token.chain]
+    assert "from-env" in values
+    assert STORED not in values

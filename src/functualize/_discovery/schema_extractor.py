@@ -88,9 +88,14 @@ def _field_info(name: str, model_fields: dict[str, Any]) -> Any | None:
     """The model field behind a schema property, which may be keyed by alias."""
     if name in model_fields:
         return model_fields[name]
-    return next(
-        (f for f in model_fields.values() if getattr(f, "alias", None) == name), None
-    )
+    return next((f for f in model_fields.values() if name in _aliases(f)), None)
+
+
+def _aliases(info: Any) -> set[Any]:
+    """Every name pydantic may key the field's schema by, besides its own."""
+    validation = getattr(info, "validation_alias", None)
+    choices = getattr(validation, "choices", (validation,))
+    return {getattr(info, "alias", None), *(c for c in choices if isinstance(c, str))}
 
 
 def _field_contract(

@@ -36,11 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a vault value through `app.resolution_chain()` passes `secret=True`, and
   `resolve_section()` takes `fields={name: is_secret}`. Without them the vault
   is not consulted.
-- **`Secret[str] | None` counts as secret everywhere.** It was masked in the
-  job, but `vault put` refused it and the terminal UI treated it as plain.
-- **`vault inspect` says when a stored value is not used.** For a field that is
-  not marked secret it no longer reports that the vault would win. `--json`
-  gains `withheld`.
+- **A secret is recognised the same way everywhere.** `Secret[str] | None`, also
+  with a `validation_alias`, and a `json_schema_extra` function that sets
+  `secret` were secret in some places and plain in others: `vault put` could
+  refuse a field the job masked, or the terminal UI could show it.
+- **`vault inspect` says when a stored value is not used.** It no longer reports
+  that the vault would win for a field that is not marked secret, a job entry
+  nothing reads, or an entry of another environment. `--json` gains
+  `unused_reason`.
 
 ### Added — release candidates
 

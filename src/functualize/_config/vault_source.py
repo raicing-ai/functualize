@@ -130,7 +130,7 @@ class VaultSource:
         self._identities_seen: frozenset[VaultIdentity] | None = None
         self._warned: set[str] = set()
         self._warned_no_key = False
-        self._withheld: set[str] = set()
+        self._withheld: set[tuple[str, bool]] = set()
         self._declaration_files: list[tuple[str, dict[str, Any]]] = []
         self._declaration_identities: frozenset[VaultIdentity] | None = None
         self.misses: list[str] = []
@@ -412,11 +412,19 @@ class VaultSource:
         if not self.usable:
             return False
         identity = self._identity(key, section, scope)
-        return identity is not None and any(
-            candidate.encode() in self._stored_entries()
-            for candidate in VaultIdentity.lookup_candidates(
-                scope, identity.target, key, self._environment
-            )
+        return identity is not None and self._held(identity) is not None
+
+    def _held(self, asked: VaultIdentity) -> VaultIdentity | None:
+        """The stored identity that answers for ``asked``, by name alone."""
+        return next(
+            (
+                candidate
+                for candidate in VaultIdentity.lookup_candidates(
+                    asked.scope, asked.target, asked.field, self._environment
+                )
+                if candidate.encode() in self._stored_entries()
+            ),
+            None,
         )
 
     def keys(self, section: str, *, scope: VaultScope = "job") -> set[str]:
@@ -500,27 +508,54 @@ class VaultSource:
         return self._declaration_identities
 
     def note_withheld(
-        self, key: str, section: str | None = None, *, scope: VaultScope = "job"
+        self,
+        key: str,
+        section: str | None = None,
+        *,
+        scope: VaultScope = "job",
+        declared: bool = True,
     ) -> None:
-        """Warn that a stored value was not used, because the field is plain.
+        """Warn that a stored value was not used for a value that would print.
 
-        Called by the chain instead of :meth:`get` when the field being filled
-        is not declared secret. Decided from the stored names alone, so the
-        key is never asked for. Once per identity per run.
+        Called by the chain instead of :meth:`get` when the caller did not say
+        the field is secret. Decided from the stored names alone, so the key is
+        never asked for. Once per address and kind of caller per run.
+
+        Args:
+            key: The field asked for.
+            section: The section it was asked for in.
+            scope: Whether that section names a group or a job.
+            declared: Whether a plain field asked, or a lookup by name such as
+                ``rc.config.get``. The remedy differs: the name may well be
+                declared secret already.
         """
-        identity = self._identity(key, section, scope)
-        if identity is None or not self.has(key, section, scope=scope):
+        asked = self._identity(key, section, scope)
+        if asked is None or not self.usable:
             return
-        display = self._display(identity)
-        if display in self._withheld:
+        held = self._held(asked)
+        ledger = (self._display(asked), declared)
+        if held is None or ledger in self._withheld:
             return
-        self._withheld.add(display)
+        self._withheld.add(ledger)
+        reason, remedy = (
+            (
+                "is not marked secret",
+                "To use it, declare that field Secret[str] in its config or "
+                "options class. Otherwise rename the field.",
+            )
+            if declared
+            else (
+                "was looked up by name, which returns text that would print",
+                "Read it from a Secret[str] field of the job's config model, "
+                "or with Vault.read.",
+            )
+        )
         logger.warning(
-            "The vault holds a value for '%s', but it was read as a plain "
-            "value, so the vault's value was not used. Declare the field "
-            "Secret[str] in the config or options class to use it, or rename "
-            "the field.",
-            display,
+            "The vault's value for '%s' was not used here: '%s' %s. %s",
+            self._display(held),
+            self._display(asked),
+            reason,
+            remedy,
         )
 
     def note_fallthrough(

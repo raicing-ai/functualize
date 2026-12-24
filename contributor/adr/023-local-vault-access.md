@@ -11,7 +11,7 @@ over and the next source answers, with one warning per address, decided from the
 stored names and without asking for the key. The decision is made at the read, by
 the declaration of the field being filled, because no check made when a value is
 stored can know every field that will later ask for it. `ResolutionChain.resolve`
-therefore takes `secret`, default false, so a caller that forgets it loses a value
+therefore takes `secret`, off by default, so a caller that forgets it loses a value
 instead of printing one; the subject read below is
 `resolve(field, subject_address, scope="group", secret=True)`. `JobConfigView.get`
 has no declaration to consult and never returns a vault value. The `Vault`

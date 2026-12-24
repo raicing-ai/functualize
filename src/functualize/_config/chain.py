@@ -101,7 +101,7 @@ class ResolutionChain:
         section: str | None = None,
         *,
         scope: Literal["group", "job"] = "job",
-        secret: bool = False,
+        secret: bool | None = None,
     ) -> ResolvedValue:
         """Resolve a key by consulting sources in precedence order.
 
@@ -115,10 +115,10 @@ class ResolutionChain:
             scope: Whether ``section`` names a group or a job. The chain is
                 provider-neutral: it forwards the scope to every source, and
                 each source decides whether its lookup spelling depends on it.
-            secret: Whether the field being filled is declared secret. The
-                vault is consulted only when it is, so a stored secret never
-                reaches a value that would be printed. The default is the safe
-                side: a caller that does not know gets no vault value.
+            secret: Whether the field being filled is declared secret, or None
+                when the caller has no declaration. The vault is consulted
+                only for True, so a stored secret never reaches a value that
+                would be printed. The default is the safe side.
 
         Returns:
             ResolvedValue with the winning value and provenance metadata.
@@ -133,7 +133,7 @@ class ResolutionChain:
         key: str,
         section: str | None,
         scope: Literal["group", "job"],
-        secret: bool,
+        secret: bool | None,
     ) -> ResolvedValue:
         """Consult every source in order and record provenance.
 
@@ -150,7 +150,9 @@ class ResolutionChain:
 
         for source in self._sources:
             if not secret and _serves_only_secrets(source):
-                self._notify_withheld(source, key, section, scope)
+                # Worth saying only if this source would have won.
+                if not found:
+                    self._notify_withheld(source, key, section, scope, secret)
                 continue
             value = source.get(key, section, scope=scope)
             if value is None:
@@ -187,6 +189,7 @@ class ResolutionChain:
         key: str,
         section: str | None,
         scope: Literal["group", "job"],
+        secret: bool | None,
     ) -> None:
         """Tell a secrets-only source it was passed over for a plain value.
 
@@ -195,7 +198,7 @@ class ResolutionChain:
         """
         notify = getattr(source, "note_withheld", None)
         if notify is not None:
-            notify(key, section, scope=scope)
+            notify(key, section, scope=scope, declared=secret is not None)
 
     @staticmethod
     def _notify_fallthrough(
@@ -264,7 +267,7 @@ class ResolutionChain:
         for key in sorted(all_keys):
             with contextlib.suppress(MissingKeyError):
                 results[key] = self.resolve(
-                    key, section, scope=scope, secret=declared.get(key, False)
+                    key, section, scope=scope, secret=declared.get(key)
                 )
 
         duration_ms = (time.perf_counter() - start) * 1000
@@ -284,7 +287,7 @@ class ResolutionChain:
         section: str | None = None,
         *,
         scope: Literal["group", "job"] = "job",
-        secret: bool = False,
+        secret: bool | None = None,
     ) -> ResolvedValue:
         """Resolve a key and always gather all alternatives.
 

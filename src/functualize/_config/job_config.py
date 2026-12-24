@@ -13,7 +13,16 @@ from __future__ import annotations
 
 import enum
 import types
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, Union, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from functualize._config.errors import MissingKeyError
 
@@ -106,7 +115,7 @@ class JobConfigView:
         Returns:
             Resolved value or default.
         """
-        return self._get(key, default, section, secret=False)
+        return self._get(key, default, section, secret=None)
 
     def _get(
         self,
@@ -114,7 +123,7 @@ class JobConfigView:
         default: Any = None,
         section: str | None = None,
         *,
-        secret: bool,
+        secret: bool | None,
     ) -> Any:
         """:meth:`get` for a caller that knows the field's declaration."""
         effective_section = (
@@ -140,7 +149,7 @@ class JobConfigView:
         key: str,
         section: str | None = None,
         *,
-        secret: bool = False,
+        secret: bool | None = None,
         strict_sources: bool = False,
     ) -> tuple[str, str, Any] | None:
         """``(source_type, source_id, value)`` for ``key``, or None if unset.
@@ -302,6 +311,8 @@ def _unwrap_secret(tp: Any) -> tuple[Any, bool]:
     """
     from functualize._types.redaction import Secret
 
+    if get_origin(tp) is Annotated:
+        return _unwrap_secret(get_args(tp)[0])
     if tp is Secret or get_origin(tp) is Secret:
         return str, True
     return tp, False
@@ -339,6 +350,8 @@ def coerce_value(value: Any, target_type: Any) -> Any:
         if value == "" or value is None:
             return None
         target_type = inner_type
+        if _unwrap_secret(target_type)[1]:
+            return coerce_value(value, target_type)
 
     # Unwrap list
     inner_type, is_list = _unwrap_list(target_type)

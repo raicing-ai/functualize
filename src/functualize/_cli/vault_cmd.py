@@ -25,6 +25,13 @@ import click
 
 from functualize.app.utils import ExitCode
 
+_UNUSED = {
+    "plain_field": "the field is not marked secret",
+    "no_reader": "no job reads this entry",
+    "other_environment": "it belongs to another environment",
+}
+"""What `inspect` says for each `VaultInspectionReport.unused_reason`."""
+
 if TYPE_CHECKING:
     from functualize.app.vault_handoff import ImportRow
 
@@ -975,7 +982,7 @@ def vault_inspect_command(
                 "readability": str(report.readability),
                 "stale": report.stale,
                 "winning_source": str(report.winning_source),
-                "withheld": report.withheld,
+                "unused_reason": report.unused_reason,
             }
         )
         return
@@ -997,10 +1004,12 @@ def vault_inspect_command(
         if report.reference:
             click.echo(f"Reference:  {report.reference}")
         click.echo(f"Readable:   {report.readability}")
-        if report.withheld:
-            click.echo("Would win:  not the vault (the field is not declared secret)")
-        else:
-            click.echo(f"Would win:  {report.winning_source}")
+        unused = _UNUSED.get(report.unused_reason or "")
+        click.echo(
+            f"Would win:  not the vault ({unused})"
+            if unused
+            else f"Would win:  {report.winning_source}"
+        )
 
 
 @vault_app.command("remove")

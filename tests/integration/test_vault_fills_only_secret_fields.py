@@ -98,8 +98,10 @@ class _Func:
         )
 
     def put(self, *target: str) -> None:
-        code, _, err = self("builtin", "vault", "put", *target, "--stdin", stdin=STORED)
-        assert code == 0, err
+        put = ("builtin", "vault", "put", *target, "--stdin")
+        code, out, err = self(*put, stdin=STORED)
+        # The words too: a job file that exits on import ends any command with 0.
+        assert (code, out.startswith("Stored")) == (0, True), err
 
 
 @pytest.fixture
@@ -132,8 +134,8 @@ def test_a_plain_option_below_a_stored_secret_keeps_its_own_value(
     stored.jobs("leak", _LEAK)
 
     err = _leaks_nothing(stored, "ops", "leak")
-    assert err.count("The vault holds a value for 'group a.b.key'") == 1
-    assert "Secret[str]" in err
+    assert err.count("The vault's value for 'group a.key' was not used") == 1
+    assert "'group a.b.key' is not marked secret" in err
 
     (stored.cwd / "config.base.toml").write_text('[a.b]\nkey = "from-file"\n')
     _leaks_nothing(stored, "ops", "leak", expect="leak from-file")
@@ -179,16 +181,18 @@ def test_a_plain_option_of_a_job_that_did_not_load_when_storing(
     func: _Func, broken: bytes, warm: bool
 ) -> None:
     func.jobs("parent", _PARENT)
+    leak = func.cwd / "jobs" / "leak.py"
     if warm:
         func.jobs("leak", _LEAK)
         _leaks_nothing(func, "ops", "leak")
+    exits = b"sys.exit" in broken
+    if exits:
+        # Loading an exiting file ends the store command, so store first.
         func.put("--group", "a", "--field", "key")
-        (func.cwd / "jobs" / "leak.py").write_bytes(broken)
-    else:
-        # Stored first: a cold scan of an exiting file ends any command.
+    leak.write_bytes(broken)
+    if not exits:
         func.put("--group", "a", "--field", "key")
-        (func.cwd / "jobs" / "leak.py").write_bytes(broken)
-    code, out, err = func("builtin", "vault", "list")
+    _, out, err = func("builtin", "vault", "list")
     assert STORED not in out + err
 
     func.jobs("leak", _LEAK)
@@ -238,7 +242,10 @@ def test_a_field_that_stopped_being_secret_is_no_longer_filled(func: _Func) -> N
     target = ("--job", "own", "--field", "token")
     _, out, _ = func("builtin", "vault", "inspect", *target, "--json")
     report = json.loads(out)
-    assert (report["withheld"], report["winning_source"]) == (True, "missing")
+    assert (report["unused_reason"], report["winning_source"]) == (
+        "plain_field",
+        "missing",
+    )
     assert "not the vault" in func("builtin", "vault", "inspect", *target)[1]
 
 
@@ -251,7 +258,7 @@ def test_a_required_plain_field_is_missing_rather_than_filled(func: _Func) -> No
 
     assert code != 0
     assert STORED not in out + err
-    assert "The vault holds a value for 'own.token'" in err
+    assert "The vault's value for 'own.token' was not used" in err
 
 
 @pytest.mark.parametrize("section", ["", ', section="own"'])
@@ -261,7 +268,22 @@ def test_config_get_never_returns_a_stored_secret(func: _Func, section: str) -> 
     func.jobs("own", _own("Secret[str]", f'print("own", config.token, {get})'))
     func.put("--job", "own", "--field", "token")
 
-    _leaks_nothing(func, "own", expect="own ••• nothing")
+    err = _leaks_nothing(func, "own", expect="own ••• nothing")
+    assert "'own.token' was looked up by name" in err
+    assert "Vault.read" in err
+    assert "declare that field" not in err
+
+
+def test_config_get_never_returns_another_jobs_secret(func: _Func) -> None:
+    func.jobs("own", _own("Secret[str]", 'print("own", config.token)'))
+    func.jobs(
+        "other",
+        "\n@job\ndef other(rc: RunContext) -> None:\n"
+        '    print("other", rc.config.get("token", "nothing", section="own"))\n',
+    )
+    func.put("--job", "own", "--field", "token")
+
+    _leaks_nothing(func, "other", expect="other nothing")
 
 
 def test_config_get_model_fills_the_secret_fields(func: _Func) -> None:
@@ -299,7 +321,7 @@ def test_a_class_job_field_is_filled_only_when_it_is_secret(func: _Func) -> None
     func.jobs("pg", source.format("str"))
 
     err = _leaks_nothing(func, "pg", "show", expect="show plain-default")
-    assert "The vault holds a value for" in err
+    assert "The vault's value for 'group pg.token' was not used" in err
 
 
 def test_an_explicit_read_still_answers_with_a_masked_value(stored: _Func) -> None:

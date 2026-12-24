@@ -302,7 +302,36 @@ def is_secret_field(field_info: Any) -> bool:
     masked (T45). Two independent answers to "is this a secret" is how a field
     gets redacted in fresh.json and then echoed to the screen while being typed.
     """
-    if is_secret_annotation(getattr(field_info, "annotation", None)):
+    annotation = getattr(field_info, "annotation", None)
+    if is_secret_annotation(annotation):
         return True
     extra = getattr(field_info, "json_schema_extra", None)
-    return bool(isinstance(extra, dict) and extra.get("secret"))
+    if isinstance(extra, dict):
+        return bool(extra.get("secret"))
+    # Code may write the marker instead: a callable `json_schema_extra`, or an
+    # annotation such as `WithJsonSchema`. The discovery cache reads the schema
+    # they produce, so a running job has to read the same one.
+    metadata = getattr(field_info, "metadata", None) or ()
+    if callable(extra) or any(map(_writes_schema, (annotation, *metadata))):
+        return _schema_says_secret(field_info)
+    return False
+
+
+def _writes_schema(item: Any) -> bool:
+    """Whether a type or annotation supplies JSON schema of its own."""
+    return hasattr(item, "__get_pydantic_json_schema__") and not hasattr(
+        item, "model_fields"
+    )
+
+
+def _schema_says_secret(field_info: Any) -> bool:
+    """The marker in the schema pydantic generates for this one field."""
+    from pydantic import create_model
+
+    try:
+        probe = create_model("Probe", field=(field_info.annotation, field_info))
+        [schema] = probe.model_json_schema()["properties"].values()
+    except Exception:
+        # Discovery generates the same schema and reports why it fails.
+        return False
+    return bool(schema.get("secret"))
