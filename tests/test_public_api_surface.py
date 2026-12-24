@@ -309,6 +309,8 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         # The one RunStatus -> HTTP table, beside RunStatus itself, so a
         # trigger plugin consumes it instead of writing a second opinion.
         "http_status_for_status",
+        # The shared JSON-safe wire conversion for adapter return values.
+        "json_safe",
         # Flag vocabulary and alias matching (run-outcome-authority F2 T8).
         "GLOBAL_OPTIONS_ALWAYS_VALUE",
         "OPTIONAL_VALUE_VALID_SET",
