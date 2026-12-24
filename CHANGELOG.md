@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`vault inspect --job d` describes the entry of `d`** when there is one. It
   showed the entry of `deploy.d`. Without one, the short name still finds that
   job, and the answer names it.
+- The configuration guide explains what to change when a job is renamed or moved.
 
 ### Fixed — `vault_remove` and the entry shared by all environments
 
