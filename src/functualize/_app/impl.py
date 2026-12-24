@@ -20,6 +20,7 @@ peer layers as needed. It must NOT import from `_cli/` or any public folder.
 from __future__ import annotations
 
 import concurrent.futures
+import functools
 import inspect
 import logging
 import re
@@ -1764,16 +1765,22 @@ def list_group_options_specs(app: Any) -> tuple[list[Any], list[str]]:
     such options, so this is for a command that must be sure, not for boot.
 
     Returns:
-        The declarations, and one phrase per job or file that did not load. It
-        may load on the next run, so its options are unknown, not absent.
+        The declarations, and one phrase per job, file or plugin that did not
+        load or that a name collision left out. It may load or run on the next
+        run, so its options are unknown, not absent.
     """
     pipeline = app._resolution_pipeline
     specs = [*pipeline.list_group_options_specs(), *_runtime_group_options(app)]
-    unread = [
-        f"{failure.path} ({failure.error_type}: {failure.message})"
-        for failure in pipeline.unread_files()
-    ]
+    unread: list[str] = []
     for job in app.get_jobs():
+        if job.function is not None:
+            # Already in memory, so reading it costs no import. A provider's
+            # descriptor may carry no contracts to go by.
+            try:
+                specs.extend(_group_options_taken_by(job.function))
+            except Exception as exc:  # noqa: BLE001 - reported below
+                unread.append(f"job {job.name!r} ({type(exc).__name__}: {exc})")
+            continue
         # A cached descriptor names each injected type but not its fields. An
         # entry point's has not read the function at all, so it says nothing.
         if job.source_file != "<entry_point>" and not any(
@@ -1788,6 +1795,16 @@ def list_group_options_specs(app: Any) -> tuple[list[Any], list[str]]:
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - reported below
             cause = exc.__cause__ or exc
             unread.append(f"job {job.name!r} ({type(cause).__name__}: {cause})")
+    # Read after the jobs: listing them may scan again, and what that scan
+    # could not check is the answer.
+    plugin_loader = getattr(app, "plugin_loader", None)
+    unread[:0] = [
+        f"{failure.path} ({failure.error_type}: {failure.message})"
+        for failure in (
+            *pipeline.unread_files(),
+            *(getattr(plugin_loader, "failures", ()) or ()),
+        )
+    ]
     return specs, unread
 
 
@@ -1815,6 +1832,11 @@ def _group_options_taken_by(function: Any) -> Iterator[Any]:
     from functualize._primitives.group_options_detection import is_group_options_class
     from functualize._types.annotations import resolved_hints
 
+    # A partial's own signature drops the arguments it binds, so the function
+    # it wraps is what says which group options the rest take, as the executor
+    # reads it.
+    while isinstance(function, functools.partial):
+        function = function.func
     hints = resolved_hints(function)
     for name, parameter in inspect.signature(function).parameters.items():
         annotation = hints.get(name, parameter.annotation)

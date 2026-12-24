@@ -156,13 +156,20 @@ class ResolutionPipeline:
         return specs
 
     def unread_files(self) -> list[DiscoveryFailure]:
-        """Files the last scan could not load, so what they declare is unknown."""
-        return [
+        """What the last scan could not check, so what it declares is unknown.
+
+        A file that did not load, and a job a name collision left out: a job no
+        one can run today takes options no one has read, and it runs once the
+        other claimant is renamed. Collisions come from each provider's own scan
+        and from the merge across providers, once each.
+        """
+        reported = [
             failure
             for entry in self._providers
             for failure in getattr(entry.provider, "discovery_failures", ()) or ()
-            if failure.unread
+            if failure.unread or failure.collision is not None
         ]
+        return list(dict.fromkeys([*reported, *self._collisions]))
 
     @property
     def collisions(self) -> list[DiscoveryFailure]:

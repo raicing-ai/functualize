@@ -153,7 +153,11 @@ class ASTModulePreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        # ValueError at every read site in this module: a file that is not
+        # UTF-8 raises `UnicodeDecodeError`, and a null byte can raise a plain
+        # `ValueError`. Uncaught, the caller skipped the file without a record,
+        # so a module nobody could read went unreported.
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -185,7 +189,7 @@ class DisplayClassPreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -248,7 +252,7 @@ class ClassJobPreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -293,7 +297,7 @@ class GroupOptionsPreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -381,7 +385,7 @@ class ImportModulePreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -448,7 +452,7 @@ class MarkerModulePreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 
@@ -553,7 +557,7 @@ def extract_function_decorators(source_file: Path) -> dict[str, tuple[str, ...]]
     try:
         source = source_file.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(source_file))
-    except (OSError, SyntaxError) as exc:
+    except (OSError, SyntaxError, ValueError) as exc:
         record_discovery_failure(source_file, exc)
         return {}
 
@@ -604,7 +608,7 @@ class DecoratorModulePreFilter:
         try:
             source = source_file.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=str(source_file))
-        except (OSError, SyntaxError) as exc:
+        except (OSError, SyntaxError, ValueError) as exc:
             record_discovery_failure(source_file, exc)
             return False
 

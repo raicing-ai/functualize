@@ -29,6 +29,7 @@ Silent recovery on corrupted/missing cache — starts empty and rebuilds on dema
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import importlib
@@ -37,6 +38,7 @@ import logging
 import os
 import pkgutil
 import platform
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -890,6 +892,9 @@ class CachedDirectoryScanProvider:
                         on_disk.add(str(candidate.resolve()))
             except Exception as e:
                 logger.warning("Failed to enumerate modules in '%s': %s", dir_path, e)
+                # A directory that could not be listed may hold jobs, so what
+                # it declares is unknown: recorded like a file that did not load.
+                record_discovery_failure(dir_path, e)
 
         return on_disk
 
@@ -907,6 +912,7 @@ class CachedDirectoryScanProvider:
             return self._pre_filter.should_import(Path(source_file))
         except Exception as e:
             logger.warning("Pre-filter raised exception for '%s': %s", source_file, e)
+            record_discovery_failure(source_file, e)
             return False
 
     def _should_import_with_cache(self, source_file: str) -> bool:
@@ -958,7 +964,11 @@ class CachedDirectoryScanProvider:
             with collecting_discovery_failures() as undecided:
                 result = self._pre_filter.should_import(Path(source_file))
         except Exception as e:
+            # Skipped, so not read: recorded, or a filter that cannot decide
+            # would hide the file from everything that asks what did not load.
+            # Nothing is cached, for the reason given for `undecided` below.
             logger.warning("Pre-filter raised exception for '%s': %s", source_file, e)
+            record_discovery_failure(source_file, e)
             return False
 
         if undecided:
@@ -1006,9 +1016,16 @@ class CachedDirectoryScanProvider:
             # is the part that has to be retained, and the outer scope would
             # otherwise keep it only for this pass. Recorded outward below, in
             # the same order it was recorded in here.
-            with collecting_discovery_failures() as retained:
+            # What the module prints on import goes to stderr: this is a scan,
+            # and stdout belongs to the command, which may be writing JSON.
+            with (
+                collecting_discovery_failures() as retained,
+                contextlib.redirect_stdout(sys.stderr),
+            ):
                 extraction = extract_module(source_file, self._project_root)
-        except Exception as e:
+        # SystemExit too: a module calling `sys.exit()` on import otherwise
+        # ended the whole command, with its exit code and nothing reported.
+        except (Exception, SystemExit) as e:
             # One formatted line, not a logger dump. This used to print
             # `WARNING:functualize._discovery.cached_provider:Failed to import
             # and extract from '<abs path>': ...` above every command a user

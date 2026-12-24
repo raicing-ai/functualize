@@ -178,6 +178,16 @@ class TestFailuresAreContained:
             names = [j.name for j in provider.list_jobs()]
         assert names == ["good"]
 
+    def test_a_malformed_entry_point_is_recorded_as_unread(self) -> None:
+        """It may name a job, so what it publishes is unknown, not absent."""
+        provider = EntryPointProvider()
+        with _with_entry_points(_FakeEntryPoint("broken", "")):
+            provider.list_jobs()
+
+        [failure] = provider.discovery_failures
+        assert failure.unread
+        assert "broken" in failure.path
+
     def test_an_unimportable_module_keeps_the_name_visible(self) -> None:
         """A broken distribution must not hide itself; the user needs to see it."""
         provider = EntryPointProvider()

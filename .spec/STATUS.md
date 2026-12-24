@@ -5678,8 +5678,9 @@ exact address. `vault put --undeclared`, `undeclared = true` in a
 `vault_put` opt in; without it an unknown group is refused as before. A declared
 non-secret field, at the address or in any group below it, is refused
 either way (`field_not_secret`); a job target is `undeclared_job`; an empty
-address segment is `malformed_group`; a job or file that does not load is
-`unchecked_jobs`, because its options are unknown.
+address segment is `malformed_group`; a job, file or plugin that does not
+load, or a job a name collision leaves out, is `unchecked_jobs`, because its
+options are unknown.
 
 `GroupOptions` groups are canonical from class creation, which also restores the
 flags of a group written with an underscore. `CACHE_VERSION` 29 -> 30 drops

@@ -26,6 +26,7 @@ from functualize._plugins.metadata import (
 )
 from functualize._primitives.entry_point_groups import PLUGINS
 from functualize._primitives.entry_points import entry_points
+from functualize._types.discovery_report import DiscoveryFailure
 from functualize._types.errors import SubstrateInstallError
 
 if TYPE_CHECKING:
@@ -199,6 +200,29 @@ class PluginLoader:
         # Composition, not inheritance: the on-disk plugin format is its own
         # responsibility, and this class was 595 lines against the ~500 bar.
         self._file_source = FilePluginSource()
+        self._failures: list[DiscoveryFailure] = []
+
+    @property
+    def failures(self) -> list[DiscoveryFailure]:
+        """Plugins the last :meth:`load_all` could not import or register.
+
+        Each could register jobs once it loads, so what it registers is
+        unknown: ``unread``, as for a job file that did not load. A plugin
+        skipped on purpose (disabled, a duplicate name, invalid metadata) is
+        not here.
+        """
+        return list(self._failures)
+
+    def _record_failure(self, name: str, where: str, exc: BaseException) -> None:
+        self._failures.append(
+            DiscoveryFailure(
+                module=name,
+                path=where,
+                error_type=type(exc).__name__,
+                message=str(exc),
+                unread=True,
+            )
+        )
 
     @property
     def loaded_plugins(self) -> dict[str, str]:
@@ -280,6 +304,7 @@ class PluginLoader:
             perf_timeline.mark("boot.plugins.discovery.start")
         discovery_start = time.perf_counter()
 
+        self._failures = []
         discovered = entry_points(group=self._group)
         domain_ep_ids = {id(ep) for ep in domain_providers}
 
@@ -331,8 +356,10 @@ class PluginLoader:
                     f"missing dependency: {e.name if e.name else e}. "
                     f"Install the plugin's dependencies to enable it."
                 )
+                self._record_failure(ep.name, f"plugin entry point {ep.name!r}", e)
                 continue
-            except Exception as e:
+            # SystemExit too: an exit on import is a plugin that did not load.
+            except (Exception, SystemExit) as e:
                 load_duration_ms = (time.perf_counter() - load_start) * 1000
                 if perf_timeline:
                     perf_timeline.mark(f"boot.plugins.load.{ep.name}.end")
@@ -345,6 +372,7 @@ class PluginLoader:
                             duration_ms=load_duration_ms,
                         )
                 logger.warning(f"Plugin '{ep.name}' failed to load: {e}")
+                self._record_failure(ep.name, f"plugin entry point {ep.name!r}", e)
                 continue
 
             # Validate metadata
@@ -446,6 +474,7 @@ class PluginLoader:
 
         # --- Phase 1b: File-based discovery ---
         file_plugins = self._file_source.discover(directories or ())
+        self._failures.extend(self._file_source.failures)
 
         # Merge: entry-point plugins take precedence on name collision
         loaded_names = {p.name for p in loaded_objects}
@@ -556,6 +585,8 @@ class PluginLoader:
                     f"Plugin '{plugin_name}' (entry point '{ep_name}') "
                     f"raised an error during registration: {e}"
                 )
+                # It may have registered some of its jobs and not the rest.
+                self._record_failure(plugin_name, f"plugin {plugin_name!r}", e)
                 continue
             finally:
                 app._registering_plugin = None

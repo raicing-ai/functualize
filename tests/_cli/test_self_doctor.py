@@ -117,10 +117,12 @@ class TestItReportsWhatItCannotAssume:
     def test_there_is_no_plugin_check(self, tmp_path: Path) -> None:
         """AC12, stated as an assertion rather than as a comment.
 
-        `_load_file_plugin` catches, logs and returns None, keeping no record,
-        so nothing in-process can observe that a plugin failed. A "plugins: ok"
-        line would therefore be true by construction and false in fact — worse
-        than no line. This test fails the moment somebody adds one.
+        When this was written `_load_file_plugin` caught, logged and returned
+        None, keeping no record, so nothing in-process could observe that a
+        plugin failed. `PluginLoader.failures` now keeps one, but doctor does
+        not read it, so a "plugins: ok" line would still be true by
+        construction and false in fact — worse than no line. This test fails
+        the moment somebody adds one.
         """
         plugins = tmp_path / ".functualize" / "plugins"
         plugins.mkdir(parents=True)

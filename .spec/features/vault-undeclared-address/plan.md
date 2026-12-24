@@ -46,6 +46,9 @@ persists group paths, so its version is bumped to drop raw ones.
   second pair of functions would duplicate validation. No review needed beyond
   B1 itself.
 - `app/vault.py` stays over 500 lines, as before this change.
+- `_plugins/loader.py` was over 500 lines before this change (`PluginLoader.load_all`
+  is a *long method*); recording failed loads adds about 25. Not split here: the
+  split is its own refactor, outside this feature.
 
 ## Risks
 
@@ -56,4 +59,16 @@ canonical key.
 `vault put --undeclared`, and `vault sync` for a block with `undeclared = true`,
 import the modules of jobs that take an injected type, because a cached job names
 that type but not its fields. One that does not load refuses the store, so a
-permanently broken job file has to be fixed or removed first.
+permanently broken job file has to be fixed or removed first. The same holds for
+a plugin that does not load, a file the pre-filter cannot read, a malformed job
+entry point, and a job a name collision leaves out.
+
+Behaviour that changes for every command, not only the vault: on a cold scan,
+what a job module prints on import goes to stderr, and a module calling
+`sys.exit()` on import is reported as not loaded instead of ending the command.
+A malformed job entry point is now listed in `builtin info`'s discovery failures.
+
+Not covered, and recorded as follow-ups: `JobSources(lazy=False)` drops standalone
+`GroupOptions` and keeps a stale failure until `refresh()`; a job whose
+annotations do not resolve carries no contract for its options, so the check
+skips it without importing it.

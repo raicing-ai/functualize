@@ -13,6 +13,7 @@ Only imports from `_types/`, `_primitives/`, `_events/`, and Python stdlib.
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import importlib.util
 import inspect
@@ -633,9 +634,13 @@ class DirectoryScanProvider:
         """
         from functualize._discovery.sync import extract_module
 
+        # Stdout belongs to the command, so what a module prints on import goes
+        # to stderr; and a `sys.exit()` on import is a module that did not
+        # load, not the end of the command. As the cached provider does.
         try:
-            return extract_module(str(source_file), self._project_root).jobs
-        except Exception as e:
+            with contextlib.redirect_stdout(sys.stderr):
+                return extract_module(str(source_file), self._project_root).jobs
+        except (Exception, SystemExit) as e:
             logger.warning("⚠ %s not loaded — %s", Path(source_file).name, e)
             record_discovery_failure(source_file, e)
             return []
@@ -857,12 +862,22 @@ class EntryPointProvider:
         #: Fully-materialized descriptors, by canonical name. Memoized so a
         #: second lookup of the same job does not re-import its module.
         self._materialized: dict[str, JobDescriptor] = {}
+        self._discovery_failures: list[DiscoveryFailure] = []
 
     def list_jobs(self) -> Sequence[JobDescriptor]:
         """Every published job, as a lazy descriptor. Imports nothing."""
         if self._cache is None:
             self._cache = self._enumerate()
         return self._cache
+
+    @property
+    def discovery_failures(self) -> list[DiscoveryFailure]:
+        """Entry points the enumeration skipped as malformed.
+
+        Each may name a job, so what it publishes is unknown: ``unread``, as
+        for a file that did not load. Empty before the first enumeration.
+        """
+        return list(self._discovery_failures)
 
     def get_job(self, name: str) -> JobDescriptor | None:
         """One job, fully resolved — **this is the call that imports.**
@@ -899,6 +914,7 @@ class EntryPointProvider:
         descriptor and import nothing here.
         """
         results: list[JobDescriptor] = []
+        self._discovery_failures = []
         for ep in entry_points(group=self._group):
             try:
                 module_path, _, attribute = ep.value.partition(":")
@@ -934,6 +950,15 @@ class EntryPointProvider:
                     self._group,
                     e,
                 )
+                self._discovery_failures.append(
+                    DiscoveryFailure(
+                        module=ep.name,
+                        path=f"entry point {ep.name!r} ({ep.value})",
+                        error_type=type(e).__name__,
+                        message=str(e),
+                        unread=True,
+                    )
+                )
         return results
 
     def _class_descriptors(
@@ -957,9 +982,12 @@ class EntryPointProvider:
         # Deferred: ``_discovery.sync`` imports this module while it loads.
         from functualize._discovery.sync import class_job_descriptors
 
+        # SystemExit too: kept lazy, so the import is retried, and reported, by
+        # whatever materializes the job, instead of ending the enumeration.
         try:
-            module = importlib.import_module(module_path)
-        except Exception:  # noqa: BLE001 - kept lazy: it may import later
+            with contextlib.redirect_stdout(sys.stderr):
+                module = importlib.import_module(module_path)
+        except (Exception, SystemExit):  # noqa: BLE001 - kept lazy: it may import later
             return None
         job_class = getattr(module, attribute, None)
         if not isinstance(job_class, type):

@@ -194,6 +194,7 @@ def test_a_plain_option_declared_outside_the_jobs_directory_counts(
         ('raise ImportError("no driver")', True),
         ('raise ImportError("no driver")', False),
         ("sys.exit(0)", True),
+        ("sys.exit(0)", False),
     ],
 )
 def test_a_job_that_does_not_load_now_blocks_the_store(
@@ -214,34 +215,121 @@ def test_a_job_that_does_not_load_now_blocks_the_store(
     assert func("ops", "report")[1].strip() == "unset"
 
 
-@pytest.mark.parametrize("failure", ['raise ImportError("no driver")', "sys.exit(0)"])
-def test_sync_is_blocked_by_a_job_that_does_not_load(func: _Func, failure: str) -> None:
-    _add_report_job(func, on_import=f'if os.environ.get("BROKEN"):\n    {failure}')
+def _declare_undeclared_sync(func: _Func) -> None:
     (func.cwd / "config.base.toml").write_text(
         '[[vault_secret]]\ngroup = "shared.db"\nfield = "api_token"\n'
         'source = "no-such-provider://x"\nundeclared = true\n'
     )
-    # Control: with every job readable, sync gets past the check.
-    _, out, err = func("builtin", "vault", "sync")
-    assert "did not load" not in out + err
+
+
+@pytest.mark.parametrize("warm", [True, False])
+@pytest.mark.parametrize("failure", ['raise ImportError("no driver")', "sys.exit(0)"])
+def test_sync_is_blocked_by_a_job_that_does_not_load(
+    func: _Func, failure: str, warm: bool
+) -> None:
+    _add_report_job(func, on_import=f'if os.environ.get("BROKEN"):\n    {failure}')
+    _declare_undeclared_sync(func)
+    if warm:
+        # Control, which also fills the cache: with every job readable, sync
+        # gets past the check.
+        _, out, err = func("builtin", "vault", "sync")
+        assert "did not load" not in out + err
 
     func.env["BROKEN"] = "1"
     code, out, err = func("builtin", "vault", "sync")
 
     assert code != 0
     assert "did not load" in out + err
-    assert "ops.report" in out + err
+    assert ("ops.report" if warm else "report.py") in out + err
 
 
-def test_what_a_job_module_prints_stays_out_of_the_json(func: _Func) -> None:
+@pytest.mark.parametrize("warm", [True, False])
+def test_what_a_job_module_prints_stays_out_of_the_json(
+    func: _Func, warm: bool
+) -> None:
+    """Cold, the scan imports the module; warm, the check does."""
     _add_report_job(func, on_import='print("module noise")')
-    func("ops", "report")
+    if warm:
+        func("ops", "report")
 
     code, out, err = func.put("elsewhere", "stored", "--undeclared", "--json")
 
     assert code == 0, err
     assert json.loads(out)["ok"] is True
     assert "module noise" in err
+
+
+@pytest.mark.parametrize("warm", [True, False])
+def test_what_a_job_module_prints_stays_out_of_the_sync_json(
+    func: _Func, warm: bool
+) -> None:
+    _add_report_job(func, on_import='print("module noise")')
+    _declare_undeclared_sync(func)
+    if warm:
+        func("ops", "report")
+
+    _, out, err = func("builtin", "vault", "sync", "--json")
+
+    # The source does not exist, so sync fails; its report is still JSON.
+    assert isinstance(json.loads(out), dict)
+    assert "module noise" in err
+
+
+def test_a_job_file_the_scan_cannot_read_blocks_the_store(func: _Func) -> None:
+    """Not UTF-8: the pre-filter cannot parse it, so it is never imported."""
+    (func.cwd / "jobs" / "bad_encoding.py").write_bytes(
+        b"# \xff\xfe\nfrom functualize.job import job\n\n\n@job\ndef f() -> None: ...\n"
+    )
+
+    code, _, err = func.put("elsewhere", "would-be-printed", "--undeclared")
+
+    assert code == 2, err
+    assert "did not load" in err
+    assert "bad_encoding.py" in err
+
+
+@pytest.mark.parametrize(
+    "rival",
+    [
+        '@job(group="ops")\ndef report() -> None:\n    print("shadow")\n',
+        # A class job makes the collision strict: neither claimant runs.
+        '@job(group="ops")\nclass Ops(BaseModel):\n'
+        "    def report(self) -> None:\n        print('class')\n",
+    ],
+    ids=["plain", "class-job"],
+)
+def test_a_job_left_out_by_a_name_collision_blocks_the_store(
+    func: _Func, rival: str
+) -> None:
+    """Renaming the other claimant lets it run and print what it inherits."""
+    _add_report_job(func)
+    (func.cwd / "jobs" / "rival.py").write_text(
+        "from pydantic import BaseModel\n\nfrom functualize.job import job\n\n\n"
+        + rival
+    )
+
+    code, _, err = func.put("shared", "would-be-printed", "--undeclared")
+
+    assert code == 2, err
+    assert "did not load" in err
+    assert "report" in err
+    (func.cwd / "jobs" / "rival.py").unlink()
+    assert func("ops", "report")[1].strip() == "unset"
+
+
+def test_a_plugin_that_does_not_load_blocks_the_store(func: _Func) -> None:
+    """A plugin can register jobs, which run once it loads."""
+    plugins = func.cwd / ".functualize" / "plugins"
+    plugins.mkdir(parents=True)
+    (plugins / "broken_plugin.py").write_text(
+        'raise ImportError("missing plugin dependency")\n'
+    )
+
+    code, _, err = func.put("elsewhere", "would-be-printed", "--undeclared")
+
+    assert code == 2, err
+    assert "did not load" in err
+    assert "broken_plugin.py" in err
 
 
 @pytest.mark.parametrize(

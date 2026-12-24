@@ -16,6 +16,7 @@ undeclared = true
 - `vault_put(app, identity, value, *, replace=False, undeclared=False, cwd=None)`
 
 New `VaultPathError.reason` values: `undeclared_job` (opt-in with a job),
-`malformed_group` (empty address segment), `unchecked_jobs` (a job or file did
-not load, so its options are unknown). `field_not_secret` also covers a
+`malformed_group` (empty address segment), `unchecked_jobs` (a job, file or
+plugin did not load, or a name collision left a job out, so its options are
+unknown). `field_not_secret` also covers a
 declared descendant. `functualize.job.Vault.read` keeps its signature.

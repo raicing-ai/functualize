@@ -16,7 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names the flag. `[[vault_secret]]` takes `undeclared = true` for `vault sync`,
   and `resolve_vault_identity` and `vault_put` take `undeclared=True`. A field
   declared without a secret marker is refused either way. `vault share` does not
-  send undeclared entries yet.
+  send undeclared entries yet. Nothing is stored while a job file or plugin does
+  not load, or while two jobs claim one name, because the options of the job
+  left out cannot be checked.
+
+### Changed — a job module that exits or prints while it is scanned
+
+- **A job module that calls `sys.exit()` on import is reported as not loaded**,
+  like one that raises, instead of ending the command with its exit code. What
+  a module prints on import during a scan goes to stderr, so it no longer lands
+  in front of `--json` output. A malformed `functualize.jobs` entry point is
+  listed with the other discovery failures in `builtin info`.
 
 ### Fixed — group paths with an underscore
 

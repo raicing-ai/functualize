@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from functualize._plugins.metadata import _validate_metadata
+from functualize._types.discovery_report import DiscoveryFailure
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +43,17 @@ __all__ = ["FilePluginSource"]
 class FilePluginSource:
     """Discovers and loads file-based plugins from a list of directories.
 
-    Holds no state between calls; `PluginLoader` keeps one as a plain
-    attribute. A concrete collaborator, not a Protocol — there is one
-    implementation, and inventing a port for it would be speculative
-    generality.
+    Holds no state between calls beyond :attr:`failures`, which the next call
+    replaces; `PluginLoader` keeps one as a plain attribute. A concrete
+    collaborator, not a Protocol — there is one implementation, and inventing a
+    port for it would be speculative generality.
     """
+
+    def __init__(self) -> None:
+        #: The files the last :meth:`discover` could not import. A plugin that
+        #: did not load may register jobs once it does, so what it registers is
+        #: unknown: ``unread``, as for a job file that did not load.
+        self.failures: list[DiscoveryFailure] = []
 
     def discover(self, directories: Sequence[str]) -> list[Any]:
         """Load every file plugin found in `directories`, in the given order.
@@ -68,6 +75,7 @@ class FilePluginSource:
             A list of valid plugin objects.
         """
         dirs = directories
+        self.failures = []
         loaded: list[Any] = []
         loaded_names: set[str] = set()
 
@@ -126,8 +134,19 @@ class FilePluginSource:
                 return None
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-        except Exception as e:
+        # SystemExit too: a plugin exiting on import is a plugin that did not
+        # load, as a job module is, not the end of the command.
+        except (Exception, SystemExit) as e:
             logger.warning(f"Failed to load file plugin '{py_file}': {e}")
+            self.failures.append(
+                DiscoveryFailure(
+                    module=py_file.stem,
+                    path=str(py_file),
+                    error_type=type(e).__name__,
+                    message=str(e),
+                    unread=True,
+                )
+            )
             return None
 
         # Check for module-level `plugin` attribute first
