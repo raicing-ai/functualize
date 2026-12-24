@@ -1118,7 +1118,10 @@ def vault_remove_command(
         return
 
     if not report.removed:
-        click.echo(f"Nothing stored at {_describe(report.identity)}.")
+        click.echo(
+            f"Nothing stored at {_describe(report.identity)} "
+            f"in environment {report.identity.environment!r}."
+        )
         return
     click.echo(f"Removed {_describe(report.identity)} ({report.origin}).")
     if report.warning:

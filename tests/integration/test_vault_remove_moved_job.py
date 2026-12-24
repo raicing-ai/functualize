@@ -116,7 +116,8 @@ def test_the_old_entry_can_be_removed_when_it_is_the_only_one(moved: _Project) -
     assert (code, "Removed" in out) == (0, True)
 
     code, out, _ = moved.remove(*_SHORT)
-    assert (code, "Nothing stored" in out) == (0, True)
+    assert code == 0
+    assert "Nothing stored at --job move-me --field api_key in environment 'dev'" in out
 
 
 def test_a_short_name_is_refused_with_the_full_address(moved: _Project) -> None:
@@ -127,6 +128,7 @@ def test_a_short_name_is_refused_with_the_full_address(moved: _Project) -> None:
     code, _, err = moved.remove(*_SHORT)
 
     assert code == 2
+    assert "Nothing is stored for job 'move-me' in environment 'dev'" in err
     assert "--group deploy --job move-me --field api_key" in err
     assert moved.works()
     assert "Removed" in moved.remove(*_FULL)[1]
