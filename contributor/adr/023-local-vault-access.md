@@ -5,6 +5,25 @@
 **Deciders**: maintainer, during the `local-vault-access` Plan phase
 **Amends**: [ADR-016](016-remote-source-activation.md) §7
 
+**Amended 2026-12-24 — only a secret field is filled.** Presence still decides,
+but only for a field declared secret. For any other field the vault is passed
+over and the next source answers, with one warning per address, decided from the
+stored names and without asking for the key. The decision is made at the read, by
+the declaration of the field being filled, because no check made when a value is
+stored can know every field that will later ask for it. `ResolutionChain.resolve`
+therefore takes `secret`, default false, so a caller that forgets it loses a value
+instead of printing one; the subject read below is
+`resolve(field, subject_address, scope="group", secret=True)`. `JobConfigView.get`
+has no declaration to consult and never returns a vault value. The `Vault`
+capability (ADR-044) and the `[shell] sudo_password` setting read the source
+directly and wrap what they get, so they are unchanged.
+
+A run is not refused when a plain field is passed over: one stored secret would
+then stop every job below it that has a plain field of the same name. Two
+alternatives were rejected: a `secret` argument on `Source.get`, which breaks
+every third-party source, and filtering in `JobConfigView`, which plugin config
+and the terminal UI do not go through.
+
 **Amended 2026-10-17 — candidate presence and exact removal.** A group read
 checks the active environment at its full address and each ancestor, nearest
 first, then repeats that order for shared entries. A job read checks only its

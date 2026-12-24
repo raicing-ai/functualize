@@ -144,11 +144,15 @@ def test_a_skipped_value_is_not_an_alternative_either(
         assert ask("token", "web", secret=True).value == STORED
 
 
-def test_a_section_leaves_out_names_only_the_vault_knows() -> None:
+def test_a_section_leaves_out_names_only_the_vault_knows(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     _store("job", "web")
     chain = _chain()
 
-    assert "token" not in chain.resolve_section("web")
+    with caplog.at_level(logging.WARNING):
+        assert "token" not in chain.resolve_section("web")
+    assert caplog.text == "", "nobody asked for it, so there is nothing to warn about"
     assert "token" not in chain.resolve_section("web", fields={"token": False})
     found = chain.resolve_section("web", fields={"token": True, "absent": True})
     assert {name: item.value for name, item in found.items()} == {"token": STORED}
