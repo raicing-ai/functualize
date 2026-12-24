@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `59695175`
+- Built from commit: `198b0a07`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -470,16 +470,16 @@
 10. `PromptRequest` - 77 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Fixed — AI configuration examples name the files their readers use` --references--> `AIConfig`  [INFERRED]
-  CHANGELOG.md → plugins/domains/functualize-ai/src/functualize_ai/_config.py
-- `Changed — the AI tool scope offers the same inputs as every other surface` --references--> `ToolScope`  [INFERRED]
-  CHANGELOG.md → plugins/domains/functualize-ai/src/functualize_ai/_tool_scope.py
-- `Changed — project settings files tag runs, through every door` --references--> `RunRequest`  [INFERRED]
-  CHANGELOG.md → src/functualize/_types/run_request.py
-- `Added — run tags label every run and filter the run log` --references--> `RunContext`  [INFERRED]
-  CHANGELOG.md → src/functualize/_engine/capabilities/runcontext.py
-- `Added — gate answers are durable, evidenced, and delivered at least once` --references--> `Notify`  [INFERRED]
-  CHANGELOG.md → src/functualize/_types/workflow.py
+- `Alternatives Considered` --references--> `VaultIdentity`  [INFERRED]
+  contributor/adr/045-a-vault-share-carries-real-identities-checked-before-the-burn.md → src/functualize/_primitives/vault_identity.py
+- `Positive` --references--> `WalkState`  [INFERRED]
+  contributor/adr/031-persistence-port-status-is-typed.md → src/functualize/_engine/frontier.py
+- `Context` --references--> `FieldDescriptor`  [INFERRED]
+  contributor/adr/004-cli-shell-convergence.md → src/functualize/_types/descriptors.py
+- `Content Sections` --references--> `ArgumentHistory`  [INFERRED]
+  contributor/architecture/tui-command-panel.md → src/functualize/_cli/data/argument_history.py
+- `Neutral` --references--> `InvokeResult`  [INFERRED]
+  contributor/adr/036-checked-invocation-and-capture.md → src/functualize/_engine/capabilities/invoke.py
 
 ## Import Cycles
 - None detected.
@@ -1877,16 +1877,16 @@ Nodes (4): Behavior, CLI Flags, Dotenv Support, Environment Variables
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `FunctualizeApp` connect `Community 447` to `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 8`, `Community 13`, `Community 19`, `Community 27`, `Community 29`, `Community 30`, `Community 31`, `Community 34`, `Community 35`, `Community 36`, `Community 44`, `Community 45`, `Community 48`, `Community 55`, `Community 59`, `Community 62`, `Community 63`, `Community 67`, `Community 68`, `Community 78`, `Community 81`, `Community 86`, `Community 87`, `Community 88`, `Community 90`, `Community 92`, `Community 93`, `Community 94`, `Community 97`, `Community 98`, `Community 104`, `Community 111`, `Community 118`, `Community 122`, `Community 128`, `Community 134`, `Community 141`, `Community 148`, `Community 149`, `Community 161`, `Community 165`, `Community 172`, `Community 181`, `Community 184`, `Community 186`, `Community 187`, `Community 189`, `Community 194`, `Community 202`, `Community 204`, `Community 213`, `Community 218`, `Community 226`, `Community 229`, `Community 240`, `Community 243`, `Community 247`, `Community 251`, `Community 260`, `Community 268`, `Community 279`, `Community 282`, `Community 287`, `Community 323`, `Community 327`, `Community 335`, `Community 336`, `Community 344`, `Community 347`, `Community 350`, `Community 361`, `Community 374`, `Community 379`, `Community 380`, `Community 385`, `Community 386`, `Community 420`, `Community 427`, `Community 433`, `Community 435`, `Community 459`, `Community 462`?**
-  _High betweenness centrality (0.086) - this node is a cross-community bridge._
+  _High betweenness centrality (0.118) - this node is a cross-community bridge._
 - **Are the 178 inferred relationships involving `FunctualizeApp` (e.g. with `Mandatory reading by task` and `Added — `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout``) actually correct?**
   _`FunctualizeApp` has 178 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.03713527851458886 - nodes in this community are weakly interconnected._
-- **Why does `JobDescriptor` connect `Community 34` to `Community 2`, `Community 4`, `Community 8`, `Community 14`, `Community 18`, `Community 19`, `Community 23`, `Community 28`, `Community 29`, `Community 31`, `Community 35`, `Community 36`, `Community 44`, `Community 45`, `Community 52`, `Community 55`, `Community 56`, `Community 62`, `Community 63`, `Community 68`, `Community 72`, `Community 75`, `Community 81`, `Community 86`, `Community 92`, `Community 97`, `Community 107`, `Community 111`, `Community 131`, `Community 141`, `Community 148`, `Community 149`, `Community 193`, `Community 204`, `Community 219`, `Community 228`, `Community 248`, `Community 251`, `Community 252`, `Community 254`, `Community 274`, `Community 307`, `Community 339`, `Community 347`, `Community 352`, `Community 357`, `Community 376`, `Community 381`, `Community 409`, `Community 447`, `Community 459`?**
-  _High betweenness centrality (0.049) - this node is a cross-community bridge._
+- **Why does `JobExecutionEngine` connect `Community 6` to `Community 1`, `Community 8`, `Community 30`, `Community 35`, `Community 36`, `Community 44`, `Community 50`, `Community 56`, `Community 57`, `Community 60`, `Community 62`, `Community 101`, `Community 111`, `Community 118`, `Community 120`, `Community 125`, `Community 132`, `Community 141`, `Community 145`, `Community 150`, `Community 177`, `Community 190`, `Community 193`, `Community 211`, `Community 219`, `Community 223`, `Community 229`, `Community 237`, `Community 243`, `Community 246`, `Community 251`, `Community 260`, `Community 262`, `Community 271`, `Community 284`, `Community 286`, `Community 287`, `Community 304`, `Community 320`, `Community 327`, `Community 336`, `Community 340`, `Community 374`, `Community 379`, `Community 420`, `Community 447`, `Community 456`, `Community 459`?**
+  _High betweenness centrality (0.042) - this node is a cross-community bridge._
 - **Are the 70 inferred relationships involving `JobDescriptor` (e.g. with `Decision` and `Highest Fan-In Modules (measured)`) actually correct?**
   _`JobDescriptor` has 70 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.025903673790997735 - nodes in this community are weakly interconnected._
-- **Why does `FunctualizeInlineTUI` connect `Community 146` to `Community 3`, `Community 4`, `Community 13`, `Community 37`, `Community 58`, `Community 59`, `Community 62`, `Community 76`, `Community 81`, `Community 98`, `Community 123`, `Community 127`, `Community 144`, `Community 167`, `Community 204`, `Community 256`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Why does `RunContext` connect `Community 30` to `Community 2`, `Community 4`, `Community 5`, `Community 6`, `Community 8`, `Community 18`, `Community 19`, `Community 36`, `Community 46`, `Community 48`, `Community 51`, `Community 56`, `Community 62`, `Community 91`, `Community 97`, `Community 111`, `Community 120`, `Community 122`, `Community 125`, `Community 132`, `Community 141`, `Community 180`, `Community 184`, `Community 192`, `Community 194`, `Community 204`, `Community 211`, `Community 213`, `Community 216`, `Community 227`, `Community 234`, `Community 243`, `Community 268`, `Community 271`, `Community 272`, `Community 275`, `Community 283`, `Community 297`, `Community 299`, `Community 300`, `Community 336`, `Community 379`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
