@@ -624,8 +624,11 @@ one of `deploy.web`. When only `deploy.web` has an entry, the command refuses an
 shows the full address.
 
 **Secrets from a provider.** Change `job` and `group` in the `[[vault_secret]]`
-block instead of using `vault put`. Until you do, `vault sync` stops with
-`No job named`.
+block instead of using `vault put`. After a rename, `vault sync` stops with
+`No job named` until you do. After a move that keeps the job's name, an old block
+with only `job` still finds the job as long as no other job has that name, and
+the sync shows the full address it stored to. Add the `group` anyway, so that the
+block keeps meaning this job.
 
 **Keep the old command working.** Add an [alias](../cli/aliases.md) in
 `pyproject.toml`. It covers running the job, not the `vault` commands:

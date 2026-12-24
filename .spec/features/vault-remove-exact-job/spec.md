@@ -19,7 +19,10 @@ remove. `vault inspect --job d` described the entry of `deploy.d`.
   twice would then delete a live secret.
 - **B3.** `vault inspect` describes the entry of the name typed when there is one.
   Otherwise the short name still finds the job, and the report names it.
-- **B4.** `vault put` keeps completing a short name; it reports the full address.
+- **B4.** `vault put`, and `vault sync` for a block with only `job`, keep completing
+  a short name and report the full address. `vault put` replaces only with
+  `--replace`, and `vault sync` never replaces a value stored by hand. Refusing
+  would break config files that work today.
 
 ## Acceptance
 
