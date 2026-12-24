@@ -9,7 +9,7 @@ import contextlib
 import enum
 import os
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from hypothesis import assume, given
 from hypothesis import strategies as st
@@ -347,8 +347,7 @@ class TestJobConfigResolutionPrecedence:
         # Ensure env var is NOT set
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = config_val
+            config = _job_config_view(job_name, env={}, config={"name": config_val})
 
             result = resolve_job_config(MyConfig, job_name, config, {"name": None})
             assert result.name == config_val
@@ -373,8 +372,7 @@ class TestJobConfigResolutionPrecedence:
         # Ensure env var is NOT set
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None  # Config returns nothing
+            config = _job_config_view(job_name, env={}, config={})
 
             result = resolve_job_config(MyConfig, job_name, config, {"name": None})
             assert result.name == default_val
@@ -399,8 +397,7 @@ class TestJobConfigResolutionPrecedence:
         env_key = f"{job_name.upper().replace('-', '_')}__TIMEOUT"
 
         with patch.dict(os.environ, {env_key: str(env_int)}, clear=False):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             # CLI provided
             result = resolve_job_config(
@@ -450,8 +447,7 @@ class TestJobConfigDualAccess:
             if k not in (env_key_name, env_key_timeout)
         }
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             # Resolve the config
             resolved = resolve_job_config(
@@ -484,8 +480,7 @@ class TestJobConfigDualAccess:
         env_key = f"{job_name.upper().replace('-', '_')}__OUTPUT"
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             resolved = resolve_job_config(
                 EnumJobCfg, job_name, config, {"output": enum_choice.value}
@@ -515,8 +510,7 @@ class TestJobConfigDualAccess:
         env_key = f"{job_name.upper().replace('-', '_')}__ENDPOINT"
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             resolved = resolve_job_config(
                 ValidatedCfg, job_name, config, {"endpoint": val}
@@ -562,8 +556,7 @@ class TestPydanticValidationBeforeJobExecution:
         env_key = f"{job_name.upper().replace('-', '_')}__COUNT"
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             # Provide a non-numeric string that can't be coerced to int
             with contextlib.suppress(ValidationError, ValueError):
@@ -593,8 +586,7 @@ class TestPydanticValidationBeforeJobExecution:
             if k not in (env_key_api, env_key_endpoint)
         }
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             try:
                 resolve_job_config(RequiredConfig, job_name, config, {})
@@ -629,8 +621,7 @@ class TestPydanticValidationBeforeJobExecution:
         ]
         env_patch = {k: v for k, v in os.environ.items() if k not in env_keys}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             # Provide no values for any field
             try:
@@ -667,8 +658,7 @@ class TestPydanticValidationBeforeJobExecution:
             k: v for k, v in os.environ.items() if k not in (env_key, env_key_active)
         }
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             result = resolve_job_config(
                 ValidConfig, job_name, config, {"name": valid_val}
@@ -694,8 +684,7 @@ class TestPydanticValidationBeforeJobExecution:
         env_key = f"{job_name.upper().replace('-', '_')}__PORT"
         env_patch = {k: v for k, v in os.environ.items() if k != env_key}
         with patch.dict(os.environ, env_patch, clear=True):
-            config = MagicMock(spec=JobConfigView)
-            config.get.return_value = None
+            config = _job_config_view(job_name, env={}, config={})
 
             job_executed = False
 
