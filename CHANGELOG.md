@@ -63,6 +63,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them as well as the binaries, and every file in it has a signed build
   provenance attestation (`gh attestation verify`).
 
+### Fixed — inline TUI panel output
+
+- **Plain `print()` output from `PANEL` jobs now appears in the inline TUI.**
+  `FunctualizeInlineTUI` registers a single `PanelPrintCapture` print target
+  for its lifetime (`stdout` and `stderr`) and opens a capture session around
+  each `PANEL` job run inside `execute_job_sync`. Complete lines render live
+  and residual partial lines flush before the run's status footer (`✓ Done`,
+  `✗ Failed`, or `✗ Error`), rendered literally without Rich markup parsing
+  and with `stderr` styled red in the same output pane.
+- **Transient failures never switch capture off.** Opening or closing a
+  capture session before the app starts, or encountering a single exception
+  while writing to `#output-log`, no longer disables capture for later output
+  or later runs. All output moves through a single FIFO outbox on the app
+  thread with a bounded wait so a slow UI never discards queued output or
+  allows newer writes to overtake earlier ones, and shutdown discards
+  undeliverable output without hanging or raising.
+
 ### Fixed — release binaries
 
 - **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`

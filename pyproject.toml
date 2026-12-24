@@ -230,6 +230,9 @@ ignore = [
 # symmetry across the seven blocks is what makes them readable. Collapsing them
 # per SIM102 would merge the concepts and wrap every line.
 ".agents/skills/doc-verify/scripts/run-scenario" = ["SIM102"]
+# Protected behavioural test file kept unchanged; RunContext is resolved at
+# runtime by DI type-hint inspection when registering the dynamic job.
+"tests/tui_audit/test_panel_print_capture.py" = ["TC001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["functualize"]

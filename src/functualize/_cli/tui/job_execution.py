@@ -355,7 +355,15 @@ def execute_job_sync(
 
     try:
         with _panel_live_zone(app, job_name, lineage):
-            result = app._func_app.execute(request)
+            capture = getattr(app, "_panel_print_capture", None)
+            if capture is None:
+                result = app._func_app.execute(request)
+            else:
+                capture_token = capture.open()
+                try:
+                    result = app._func_app.execute(request)
+                finally:
+                    capture.close(capture_token)
     except Exception as e:
         # `execute()` is not meant to raise — it reports a failed run by
         # *returning* a FAILURE result — but a genuine bug or a BaseException
