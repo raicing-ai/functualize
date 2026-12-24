@@ -333,13 +333,16 @@ def coerce_value(value: Any, target_type: Any) -> Any:
     if value is None:
         return None
 
+    from functualize._types.redaction import Secret, is_secret_annotation
+
+    if get_origin(target_type) is Annotated and is_secret_annotation(target_type):
+        target_type = get_args(target_type)[0]
+
     # Unwrap Secret[T]: coerce to T, then re-wrap. A caller that asked for a
     # secret must get a `Secret` back, not a bare string that happens to hold a
     # credential — the wrapper is what makes it mask in an f-string.
     inner_type, is_secret = _unwrap_secret(target_type)
     if is_secret:
-        from functualize._types.redaction import Secret
-
         if isinstance(value, Secret):
             return value
         return Secret(coerce_value(value, inner_type))

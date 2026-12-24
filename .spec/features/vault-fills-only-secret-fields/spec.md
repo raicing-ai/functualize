@@ -17,4 +17,5 @@ address says so.
 4. `Secret[str] | None` is secret: stored, filled and masked.
 5. A passed-over field never asks for the vault key. A secret field with no usable key
    still refuses.
-6. The `Vault` capability, `sudo_password` and sync behave as before.
+6. `vault inspect` never calls an entry unused: code can name any address.
+7. The `Vault` capability, `sudo_password` and sync behave as before.

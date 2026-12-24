@@ -151,6 +151,8 @@ class WinningSource(StrEnum):
     FILE = "file"
     DEFAULT = "default"
     MISSING = "missing"
+    UNKNOWN = "unknown"
+    """Inspect found nothing declared that settles it."""
 
 
 class VaultPathError(ValueError):
@@ -216,10 +218,15 @@ class VaultInspectionReport:
     readability: Readability = Readability.ABSENT
     stale: bool | None = None
     winning_source: WinningSource = WinningSource.MISSING
-    unused_reason: str | None = None
-    """Why nothing would use the stored entry, or None when something can:
-    ``plain_field`` (the field is not declared secret), ``no_reader`` (no job
-    reads this address) or ``other_environment`` (not the active one)."""
+    mismatch: str | None = None
+    """How the stored entry differs from what is declared, or None if it matches:
+    ``no_declared_field``, ``plain_field`` (declared, but not secret),
+    ``group_field`` (a class job, whose fields are read at its group) or
+    ``other_environment`` (not the active one).
+
+    Never proof that the entry is unused: code can name any address, with
+    ``rc.config.get_model(Model, section=...)``, plugin config or ``Vault.read``.
+    So ``winning_source`` is ``UNKNOWN`` whenever this is set."""
 
 
 def resolve_vault_identity(
@@ -319,32 +326,28 @@ def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
     )
 
 
-def _unused_reason(
+def _mismatch(
     app: Any, stored: VaultIdentity, refusal: str | None, active: str
 ) -> str | None:
-    """Why no run would use a stored entry, or None if one could.
-
-    An undeclared *group* address is not one of the reasons: a job can read it
-    with ``Vault.read``. A job entry is only ever read through a config field.
-    """
+    """How a stored entry differs from what is declared, or None."""
     from functualize._types.functualize_settings import SHELL_SUDO_PASSWORD
 
     if stored.environment not in (None, active.casefold()):
         return "other_environment"
     if refusal == "field_not_secret":
         return "plain_field"
-    if stored.scope != "job":
-        return None
-    if (stored.target, stored.field) == (
+    if (stored.scope, stored.target, stored.field) == (
+        "job",
         SHELL_SUDO_PASSWORD.section,
         SHELL_SUDO_PASSWORD.key,
     ):
         return None
     if refusal is not None:
-        return "no_reader"
-    # A class job's fields live at its group, so its own name is never read.
+        return "no_declared_field"
+    if stored.scope != "job":
+        return None
     descriptor = app.get_job(stored.target)
-    return "no_reader" if getattr(descriptor, "owner_class", None) else None
+    return "group_field" if getattr(descriptor, "owner_class", None) else None
 
 
 def _descriptor_name(descriptor: Any) -> str:
@@ -1100,7 +1103,7 @@ def vault_inspect(
             winning_source=WinningSource.MISSING,
         )
 
-    unused = _unused_reason(app, display, refusal, active)
+    mismatch = _mismatch(app, display, refusal, active)
 
     # A silent read: inspect never raises a dialog, and a locked keyring
     # reads as KEY_UNAVAILABLE at once. The short bound only guards a hung
@@ -1133,9 +1136,11 @@ def vault_inspect(
         key_provider=entry.key_provider,
         readability=readability,
         winning_source=(
-            WinningSource.VAULT
-            if readability is Readability.READABLE and unused is None
+            WinningSource.UNKNOWN
+            if mismatch is not None
+            else WinningSource.VAULT
+            if readability is Readability.READABLE
             else WinningSource.MISSING
         ),
-        unused_reason=unused,
+        mismatch=mismatch,
     )

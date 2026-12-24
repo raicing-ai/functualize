@@ -601,9 +601,10 @@ deploy.web.token' is not marked secret. To use it, declare that field Secret[str
 in its config or options class. Otherwise rename the field.
 ```
 
-`func builtin vault inspect` reports the same as
-`Would win:  not the vault (the field is not marked secret)`. It also says so for
-an entry no job reads, and for one of another environment.
+`func builtin vault inspect` adds a note when an entry matches no secret field:
+the declared field is plain, no field is declared at that address, or the entry
+belongs to another environment. That does not prove the entry is unused. Code can
+name any address, so search your jobs and plugins for it before removing one.
 
 `rc.config.get("token")` asks by name, with no declaration, so it never returns a
 vault value either. Read the secret one of these ways instead:

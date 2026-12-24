@@ -306,8 +306,8 @@ def is_secret_field(field_info: Any) -> bool:
     if is_secret_annotation(annotation):
         return True
     extra = getattr(field_info, "json_schema_extra", None)
-    if isinstance(extra, dict):
-        return bool(extra.get("secret"))
+    if isinstance(extra, dict) and extra.get("secret"):
+        return True
     # Code may write the marker instead: a callable `json_schema_extra`, or an
     # annotation such as `WithJsonSchema`. The discovery cache reads the schema
     # they produce, so a running job has to read the same one.
@@ -319,17 +319,22 @@ def is_secret_field(field_info: Any) -> bool:
 
 def _writes_schema(item: Any) -> bool:
     """Whether a type or annotation supplies JSON schema of its own."""
-    return hasattr(item, "__get_pydantic_json_schema__") and not hasattr(
-        item, "model_fields"
+    return not hasattr(item, "model_fields") and (
+        hasattr(item, "__get_pydantic_json_schema__")
+        or hasattr(item, "__get_pydantic_core_schema__")
     )
 
 
 def _schema_says_secret(field_info: Any) -> bool:
     """The marker in the schema pydantic generates for this one field."""
-    from pydantic import create_model
+    from pydantic import ConfigDict, create_model
 
     try:
-        probe = create_model("Probe", field=(field_info.annotation, field_info))
+        probe = create_model(
+            "Probe",
+            __config__=ConfigDict(arbitrary_types_allowed=True),
+            field=(field_info.annotation, field_info),
+        )
         [schema] = probe.model_json_schema()["properties"].values()
     except Exception:
         # Discovery generates the same schema and reports why it fails.

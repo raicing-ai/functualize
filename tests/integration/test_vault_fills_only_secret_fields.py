@@ -242,11 +242,12 @@ def test_a_field_that_stopped_being_secret_is_no_longer_filled(func: _Func) -> N
     target = ("--job", "own", "--field", "token")
     _, out, _ = func("builtin", "vault", "inspect", *target, "--json")
     report = json.loads(out)
-    assert (report["unused_reason"], report["winning_source"]) == (
+    assert (report["mismatch"], report["winning_source"]) == (
         "plain_field",
-        "missing",
+        "unknown",
     )
-    assert "not the vault" in func("builtin", "vault", "inspect", *target)[1]
+    shown = func("builtin", "vault", "inspect", *target)[1]
+    assert "the declared field is not marked secret; code may still read it" in shown
 
 
 def test_a_required_plain_field_is_missing_rather_than_filled(func: _Func) -> None:

@@ -40,10 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a `validation_alias`, and a `json_schema_extra` function that sets
   `secret` were secret in some places and plain in others: `vault put` could
   refuse a field the job masked, or the terminal UI could show it.
-- **`vault inspect` says when a stored value is not used.** It no longer reports
-  that the vault would win for a field that is not marked secret, a job entry
-  nothing reads, or an entry of another environment. `--json` gains
-  `unused_reason`.
+- **`vault inspect` says when a stored entry matches no secret field.** It no
+  longer reports that the vault would win for a field that is not marked secret,
+  an address no field is declared at, or an entry of another environment. Code
+  may still read such an entry, so it does not call it unused. `--json` gains
+  `mismatch`, and `winning_source` is then `unknown`.
 
 ### Added — release candidates
 

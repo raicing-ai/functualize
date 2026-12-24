@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
-from pydantic import AliasChoices, BaseModel, Field, WithJsonSchema
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, WithJsonSchema
 
 import functualize
 from functualize._app.state import AppState
+from functualize._cli.vault_cmd import vault_app
 from functualize._config.chain import ResolutionChain
 from functualize._config.job_config import (
     JobConfigView,
@@ -300,7 +301,7 @@ def _unmarked_lookups(source: str, name: str) -> list[str]:
     """
     found = []
     for node in ast.walk(ast.parse(source)):
-        if not (isinstance(node, ast.Call) and node.args):
+        if not (isinstance(node, ast.Call) and (node.args or node.keywords)):
             continue
         call = ast.unparse(node.func)
         wanted = _SAYS.get(call.rpartition(".")[2])
@@ -339,6 +340,8 @@ def test_every_config_lookup_says_whether_the_field_is_secret() -> None:
         'resolve("token", "web")',
         "source_order.resolve_section(section)",
         "view.resolve_with_source(name)",
+        'chain.resolve(key="token", section="web")',
+        "chain.resolve(**asked)",
     ],
 )
 def test_an_unmarked_lookup_is_found_whatever_it_is_called_on(call: str) -> None:
@@ -353,8 +356,23 @@ def _adds_an_example(schema: dict[str, Any]) -> None:
     schema["example"] = schema["type"]
 
 
+class Marking:
+    """An annotation that writes the marker while the core schema is built."""
+
+    def __get_pydantic_core_schema__(self, source: Any, handler: Any) -> Any:
+        schema = handler(source)
+        schema["metadata"] = {"pydantic_js_extra": {"secret": True}}
+        return schema
+
+
+class Foreign:
+    """A type pydantic knows nothing about."""
+
+
 class Declarations(BaseModel):
     """Each way to declare a field; the name says whether it is secret."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
     secret_plain: Secret[str]
     secret_optional: Secret[str] | None = None
@@ -367,6 +385,13 @@ class Declarations(BaseModel):
     secret_schema: Annotated[
         str, WithJsonSchema({"type": "string", "secret": True})
     ] = ""
+    secret_schema_and_extra: Annotated[
+        str, WithJsonSchema({"type": "string", "secret": True})
+    ] = Field("", json_schema_extra={"example": "x"})
+    secret_core_schema: Annotated[str, Marking()] = ""
+    secret_foreign: Annotated[
+        Foreign | None, WithJsonSchema({"type": "string", "secret": True})
+    ] = None
     open_text: str = ""
     open_alias: str | None = Field(None, validation_alias="four")
     open_function: str = Field("", json_schema_extra=_adds_an_example)
@@ -397,7 +422,8 @@ def test_an_optional_secret_stays_wrapped_on_its_way_to_the_job() -> None:
     assert isinstance(shown.value, Secret)
     assert STORED not in repr(shown)
     annotated = Annotated[Secret[str], "note"] | None
-    for annotation in (Secret[str] | None, annotated):
+    outside = Annotated[Secret[str] | None, "note"]
+    for annotation in (Secret[str] | None, annotated, outside):
         assert isinstance(coerce_value(STORED, annotation), Secret)
         assert coerce_value("", annotation) is None
 
@@ -416,7 +442,7 @@ def test_no_warning_when_a_stronger_source_had_already_answered(
     assert "The vault's value for 'web.token' was not used" in caplog.text
 
 
-def test_inspect_says_why_nothing_would_use_an_entry(project: Path) -> None:
+def test_inspect_says_how_an_entry_differs_from_what_is_declared(project: Path) -> None:
     from functualize.app.vault import WinningSource, vault_inspect
 
     (project / "jobs" / "pg.py").write_text(_CLASS_JOB)
@@ -424,11 +450,11 @@ def test_inspect_says_why_nothing_would_use_an_entry(project: Path) -> None:
     environment = app.configuration.active_environment()
     cases = {
         VaultIdentity("group", "pg", "token"): None,
-        VaultIdentity("group", "nobody.declares", "token"): None,
+        VaultIdentity("group", "nobody.declares", "token"): "no_declared_field",
         VaultIdentity("job", "shell", "sudo_password"): None,
         VaultIdentity("group", "pg", "port"): "plain_field",
-        VaultIdentity("job", "pg.show", "token"): "no_reader",
-        VaultIdentity("job", "removed", "token"): "no_reader",
+        VaultIdentity("job", "pg.show", "token"): "group_field",
+        VaultIdentity("job", "removed", "token"): "no_declared_field",
         VaultIdentity("group", "pg", "token", "elsewhere"): "other_environment",
         VaultIdentity("group", "pg", "token", environment): None,
     }
@@ -438,8 +464,33 @@ def test_inspect_says_why_nothing_would_use_an_entry(project: Path) -> None:
     for identity, reason in cases.items():
         report = vault_inspect(app, identity)
         assert report.exists, identity
-        assert report.unused_reason == reason, identity
-        assert (report.winning_source is WinningSource.VAULT) is (reason is None)
+        assert report.mismatch == reason, identity
+        assert report.winning_source is (
+            WinningSource.UNKNOWN if reason else WinningSource.VAULT
+        )
+
+
+def test_inspect_never_calls_an_entry_that_code_reads_unused(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Deleting a secret on the word of `inspect` must not break a job."""
+    _store("job", "notifier")
+    app = FunctualizeApp(name="p")
+    plugin = app.configuration.resolve_model("notifier", SecretModel)
+    view = JobConfigView(app.resolution_chain(), "elsewhere")
+    by_section = view.get_model(SecretModel, section="notifier")
+    for read in (plugin, by_section):
+        assert read.token.get_secret_value() == STORED  # type: ignore[attr-defined]
+
+    vault_app.main(
+        ["inspect", "--job", "notifier", "--field", "token"],
+        obj={"app": app},
+        standalone_mode=False,
+    )
+    out = capsys.readouterr().out
+
+    assert "no declared field matches this entry; code may still read it" in out
+    assert "Would win" not in out
 
 
 _CLASS_JOB = """
