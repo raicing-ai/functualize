@@ -121,6 +121,33 @@ def test_sync_fetches_only_base_and_selected_overlay_with_composed_job(
     }
 
 
+@pytest.mark.parametrize("opted_in", [True, False])
+def test_sync_stores_an_undeclared_address_only_when_the_block_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+) -> None:
+    from functualize._config.vault_declarations import VaultDeclarationError
+    from functualize.app.utils import vault_location, vault_sync
+
+    provider = _FakeRemoteProvider()
+    app = _scoped_sync_app(tmp_path, monkeypatch, provider)
+    (tmp_path / "config.prod.toml").write_text(
+        '[[vault_secret]]\ngroup = "cloud_dev.d1.main"\nfield = "api_token"\n'
+        'source = "fake-sm://main"\n' + ("undeclared = true\n" if opted_in else "")
+    )
+    app.refresh()
+
+    if not opted_in:
+        with pytest.raises(VaultDeclarationError, match="undeclared = true"):
+            vault_sync(app, cwd=tmp_path)
+        assert provider.fetched == []
+        return
+
+    assert vault_sync(app, cwd=tmp_path).ok
+    stored = {e.key for e in SecretsVault(vault_location(tmp_path)).list_entries()}
+    wanted = VaultIdentity("group", "cloud-dev.d1.main", "api_token", "prod")
+    assert wanted.encode() in stored
+
+
 def test_sync_checks_direct_conflict_before_fetching_that_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

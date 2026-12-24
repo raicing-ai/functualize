@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from functualize._config.manifest import parse_annotation
 from functualize._config.roles import BASE_SLOT, parse_slot
 from functualize._primitives.vault_identity import VaultIdentity
+from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -20,7 +21,8 @@ _GROUP = "group"
 _JOB = "job"
 _FIELD = "field"
 _SOURCE = "source"
-_VAULT_SECRET_FIELDS = frozenset({_GROUP, _JOB, _FIELD, _SOURCE})
+_UNDECLARED = "undeclared"
+_VAULT_SECRET_FIELDS = frozenset({_GROUP, _JOB, _FIELD, _SOURCE, _UNDECLARED})
 
 
 class VaultDeclarationError(ValueError):
@@ -35,6 +37,8 @@ class VaultSecretDeclaration:
     source: str
     location: str
     chain: tuple[SourceAnnotation, ...]
+    undeclared: bool = False
+    """The block opts in to an address no group options or job class declares."""
 
 
 def parse_vault_declarations(
@@ -83,6 +87,11 @@ def parse_vault_declarations(
                 raise VaultDeclarationError(
                     f"{location}: target, field, and source must be nonempty strings"
                 )
+            undeclared = block.get(_UNDECLARED, False)
+            if not isinstance(undeclared, bool):
+                raise VaultDeclarationError(
+                    f"{location}: undeclared must be true or false"
+                )
             if isinstance(job, str) and "." in job:
                 raise VaultDeclarationError(
                     f"{location}: job must be a leaf name; use group and job separately "
@@ -98,9 +107,17 @@ def parse_vault_declarations(
             )
             assert isinstance(target, str)
             try:
-                identity = VaultIdentity(
-                    "job" if job is not None else "group", target, field, environment
+                # Canonical, because that is the spelling resolution asks for.
+                identity = (
+                    VaultIdentity(
+                        "job", normalize_name(target) or "", field, environment
+                    )
+                    if job is not None
+                    else VaultIdentity.for_group(target, field, environment)
                 )
+            except ValueError as exc:
+                raise VaultDeclarationError(f"{location}: {exc}") from exc
+            try:
                 chain = parse_annotation(source)
             except ValueError as exc:
                 raise VaultDeclarationError(
@@ -116,6 +133,8 @@ def parse_vault_declarations(
                 )
             locations[identity] = location
             declarations.append(
-                VaultSecretDeclaration(identity, source, location, tuple(chain))
+                VaultSecretDeclaration(
+                    identity, source, location, tuple(chain), undeclared
+                )
             )
     return declarations

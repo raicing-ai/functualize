@@ -1853,6 +1853,8 @@ class TestTheDeclaredReasonCodesAreReachable:
             "unknown_field",
             "field_not_secret",
             "field_not_config_model",
+            "undeclared_job",
+            "malformed_group",
             "input_source_required",
             "conflicting_input_sources",
             "invalid_utf8",

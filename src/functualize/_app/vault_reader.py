@@ -88,12 +88,18 @@ class _LocalVaultReader:
         # Validated before the vault is consulted, so malformed input is an
         # input error on every machine -- not a "missing" on one with no vault
         # file and an error on one with.
-        VaultIdentity("group", group, field)
+        # The entry is stored under the canonical spelling, so that is what is
+        # asked for; errors keep the spelling the job used.
+        wanted = VaultIdentity.for_group(group, field)
 
         from functualize._config.vault import VaultEntryMissingError
 
         source = self._vault_source()
-        value = None if source is None else source.get(field, group, scope="group")
+        value = (
+            None
+            if source is None
+            else source.get(wanted.field, wanted.target, scope="group")
+        )
         if value is None:
             raise VaultEntryMissingError(group, field)
         # Wrapped before it crosses the boundary: from here on every rendering

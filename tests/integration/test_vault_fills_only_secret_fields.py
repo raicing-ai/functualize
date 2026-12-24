@@ -36,8 +36,9 @@ class ParentOptions(GroupOptions, group="a"):
 @job(group="a")
 def parent(options: ParentOptions) -> None:
     print("parent", len(options.key.get_secret_value()), options.key)
+"""
 
-
+_READ = """
 @job
 def read(vault: Vault, address: str) -> None:
     value = vault.read(address, "key")
@@ -56,6 +57,8 @@ def leak(options: PlainOptions) -> None:
 
 
 class _Func:
+    undeclared = False
+
     def __init__(self, root: Path) -> None:
         self.cwd = root / "project"
         (self.cwd / "jobs").mkdir(parents=True)
@@ -97,6 +100,16 @@ class _Func:
             filter(None, [str(directory), self.env.get("PYTHONPATH")])
         )
 
+    def store(self) -> None:
+        """Store ``key`` at group ``a``, declared by a secret option or by nothing."""
+        self.jobs("parent", "" if self.undeclared else _PARENT, _READ)
+        flags = ("--undeclared",) if self.undeclared else ()
+        self.put("--group", "a", "--field", "key", *flags)
+
+    def shows_it_is_stored(self) -> None:
+        ask = ("read", "a") if self.undeclared else ("a", "parent")
+        assert " 26 •••" in self(*ask)[1]
+
     def put(self, *target: str) -> None:
         put = ("builtin", "vault", "put", *target, "--stdin")
         code, out, err = self(*put, stdin=STORED)
@@ -112,8 +125,14 @@ def func(tmp_path: Path) -> _Func:
 @pytest.fixture
 def stored(func: _Func) -> _Func:
     """A project whose group ``a`` holds a secret ``key``."""
-    func.jobs("parent", _PARENT)
-    func.put("--group", "a", "--field", "key")
+    func.store()
+    return func
+
+
+@pytest.fixture(params=["declared", "undeclared"])
+def either(func: _Func, request: pytest.FixtureRequest) -> _Func:
+    """Nothing stored yet; group ``a`` will hold the key in one of the two ways."""
+    func.undeclared = request.param == "undeclared"
     return func
 
 
@@ -129,38 +148,39 @@ def _leaks_nothing(func: _Func, *args: str, expect: str = "leak plain-default") 
 
 
 def test_a_plain_option_below_a_stored_secret_keeps_its_own_value(
-    stored: _Func,
+    either: _Func,
 ) -> None:
-    stored.jobs("leak", _LEAK)
+    either.store()
+    either.jobs("leak", _LEAK)
 
-    err = _leaks_nothing(stored, "ops", "leak")
+    err = _leaks_nothing(either, "ops", "leak")
     assert err.count("The vault's value for 'group a.key' was not used") == 1
     assert "'group a.b.key' is not marked secret" in err
 
-    (stored.cwd / "config.base.toml").write_text('[a.b]\nkey = "from-file"\n')
-    _leaks_nothing(stored, "ops", "leak", expect="leak from-file")
-    assert "parent 26 •••" in stored("a", "parent")[1]
+    (either.cwd / "config.base.toml").write_text('[a.b]\nkey = "from-file"\n')
+    _leaks_nothing(either, "ops", "leak", expect="leak from-file")
+    either.shows_it_is_stored()
 
 
-def test_a_plain_option_added_after_the_secret_was_stored(stored: _Func) -> None:
-    assert "parent 26 •••" in stored("a", "parent")[1]
-    stored.jobs("leak", _LEAK)
+def test_a_plain_option_added_after_the_secret_was_stored(either: _Func) -> None:
+    either.store()
+    either.shows_it_is_stored()
+    either.jobs("leak", _LEAK)
 
-    _leaks_nothing(stored, "ops", "leak")
+    _leaks_nothing(either, "ops", "leak")
 
 
 def test_a_plain_option_of_a_job_hidden_by_another_of_the_same_name(
-    func: _Func,
+    either: _Func,
 ) -> None:
     shadow = '\n@job(group="ops")\ndef leak() -> None:\n    print("leak shadow")\n'
-    func.jobs("parent", _PARENT)
-    files = [func.jobs("one", _LEAK), func.jobs("two", shadow)]
-    func.put("--group", "a", "--field", "key")
+    files = [either.jobs("one", _LEAK), either.jobs("two", shadow)]
+    either.store()
 
-    _leaks_nothing(func, "ops", "leak", expect="leak ")
+    _leaks_nothing(either, "ops", "leak", expect="leak ")
     # Whichever hid the other, the plain one is the only one left now.
     files[1].unlink()
-    _leaks_nothing(func, "ops", "leak")
+    _leaks_nothing(either, "ops", "leak")
 
 
 @pytest.mark.parametrize(
@@ -178,29 +198,28 @@ def test_a_plain_option_of_a_job_hidden_by_another_of_the_same_name(
 )
 @pytest.mark.parametrize("warm", [True, False])
 def test_a_plain_option_of_a_job_that_did_not_load_when_storing(
-    func: _Func, broken: bytes, warm: bool
+    either: _Func, broken: bytes, warm: bool
 ) -> None:
-    func.jobs("parent", _PARENT)
-    leak = func.cwd / "jobs" / "leak.py"
+    leak = either.cwd / "jobs" / "leak.py"
     if warm:
-        func.jobs("leak", _LEAK)
-        _leaks_nothing(func, "ops", "leak")
+        either.jobs("leak", _LEAK)
+        _leaks_nothing(either, "ops", "leak")
     exits = b"sys.exit" in broken
     if exits:
         # Loading an exiting file ends the store command, so store first.
-        func.put("--group", "a", "--field", "key")
+        either.store()
     leak.write_bytes(broken)
     if not exits:
-        func.put("--group", "a", "--field", "key")
-    _, out, err = func("builtin", "vault", "list")
+        either.store()
+    _, out, err = either("builtin", "vault", "list")
     assert STORED not in out + err
 
-    func.jobs("leak", _LEAK)
-    _leaks_nothing(func, "ops", "leak")
+    either.jobs("leak", _LEAK)
+    _leaks_nothing(either, "ops", "leak")
 
 
 def test_a_plain_option_of_an_installed_job_that_loads_only_later(
-    func: _Func, tmp_path: Path
+    either: _Func, tmp_path: Path
 ) -> None:
     site = tmp_path / "site"
     info = site / "leaky-1.0.dist-info"
@@ -211,12 +230,26 @@ def test_a_plain_option_of_an_installed_job_that_loads_only_later(
     )
     module = site / "leaky_jobs.py"
     module.write_text('raise ImportError("no driver")\n')
-    func.importable(site)
-    func.jobs("parent", _PARENT)
-    func.put("--group", "a", "--field", "key")
+    either.importable(site)
+    either.store()
 
     module.write_text(_IMPORTS + _LEAK.replace('@job(group="ops")', "@job"))
-    _leaks_nothing(func, "leak")
+    _leaks_nothing(either, "leak")
+
+
+def test_a_plain_option_declared_later_at_an_undeclared_address(func: _Func) -> None:
+    func.undeclared = True
+    func.store()
+    func.jobs("leak", _LEAK.replace('"a.b"', '"a"'))
+
+    err = _leaks_nothing(func, "ops", "leak")
+    assert err.count("The vault's value for 'group a.key' was not used") == 1
+    func.shows_it_is_stored()
+
+    target = ("--group", "a", "--field", "key", "--undeclared", "--stdin")
+    code, _, err = func("builtin", "vault", "put", *target, stdin=STORED)
+    assert code == 2
+    assert "is not secret" in err
 
 
 # --- a job's own field --------------------------------------------------------

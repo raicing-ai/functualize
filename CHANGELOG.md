@@ -46,6 +46,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   may still read such an entry, so it does not call it unused. `--json` gains
   `mismatch`, and `winning_source` is then `unknown`.
 
+### Added — a vault secret at an address nothing declares
+
+- **`func builtin vault put --group ADDRESS --field NAME --undeclared`** stores
+  a secret for a job that decides the address while it runs and reads it with
+  `Vault.read`. Two databases in one environment can now each have their own
+  token. Without the flag an unknown group is refused as before, and the message
+  names the flag. `[[vault_secret]]` takes `undeclared = true` for `vault sync`,
+  and `resolve_vault_identity` and `vault_put` take `undeclared=True`. A field
+  declared without a secret marker is refused either way. `vault share` does not
+  send undeclared entries yet.
+
+### Fixed — group paths with an underscore
+
+- **`GroupOptions` with an underscore in its group works.** For
+  `group="cloud_dev"` the group's flags were missing from `func cloud-dev` and
+  `vault put` called the group unknown. The path is now canonical
+  (`cloud-dev`), like a job's group. The discovery cache rebuilds once.
+- **`Vault.read`, `vault inspect` and `vault remove` accept either spelling** of
+  a group address. A read of `cloud_dev.d1` used to miss the entry stored for it.
+
 ### Added — release candidates
 
 - **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same
