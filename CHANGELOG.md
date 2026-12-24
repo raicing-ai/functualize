@@ -46,6 +46,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   may still read such an entry, so it does not call it unused. `--json` gains
   `mismatch`, and `winning_source` is then `unknown`.
 
+### Added — a vault secret at an address nothing declares
+
+- **`func builtin vault put --group ADDRESS --field NAME --undeclared`** stores
+  a secret for a job that decides the address while it runs and reads it with
+  `Vault.read`. Two databases in one environment can now each have their own
+  token. Without the flag an unknown group is refused as before, and the message
+  names the flag. `[[vault_secret]]` takes `undeclared = true` for `vault sync`,
+  and `resolve_vault_identity` and `vault_put` take `undeclared=True`. A field
+  declared without a secret marker is refused either way. `vault share` does not
+  send undeclared entries yet.
+
+### Fixed — group paths with an underscore
+
+- **`GroupOptions` with an underscore in its group works.** For
+  `group="cloud_dev"` the group's flags were missing from `func cloud-dev` and
+  `vault put` called the group unknown. The path is now canonical
+  (`cloud-dev`), like a job's group. The discovery cache rebuilds once.
+- **`Vault.read`, `vault inspect` and `vault remove` accept either spelling** of
+  a group address. A read of `cloud_dev.d1` used to miss the entry stored for it.
+
+### Fixed — `vault_remove` and the entry shared by all environments
+
+- **In Python, `vault_remove` removes the shared entry only when asked for it**,
+  with environment `base`. Asking for it used to remove the active environment's
+  entry instead, and a target no code declares, given without an environment,
+  could remove the shared one. `vault_inspect` asked for `base` now reports the
+  shared entry too.
+- **`VaultIdentity.environment` is `"base"` for the shared entry.** It was `None`,
+  the same as when no environment was named, and the two compared equal. Stored
+  keys do not change.
+- `func builtin vault remove` behaves as before: it removes the entry of the
+  active environment. To remove the shared entry of a job that no longer exists:
+
+  ```console
+  $ FUNCTUALIZE_ENV=base func builtin vault remove --job gone --field token --yes
+  ```
+
 ### Added — release candidates
 
 - **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same
