@@ -51,6 +51,7 @@ from functualize._types.outcome import (
     status_from_wire,
     wire_value,
 )
+from functualize._types.return_wire import json_safe
 from functualize._types.run_request import (
     RUN_SURFACES,
     RunRequest,
@@ -91,6 +92,10 @@ __all__ = [
     # to a status code. Exported here, beside RunStatus itself, so a trigger
     # plugin consumes the one table instead of writing a second opinion.
     "http_status_for_status",
+    # The one JSON-safe form of a job's return value, shared by every wire
+    # surface: models and dataclasses as fields, dates as ISO strings,
+    # enums as values, recursing through containers.
+    "json_safe",
     "GLOBAL_OPTIONS_ALWAYS_VALUE",
     "OPTIONAL_VALUE_VALID_SET",
     "GLOBAL_OPTIONS_WITH_VALUE",

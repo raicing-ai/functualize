@@ -26,8 +26,6 @@ Usage (fat Lambda):
 Usage (thin Lambda):
     app = FunctualizeApp("my-app", job_sources=JobSources(functions=[deploy]))
     adapter = LambdaAdapter()
-    adapter(app)
-
     handler = adapter.make_handler("deploy")
 """
 
@@ -43,6 +41,7 @@ from functualize.types import (
     RunRequest,
     RunStatus,
     http_status_for_status,
+    json_safe,
     request_from_envelope,
 )
 
@@ -200,7 +199,11 @@ def _response(result: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "statusCode": http_status_for_status(status),
         "status": status.value if hasattr(status, "value") else str(status),
-        "body": result.return_value,
+        # The shared JSON-safe conversion (functualize.types.json_safe):
+        # a returned model arrives as its fields and the proxy response
+        # survives json.dumps, instead of raising
+        # TypeError: Object of type M is not JSON serializable.
+        "body": json_safe(result.return_value),
     }
     exception = getattr(result, "exception", None)
     if exception is not None:

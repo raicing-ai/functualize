@@ -360,7 +360,7 @@ class TestRunJob:
         assert result["error"]["code"] == "job_not_accessible"
 
     def test_returns_error_on_execution_failure(self):
-        """run_job returns error response when execution raises."""
+        """An exception escaping the engine is a failed run: isError true."""
         app = FakeApp(
             descriptors=[FakeDescriptor(name="failing_job", docstring="Fails.")],
             execute_error=RuntimeError("Something went wrong"),
@@ -368,9 +368,9 @@ class TestRunJob:
         registry = MCPToolRegistry(app, config=MCPConfig())
         result = asyncio.run(registry._run_job("failing_job"))
 
-        assert "error" in result
-        assert result["error"]["code"] == "execution_error"
-        assert "Something went wrong" in result["error"]["message"]
+        assert result.is_error is True
+        assert "Something went wrong" in result.content[0].text
+        assert result.structured_content["error"]["code"] == "execution_error"
 
     def test_passes_config_as_kwargs(self, basic_descriptors: list[FakeDescriptor]):
         """run_job passes config dict as kwargs to app.execute()."""
@@ -459,8 +459,38 @@ class TestRunJobAsync:
         time.sleep(0.2)
 
         status = asyncio.run(registry._get_execution_status(execution_id))
-        assert status["status"] == "failure"
-        assert "kaboom" in status["error"]
+        # A failed poll is an error result: the reason is its text, the
+        # structured reply keeps the status body.
+        assert status.is_error is True
+        assert "kaboom" in status.content[0].text
+        assert status.structured_content["status"] == "failure"
+        assert "kaboom" in status.structured_content["error"]
+
+    def test_a_returned_failure_carries_its_reason(self):
+        """The engine reports a failed run by *returning* a result — read it.
+
+        The worker used to copy status and return value and drop
+        ``result.exception``, so a failed async run showed its status with
+        no reason (adapter-result-fidelity, spec AC-5).
+        """
+
+        class ReturningApp(FakeApp):
+            def execute(self, request: RunRequest) -> FakeJobResult:
+                result = FakeJobResult(status="failure")
+                result.exception = RuntimeError("host not found: db1")  # type: ignore[attr-defined]
+                return result
+
+        app = ReturningApp(
+            descriptors=[FakeDescriptor(name="failing_job", docstring="Fails.")]
+        )
+        registry = MCPToolRegistry(app, config=MCPConfig())
+        result = asyncio.run(registry._run_job_async("failing_job"))
+
+        time.sleep(0.2)
+        status = asyncio.run(registry._get_execution_status(result["execution_id"]))
+        assert status.is_error is True
+        assert status.content[0].text == "host not found: db1"
+        assert status.structured_content["error"] == "host not found: db1"
 
 
 # ---------------------------------------------------------------------------

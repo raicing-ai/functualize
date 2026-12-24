@@ -31,6 +31,7 @@ from functualize.types import (
     Family,
     RunRequest,
     http_status_for_status,
+    json_safe,
     request_from_envelope,
 )
 
@@ -213,7 +214,7 @@ class HttpServerCore:
                 if hasattr(result.status, "value")
                 else str(result.status),
                 "duration_ms": result.duration_ms,
-                "return_value": self._serialize_return_value(result.return_value),
+                "return_value": json_safe(result.return_value),
             }
             exception = getattr(result, "exception", None)
             if exception is not None:
@@ -234,23 +235,6 @@ class HttpServerCore:
         except Exception as e:
             logger.exception(f"Error executing job '{job_name}'")
             return 500, {"error": str(e)}
-
-    @staticmethod
-    def _serialize_return_value(value: Any) -> Any:
-        """Attempt to serialize a return value to JSON-compatible form."""
-        if value is None:
-            return None
-        if isinstance(value, str | int | float | bool):
-            return value
-        if isinstance(value, list | tuple):
-            return [HttpServerCore._serialize_return_value(v) for v in value]
-        if isinstance(value, dict):
-            return {
-                str(k): HttpServerCore._serialize_return_value(v)
-                for k, v in value.items()
-            }
-        # Fall back to string representation
-        return str(value)
 
     async def _handle_connection(
         self,

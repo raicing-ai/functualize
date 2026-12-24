@@ -21,9 +21,16 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from functualize._types.enums import RunStatus
+from fastmcp.tools import ToolResult
+
 from functualize._types.errors import ScopeCancelledError
-from functualize.types import Family, RunRequest, wire_value
+from functualize.types import Family, RunRequest
+from functualize_mcp._run_outcome import (
+    is_failed_run,
+    outcome_envelope,
+    wire_metadata,
+    wire_status,
+)
 from functualize_mcp._translator import JobToolTranslator
 
 if TYPE_CHECKING:
@@ -48,47 +55,6 @@ logger = logging.getLogger(__name__)
 #: it against what the surface actually does with a BLOCKED result, which is the
 #: one status the four families disagree about.
 OUTCOME_FAMILY = Family.TOOL
-
-
-def wire_status(status: Any) -> str:
-    """The wire spelling of a run status: a lowercase string, always.
-
-    Three doors disagreed. ``run_job`` normalized with ``.value``;
-    ``_execute_job`` returned the raw ``Enum`` object into a dict that then had
-    to survive JSON serialization; and the value itself was ``"Blocked"``
-    where every document describing the protocol says ``"blocked"``
-    (``docs/guides/mcp.md``).
-
-    That disagreement is settled in ``functualize._types.outcome`` — the single
-    authority for how a :class:`~functualize.types.RunStatus` reads at a
-    boundary. This surface declares :attr:`~functualize.types.Family.TOOL`: a
-    tool response carries a status string, and the caller branches on the
-    string. :func:`~functualize.types.wire_value` is the authoritative spelling;
-    the string fallback below is only for fakes that hand in a plain ``str``
-    (e.g. test doubles), preserving the old defensive behaviour for anything
-    that is not yet a ``RunStatus``.
-
-    ``RunStatus`` stays a plain ``Enum`` — it is the shared internal vocabulary
-    and its capitalized values reach the CLI's own output. This is a *boundary*
-    normalization, which is where a wire format belongs.
-    """
-    if isinstance(status, RunStatus):
-        return wire_value(status)
-    return str(status).lower()
-
-
-def wire_metadata(result: Any) -> dict[str, Any]:
-    """``JobResult.metadata``, as a plain dict that is always present.
-
-    The executor builds ``{workflow_scope, workflow_status, blocked_on,
-    blocked_reason}`` and every MCP door dropped it, so an agent that blocked a
-    workflow received ``"Blocked"`` and had to call ``list_workflows()`` and
-    guess which scope was its own. There was no correlation id at all.
-
-    Always a dict, ``{}`` when the job produced none: a caller that must first
-    test for the key's presence will eventually forget to.
-    """
-    return dict(getattr(result, "metadata", None) or {})
 
 
 @dataclass
@@ -274,7 +240,7 @@ class MCPToolRegistry:
         arguments: dict[str, Any] | None = None,
         group_option_values: dict[str, Any] | None = None,
         scope_id: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Execute a job synchronously and return the result.
 
         Executes the named job via app.execute() with the provided config.
@@ -332,21 +298,34 @@ class MCPToolRegistry:
                     workflow_scope_id=scope_id,
                 )
             )
-            return {
-                "status": wire_status(result.status),
-                "return_value": result.return_value,
-                "duration_ms": result.duration_ms,
-                "metadata": wire_metadata(result),
-            }
+            envelope = outcome_envelope(result)
+            if is_failed_run(envelope["status"]):
+                # Same answer as the per-job tools: isError true, the reason
+                # as the text content, and the full envelope — with `error` —
+                # as the structured reply. A caller that reads only isError
+                # no longer reads a failure as a success; a caller that
+                # parses the reply still reads it whole.
+                return ToolResult(
+                    content=envelope.get("error")
+                    or f"Job '{name}' failed (status {envelope['status']})",
+                    structured_content=envelope,
+                    is_error=True,
+                )
+            return envelope
         except ScopeCancelledError as e:
             # Not `execution_error`: nothing executed. An agent told a job
             # "failed" retries it; one told the scope is terminal starts fresh.
             return _error_response("scope_cancelled", str(e))
         except Exception as e:
             logger.error("MCPToolRegistry: Error executing job '%s': %s", name, e)
-            return _error_response(
-                "execution_error",
-                f"Job '{name}' execution failed: {e}",
+            message = f"Job '{name}' execution failed: {e}"
+            # An exception escaping the engine is a failed run too (D2):
+            # isError true, the message as the text, the nested error reply
+            # unchanged as the structured content.
+            return ToolResult(
+                content=message,
+                structured_content=_error_response("execution_error", message),
+                is_error=True,
             )
 
     _run_job.__name__ = "run_job"
@@ -442,7 +421,9 @@ class MCPToolRegistry:
         "scope_id — optional workflow scope to join or resume."
     )
 
-    async def _get_execution_status(self, execution_id: str) -> dict[str, Any]:
+    async def _get_execution_status(
+        self, execution_id: str
+    ) -> dict[str, Any] | ToolResult:
         """Get the current status of an async execution.
 
         Args:
@@ -480,6 +461,18 @@ class MCPToolRegistry:
             result["return_value"] = execution.return_value
         if execution.error is not None:
             result["error"] = execution.error
+
+        if is_failed_run(result["status"]):
+            # Same rule as run_job and the per-job tools: the polled run
+            # failed, so the poll answers isError true with the reason as
+            # its text. The poll itself succeeding was never the question —
+            # the caller is waiting on the run it started.
+            return ToolResult(
+                content=result.get("error")
+                or f"Run '{execution_id}' ended with status {result['status']}",
+                structured_content=result,
+                is_error=True,
+            )
 
         return result
 
@@ -529,6 +522,16 @@ class MCPToolRegistry:
                 execution.status = wire_status(result.status)
                 execution.return_value = result.return_value
                 execution.metadata = wire_metadata(result)
+                if is_failed_run(execution.status):
+                    # The engine reports a failed run by *returning* a
+                    # result, not by raising — the same defect `run_job`
+                    # carried. Read the exception off the returned result,
+                    # or `get_execution_status` answers "failure" with no
+                    # reason. The raise path below still covers exceptions
+                    # that escape the engine itself.
+                    exception = getattr(result, "exception", None)
+                    if exception is not None:
+                        execution.error = str(exception)
                 execution.ended_at = end_time
                 execution.duration_ms = duration_ms
 
