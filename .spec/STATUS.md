@@ -97,6 +97,37 @@ covering pre-start sessions, panel write errors, modal screen stacking,
 shutdown, slow UI, stalled/closed loops, takeover barriers, single-outbox
 ordering, serialized ownership, and non-recursive diagnostics).
 
+## Adapter result fidelity (HTTP, Lambda, MCP)
+
+**Wire conversion (`functualize.types.json_safe`).** HTTP
+(`HttpServerCore._execute_job`) and Lambda (`LambdaAdapter._response`) convert
+job return values through `functualize.types.json_safe`
+(`src/functualize/_types/return_wire.py`): Pydantic models and dataclasses
+become field dicts, `date`/`time`/`datetime` become ISO strings, `Enum`
+(including `StrEnum`/`IntEnum`, checked before primitive scalars) becomes its
+plain primitive value, and tuples become lists, recursing through containers.
+Plain values stay unchanged; unconvertible objects fall back to `str(value)`.
+
+**Unified MCP run-outcome rule (`functualize_mcp._run_outcome`).** Per-job
+tools, `run_job`, `run_job_async`, and `get_execution_status` share
+`ERROR_STATUSES`, `is_failed_run`, `wire_status`, `wire_metadata`, and
+`outcome_envelope`. Runs ending `failure`, `invalid`, or `timeout` (and
+`execution_error` escaping `app.execute`) return `isError: true` with
+`str(exception)` (never a traceback) as text content and `error` in structured
+content; failed async runs persist their reason for `get_execution_status`.
+Unchanged (`isError: false`): successful, running, blocked, and cancelled
+polls; `tool_not_permitted`; cancelled scopes; blocked workflows; and door
+refusals (`job_not_found`, `job_not_accessible`, `job_not_runnable`).
+
+**Evidence.** Real-adapter regressions live in `tests/types/test_return_wire.py`,
+`tests/adapters/test_http_adapter.py`, `tests/adapters/test_lambda_adapter.py`,
+`tests/adapters/test_result_fidelity_cross_adapter.py`,
+`plugins/adapters/functualize-mcp/tests/test_run_outcome.py`,
+`tests/plugins/test_mcp_tools.py`, and
+`examples/standalone/return_wire/tests/test_return_wire.py`. The feature's
+branch spec artifacts remain recoverable from the parent of the pull request's
+final cleanup commit.
+
 ## One job, one identity, through every door
 
 **Identity contract.** Every run of a job function takes one name,
