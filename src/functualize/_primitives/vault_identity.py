@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 from typing import Literal
 
-from functualize._types.naming import normalize_name
+from functualize._types.naming import normalize_group_path
 
 VaultScope = Literal["group", "job"]
 
@@ -20,29 +19,23 @@ SHARED_SLOT = "base"
 
 
 def _slot(environment: str | None) -> str | None:
-    """Fold an environment name to its stored slot; ``None`` is shared."""
-    if environment is None:
-        return None
-    folded = environment.strip().casefold()
-    return None if folded == SHARED_SLOT else folded
+    """Fold an environment name to its slot; ``None`` stays "none named"."""
+    return None if environment is None else environment.strip().casefold()
 
 
 @dataclass(frozen=True)
 class VaultIdentity:
-    """A group option or job config field, independent of dotted path parsing."""
+    """A group option or job config field, independent of dotted path parsing.
+
+    ``environment`` is ``base`` for the entry every environment shares, and None
+    when no environment was named. Both are stored under the same key, but they
+    are not equal: a removal has to know which of the two was meant.
+    """
 
     scope: VaultScope
     target: str
     field: str
     environment: str | None = None
-    names_shared: bool = dataclass_field(
-        default=False, init=False, repr=False, compare=False
-    )
-    """The shared entry was asked for by name (``base``) or read from the store.
-
-    ``environment`` is None both then and when no environment was given. Only a
-    caller that must not mistake one for the other, such as a removal, looks here.
-    """
 
     def __post_init__(self) -> None:
         if self.scope not in ("group", "job"):
@@ -52,11 +45,7 @@ class VaultIdentity:
         if self.environment is not None:
             if not isinstance(self.environment, str) or not self.environment.strip():
                 raise ValueError("Vault environment must be a nonempty string")
-            # `base` is the shared slot, so it is stored as no environment —
-            # the one spelling put, remove, inspect, reads and declarations use.
-            slot = _slot(self.environment)
-            object.__setattr__(self, "environment", slot)
-            object.__setattr__(self, "names_shared", slot is None)
+            object.__setattr__(self, "environment", _slot(self.environment))
 
     @classmethod
     def for_group(
@@ -70,7 +59,7 @@ class VaultIdentity:
         """
         return cls(
             "group",
-            normalize_name(address) or "",
+            normalize_group_path(address),
             field.replace("-", "_"),
             environment,
         )
@@ -78,7 +67,8 @@ class VaultIdentity:
     def encode(self) -> str:
         """Return the SQLite key and AES-GCM associated data spelling."""
         parts = [self.scope, self.target, self.field]
-        if self.environment is not None:
+        # The shared slot has one stored spelling: no environment.
+        if self.environment is not None and self.environment != SHARED_SLOT:
             parts.append(self.environment)
         return json.dumps(
             parts,
@@ -97,9 +87,8 @@ class VaultIdentity:
         if scope == "group":
             parts = target.split(".")
             targets = tuple(".".join(parts[:end]) for end in range(len(parts), 0, -1))
-        active = _slot(environment)
         # Under SHARED_SLOT the active slot *is* shared: consult it once.
-        slots = (active, SHARED_SLOT) if active is not None else (SHARED_SLOT,)
+        slots = dict.fromkeys((_slot(environment) or SHARED_SLOT, SHARED_SLOT))
         return tuple(
             cls(scope, candidate, field, slot)
             for slot in slots
@@ -119,6 +108,6 @@ class VaultIdentity:
             or not all(isinstance(part, str) for part in parts)
         ):
             raise ValueError("Invalid scoped vault identity")
-        # A stored key without an environment is the shared entry, not a question.
+        # A stored key without an environment is the shared entry.
         scope, target, name = parts[:3]
         return cls(scope, target, name, parts[3] if len(parts) == 4 else SHARED_SLOT)

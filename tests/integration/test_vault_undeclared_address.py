@@ -145,6 +145,44 @@ def test_a_malformed_name_is_refused_before_the_value_is_read(
     assert "pass --undeclared" not in err
 
 
+def test_the_shared_entry_of_a_deleted_job_is_removed_under_base(
+    func: _Func,
+) -> None:
+    gone = func.cwd / "jobs" / "gone.py"
+    gone.write_text(
+        "from pydantic import BaseModel\n\n"
+        "from functualize.job import job\nfrom functualize.types import Secret\n\n\n"
+        "class Config(BaseModel):\n    x: Secret[str]\n\n\n"
+        "@job\ndef gone(config: Config) -> None: ...\n"
+    )
+    target = ("--job", "gone", "--field", "x")
+    func.env["FUNCTUALIZE_ENV"] = "base"
+    code, _, err = func("builtin", "vault", "put", *target, "--stdin", stdin="v")
+    assert code == 0, err
+    gone.unlink()
+
+    remove = ("builtin", "vault", "remove", *target, "--yes")
+    func.env["FUNCTUALIZE_ENV"] = "dev"
+    assert "Nothing stored" in func(*remove)[1]
+    func.env["FUNCTUALIZE_ENV"] = "base"
+    assert "Removed" in func(*remove)[1]
+
+
+@pytest.mark.parametrize("group", ["___", "_"])
+def test_a_group_name_without_letters_keeps_its_options(
+    func: _Func, group: str
+) -> None:
+    """Such a name has no canonical form, so it stays as it was written."""
+    (func.cwd / "jobs" / "cloud.py").write_text(
+        "from functualize.job import GroupOptions, job\n\n\n"
+        f'class Options(GroupOptions, group="{group}"):\n    value: str = "kept"\n\n\n'
+        f'@job(group="{group}")\ndef t(o: Options) -> None:\n    print(o.value)\n'
+    )
+    for _ in range(2):  # cold, then from the discovery cache
+        code, out, err = func(".t")
+        assert (code, out.strip()) == (0, "kept"), err
+
+
 @pytest.mark.parametrize("command", [("remove", "--yes"), ("inspect",)])
 def test_a_group_name_with_nothing_in_it_is_simply_not_stored(
     func: _Func, command: tuple[str, ...]

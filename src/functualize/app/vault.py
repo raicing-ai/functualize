@@ -392,13 +392,9 @@ def _stored_spelling(identity: VaultIdentity) -> VaultIdentity:
     """How an identity nothing declares would be stored."""
     if identity.scope != "group":
         return identity
-    try:
-        return VaultIdentity.for_group(
-            identity.target, identity.field, identity.environment
-        )
-    except ValueError:
-        # Nothing is left of an address such as `___`, so nothing is stored there.
-        return identity
+    return VaultIdentity.for_group(
+        identity.target, identity.field, identity.environment
+    )
 
 
 def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
@@ -417,7 +413,7 @@ def _mismatch(
     """How a stored entry differs from what is declared, or None."""
     from functualize._types.functualize_settings import SHELL_SUDO_PASSWORD
 
-    if stored.environment not in (None, active.casefold()):
+    if stored.environment not in (SHARED_SLOT, active.casefold()):
         return "other_environment"
     if refusal == "field_not_secret":
         return "plain_field"
@@ -1092,8 +1088,9 @@ def vault_remove(
             resolve is still attempted literally — see below.
         identity: The scope, target and field of the entry. Without an
             environment, only the active environment's entry is removed. The
-            entry shared by all environments is removed only when asked for:
-            environment ``base``, or an identity decoded from its stored key.
+            entry shared by all environments is removed only when ``environment``
+            is ``base``. A name that code declares is canonicalized before it is
+            looked up, also when the identity was decoded from a stored key.
         cwd: Project directory.
 
     Returns:
@@ -1109,11 +1106,7 @@ def vault_remove(
     (``vault_put(..., undeclared=True)`` stores those) is tried in its stored
     spelling first, then verbatim; a typo simply matches nothing.
     """
-    environment = (
-        SHARED_SLOT
-        if identity.names_shared
-        else identity.environment or app.configuration.active_environment()
-    )
+    environment = identity.environment or app.configuration.active_environment()
     try:
         spellings = [_revalidate(app, identity)]
     except VaultPathError:

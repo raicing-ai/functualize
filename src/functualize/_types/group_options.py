@@ -36,7 +36,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
-from functualize._types.naming import normalize_name
+from functualize._types.naming import normalize_group_path
 
 
 class GroupOptions(BaseModel):
@@ -56,4 +56,4 @@ class GroupOptions(BaseModel):
     def __init_subclass__(cls, *, group: str | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if group is not None:
-            cls.__group_path__ = normalize_name(group) or ""
+            cls.__group_path__ = normalize_group_path(group)

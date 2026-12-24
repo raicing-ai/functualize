@@ -69,10 +69,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed — `vault_remove` and the entry shared by all environments
 
 - **In Python, `vault_remove` removes the shared entry only when asked for it**,
-  with environment `base` or an identity decoded from its stored key. Asking for
-  it used to remove the active environment's entry instead, and a target no code
-  declares, given without an environment, could remove the shared one.
-  `func builtin vault remove` behaves as before.
+  with environment `base`. Asking for it used to remove the active environment's
+  entry instead, and a target no code declares, given without an environment,
+  could remove the shared one. `vault_inspect` asked for `base` now reports the
+  shared entry too.
+- **`VaultIdentity.environment` is `"base"` for the shared entry.** It was `None`,
+  the same as when no environment was named, and the two compared equal. Stored
+  keys do not change.
+- `func builtin vault remove` behaves as before: it removes the entry of the
+  active environment. To remove the shared entry of a job that no longer exists:
+
+  ```console
+  $ FUNCTUALIZE_ENV=base func builtin vault remove --job gone --field token --yes
+  ```
 
 ### Added — release candidates
 

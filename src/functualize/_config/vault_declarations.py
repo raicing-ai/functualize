@@ -53,7 +53,7 @@ def parse_vault_declarations(
     locations: dict[VaultIdentity, str] = {}
     for path, config in per_file_values:
         slot = parse_slot(path)
-        environment = None if slot is None or slot.casefold() == BASE_SLOT else slot
+        environment = slot or BASE_SLOT
         blocks = config.get(_VAULT_SECRET_SECTION, [])
         if not isinstance(blocks, list):
             raise VaultDeclarationError(

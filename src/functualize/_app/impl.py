@@ -1756,9 +1756,9 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
     from functualize._primitives.group_options_detection import is_group_options_class
     from functualize._types.annotations import resolved_hints
     from functualize._types.descriptors import GroupOptionsSpec
-    from functualize._types.naming import normalize_name
+    from functualize._types.naming import normalize_group_path
 
-    wanted = ".".join(normalize_name(part) or part for part in group_path.split("."))
+    wanted = normalize_group_path(group_path)
     spec = app._resolution_pipeline.get_group_options_spec(wanted)
     if spec is not None:
         return spec

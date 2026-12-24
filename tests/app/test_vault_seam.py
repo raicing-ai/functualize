@@ -8,6 +8,7 @@ An app embedding functualize gets the same lifecycle with no CLI present.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -347,7 +348,14 @@ class TestRemove:
 
         unnamed = VaultIdentity(scope, address, "api_token")
         by_name = VaultIdentity(scope, address, "api_token", "base")
-        for asked in (by_name, VaultIdentity.decode(shared)):
+        found = vault_inspect(app, by_name, cwd=project)
+        assert found.identity == VaultIdentity(scope, spelled, "api_token", "base")
+        for asked in (
+            by_name,
+            VaultIdentity.decode(shared),
+            replace(VaultIdentity.decode(shared)),
+            found.identity,
+        ):
             assert vault_remove(app, asked, cwd=project).removed is True
             assert left() == {own}
             store.put(shared, _SECRET, encryption_key=key)
@@ -397,7 +405,7 @@ class TestInspect:
         report = vault_inspect(app, _JOB_TOKEN, cwd=project)
 
         assert report.exists is True
-        assert report.identity == _JOB_TOKEN
+        assert report.identity == replace(_JOB_TOKEN, environment="base")
         assert _SECRET not in str(report)
 
     def test_an_absent_entry_is_reported_not_raised(

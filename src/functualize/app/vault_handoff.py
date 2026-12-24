@@ -245,7 +245,7 @@ def _label(identity: VaultIdentity, address: _Address) -> str:
 
 
 def _active_slot(app: Any) -> str | None:
-    """The stored slot of the active environment; ``None`` is the shared one."""
+    """The slot of the active environment; ``base`` is the shared one."""
     return VaultIdentity(
         "group", "x", "x", app.configuration.active_environment()
     ).environment
@@ -299,7 +299,7 @@ def shareable_entries(
             identity = VaultIdentity.decode(entry.key)
         except ValueError:
             continue
-        if identity.environment not in (slot, None):
+        if identity.environment not in (slot, _SHARED_LABEL):
             continue
         address = _address(app, identity)
         synced = entry.annotation if entry.origin is VaultOrigin.PROVIDER else None

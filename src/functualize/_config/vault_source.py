@@ -78,7 +78,11 @@ from functualize._config.vault_key_resolver import (
     VaultKeyResolver,
     describe_key_failure,
 )
-from functualize._primitives.vault_identity import VaultIdentity, VaultScope
+from functualize._primitives.vault_identity import (
+    SHARED_SLOT,
+    VaultIdentity,
+    VaultScope,
+)
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -440,7 +444,7 @@ class VaultSource:
             identity.field
             for identity in identities
             if identity.scope == scope
-            and identity.environment in (self._environment, None)
+            and identity.environment in (self._environment, SHARED_SLOT)
             and (
                 identity.target == section
                 or scope == "group"
