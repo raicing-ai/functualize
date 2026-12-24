@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — release candidates
+
+- **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same
+  tree as the final, and the release workflow writes the candidate's version
+  into the build, so the wheels, the binaries and `func builtin version` all
+  say `X.Y.ZrcN`. The GitHub Release is marked as a prerelease, so
+  `self update` never offers a candidate. Install one with
+  `pip install --pre 'functualize[all]==X.Y.ZrcN'`.
+- **A tag that does not match the tree is refused before anything is built.**
+  That covers a tag for another version, version declarations out of
+  lockstep, and a plugin floor that would not admit the release.
+- **Every binary carries its own release's plugins.** The binary build pins
+  every first-party package to the wheel built in the same run, and fails if
+  the installed core is not the version being released.
+- **The GitHub Release carries the wheels and sdists.** `SHA256SUMS` covers
+  them as well as the binaries, and every file in it has a signed build
+  provenance attestation (`gh attestation verify`).
+
 ### Fixed — inline TUI panel output
 
 - **Plain `print()` output from `PANEL` jobs now appears in the inline TUI.**
@@ -35,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binaries. Each platform's binary now ships on its own, and `SHA256SUMS`
   covers the binaries that were built. Standalone binaries on 0.4.0 stay on
   0.4.0 until 0.5.1.
+- **The release can be rehearsed.** A manual run of the release workflow
+  builds every binary and `SHA256SUMS` and uploads nothing to PyPI unless
+  asked to.
 - **Changelog history restored.** A merge conflict on 2026-12-13 dropped the
   header and every version before 0.5.0 from this file. They are back, and the
   0.5.0 Bitwarden entry now gives the core range it actually ships with.

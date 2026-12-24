@@ -21,6 +21,12 @@ Two invariants carry the design and get the most attention:
   condition and command as text in `ci.yml`, the same way
   `tests/spec/test_message_hygiene_check.py` pins the workflows it guards.
 
+* **Freshness is content, never a timestamp.** Each index carries a stamp of
+  the eligible-file hashes it was built from, and a stampless index is never
+  `fresh`. The classes below pin the stamps, the serena probe that has to
+  answer, the per-checkout lease that serialises rebuilds, and the session
+  entrypoint the hook runs.
+
 Most cases call `main()` in-process against throwaway git repositories; one
 runs preflight as a process so the exit code a shell sees is pinned too. The
 rebuild tools are stubs invoked through `INDEX_FINALIZE_*` prefixes: what is
@@ -30,8 +36,10 @@ graphify's extractor.
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -43,12 +51,16 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 _PREFLIGHT = _ROOT / "scripts" / "index-preflight.py"
 _FINALIZE = _ROOT / "scripts" / "index-finalize.py"
+_SESSION = _ROOT / "scripts" / "index-session.py"
+_HOOK = _ROOT / ".claude" / "hooks" / "index_session.py"
 _CI_WORKFLOW = _ROOT / ".github" / "workflows" / "ci.yml"
 _CLEANUP_PREDECESSOR = _ROOT / ".github" / "scripts" / "verify_cleanup_predecessor.py"
 
 GRAPH = "graphify-out/graph.json"
 REPORT = "graphify-out/GRAPH_REPORT.md"
 MANIFEST = ".zvec-grep/manifest.json"
+STAMP = ".zvec-grep/freshness.json"
+MARKER = "graphify-out/.rebuild-in-progress"
 
 
 def _load(name: str, path: Path) -> Any:
@@ -83,6 +95,10 @@ def _excluded() -> Any:
 
 def _finalize() -> Any:
     return _load("_fz_index_finalize", _FINALIZE)
+
+
+def _session() -> Any:
+    return _load("_fz_index_session", _SESSION)
 
 
 def _write(root: Path, rel: str, text: str) -> None:
@@ -140,6 +156,127 @@ def _write_serena(root: Path) -> None:
     _write(root, ".serena/cache/python/symbols.txt", "symbols\n")
 
 
+def _write_stamp(root: Path, *, recorded_root: str | None = None) -> None:
+    """Record the content stamp the way ``index-finalize.py`` writes it."""
+    pf = _preflight()
+    files = pf.eligible_files(root)
+    _write(
+        root,
+        STAMP,
+        json.dumps(
+            {
+                "root": recorded_root if recorded_root is not None else str(root),
+                "fingerprint": pf._digest(files),
+                "embedding": pf._expected_embedding(),
+                "files": files,
+                "built_at_commit": None,
+                "updated_at": int(time.time()),
+            }
+        ),
+    )
+
+
+def _stub_script(anchor: Path, name: str, body: str) -> Path:
+    """An executable POSIX-sh stub beside the fixture tree, never inside it."""
+    directory = anchor.parent / f"{anchor.name}-stubs"
+    directory.mkdir(exist_ok=True)
+    path = directory / name
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _scratch(repo: Path) -> Path:
+    return repo.parent / f"{repo.name}-scratch"
+
+
+_MCP_STUB = """import json, sys, time
+
+mode = sys.argv[1]
+relative = sys.argv[2] if len(sys.argv) > 2 else "src/a.py"
+name = sys.argv[3] if len(sys.argv) > 3 else "functualize/FunctualizeApp"
+
+
+def _content(*, text=None, entries=None):
+    body = text if text is not None else json.dumps(entries, indent=None)
+    return {"content": [{"type": "text", "text": body}]}
+
+
+def answer(request_id):
+    if mode == "ok":
+        return {"content": [{"type": "text", "text": json.dumps(
+            [{"name_path": name, "kind": "Class", "relative_path": relative}])}]}
+    if mode == "collision":
+        return _content(entries=[
+            {"name_path": name + "Factory", "kind": "Class",
+             "relative_path": relative}])
+    if mode == "absent":
+        return _content(entries=[
+            {"name_path": "functualize/SomethingElse", "kind": "Class",
+             "relative_path": relative}])
+    if mode == "foreign":
+        return _content(entries=[
+            {"name_path": name, "kind": "Class", "relative_path": "../x.py"}])
+    if mode == "empty":
+        return _content(text="")
+    if mode == "prose":
+        return _content(text="I could not find that symbol.")
+    if mode == "is-error":
+        return _content(text="symbol not found") | {"isError": True}
+    raise SystemExit(2)
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05", "capabilities": {},
+                  "serverInfo": {"name": "stub", "version": "0"}}
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        print(json.dumps(reply), flush=True)
+    elif method == "tools/call":
+        if mode == "timeout":
+            time.sleep(30)
+            sys.exit(0)
+        if mode == "exit":
+            sys.exit(7)
+        if mode == "rpc-error":
+            reply = {"jsonrpc": "2.0", "id": message["id"],
+                     "error": {"code": -32601, "message": "unknown tool"}}
+        else:
+            result = answer(message["id"])
+            reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        print(json.dumps(reply), flush=True)
+"""
+
+
+def _mcp_probe(
+    anchor: Path,
+    mode: str = "ok",
+    *,
+    relative: str = "src/a.py",
+    name: str = "functualize/FunctualizeApp",
+) -> str:
+    """A serena stand-in that speaks the MCP handshake the probe performs.
+
+    The probe is a session, not a one-shot command: it initializes and then
+    asks its single ``tools/call``. The stub answers exactly that, and ``mode``
+    chooses the answer, so each test asserts the verdict rather than the wire
+    format. Written in Python because the payload is JSON with nested quotes,
+    and beside the tree because an untracked file inside it is source.
+    """
+    directory = anchor.parent / f"{anchor.name}-stubs"
+    directory.mkdir(exist_ok=True)
+    script = directory / "mcp_stub.py"
+    script.write_text(_MCP_STUB, encoding="utf-8")
+    return f"{sys.executable} {script} {mode} {relative} {name}"
+
+
+def _graphify_stub(repo: Path) -> str:
+    """The graphify command the `stubbed` fixture installed."""
+    return f"{sys.executable} {_scratch(repo) / 'stub_tool.py'} graphify"
+
+
 def _run(
     capsys: pytest.CaptureFixture[str], module: Any, *argv: str
 ) -> tuple[int, Any]:
@@ -155,8 +292,23 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "config", "user.email", "tester@example.invalid")
     _git(tmp_path, "config", "user.name", "Tester")
     _write(tmp_path, ".graphifyignore", "graphify-out/\n.zvec-grep/\n.serena/\n")
+    # Same reason the real repository ignores them: an untracked index is not
+    # source, and `--commit` refuses to publish artifacts over a dirty tree.
+    _write(tmp_path, ".gitignore", ".zvec-grep/\n.serena/\n")
+    # The serena check resolves a committed symbol; declare one, as the real
+    # checkout does, so the probe has something to ask for.
+    _write(
+        tmp_path,
+        "index-contract.json",
+        json.dumps({"serena": {"probe_symbol": "FunctualizeApp"}}),
+    )
     _write(tmp_path, "src/a.py", "x = 1\n")
     _commit(tmp_path, "chore: base")
+    # Leases live outside the tree; keep each test's in its own place so a
+    # leftover file from one case can never read as another's recovery.
+    runtime = tmp_path.parent / f"{tmp_path.name}-runtime"
+    runtime.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -224,6 +376,11 @@ def stubbed(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     stub.chmod(0o755)
     python = sys.executable
+    # The serena check is a probe now, not a presence test: give it a stub that
+    # resolves the committed symbol so a populated cache reads fresh without
+    # launching the real language server (and without needing the network).
+    monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo))
+    monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
     monkeypatch.setenv("INDEX_FINALIZE_GRAPHIFY", f"{python} {stub} graphify")
     monkeypatch.setenv("INDEX_FINALIZE_ZG", f"{python} {stub} zg")
     monkeypatch.setenv("INDEX_FINALIZE_SERENA", f"{python} {stub} serena")
@@ -348,7 +505,10 @@ class TestTheGeneratedArtifactsCannotInvalidateTheirOwnStamp:
         repo = stubbed
         _finalize_run(repo, "--targets", "graph", "--commit")
         (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        # Stamp zvec after the edit, so it genuinely covers the new content and
+        # a rebuild of it would be waste rather than a repair.
         _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo)
         _write_serena(repo)
         _commit(repo, "chore: change source")
         before = len(_calls(repo))
@@ -403,6 +563,9 @@ class TestTheFinalizeOrchestrationIsObservable:
         assert not _calls(repo)
         assert not (repo / "graphify-out").exists()
         assert not (repo / MANIFEST).exists()
+        # A lease file is a write, and a read-only plan must be safe to run
+        # beside a live rebuild: it takes no lease at all.
+        assert not _finalize()._lease_dir(repo).exists()
 
     def test_a_fresh_target_is_skipped_without_a_rebuild(self, stubbed: Path) -> None:
         repo = stubbed
@@ -414,6 +577,9 @@ class TestTheFinalizeOrchestrationIsObservable:
     def test_a_rebuild_that_leaves_the_check_stale_fails(
         self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The stamp is written from the tree as it stands, so the verdict after
+        a rebuild normally passes; an artifact that cannot be stamped at all
+        must fail the target rather than publish a graph nobody can verify."""
         repo = stubbed
         scratch = repo.parent / f"{repo.name}-scratch"
         failing = scratch / "failing-tool.sh"
@@ -421,7 +587,7 @@ class TestTheFinalizeOrchestrationIsObservable:
             scratch,
             "failing-tool.sh",
             "#!/bin/sh\n"
-            f'printf \'{{"built_at_commit": "bad", "nodes": [], "links": []}}\' '
+            f'printf \'{{"built_at_commit": "bad", "nodes": \' '
             f'> "{repo}/graphify-out/graph.json"\n',
         )
         failing.chmod(0o755)
@@ -429,6 +595,33 @@ class TestTheFinalizeOrchestrationIsObservable:
         code, payload = _finalize_run(repo, "--targets", "graph", "--json")
         assert code == 1
         assert payload["targets"]["graph"]["state"] == "failed"
+        assert "unreadable after rebuild" in payload["targets"]["graph"]["detail"]
+
+    def test_a_rebuild_the_check_still_rejects_fails(
+        self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The post-rebuild verdict, not the tool's exit status, decides. A
+        writer that produces an index for another tree leaves a check that still
+        says ``corrupt``, and finalize must report that."""
+        repo = stubbed
+        scratch = repo.parent / f"{repo.name}-scratch"
+        elsewhere = scratch / "elsewhere-zg.py"
+        elsewhere.write_text(
+            "import json, pathlib\n"
+            "directory = pathlib.Path('.zvec-grep')\n"
+            "directory.mkdir(exist_ok=True)\n"
+            "(directory / 'manifest.json').write_text(json.dumps({\n"
+            "    'updatedTime': 1,\n"
+            "    'rootPaths': [{'absolutePath': '/somewhere/else'}],\n"
+            "    'embedding': {'provider': 'local', 'model': 'potion-code-16m-v2'},\n"
+            "}))\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("INDEX_FINALIZE_ZG", f"{sys.executable} {elsewhere}")
+        code, payload = _finalize_run(repo, "--targets", "zvec", "--json")
+        assert code == 1
+        assert payload["targets"]["zvec"]["state"] == "failed"
+        assert "reports corrupt" in payload["targets"]["zvec"]["detail"]
 
     def test_a_tool_failure_is_reported_and_exit_nonzero(
         self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
@@ -460,8 +653,11 @@ class TestTheFinalizeOrchestrationIsObservable:
         assert "commit source before finalizing" in payload["commit"]["detail"]
 
 
-class TestTheIndexesAreCheckedHonestly:
-    """zvec and serena carry their own staleness and corruption signals."""
+class TestTheZvecCheckReadsItsContentStamp:
+    """``manifest.json`` says an index exists and names its root; only the
+    hashes ``finalize`` records say *what* it covers. A stampless index is
+    therefore never ``fresh``: mtimes are rewritten by every branch switch and
+    rebase, so they can neither prove nor disprove content."""
 
     def test_a_missing_manifest_is_missing(self, repo: Path) -> None:
         assert _preflight().check_zvec(repo)["state"] == "missing"
@@ -476,10 +672,6 @@ class TestTheIndexesAreCheckedHonestly:
         assert verdict["state"] == "corrupt"
         assert "is not" in verdict["detail"]
 
-    def test_an_index_older_than_the_source_is_stale(self, repo: Path) -> None:
-        _write_manifest(repo, _manifest(repo, updated_ms=1))
-        assert _preflight().check_zvec(repo)["state"] == "stale"
-
     def test_an_unexpected_embedding_is_stale(self, repo: Path) -> None:
         manifest = _manifest(repo)
         manifest["embedding"] = {"provider": "local", "model": "other-model"}
@@ -488,13 +680,233 @@ class TestTheIndexesAreCheckedHonestly:
         assert verdict["state"] == "stale"
         assert "embedding" in verdict["detail"]
 
-    def test_an_empty_serena_cache_is_missing(self, repo: Path) -> None:
+    def test_a_matching_stamp_is_fresh(self, repo: Path) -> None:
+        _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo)
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "fresh"
+        assert "content stamp" in verdict["detail"]
+
+    def test_a_stamp_for_other_content_is_stale_and_names_the_paths(
+        self, repo: Path
+    ) -> None:
+        _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo)
+        (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "stale"
+        assert verdict["detail"].startswith("1 eligible file(s) changed")
+
+    def test_a_new_file_counts_as_a_changed_path(self, repo: Path) -> None:
+        _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo)
+        _write(repo, "src/new.py", "y = 1\n")
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "stale"
+        assert verdict["detail"].startswith("1 eligible file(s) changed")
+
+    def test_a_stamp_for_another_tree_is_corrupt(self, repo: Path) -> None:
+        _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo, recorded_root="/somewhere/else")
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "corrupt"
+        assert "freshness stamp root" in verdict["detail"]
+
+    def test_an_unstamped_index_is_never_fresh(self, repo: Path) -> None:
+        """The legacy index: coherent manifest, nothing newer than it, and the
+        verdict is still not ``fresh`` — nothing proves what it covers."""
+        _write_manifest(repo, _manifest(repo))
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "stale"
+        assert "content stamp" in verdict["detail"]
+
+    def test_an_unstamped_index_older_than_the_source_says_so(self, repo: Path) -> None:
+        _write_manifest(repo, _manifest(repo, updated_ms=1))
+        verdict = _preflight().check_zvec(repo)
+        assert verdict["state"] == "stale"
+        assert "mtime" in verdict["detail"]
+
+    def test_the_stamp_never_enters_the_graph_fingerprint(self, repo: Path) -> None:
+        """`.zvec-grep/` is generated: writing the zvec evidence must not stale
+        the artifact that shares the tree with it."""
+        pf = _preflight()
+        _write_manifest(repo, _manifest(repo))
+        before = pf.fingerprint(repo)
+        _write_stamp(repo)
+        assert (repo / STAMP).is_file()
+        assert pf.fingerprint(repo) == before
+
+
+class TestASerenaCacheMustAnswer:
+    """A cache directory that parses is not evidence its symbols track source.
+
+    The check runs a session against the project's language server and asks its
+    tool layer to resolve the committed probe symbol. Every answer other than a
+    resolution inside this working tree is ``stale``: a session that cannot
+    start, times out, errors, answers in prose, or names a symbol or a file that
+    is not here must never read as ``fresh``.
+    """
+
+    def test_an_absent_cache_is_missing_without_a_probe(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A command that cannot run would report `stale`; `missing` proves the
+        # probe was never paid for a tree with nothing to load.
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", "/nonexistent/serena-probe")
+        assert _preflight().check_serena(repo)["state"] == "missing"
+
+    def test_an_empty_cache_is_missing(self, repo: Path) -> None:
         (repo / ".serena/cache/python").mkdir(parents=True)
         assert _preflight().check_serena(repo)["state"] == "missing"
 
-    def test_a_populated_serena_cache_is_fresh(self, repo: Path) -> None:
+    def test_a_session_resolving_the_symbol_is_fresh(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         _write_serena(repo)
-        assert _preflight().check_serena(repo)["state"] == "fresh"
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "fresh"
+        assert "probe resolved FunctualizeApp in src/a.py" in verdict["detail"]
+
+    def test_a_session_that_cannot_start_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", "/nonexistent/serena-probe")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "could not run" in verdict["detail"]
+
+    def test_a_session_that_times_out_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "timeout"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "0.5")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "timed out after 0.5s" in verdict["detail"]
+
+    def test_a_session_that_exits_without_answering_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "exit"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "without answering" in verdict["detail"]
+
+    def test_a_session_that_returns_a_jsonrpc_error_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "rpc-error"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "unknown tool" in verdict["detail"]
+
+    def test_a_tool_error_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "is-error"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "reported an error: symbol not found" in verdict["detail"]
+
+    def test_an_empty_answer_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "empty"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "no answer for FunctualizeApp" in verdict["detail"]
+
+    def test_prose_instead_of_a_symbol_list_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "prose"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
+
+    def test_a_longer_name_is_not_the_symbol(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Substring matches are not the declared symbol: a probe that answers
+        about `FunctualizeAppFactory` proves nothing about `FunctualizeApp`."""
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "collision"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
+
+    def test_a_resolution_outside_the_tree_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cache that still names a deleted or foreign file is answering
+        about a tree that no longer exists."""
+        _write_serena(repo)
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", _mcp_probe(repo, "foreign"))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "resolved no FunctualizeApp in this tree" in verdict["detail"]
+
+    def test_a_cache_with_no_committed_probe_symbol_is_unproven(
+        self, repo: Path
+    ) -> None:
+        """Unproven, not fresh: a tree that declares nothing to resolve has no
+        way to show its cache tracks the source."""
+        _write_serena(repo)
+        (repo / "index-contract.json").unlink()
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "unproven"
+        assert "probe_symbol" in verdict["detail"]
+
+    def test_a_skipped_probe_is_unproven_and_never_spawns(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Skipping the probe proves nothing, so it can never read as fresh —
+        and the command is never run, which is what makes the skip cheap."""
+        _write_serena(repo)
+        marker = repo.parent / "probe-skipped-marker"
+        probe = _stub_script(repo, "probe-marker.sh", f"touch {marker}\n")
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_PROBE", "0")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "unproven"
+        assert "INDEX_PREFLIGHT_SERENA_PROBE=0" in verdict["detail"]
+        assert not marker.exists()
+
+    def test_the_declared_symbol_is_what_the_probe_asks_for(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The contract file decides the question; a stale cache can only be
+        caught if the stub is asked for the symbol the tree declares."""
+        _write_serena(repo)
+        _write(
+            repo,
+            "index-contract.json",
+            json.dumps({"serena": {"probe_symbol": "SomethingElse"}}),
+        )
+        monkeypatch.setenv(
+            "INDEX_PREFLIGHT_SERENA",
+            _mcp_probe(repo, "ok", name="functualize/SomethingElse"),
+        )
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA_TIMEOUT", "10")
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "fresh"
+        assert "SomethingElse in src/a.py" in verdict["detail"]
 
 
 class TestTheGateSurfacesWhatAShellWouldSee:
@@ -544,22 +956,48 @@ class TestTheGateSurfacesWhatAShellWouldSee:
         code, _ = _run(capsys, _preflight(), str(tmp_path / "absent"), "--json")
         assert code == 2
 
+    def test_a_tree_outside_git_is_rejected_with_a_message(
+        self, tmp_path: Path
+    ) -> None:
+        """The report carries a fingerprint, so a root git cannot list is as
+        unusable as a missing one: a message and exit 2, never a traceback."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(_PREFLIGHT),
+                str(tmp_path),
+                "--checks",
+                "graph",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2
+        assert result.stderr.startswith("index-preflight: git ")
+        assert "Traceback" not in result.stderr
+
 
 class TestCleanupArtifactsDoNotInvalidateTheStamp:
-    """`.spec/features/**` is outside the graph's input scope, so clearing it
-    cannot stale the graph. This is the verified behavior behind the CI
-    lane: a cleanup commit that deletes only `.spec/features/**` artifacts
-    leaves freshness unchanged, while eligible source (and the scope config
-    itself) does stale it."""
+    """Both trees the cleanup lane deletes are outside the graph's input scope,
+    so clearing them cannot stale the graph: `.spec/` by an explicit exclusion,
+    `contributor/architecture/research/` by the pattern this contract added.
+
+    That is the verified behavior behind the CI lane: the cleanup commit runs
+    `index-freshness` like every other lane, and it can pass. The trees that
+    stay graph-eligible — `docs/`, `contributor/architecture/dependency-graph.md`
+    — still stale it, which is why the lane is not exempted.
+    """
 
     def _mirror_real_scope(self, repo: Path) -> None:
-        # The production `.graphifyignore` excludes `.spec/`; the fixture's
-        # minimal config must say the same or the test below would exercise a
-        # scope the real repo does not have.
+        # The production `.graphifyignore` excludes both cleanup trees; the
+        # fixture's minimal config must say the same or the tests below would
+        # exercise a scope the real repo does not have.
         _write(
             repo,
             ".graphifyignore",
-            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n",
+            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n"
+            "contributor/architecture/research/\n",
         )
 
     def test_the_spec_tree_is_excluded_at_the_path_level(self) -> None:
@@ -572,6 +1010,28 @@ class TestCleanupArtifactsDoNotInvalidateTheStamp:
         assert ex(".spec/STATUS.md", [".spec/"])
         assert not ex("docs/index.md", [".spec/"])
         assert not ex("src/a.py", [".spec/"])
+
+    def test_the_real_scope_excludes_the_research_tree_only(self) -> None:
+        """Read the shipped config, not a copy of it: the cleanup lane's green
+        depends on this exact file listing the research tree and not `docs/`."""
+        patterns = _preflight()._exclusions(_ROOT)
+        ex = _excluded()
+        assert ex("contributor/architecture/research/MCH-1/notes.md", patterns)
+        assert ex("contributor/architecture/research/", patterns)
+        assert not ex("contributor/architecture/dependency-graph.md", patterns)
+        assert not ex("docs/user-guide/index.md", patterns)
+        assert not ex("AGENTS.md", patterns)
+
+    def test_the_research_tree_is_excluded_at_the_path_level(self) -> None:
+        ex = _excluded()
+        assert ex(
+            "contributor/architecture/research/demo/evidence.md",
+            ["contributor/architecture/research/"],
+        )
+        assert not ex(
+            "contributor/architecture/dependency-graph.md",
+            ["contributor/architecture/research/"],
+        )
 
     def test_creating_a_feature_artifact_leaves_the_graph_fresh(
         self, repo: Path
@@ -597,12 +1057,16 @@ class TestCleanupArtifactsDoNotInvalidateTheStamp:
     def test_committed_cleanup_deletion_leaves_the_graph_fresh(
         self, repo: Path
     ) -> None:
+        """The cleanup lane's own commit: delete both trees after the parent
+        landed, and the fingerprint must not move."""
         self._mirror_real_scope(repo)
         _write(repo, ".spec/features/demo/tasks.md", "# Tasks\n")
-        _commit(repo, "spec: add feature artifacts")
+        _write(repo, "contributor/architecture/research/demo/evidence.md", "# E\n")
+        _commit(repo, "spec: add feature and research artifacts")
         _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
         _git(repo, "rm", "-r", ".spec/features/demo")
-        _commit(repo, "spec: clear feature artifacts")
+        _git(repo, "rm", "-r", "contributor/architecture/research/demo")
+        _commit(repo, "spec: clear feature and research artifacts")
         assert _preflight().check_graph(repo)["state"] == "fresh"
 
     def test_a_source_change_stales_the_graph(self, repo: Path) -> None:
@@ -614,9 +1078,31 @@ class TestCleanupArtifactsDoNotInvalidateTheStamp:
 
     def test_a_docs_change_stales_the_graph(self, repo: Path) -> None:
         self._mirror_real_scope(repo)
-        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
         _write(repo, "docs/index.md", "# Docs\n")
-        _commit(repo, "docs: change docs")
+        _commit(repo, "docs: add docs")
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write(repo, "docs/index.md", "# Docs\n\nMore.\n")
+        _commit(repo, "docs: edit docs")
+        assert _preflight().check_graph(repo)["state"] == "stale"
+
+    def test_a_docs_deletion_stales_the_graph(self, repo: Path) -> None:
+        """The lane stays honest: `docs/` is graph-eligible, so deleting it is
+        a source change and the graph must say so."""
+        self._mirror_real_scope(repo)
+        _write(repo, "docs/index.md", "# Docs\n")
+        _commit(repo, "docs: add docs")
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _git(repo, "rm", "docs/index.md")
+        _commit(repo, "docs: drop docs")
+        assert _preflight().check_graph(repo)["state"] == "stale"
+
+    def test_deleting_the_dependency_graph_stales_the_graph(self, repo: Path) -> None:
+        self._mirror_real_scope(repo)
+        _write(repo, "contributor/architecture/dependency-graph.md", "# Deps\n")
+        _commit(repo, "docs: add dependency graph")
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _git(repo, "rm", "contributor/architecture/dependency-graph.md")
+        _commit(repo, "docs: drop dependency graph")
         assert _preflight().check_graph(repo)["state"] == "stale"
 
     def test_a_graphifyignore_change_stales_the_graph(self, repo: Path) -> None:
@@ -625,7 +1111,8 @@ class TestCleanupArtifactsDoNotInvalidateTheStamp:
         _write(
             repo,
             ".graphifyignore",
-            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n# comment\n",
+            "graphify-out/\n.zvec-grep/\n.serena/\n.spec/\n"
+            "contributor/architecture/research/\n# comment\n",
         )
         _commit(repo, "chore: adjust graphify scope")
         assert _preflight().check_graph(repo)["state"] == "stale"
@@ -724,13 +1211,17 @@ class TestTheWorkflowCannotSilentlyStopChecking:
         assert "paths" not in job
         assert "paths-ignore" not in job
 
-    def test_the_cleanup_lane_accepts_a_red_freshness_gate(self) -> None:
-        """A red `index-freshness` is a truthful report, not a failed
-        prerequisite: a cleanup commit whose feature-bearing parent edited an
-        eligible doc leaves the graph stale, and the gate says so. Treating
-        that red as "the parent did not validate" would punish the cleanup
-        lane for the report this change just restored."""
+    def test_the_cleanup_lane_sees_a_red_freshness_gate_as_red(self) -> None:
+        """The gate is a report that fails, not a report with an exemption.
+
+        It used to be carved out of the predecessor check, because a cleanup
+        whose parent edited an eligible doc left the graph stale by design.
+        With both cleanup trees out of the graph's scope that carve-out is dead
+        code — and keeping it would let a genuinely stale graph ride a cleanup
+        commit into master.
+        """
         vcp = _load("_fz_verify_cleanup_predecessor", _CLEANUP_PREDECESSOR)
+        assert not hasattr(vcp, "NON_VALIDATION_JOBS")
 
         def verdicts(freshness: str) -> list[dict[str, object]]:
             jobs = {
@@ -751,12 +1242,378 @@ class TestTheWorkflowCannotSilentlyStopChecking:
             }
             return list(jobs.values())
 
-        assert vcp.validation_errors(verdicts("failure")) == []
-        assert vcp.validation_errors(verdicts("cancelled")) == []
-        # A red validation job is still red — only the report is exempt.
-        red = verdicts("success")
-        red.append({"name": "test-fast", "conclusion": "failure"})
-        assert "test-fast" in vcp.validation_errors(red)
+        assert vcp.validation_errors(verdicts("success")) == []
+        for red in ("failure", "cancelled", "skipped"):
+            assert vcp.validation_errors(verdicts(red)) == ["index-freshness"]
+        # A red validation job is still red.
+        broken = verdicts("success")
+        broken.append({"name": "test-fast", "conclusion": "failure"})
+        assert "test-fast" in vcp.validation_errors(broken)
+
+
+def _lease_path(repo: Path) -> Path:
+    return _finalize()._lease_dir(repo) / "lease.json"
+
+
+def _wait_for(predicate: object, timeout: float = 30.0) -> bool:
+    """Bounded wait for a child process to reach a state.
+
+    Used only to handshake with a subprocess this test itself started, so the
+    deadline is the whole of the synchronisation: no sleep is assumed to be
+    long enough, and a state that never arrives fails the assertion after it.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():  # type: ignore[operator]
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _dead_pid() -> int:
+    """The pid of a process this test already reaped, so it is provably gone."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+class TestARebuildIsSerialisedPerCheckout:
+    """One lease per resolved root, outside the tree, held for the rebuild.
+
+    Two rebuilds racing over one `.zvec-grep/` corrupt it; dropping the second
+    request loses the caller's intent; and a lease left by a killed process
+    must not lock the checkout forever. These cases pin all three.
+    """
+
+    def test_the_lease_lives_outside_the_checkout(self, repo: Path) -> None:
+        """In-tree it would be eligible source and stale the graph it guards."""
+        directory = _finalize()._lease_dir(repo)
+        assert not directory.is_relative_to(repo)
+        assert directory.name not in _preflight().eligible_files(repo)
+
+    def test_a_read_only_plan_takes_no_lease(self, stubbed: Path) -> None:
+        repo = stubbed
+        code, payload = _finalize_run(repo, "--read-only")
+        assert code == 0, payload
+        assert payload["lease"]["state"] == "unclaimed"
+        assert not _finalize()._lease_dir(repo).exists()
+
+    def test_a_second_caller_queues_instead_of_racing(self, stubbed: Path) -> None:
+        repo = stubbed
+        directory = _finalize()._lease_dir(repo)
+        directory.mkdir(parents=True, exist_ok=True)
+        handle = (directory / "lease.lock").open("a+", encoding="utf-8")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, payload = _finalize_run(repo, "--targets", "graph", "--commit")
+        finally:
+            handle.close()
+        assert code == 0, payload
+        assert payload["lease"]["state"] == "queued"
+        assert payload["targets"]["graph"]["state"] == "queued"
+        assert payload["commit"]["state"] == "skipped"
+        assert _calls(repo) == []
+        state = json.loads(_lease_path(repo).read_text(encoding="utf-8"))
+        assert state["requested"] is True
+        assert state["requested_targets"] == ["graph"]
+
+    def test_the_holder_serves_a_queued_request(
+        self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A queued caller is not dropped: the holder rebuilds its targets in
+        an extra pass before releasing, so both callers get what they asked."""
+        repo = stubbed
+        stub = _scratch(repo) / "stub_tool.py"
+        slow = _stub_script(
+            repo,
+            "slow-graphify.sh",
+            f'sleep 3\nexec "{sys.executable}" "{stub}" graphify "$@"\n',
+        )
+        monkeypatch.setenv("INDEX_FINALIZE_GRAPHIFY", str(slow))
+        child = subprocess.Popen(
+            [sys.executable, str(_FINALIZE), str(repo), "--targets", "graph", "--json"],
+            cwd=str(repo),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert _wait_for(
+                lambda: (repo / MARKER).exists() or child.poll() is not None
+            )
+            assert (repo / MARKER).exists(), "the holder never started its rebuild"
+            code, payload = _finalize_run(repo, "--targets", "zvec")
+            assert code == 0, payload
+            assert payload["lease"]["state"] == "queued"
+            assert not any(call[0] == "zg" for call in _calls(repo))
+            out, err = child.communicate(timeout=180)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=30)
+        assert child.returncode == 0, err
+        served = json.loads(out)
+        assert served["lease"]["passes"] == 2
+        assert served["targets"]["graph"]["state"] == "fresh"
+        assert served["targets"]["zvec"]["state"] == "fresh"
+        assert any(call[0] == "zg" for call in _calls(repo))
+        assert not (repo / MARKER).exists()
+        assert not _lease_path(repo).exists()
+
+    def test_a_lease_left_by_a_dead_process_is_recovered(self, stubbed: Path) -> None:
+        repo = stubbed
+        directory = _finalize()._lease_dir(repo)
+        directory.mkdir(parents=True, exist_ok=True)
+        _lease_path(repo).write_text(
+            json.dumps(
+                {
+                    "pid": _dead_pid(),
+                    "start_epoch": 1.0,
+                    "root": str(repo),
+                    "targets": ["graph"],
+                    "phase": "graph",
+                    "requested": False,
+                    "requested_targets": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, payload = _finalize_run(repo, "--targets", "graph")
+        assert code == 0, payload
+        assert payload["lease"]["recovered"] is True
+        assert not _lease_path(repo).exists()
+
+    def test_a_recycled_pid_is_not_mistaken_for_the_holder(self, stubbed: Path) -> None:
+        """A live pid whose start time differs is a different process that
+        inherited the number, so the leftover lease is stale, not a blocker."""
+        repo = stubbed
+        directory = _finalize()._lease_dir(repo)
+        directory.mkdir(parents=True, exist_ok=True)
+        _lease_path(repo).write_text(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "start_epoch": 12345.0,
+                    "root": str(repo),
+                    "targets": ["graph"],
+                    "phase": "graph",
+                    "requested": False,
+                    "requested_targets": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, payload = _finalize_run(repo, "--targets", "graph")
+        assert code == 0, payload
+        assert payload["lease"]["recovered"] is True
+
+    def test_a_lease_naming_the_live_holder_is_not_a_recovery(
+        self, stubbed: Path
+    ) -> None:
+        repo = stubbed
+        directory = _finalize()._lease_dir(repo)
+        directory.mkdir(parents=True, exist_ok=True)
+        started = _finalize()._proc_started(os.getpid())
+        assert started is not None
+        _lease_path(repo).write_text(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "start_epoch": started,
+                    "root": str(repo),
+                    "targets": ["graph"],
+                    "phase": "graph",
+                    "requested": False,
+                    "requested_targets": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, payload = _finalize_run(repo, "--targets", "graph")
+        assert code == 0, payload
+        assert payload["lease"]["recovered"] is False
+
+    def test_an_interrupted_rebuild_is_repaired_not_guessed(
+        self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """SIGTERM: the child dies, the lease is released, and the graph is
+        left marked — so the next check says ``corrupt`` rather than trusting a
+        half-written artifact, and the next finalize repairs it with no human
+        cleanup."""
+        repo = stubbed
+        blocked = _stub_script(repo, "blocking-graphify.sh", "sleep 60\n")
+        monkeypatch.setenv("INDEX_FINALIZE_GRAPHIFY", str(blocked))
+        proc = subprocess.Popen(
+            [sys.executable, str(_FINALIZE), str(repo), "--targets", "graph"],
+            cwd=str(repo),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert _wait_for(lambda: (repo / MARKER).exists())
+            assert (repo / MARKER).exists()
+            proc.terminate()
+            _, err = proc.communicate(timeout=60)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=30)
+        assert proc.returncode == 130, err
+        assert "interrupted" in err
+        assert not _lease_path(repo).exists()
+        verdict = _preflight().check_graph(repo)
+        assert verdict["state"] == "corrupt"
+        assert "rebuild interrupted" in verdict["detail"]
+        # And the repair needs no manual step: the next finalize clears it.
+        monkeypatch.setenv("INDEX_FINALIZE_GRAPHIFY", _graphify_stub(repo))
+        code, payload = _finalize_run(repo, "--targets", "graph")
+        assert code == 0, payload
+        assert payload["targets"]["graph"]["state"] == "fresh"
+        assert not (repo / MARKER).exists()
+
+
+class TestTheSessionEntrypointIsTheOnlyPolicy:
+    """`scripts/index-session.py` is what a session, a hook and a human run.
+
+    Report is read-only in the strongest sense — no lease, no file, no change
+    to `git status` — and ensure reuses finalize's policy rather than a second
+    copy of it.
+    """
+
+    def _seed_fresh(self, repo: Path) -> None:
+        _write_graph(repo, _graph_payload(repo, "0" * 40, stamped=True))
+        _write_manifest(repo, _manifest(repo))
+        _write_stamp(repo)
+        _write_serena(repo)
+
+    def test_report_lists_every_target_and_exits_zero(
+        self, stubbed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        assert _session().main([str(repo), "--mode", "report"]) == 0
+        out = capsys.readouterr().out
+        for name in ("graph", "zvec", "serena"):
+            assert any(line.startswith(name) for line in out.splitlines()), out
+        assert "fresh" in out
+
+    def test_report_writes_nothing_and_leaves_git_status_identical(
+        self, stubbed: Path
+    ) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        before = _git(repo, "status", "--porcelain")
+        assert _session().main([str(repo), "--mode", "report"]) == 0
+        assert _session().main([str(repo), "--mode", "report"]) == 0
+        assert _git(repo, "status", "--porcelain") == before
+        assert not _finalize()._lease_dir(repo).exists()
+
+    def test_ensure_is_a_no_op_when_every_target_is_fresh(self, stubbed: Path) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        assert _session().main([str(repo), "--mode", "ensure"]) == 0
+        assert _calls(repo) == []
+
+    def test_ensure_rebuilds_what_is_not_fresh(self, stubbed: Path) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        _write(repo, "src/b.py", "y = 2\n")
+        assert _session().main([str(repo), "--mode", "ensure"]) == 0
+        assert any(call[0] == "graphify" for call in _calls(repo))
+        assert _preflight().check_graph(repo)["state"] == "fresh"
+
+    def test_ensure_names_an_unknown_target(
+        self, stubbed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = stubbed
+        assert _session().main([str(repo), "--targets", "nope"]) == 2
+        assert "unknown target" in capsys.readouterr().err
+
+    def test_the_hook_forwards_the_report_and_never_writes(self, stubbed: Path) -> None:
+        """A SessionStart hook must not fail, must not wait for a rebuild, and
+        must not change the tree: the report is all it shows synchronously."""
+        repo = stubbed
+        self._seed_fresh(repo)
+        before = _git(repo, "status", "--porcelain")
+        result = subprocess.run(
+            [sys.executable, str(_HOOK)],
+            input=json.dumps({"cwd": str(repo)}),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env={**os.environ, "INDEX_SESSION_ENSURE": "0"},
+        )
+        assert result.returncode == 0, result.stderr
+        assert "graph" in result.stdout
+        assert _git(repo, "status", "--porcelain") == before
+
+    def test_the_hook_reports_the_cache_unproven_without_probing(
+        self, tmp_path: Path
+    ) -> None:
+        """Session start must not wait for a language server. The hook opts the
+        report out of the probe, so serena reads `unproven` — and the stub that
+        would leave a marker file is never started."""
+        repo = tmp_path / "checkout"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "master")
+        _write(repo, ".graphifyignore", "graphify-out/\n")
+        _write(
+            repo,
+            "index-contract.json",
+            json.dumps({"serena": {"probe_symbol": "FunctualizeApp"}}),
+        )
+        _write_serena(repo)
+        marker = tmp_path / "probe-ran"
+        probe = _stub_script(tmp_path, "probe-marker.sh", f"touch {marker}\n")
+        result = subprocess.run(
+            [sys.executable, str(_HOOK)],
+            input=json.dumps({"cwd": str(repo)}),
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={
+                **os.environ,
+                "INDEX_SESSION_ENSURE": "0",
+                "INDEX_PREFLIGHT_SERENA": str(probe),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        assert "serena" in result.stdout, result.stdout
+        assert "unproven" in result.stdout, result.stdout
+        assert not marker.exists(), "the hook paid for the probe"
+
+    def test_a_non_checkout_cwd_falls_back_to_the_installed_checkout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The session's cwd is where it opened, not where the script lives; a
+        subdirectory (or anything without a `.git`) must not be handed to the
+        entrypoint as a root, and the hook must not fail over it."""
+        # The hook falls back to the installed checkout, so the probe stub
+        # resolves a symbol in *that* tree; what is under test is the root the
+        # hook passes, not the verdict.
+        probe = _mcp_probe(
+            tmp_path,
+            "ok",
+            name="core/FunctualizeApp",
+            relative="src/functualize/app/core.py",
+        )
+        result = subprocess.run(
+            [sys.executable, str(_HOOK)],
+            input=json.dumps({"cwd": str(tmp_path)}),
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={
+                **os.environ,
+                "INDEX_SESSION_ENSURE": "0",
+                "INDEX_PREFLIGHT_SERENA": probe,
+                "INDEX_PREFLIGHT_SERENA_TIMEOUT": "10",
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip(), "the hook reported nothing"
+        assert "not a git checkout" not in result.stderr
 
 
 class TestTheOverheadIsSmall:

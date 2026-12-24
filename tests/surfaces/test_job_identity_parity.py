@@ -168,7 +168,7 @@ CELLS: list[Cell] = [
         ("name-kwarg",),
         "name-kwarg",
         "green",
-        "trailing-underscore param (MCH-189), project door",
+        "trailing-underscore param, project door",
     ),
     # --- script door: the gap 0–3 rows (expected red on the unfixed base) ---
     Cell(
