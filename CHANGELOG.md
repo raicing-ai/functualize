@@ -66,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`Vault.read`, `vault inspect` and `vault remove` accept either spelling** of
   a group address. A read of `cloud_dev.d1` used to miss the entry stored for it.
 
+### Fixed — `vault_remove` and the entry shared by all environments
+
+- **In Python, `vault_remove` removes the shared entry only when asked for it**,
+  with environment `base` or an identity decoded from its stored key. Asking for
+  it used to remove the active environment's entry instead, and a target no code
+  declares, given without an environment, could remove the shared one.
+  `func builtin vault remove` behaves as before.
+
 ### Added — release candidates
 
 - **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same

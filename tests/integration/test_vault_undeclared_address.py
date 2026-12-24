@@ -145,6 +145,18 @@ def test_a_malformed_name_is_refused_before_the_value_is_read(
     assert "pass --undeclared" not in err
 
 
+@pytest.mark.parametrize("command", [("remove", "--yes"), ("inspect",)])
+def test_a_group_name_with_nothing_in_it_is_simply_not_stored(
+    func: _Func, command: tuple[str, ...]
+) -> None:
+    target = ("--group", "___", "--field", "api_token")
+    code, out, err = func("builtin", "vault", *command, *target)
+
+    assert code == 0, err
+    assert "Nothing stored" in out or "Stored:     no" in out
+    assert "Traceback" not in err
+
+
 def test_a_wrong_key_at_an_undeclared_address_is_an_error_not_a_miss(
     func: _Func,
 ) -> None:

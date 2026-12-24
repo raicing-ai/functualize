@@ -57,7 +57,7 @@ from functualize._config.vault import (
     VaultOrigin,
     VaultOriginConflictError,
 )
-from functualize._primitives.vault_identity import VaultIdentity
+from functualize._primitives.vault_identity import SHARED_SLOT, VaultIdentity
 from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
@@ -386,6 +386,19 @@ def _revalidate(
         field=identity.field,
         undeclared=undeclared,
     )
+
+
+def _stored_spelling(identity: VaultIdentity) -> VaultIdentity:
+    """How an identity nothing declares would be stored."""
+    if identity.scope != "group":
+        return identity
+    try:
+        return VaultIdentity.for_group(
+            identity.target, identity.field, identity.environment
+        )
+    except ValueError:
+        # Nothing is left of an address such as `___`, so nothing is stored there.
+        return identity
 
 
 def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
@@ -1077,7 +1090,10 @@ def vault_remove(
     Args:
         app: Used only to canonicalize ``identity``. One that does **not**
             resolve is still attempted literally — see below.
-        identity: The scope, target and field of the entry.
+        identity: The scope, target and field of the entry. Without an
+            environment, only the active environment's entry is removed. The
+            entry shared by all environments is removed only when asked for:
+            environment ``base``, or an identity decoded from its stored key.
         cwd: Project directory.
 
     Returns:
@@ -1091,20 +1107,21 @@ def vault_remove(
     orphans it exists to clear unreachable. An identity that resolves is
     canonicalized so flag spelling works. A group address nothing declares
     (``vault_put(..., undeclared=True)`` stores those) is tried in its stored
-    spelling and the active environment first, then verbatim; a typo simply
-    matches nothing.
+    spelling first, then verbatim; a typo simply matches nothing.
     """
-    active = identity.environment or app.configuration.active_environment()
-    attempts = [identity]
+    environment = (
+        SHARED_SLOT
+        if identity.names_shared
+        else identity.environment or app.configuration.active_environment()
+    )
     try:
-        canonical = _revalidate(app, identity)
-        attempts = [
-            VaultIdentity(canonical.scope, canonical.target, canonical.field, active)
-        ]
+        spellings = [_revalidate(app, identity)]
     except VaultPathError:
-        if identity.scope == "group":
-            stored = VaultIdentity.for_group(identity.target, identity.field, active)
-            attempts = [stored, identity]
+        spellings = [_stored_spelling(identity), identity]
+    attempts = [
+        VaultIdentity(spelling.scope, spelling.target, spelling.field, environment)
+        for spelling in spellings
+    ]
     store = _open_store(cwd)
     removed = None
     for attempt in attempts:
@@ -1152,11 +1169,7 @@ def vault_inspect(
         resolved = _revalidate(app, identity)
         eligible, refusal = True, None
     except VaultPathError as exc:
-        resolved, eligible, refusal = identity, False, exc.reason
-        if identity.scope == "group":
-            resolved = VaultIdentity.for_group(
-                identity.target, identity.field, identity.environment
-            )
+        resolved, eligible, refusal = _stored_spelling(identity), False, exc.reason
 
     active = app.configuration.active_environment()
     candidates = (

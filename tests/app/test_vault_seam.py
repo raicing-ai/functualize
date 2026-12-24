@@ -309,10 +309,57 @@ class TestRemove:
         )
 
         report = vault_remove(
-            app, VaultIdentity("job", "deleted-job", "token"), cwd=project
+            app, VaultIdentity("job", "deleted-job", "token", "base"), cwd=project
         )
 
         assert report.removed is True
+
+    @pytest.mark.parametrize(
+        "target",
+        [("job", "deploy"), ("job", "deleted-job"), ("group", "cloud_dev.d1")],
+        ids=["declared", "orphan", "undeclared"],
+    )
+    def test_the_shared_entry_is_removed_only_when_asked_for(
+        self, app: FunctualizeApp, project: Path, target: tuple[Any, str]
+    ) -> None:
+        """Every environment falls back to it, so it is never a fallback here."""
+        from functualize._config.vault import SecretsVault
+        from functualize._config.vault_key_resolver import resolve_vault_key
+        from functualize._config.vault_paths import vault_path_for_project
+
+        scope, address = target
+        spelled = address.replace("_", "-")
+        active = app.configuration.active_environment()
+        key = resolve_vault_key("ignored").key
+        assert key is not None
+        store = SecretsVault(vault_path_for_project(project))
+        for environment in (None, active):
+            store.put(
+                VaultIdentity(scope, spelled, "api_token", environment).encode(),
+                _SECRET,
+                encryption_key=key,
+            )
+        shared = VaultIdentity(scope, spelled, "api_token").encode()
+        own = VaultIdentity(scope, spelled, "api_token", active).encode()
+
+        def left() -> set[str]:
+            return {entry.key for entry in store.list_entries()}
+
+        unnamed = VaultIdentity(scope, address, "api_token")
+        by_name = VaultIdentity(scope, address, "api_token", "base")
+        for asked in (by_name, VaultIdentity.decode(shared)):
+            assert vault_remove(app, asked, cwd=project).removed is True
+            assert left() == {own}
+            store.put(shared, _SECRET, encryption_key=key)
+
+        assert vault_remove(app, unnamed, cwd=project).removed is True
+        assert left() == {shared}
+        report = vault_remove(app, unnamed, cwd=project)
+        assert (report.removed, left()) == (False, {shared})
+
+        found = vault_inspect(app, unnamed, cwd=project)
+        assert vault_remove(app, found.identity, cwd=project).removed is True
+        assert left() == set()
 
 
 class TestInspect:

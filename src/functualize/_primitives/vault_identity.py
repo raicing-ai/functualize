@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from typing import Literal
 
 from functualize._types.naming import normalize_name
@@ -34,6 +35,14 @@ class VaultIdentity:
     target: str
     field: str
     environment: str | None = None
+    names_shared: bool = dataclass_field(
+        default=False, init=False, repr=False, compare=False
+    )
+    """The shared entry was asked for by name (``base``) or read from the store.
+
+    ``environment`` is None both then and when no environment was given. Only a
+    caller that must not mistake one for the other, such as a removal, looks here.
+    """
 
     def __post_init__(self) -> None:
         if self.scope not in ("group", "job"):
@@ -45,7 +54,9 @@ class VaultIdentity:
                 raise ValueError("Vault environment must be a nonempty string")
             # `base` is the shared slot, so it is stored as no environment —
             # the one spelling put, remove, inspect, reads and declarations use.
-            object.__setattr__(self, "environment", _slot(self.environment))
+            slot = _slot(self.environment)
+            object.__setattr__(self, "environment", slot)
+            object.__setattr__(self, "names_shared", slot is None)
 
     @classmethod
     def for_group(
@@ -88,7 +99,7 @@ class VaultIdentity:
             targets = tuple(".".join(parts[:end]) for end in range(len(parts), 0, -1))
         active = _slot(environment)
         # Under SHARED_SLOT the active slot *is* shared: consult it once.
-        slots = (active, None) if active is not None else (None,)
+        slots = (active, SHARED_SLOT) if active is not None else (SHARED_SLOT,)
         return tuple(
             cls(scope, candidate, field, slot)
             for slot in slots
@@ -108,4 +119,6 @@ class VaultIdentity:
             or not all(isinstance(part, str) for part in parts)
         ):
             raise ValueError("Invalid scoped vault identity")
-        return cls(*parts)
+        # A stored key without an environment is the shared entry, not a question.
+        scope, target, name = parts[:3]
+        return cls(scope, target, name, parts[3] if len(parts) == 4 else SHARED_SLOT)
