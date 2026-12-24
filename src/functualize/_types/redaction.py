@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import enum
 import types
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -275,14 +275,22 @@ def redacted_snapshot(value: Any, *, _depth: int = 0) -> Any:
 
 
 def is_secret_annotation(annotation: Any) -> bool:
-    """True when ``annotation`` is :class:`Secret` or ``Secret[T]``.
+    """True when ``annotation`` is ``Secret``, ``Secret[T]``, or optional either.
 
     Split out of :func:`is_secret_field` so the two callers that hold a bare
     annotation rather than a Pydantic ``FieldInfo`` — the signature-scanning
     discovery path, and anything unwrapping ``Annotated`` — ask the same
     question in the same words. A second hand-rolled ``is X or origin is X``
     check elsewhere is how the answers start to differ.
+
+    ``Secret[str] | None`` counts: every value it can hold is masked. A union
+    with any other type does not, because it can also hold a printable one.
     """
+    if get_origin(annotation) is Annotated:
+        return is_secret_annotation(get_args(annotation)[0])
+    if get_origin(annotation) in (Union, types.UnionType):
+        members = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return bool(members) and all(is_secret_annotation(arg) for arg in members)
     return annotation is Secret or getattr(annotation, "__origin__", None) is Secret
 
 

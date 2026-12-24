@@ -975,11 +975,15 @@ def resolve_model(app: Any, section: str, model_class: type[object]) -> object:
         Instantiated model with resolved configuration values.
     """
     from functualize._events.hooks import ConfigHookEvent
+    from functualize._types.redaction import is_secret_field
 
     app.hook_registry.invoke_config_event(
         ConfigHookEvent.BEFORE_CONFIG_RESOLVE, section, model_class
     )
-    resolved_data = app._resolution_chain.resolve_section(section)
+    fields = getattr(model_class, "model_fields", {})
+    resolved_data = app._resolution_chain.resolve_section(
+        section, fields={name: is_secret_field(info) for name, info in fields.items()}
+    )
     resolved_dict = {key: rv.value for key, rv in resolved_data.items()}
     model_instance = model_class(**resolved_dict)
     app.hook_registry.invoke_config_event(

@@ -975,6 +975,7 @@ def vault_inspect_command(
                 "readability": str(report.readability),
                 "stale": report.stale,
                 "winning_source": str(report.winning_source),
+                "withheld": report.withheld,
             }
         )
         return
@@ -996,7 +997,10 @@ def vault_inspect_command(
         if report.reference:
             click.echo(f"Reference:  {report.reference}")
         click.echo(f"Readable:   {report.readability}")
-        click.echo(f"Would win:  {report.winning_source}")
+        if report.withheld:
+            click.echo("Would win:  not the vault (the field is not declared secret)")
+        else:
+            click.echo(f"Would win:  {report.winning_source}")
 
 
 @vault_app.command("remove")

@@ -130,7 +130,8 @@ class TestShellProgram:
         from functualize._engine.executor import JobExecutionEngine
 
         class _Chain:
-            def resolve(self, key, section):
+            def resolve(self, key, section, *, secret):
+                assert secret is False
                 assert (key, section) == ("program", "shell")
                 return type("R", (), {"value": "/bin/bash"})()
 

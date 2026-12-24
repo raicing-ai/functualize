@@ -93,7 +93,10 @@ logger = logging.getLogger(__name__)
 
 
 class VaultSource:
-    """Resolves config values from the project's encrypted vault."""
+    """Resolves secret config values from the project's encrypted vault."""
+
+    secrets_only = True
+    """The chain consults this source only for a field declared secret."""
 
     def __init__(
         self,
@@ -127,6 +130,7 @@ class VaultSource:
         self._identities_seen: frozenset[VaultIdentity] | None = None
         self._warned: set[str] = set()
         self._warned_no_key = False
+        self._withheld: set[str] = set()
         self._declaration_files: list[tuple[str, dict[str, Any]]] = []
         self._declaration_identities: frozenset[VaultIdentity] | None = None
         self.misses: list[str] = []
@@ -494,6 +498,30 @@ class VaultSource:
                 identities = frozenset()
             self._declaration_identities = identities
         return self._declaration_identities
+
+    def note_withheld(
+        self, key: str, section: str | None = None, *, scope: VaultScope = "job"
+    ) -> None:
+        """Warn that a stored value was not used, because the field is plain.
+
+        Called by the chain instead of :meth:`get` when the field being filled
+        is not declared secret. Decided from the stored names alone, so the
+        key is never asked for. Once per identity per run.
+        """
+        identity = self._identity(key, section, scope)
+        if identity is None or not self.has(key, section, scope=scope):
+            return
+        display = self._display(identity)
+        if display in self._withheld:
+            return
+        self._withheld.add(display)
+        logger.warning(
+            "The vault holds a value for '%s', but it was read as a plain "
+            "value, so the vault's value was not used. Declare the field "
+            "Secret[str] in the config or options class to use it, or rename "
+            "the field.",
+            display,
+        )
 
     def note_fallthrough(
         self,

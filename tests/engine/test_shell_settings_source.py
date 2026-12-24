@@ -40,7 +40,7 @@ def test_current_sudo_password_path_reads_vault_and_wraps_secret(
     engine._host = Host()
     password = engine._resolve_sudo_password()
 
-    assert chain.resolve("sudo_password", "shell").source_id == "vault"
+    assert chain.resolve("sudo_password", "shell", secret=True).source_id == "vault"
     assert isinstance(password, Secret)
     assert password.get_secret_value() == "stored-password"
     assert str(password) == MASK

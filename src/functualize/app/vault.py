@@ -216,6 +216,9 @@ class VaultInspectionReport:
     readability: Readability = Readability.ABSENT
     stale: bool | None = None
     winning_source: WinningSource = WinningSource.MISSING
+    withheld: bool = False
+    """A value is stored, but the field is not declared secret, so the vault
+    never fills it."""
 
 
 def resolve_vault_identity(
@@ -1030,9 +1033,10 @@ def vault_inspect(
 
     try:
         resolved = _revalidate(app, identity)
-        eligible = True
-    except VaultPathError:
+        eligible, plain = True, False
+    except VaultPathError as exc:
         resolved, eligible = identity, False
+        plain = exc.reason == "field_not_secret"
 
     active = app.configuration.active_environment()
     candidates = (
@@ -1100,7 +1104,8 @@ def vault_inspect(
         readability=readability,
         winning_source=(
             WinningSource.VAULT
-            if readability is Readability.READABLE
+            if readability is Readability.READABLE and not plain
             else WinningSource.MISSING
         ),
+        withheld=plain,
     )
