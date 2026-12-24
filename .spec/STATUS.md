@@ -5764,3 +5764,20 @@ Four post-commit sabotages went red: forcing `_enabled` true broke file false
 unexpected construct); reading `app.settings` broke file false (`True is
 False`); and removing the ready-hook registration broke default-on (`False is
 True`). The plugin file was restored to the committed version after each.
+
+## vault-fills-only-secret-fields — 2026-12-24
+
+The vault is consulted only for a field declared secret, decided at each read by
+that field's own declaration; ADR-023's 2026-12-24 amendment records why and
+what was rejected. `is_secret_field` is the one answer for a running job, and
+reads the JSON schema pydantic generates when code writes the marker, as the
+discovery cache does.
+
+Known remainder, all three without a stored value being printed:
+
+- A marker added by a model-level schema hook is seen by the discovery cache and
+  not by a running job, which has only the field. The field is then left unfilled.
+- A field with a `validation_alias` is cached under the alias and looked up under
+  its own name, so its stored entry is not found. This is older than the feature.
+- `vault put` accepts a class job's method address, though a class job reads its
+  fields at its group address. `vault inspect` says so.

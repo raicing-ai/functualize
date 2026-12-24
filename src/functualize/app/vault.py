@@ -151,6 +151,8 @@ class WinningSource(StrEnum):
     FILE = "file"
     DEFAULT = "default"
     MISSING = "missing"
+    UNKNOWN = "unknown"
+    """Inspect found nothing declared that settles it."""
 
 
 class VaultPathError(ValueError):
@@ -216,6 +218,15 @@ class VaultInspectionReport:
     readability: Readability = Readability.ABSENT
     stale: bool | None = None
     winning_source: WinningSource = WinningSource.MISSING
+    mismatch: str | None = None
+    """How the stored entry differs from what is declared, or None if it matches:
+    ``no_declared_field``, ``plain_field`` (declared, but not secret),
+    ``group_field`` (a class job, whose fields are read at its group) or
+    ``other_environment`` (not the active one).
+
+    Never proof that the entry is unused: code can name any address, with
+    ``rc.config.get_model(Model, section=...)``, plugin config or ``Vault.read``.
+    So ``winning_source`` is ``UNKNOWN`` whenever this is set."""
 
 
 def resolve_vault_identity(
@@ -313,6 +324,30 @@ def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
         identity.field,
         app.configuration.active_environment(),
     )
+
+
+def _mismatch(
+    app: Any, stored: VaultIdentity, refusal: str | None, active: str
+) -> str | None:
+    """How a stored entry differs from what is declared, or None."""
+    from functualize._types.functualize_settings import SHELL_SUDO_PASSWORD
+
+    if stored.environment not in (None, active.casefold()):
+        return "other_environment"
+    if refusal == "field_not_secret":
+        return "plain_field"
+    if (stored.scope, stored.target, stored.field) == (
+        "job",
+        SHELL_SUDO_PASSWORD.section,
+        SHELL_SUDO_PASSWORD.key,
+    ):
+        return None
+    if refusal is not None:
+        return "no_declared_field"
+    if stored.scope != "job":
+        return None
+    descriptor = app.get_job(stored.target)
+    return "group_field" if getattr(descriptor, "owner_class", None) else None
 
 
 def _descriptor_name(descriptor: Any) -> str:
@@ -1030,9 +1065,9 @@ def vault_inspect(
 
     try:
         resolved = _revalidate(app, identity)
-        eligible = True
-    except VaultPathError:
-        resolved, eligible = identity, False
+        eligible, refusal = True, None
+    except VaultPathError as exc:
+        resolved, eligible, refusal = identity, False, exc.reason
 
     active = app.configuration.active_environment()
     candidates = (
@@ -1068,6 +1103,8 @@ def vault_inspect(
             winning_source=WinningSource.MISSING,
         )
 
+    mismatch = _mismatch(app, display, refusal, active)
+
     # A silent read: inspect never raises a dialog, and a locked keyring
     # reads as KEY_UNAVAILABLE at once. The short bound only guards a hung
     # backend, so a diagnostic never waits long.
@@ -1099,8 +1136,11 @@ def vault_inspect(
         key_provider=entry.key_provider,
         readability=readability,
         winning_source=(
-            WinningSource.VAULT
+            WinningSource.UNKNOWN
+            if mismatch is not None
+            else WinningSource.VAULT
             if readability is Readability.READABLE
             else WinningSource.MISSING
         ),
+        mismatch=mismatch,
     )

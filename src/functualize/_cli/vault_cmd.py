@@ -25,6 +25,17 @@ import click
 
 from functualize.app.utils import ExitCode
 
+_MISMATCH = {
+    "no_declared_field": "no declared field matches this entry; code may still read it",
+    "plain_field": "the declared field is not marked secret; code may still read it",
+    "group_field": (
+        "a class job reads its fields at its group address; code may still read "
+        "this entry"
+    ),
+    "other_environment": "this entry belongs to another environment",
+}
+"""What `inspect` says for each `VaultInspectionReport.mismatch`."""
+
 if TYPE_CHECKING:
     from functualize.app.vault_handoff import ImportRow
 
@@ -975,6 +986,7 @@ def vault_inspect_command(
                 "readability": str(report.readability),
                 "stale": report.stale,
                 "winning_source": str(report.winning_source),
+                "mismatch": report.mismatch,
             }
         )
         return
@@ -996,7 +1008,10 @@ def vault_inspect_command(
         if report.reference:
             click.echo(f"Reference:  {report.reference}")
         click.echo(f"Readable:   {report.readability}")
-        click.echo(f"Would win:  {report.winning_source}")
+        if report.mismatch:
+            click.echo(f"Note:       {_MISMATCH[report.mismatch]}")
+        else:
+            click.echo(f"Would win:  {report.winning_source}")
 
 
 @vault_app.command("remove")

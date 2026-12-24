@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from functualize._primitives.parameter_contract import build_field_contract
 from functualize._types.descriptors import FieldDescriptor
 from functualize._types.parameter_contract import Scalar
+from functualize._types.redaction import is_secret_field
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -42,8 +43,9 @@ def extract_field_descriptors(
     fields: list[FieldDescriptor] = []
 
     for name, prop in properties.items():
-        secret = bool(prop.get("secret", False))
-        contract = _field_contract(name, model_fields, secret=secret)
+        info = _field_info(name, model_fields)
+        secret = bool(prop.get("secret", False)) or is_secret_field(info)
+        contract = _field_contract(name, info, secret=secret)
         shape = contract.shape if contract is not None else None
         choices = (
             [str(value) for value in shape.enum_values]
@@ -57,7 +59,9 @@ def extract_field_descriptors(
         # Both secret markers land here as one key: `Secret[str]` emits it via
         # `__get_pydantic_json_schema__`, and `json_schema_extra={"secret": True}`
         # is copied through verbatim by Pydantic. Reading the schema rather than
-        # the annotation is what keeps the two markers a single mechanism.
+        # the annotation is what keeps the two markers a single mechanism. An
+        # optional secret nests its marker under `anyOf`, so the field itself
+        # is asked too.
         fields.append(
             FieldDescriptor(
                 name=name,
@@ -80,16 +84,24 @@ def extract_field_descriptors(
     return fields
 
 
+def _field_info(name: str, model_fields: dict[str, Any]) -> Any | None:
+    """The model field behind a schema property, which may be keyed by alias."""
+    if name in model_fields:
+        return model_fields[name]
+    return next((f for f in model_fields.values() if name in _aliases(f)), None)
+
+
+def _aliases(info: Any) -> set[Any]:
+    """Every name pydantic may key the field's schema by, besides its own."""
+    validation = getattr(info, "validation_alias", None)
+    choices = getattr(validation, "choices", (validation,))
+    return {getattr(info, "alias", None), *(c for c in choices if isinstance(c, str))}
+
+
 def _field_contract(
-    name: str, model_fields: dict[str, Any], *, secret: bool
+    name: str, info: Any | None, *, secret: bool
 ) -> ParameterContract | None:
     """The field's contract, or None for a property no model field declares."""
-    info = model_fields.get(name)
-    if info is None:  # an alias-keyed property: no field of that name
-        info = next(
-            (f for f in model_fields.values() if getattr(f, "alias", None) == name),
-            None,
-        )
     if info is None:
         return None
     return without_secret_default(build_field_contract(name, info), secret=secret)

@@ -586,6 +586,35 @@ runtime override  >  explicit argument  >  vault  >  environment  >  config file
 
 Nothing changes for a project that has never used the vault.
 
+### Only a secret field gets a vault value
+
+The vault fills a field only when **that field** is marked secret, with
+`Secret[str]`, `Secret[str] | None` or `Field(json_schema_extra={"secret": True})`.
+A plain field prints, so it never receives a stored value: not at the exact
+address, and not one it would inherit from a parent group. The vault is passed
+over, the next source answers, and the run says so once, naming the entry and the
+field that asked:
+
+```text
+The vault's value for 'group deploy.token' was not used here: 'group
+deploy.web.token' is not marked secret. To use it, declare that field Secret[str]
+in its config or options class. Otherwise rename the field.
+```
+
+`func builtin vault inspect` adds a note when an entry matches no secret field:
+the declared field is plain, no field is declared at that address, or the entry
+belongs to another environment. That does not prove the entry is unused. Code can
+name any address, so search your jobs and plugins for it before removing one.
+
+`rc.config.get("token")` asks by name, with no declaration, so it never returns a
+vault value either. Read the secret one of these ways instead:
+
+| You have | Use |
+|---|---|
+| The job's own config class | `config.token.get_secret_value()`, with `token: Secret[str]` |
+| Another config class | `rc.config.get_model(DeployConfig).token` |
+| A group address chosen while the job runs | the [`Vault` capability](#reading-a-groups-secret-from-a-job) |
+
 ### In CI, and without a keyring
 
 Neither `init` nor a keyring is required. The store is created by the first
@@ -1149,6 +1178,9 @@ config_view = rc.config
 # Get a value with fallback
 debug = config_view.get("debug", default="false", section="general")
 ```
+
+`get` never returns a value stored in the vault; see
+[Only a secret field gets a vault value](#only-a-secret-field-gets-a-vault-value).
 
 ## Introspection with `builtin info`
 

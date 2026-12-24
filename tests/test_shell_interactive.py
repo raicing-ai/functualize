@@ -222,8 +222,9 @@ class TestSudo:
         from functualize._types.redaction import MASK, Secret
 
         class _Chain:
-            def resolve(self, key, section):
+            def resolve(self, key, section, *, secret):
                 assert section == "shell"
+                assert secret is (key == "sudo_password")
                 value = "from-config" if key == "sudo_password" else None
                 return type("R", (), {"value": value})()
 

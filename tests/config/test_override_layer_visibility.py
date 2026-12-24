@@ -218,9 +218,9 @@ class TestSourcePresenceAndProvenance:
         calls: dict[str, int] = {}
         original = view.resolve_with_source
 
-        def _spy(key: str, section: str | None = None):
+        def _spy(key: str, section: str | None = None, **declared: bool):
             calls[key] = calls.get(key, 0) + 1
-            return original(key, section)
+            return original(key, section, **declared)
 
         monkeypatch.setattr(view, "resolve_with_source", _spy)
         resolve_job_fields(

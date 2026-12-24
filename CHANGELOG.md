@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security — the vault fills only fields marked secret
+
+- **A plain field no longer receives a stored secret.** A `str` field could be
+  filled from the vault and then printed: when a parent group stored a secret
+  under the same field name, or when a field stopped being `Secret[str]` after
+  its value was stored. The vault is now asked only for a field that is itself
+  marked secret, in job config, class jobs, group options, plugin config,
+  `builtin env`, `builtin info` and the terminal UI. For any other field the
+  next source answers, and a warning names the address once.
+- **`rc.config.get()` no longer returns vault values (breaking).** It returned
+  the bare string even when the job declared the field `Secret[str]`. If a job
+  relied on it, do this instead:
+
+  ```python
+  class DeployConfig(BaseModel):
+      token: Secret[str]
+
+  @job
+  def deploy(config: DeployConfig) -> None:
+      token = config.token.get_secret_value()   # was: rc.config.get("token")
+  ```
+
+  `rc.config.get_model(DeployConfig)` works too, and the `Vault` capability
+  reads a group address chosen while the job runs. A plain field that relied on
+  the vault needs `Secret[str]`.
+- **`ResolutionChain.resolve()` takes `secret=` (breaking).** Code that resolves
+  a vault value through `app.resolution_chain()` passes `secret=True`, and
+  `resolve_section()` takes `fields={name: is_secret}`. Without them the vault
+  is not consulted.
+- **A secret is recognised the same way everywhere.** `Secret[str] | None`, also
+  with a `validation_alias`, and a `json_schema_extra` function that sets
+  `secret` were secret in some places and plain in others: `vault put` could
+  refuse a field the job masked, or the terminal UI could show it.
+- **`vault inspect` says when a stored entry matches no secret field.** It no
+  longer reports that the vault would win for a field that is not marked secret,
+  an address no field is declared at, or an entry of another environment. Code
+  may still read such an entry, so it does not call it unused. `--json` gains
+  `mismatch`, and `winning_source` is then `unknown`.
+
 ### Added — release candidates
 
 - **`vX.Y.ZrcN` tags publish a release candidate.** The tag sits on the same
