@@ -997,6 +997,10 @@ length, and reading it as minutes would be wrong by a factor of 43,200.
 `functualize-secrets-aws` absent is reported by `vault sync` rather than passed over,
 because the declared secret would otherwise remain unsynced.
 
+**A job that moved into a group.** Its old entry stays under the old name.
+`func builtin vault remove --job web --field token` removes exactly that one. It
+never removes the entry of `deploy.web`: for that, give the group too.
+
 ### The `builtin vault` commands
 
 ```bash

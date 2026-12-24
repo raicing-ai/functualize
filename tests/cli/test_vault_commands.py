@@ -1855,6 +1855,7 @@ class TestTheDeclaredReasonCodesAreReachable:
             "field_not_config_model",
             "undeclared_job",
             "malformed_group",
+            "short_job_name",
             "input_source_required",
             "conflicting_input_sources",
             "invalid_utf8",

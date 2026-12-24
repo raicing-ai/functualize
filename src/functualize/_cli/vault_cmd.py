@@ -1053,12 +1053,17 @@ def vault_remove_command(
       func builtin vault remove --group deploy --job service --field iam_key --yes
 
     Works on a store this machine cannot open, and on an entry whose job or
-    group no longer exists, which are the situations it exists for. A direct
-    value has no upstream copy, so removing one warns.
+    group no longer exists, which are the situations it exists for. A grouped
+    job needs its group: --job service alone never removes the entry of
+    deploy.service. A direct value has no upstream copy, so removing one warns.
     """
     import sys
 
-    from functualize.app.vault import VaultFormatError, vault_remove
+    from functualize.app.vault import (
+        VaultFormatError,
+        VaultPathError,
+        vault_remove,
+    )
 
     app = _vault_app(ctx, "vault remove")
     typed = _identity(group, job, field, json_out=json_out)
@@ -1088,6 +1093,14 @@ def vault_remove_command(
 
     try:
         report = vault_remove(app, identity)
+    except VaultPathError as exc:
+        _fail(
+            exc.reason,
+            str(exc),
+            json_out=json_out,
+            code=ExitCode.USAGE,
+            identity=identity,
+        )
     except VaultFormatError as exc:
         _refuse_legacy(exc, json_out=json_out)
 
