@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Classify a pull request's range into the lane `ci.yml` runs, and select the
+tests the contributor-docs lane runs.
+
+Called by the `spec-only-change` job and by `test-fast`; stdlib only, because
+the gate runs before any dependency is installed.
+
+    ci_lanes.py classify     changed paths on stdin, one per line; prints the
+                             gate's range outputs as `key=value` lines for
+                             `$GITHUB_OUTPUT`
+    ci_lanes.py doc-tests    prints the test files the contributor-docs lane
+                             runs, one per line, sorted; exits 1 on an empty
+                             selection
+
+Three lanes are decided here. The fourth, the final artifact-cleanup commit,
+is a property of the head commit alone and stays in the workflow.
+
+- **no_code** — every path is on `NO_CODE`: documentation, workflow YAML, root
+  markdown, LICENSE, NOTICE, and the two committed knowledge-graph artifacts.
+  Nothing a test reads changed, so the heavy jobs skip. `index-freshness`
+  runs on every lane, so a graph-only refresh is still checked against the
+  source it claims to describe.
+- **doc_tests** — every path is on `NO_CODE` or is a contributor markdown
+  page, and at least one is a contributor page. A few tests read those pages,
+  so `test-fast` runs exactly the files `doc_tests()` selects and the other
+  heavy jobs skip.
+- **full** — anything else, including an empty or unreadable range. Both
+  outputs false. A path the lists do not name is code until someone adds it.
+
+The rule a reviewer has to hold: a lane that skips a test which could fail is
+the one unacceptable outcome. So both lists are allowlists, the patterns are
+anchored, and a path git quotes (an unusual character) matches neither and
+lands in the full lane.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from collections.abc import Iterable
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+#: Paths no test reads. `graphify-out/` is named file by file: those two are
+#: the only portable artifacts `scripts/index-finalize.py` commits, and a new
+#: file in that directory is unknown until someone says otherwise.
+NO_CODE = re.compile(
+    r"^(docs/.+"
+    r"|\.github/workflows/.+"
+    r"|[^/]+\.md"
+    r"|LICENSE"
+    r"|NOTICE"
+    r"|graphify-out/graph\.json"
+    r"|graphify-out/GRAPH_REPORT\.md)$"
+)
+
+#: Contributor pages: read by a handful of tests, never by shipped code.
+#: Markdown only; the diagram JSON beside them is unknown and runs the full lane.
+CONTRIBUTOR_DOC = re.compile(r"^contributor/.+\.md$")
+
+#: A string literal that names the contributor tree as a path: `"contributor"`
+#: as a join segment, or `"contributor/..."` with no whitespace before the
+#: closing quote. A prose mention in a docstring or an assertion message does
+#: not match, because such a mention reads nothing.
+CONTRIBUTOR_PATH_LITERAL = re.compile(r"""["']contributor(?:/[^"'\s]*)?["']""")
+
+
+def classify(paths: Iterable[str]) -> dict[str, bool]:
+    """The gate's range outputs for one pull request's changed paths."""
+    changed = [path for path in (p.strip() for p in paths) if path]
+    no_code = bool(changed) and all(NO_CODE.match(path) for path in changed)
+    doc_tests = (
+        bool(changed)
+        and not no_code
+        and all(NO_CODE.match(path) or CONTRIBUTOR_DOC.match(path) for path in changed)
+    )
+    return {
+        "no_code": no_code,
+        "doc_tests": doc_tests,
+        "docs_or_workflows": any(
+            path.startswith(("docs/", ".github/workflows/")) for path in changed
+        ),
+        "workflows_changed": any(
+            path.startswith(".github/workflows/") for path in changed
+        ),
+    }
+
+
+def reads_contributor_tree(source: str) -> bool:
+    """Whether a module's source names the contributor tree as a path."""
+    return bool(CONTRIBUTOR_PATH_LITERAL.search(source))
+
+
+def doc_tests(root: Path = ROOT) -> list[str]:
+    """Every root-suite test file that names the contributor tree as a path.
+
+    Selection is by text, so a new test that opens a contributor page joins the
+    lane by writing the path it opens. A helper module that builds the path for
+    a test elsewhere would escape it, which is what
+    `tests/spec/test_ci_lanes.py` refuses.
+    """
+    selected = []
+    for path in sorted((root / "tests").rglob("test_*.py")):
+        if reads_contributor_tree(path.read_text(encoding="utf-8")):
+            selected.append(path.relative_to(root).as_posix())
+    return selected
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["classify"]:
+        for key, value in classify(sys.stdin.read().splitlines()).items():
+            print(f"{key}={'true' if value else 'false'}")
+        return 0
+    if argv == ["doc-tests"]:
+        selected = doc_tests()
+        if not selected:
+            print("ci_lanes: no test names the contributor tree", file=sys.stderr)
+            return 1
+        print("\n".join(selected))
+        return 0
+    print("usage: ci_lanes.py classify|doc-tests", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

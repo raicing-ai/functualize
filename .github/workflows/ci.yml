@@ -29,8 +29,8 @@ jobs:
   # because the artifact gates must fail while their trees are still tracked.
   #
   # Class 2 — a no-code diff. A pull request whose whole range touches
-  # documentation, workflow YAML or root-level markdown pays for nothing it
-  # could fail: lint, imports, types, the fast suite, the three full-suite
+  # documentation, workflow YAML, root-level markdown or the committed
+  # knowledge graph pays for nothing it could fail: lint, imports, types, the fast suite, the three full-suite
   # legs and the four package/example jobs all read code the diff does not
   # touch. `no_code` marks the class and the heavy jobs below resolve
   # `skipped` on it — which GitHub counts as a passing required check.
@@ -40,9 +40,15 @@ jobs:
   # every synchronize.
   #
   # The non-code set is a narrow allowlist — `docs/**`,
-  # `.github/workflows/**`, root `*.md`, `LICENSE`, `NOTICE` — and anything
-  # outside it (pyproject.toml, uv.lock, .github/scripts/**, contributor/**,
-  # anything new) fails into the full run. A dependency bump or a CI helper
+  # `.github/workflows/**`, root `*.md`, `LICENSE`, `NOTICE`, and the two
+  # committed graph artifacts `graphify-out/graph.json` and
+  # `graphify-out/GRAPH_REPORT.md` — and anything outside it (pyproject.toml,
+  # uv.lock, .github/scripts/**, contributor diagram JSON, anything new) fails
+  # into the full run. The graph is on the list because no test reads the
+  # committed artifact (the index tests build their own in a temporary repo)
+  # and `index-freshness` below runs on every lane, so a graph-only refresh is
+  # still checked against the source it describes; before this, every refresh
+  # after master moved paid for the whole suite again. A dependency bump or a CI helper
   # script is not classified, and a classifier that mis-skips tests on a code
   # PR is the one unacceptable outcome; unrecognized means full lane.
   # `.github/workflows/**` is allowlisted but not treated as a no-op: the
@@ -50,8 +56,24 @@ jobs:
   # a workflow-only PR is the one class where parse and trigger semantics are
   # the change.
   #
-  # Missing data — no base sha, an unresolvable merge base, a missing object —
-  # leaves every output false, and the gates below fail open into a full run.
+  # Class 3 — a contributor-docs diff. The range is contributor markdown
+  # (`contributor/**/*.md`) plus, optionally, Class 2 paths. Unlike `docs/`,
+  # contributor pages are read by tests — `tests/test_contributor_docs.py`
+  # checks the paths the code map cites, and
+  # `tests/spec/test_the_contract_count_is_one_number.py` checks a count in a
+  # codemap — so skipping every test would mis-skip. `doc_tests` marks the
+  # class: `test-fast` runs only the test files that name the contributor tree
+  # as a path, and every other heavy job resolves `skipped` as in Class 2. The
+  # docs jobs follow the Class 2 rule. Which files are selected, and the test
+  # that keeps a reader from escaping the selection, are in
+  # `.github/scripts/ci_lanes.py` and `tests/spec/test_ci_lanes.py`.
+  #
+  # Classes 2 and 3 are decided by `.github/scripts/ci_lanes.py classify`, the
+  # one definition of both allowlists, so the lists are unit-tested rather
+  # than pinned as text.
+  #
+  # Missing data — no base sha, an unresolvable merge base, a missing object,
+  # a classifier that errors — leaves every output false, and the gates below fail open into a full run.
   # A workflow-level path filter must never replace this gate: filtered jobs
   # never report a check run, and the required contexts on the master ruleset
   # would deadlock a docs-only PR on "Expected — Waiting for status to be
@@ -65,6 +87,7 @@ jobs:
     outputs:
       skip: ${{ steps.detect.outputs.skip }}
       no_code: ${{ steps.detect.outputs.no_code }}
+      doc_tests: ${{ steps.detect.outputs.doc_tests }}
       docs_or_workflows: ${{ steps.detect.outputs.docs_or_workflows }}
       workflows_changed: ${{ steps.detect.outputs.workflows_changed }}
     steps:
@@ -73,7 +96,7 @@ jobs:
           # The PR head, its parent and the base must all be available.
           fetch-depth: 0
 
-      - name: Detect final artifact cleanup commit and no-code diff
+      - name: Detect final artifact cleanup commit, no-code and contributor-docs diffs
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -104,6 +127,7 @@ jobs:
           fi
 
           no_code=false
+          doc_tests=false
           docs_or_workflows=false
           workflows_changed=false
           if [ "$EVENT_NAME" = pull_request ] && [ -n "$PR_BASE" ] && [ -n "$PR_HEAD" ] \
@@ -112,24 +136,30 @@ jobs:
             base="$(git merge-base "$PR_BASE" "$PR_HEAD" 2>/dev/null || true)"
             if [ -n "$base" ]; then
               pr_files="$(git diff --name-only "$base" "$PR_HEAD" 2>/dev/null || true)"
-              if [ -n "$pr_files" ]; then
-                if ! printf '%s\n' "$pr_files" | grep -qvE '^(docs/.+|\.github/workflows/.+|[^/]+\.md|LICENSE|NOTICE)$'; then
-                  no_code=true
-                fi
-                printf '%s\n' "$pr_files" | grep -qE '^(docs/|\.github/workflows/)' && docs_or_workflows=true || true
-                printf '%s\n' "$pr_files" | grep -qE '^\.github/workflows/' && workflows_changed=true || true
+              # A classifier that errors prints nothing and leaves every
+              # output false: the full lane.
+              if [ -n "$pr_files" ] \
+                && lanes="$(printf '%s\n' "$pr_files" | python3 .github/scripts/ci_lanes.py classify)"; then
+                lane() { printf '%s\n' "$lanes" | sed -n "s/^$1=\(true\|false\)\$/\1/p"; }
+                [ "$(lane no_code)" = true ] && no_code=true
+                [ "$(lane doc_tests)" = true ] && doc_tests=true
+                [ "$(lane docs_or_workflows)" = true ] && docs_or_workflows=true
+                [ "$(lane workflows_changed)" = true ] && workflows_changed=true
               fi
             fi
           fi
 
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "no_code=$no_code" >> "$GITHUB_OUTPUT"
+          echo "doc_tests=$doc_tests" >> "$GITHUB_OUTPUT"
           echo "docs_or_workflows=$docs_or_workflows" >> "$GITHUB_OUTPUT"
           echo "workflows_changed=$workflows_changed" >> "$GITHUB_OUTPUT"
           if [ "$skip" = true ]; then
             echo "Final artifact cleanup commit (.spec/features/ and/or contributor/architecture/research/) follows green validation; validation jobs will skip."
           elif [ "$no_code" = true ]; then
-            echo "No-code pull request: every changed path is docs, workflow YAML or root markdown; heavy validation jobs will skip." >&2
+            echo "No-code pull request: every changed path is docs, workflow YAML, root markdown or the committed graph; heavy validation jobs will skip." >&2
+          elif [ "$doc_tests" = true ]; then
+            echo "Contributor-docs pull request: test-fast runs only the tests that read contributor pages; the other heavy validation jobs will skip." >&2
           else
             echo "Full CI run: the range touches code or an unrecognized path, or the class could not be resolved." >&2
           fi
@@ -203,7 +233,7 @@ jobs:
     # stays blocked however the gated jobs below resolve. Do not add an `if:`
     # to that job, and do not drop it from the ruleset's required contexts —
     # either one silently reopens this.
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -227,7 +257,7 @@ jobs:
 
   lint-imports:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +278,7 @@ jobs:
 
   typecheck:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -269,6 +299,14 @@ jobs:
 
   # Fast feedback: unit tests only, single Python version, no coverage.
   # Finishes quickly to give immediate signal on PRs.
+  #
+  # The one heavy job that runs in the contributor-docs lane, and there it runs
+  # only the test files that name the contributor tree as a path
+  # (`ci_lanes.py doc-tests`) — the tests that can fail when a contributor page
+  # changes and nothing else does. Being a required context is why the
+  # selection lives here rather than in a job of its own: a red doc test blocks
+  # the merge. A selector that errors or selects nothing runs the whole fast
+  # suite instead — wrong in the slow direction, never the silent one.
   test-fast:
     needs: spec-only-change
     if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
@@ -288,7 +326,22 @@ jobs:
         run: uv sync --all-extras
 
       - name: Run fast tests (unit only, no property tests)
+        if: needs.spec-only-change.outputs.doc_tests != 'true'
         run: uv run pytest
+
+      - name: Run the tests that read contributor pages
+        if: needs.spec-only-change.outputs.doc_tests == 'true'
+        run: |
+          set -euo pipefail
+          if selected="$(python3 .github/scripts/ci_lanes.py doc-tests)"; then
+            mapfile -t files <<<"$selected"
+            printf 'Contributor-docs lane: %s test file(s)\n' "${#files[@]}"
+            printf '  %s\n' "${files[@]}"
+            uv run pytest -n auto "${files[@]}"
+          else
+            echo "::warning::ci_lanes.py doc-tests selected nothing; running the whole fast suite."
+            uv run pytest
+          fi
 
   # The examples are a second product surface: 20 projects a reader is told to
   # run. Nothing executed them until now — `testpaths = ["tests"]`, so a broken
@@ -299,7 +352,7 @@ jobs:
   # workspace packages.
   examples:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -329,7 +382,7 @@ jobs:
   # the same for every row; only the emulator step is gated on the row.
   plugin-credentials:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     name: plugin-credentials (${{ matrix.plugin }}, ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
@@ -415,7 +468,7 @@ jobs:
   # that net running.
   plugin-mcp:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -450,7 +503,7 @@ jobs:
   # published proof that the package works is worth a check that runs it.
   plugin-substrate-sqlite:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -475,7 +528,7 @@ jobs:
   # TRANSITIONAL(plugin-suites matrix): replaced by the generated per-plugin leg; until then the only CI job that collects this package's suites.
   plugin-decision-jev:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -515,7 +568,7 @@ jobs:
   # separate change — a guard that is hard to keep green stops being run.
   clean-clone-examples:
     needs: spec-only-change
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -585,10 +638,10 @@ jobs:
   # (`.agents/skills/release/SKILL.md` Phase 4). No scheduled workflow exists.
   doc-verify:
     needs: spec-only-change
-    # Same lane condition as docs-build: full lane always; in the no-code lane
-    # only when docs or workflow YAML changed, because those are the trees the
-    # documented commands read and publish through.
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && (needs.spec-only-change.outputs.no_code != 'true' || needs.spec-only-change.outputs.docs_or_workflows == 'true')
+    # Same lane condition as docs-build: full lane always; in the no-code and
+    # contributor-docs lanes only when docs or workflow YAML changed, because
+    # those are the trees the documented commands read and publish through.
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && ((needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true') || needs.spec-only-change.outputs.docs_or_workflows == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -628,11 +681,11 @@ jobs:
   # copying its neighbours here fails on a missing `mkdocs` executable.
   docs-build:
     needs: spec-only-change
-    # Runs in the full lane as always. In the no-code lane it runs only when
-    # the diff touches docs or workflow YAML — the two allowlisted trees this
-    # job can fail on. A root-markdown-only PR skips it: no `mkdocs` input
-    # changed.
-    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && (needs.spec-only-change.outputs.no_code != 'true' || needs.spec-only-change.outputs.docs_or_workflows == 'true')
+    # Runs in the full lane as always. In the no-code and contributor-docs
+    # lanes it runs only when the diff touches docs or workflow YAML — the two
+    # allowlisted trees this job can fail on. A root-markdown-only PR skips it:
+    # no `mkdocs` input changed, and `mkdocs.yml` builds `docs/` alone.
+    if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && ((needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true') || needs.spec-only-change.outputs.docs_or_workflows == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -691,39 +744,41 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - name: Explain a skipped validated suite
-        if: needs.spec-only-change.outputs.skip == 'true' || needs.spec-only-change.outputs.no_code == 'true'
+        if: needs.spec-only-change.outputs.skip == 'true' || needs.spec-only-change.outputs.no_code == 'true' || needs.spec-only-change.outputs.doc_tests == 'true'
         run: |
           if [ "${{ needs.spec-only-change.outputs.skip }}" = "true" ]; then
             echo "Prior PR validation was green; skipping the unchanged full suite for Python ${{ matrix.python-version }}."
+          elif [ "${{ needs.spec-only-change.outputs.doc_tests }}" = "true" ]; then
+            echo "The pull request range touches only contributor pages and no-code paths; test-fast ran the tests that read them. Skipping the unchanged full suite for Python ${{ matrix.python-version }}."
           else
             echo "The pull request range touches no code; skipping the unchanged full suite for Python ${{ matrix.python-version }}."
           fi
 
       - uses: actions/checkout@v4
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
 
       - name: Install uv
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
         uses: astral-sh/setup-uv@v4
         with:
           version: "latest"
 
       - name: Set up Python ${{ matrix.python-version }}
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
         run: uv sync --all-extras
 
       - name: Run full test suite (property tests + coverage, parallel)
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
         env:
           HYPOTHESIS_PROFILE: ci
         run: uv run pytest --run-slow --cov=functualize --cov-report=xml -n auto
 
       - name: Upload coverage
-        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true'
+        if: needs.spec-only-change.outputs.skip != 'true' && needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-${{ matrix.python-version }}
