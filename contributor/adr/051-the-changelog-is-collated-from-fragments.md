@@ -129,8 +129,9 @@ showcontent = true
 
 ### Rollout
 
-The switch lands after 0.5.1 ships, so that release is cut as it is being cut
-now and nothing in `[Unreleased]` needs moving. The order:
+0.5.1 shipped on 2026-12-25 with the hand-written process and left
+`[Unreleased]` empty, so the switch starts from a clean file once this ADR is
+accepted. The order:
 
 1. Settings, `changelog.d/` with a README on how to write a fragment, and
    towncrier in the `dev` dependency group.
