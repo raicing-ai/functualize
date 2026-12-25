@@ -29,51 +29,54 @@ jobs:
   # because the artifact gates must fail while their trees are still tracked.
   #
   # Class 2 — a no-code diff. A pull request whose whole range touches
-  # documentation, workflow YAML, root-level markdown or the committed
-  # knowledge graph pays for nothing it could fail: lint, imports, types, the fast suite, the three full-suite
-  # legs and the four package/example jobs all read code the diff does not
-  # touch. `no_code` marks the class and the heavy jobs below resolve
+  # workflow YAML, root-level markdown or the committed knowledge graph pays
+  # for nothing it could fail: lint, imports, types, the fast suite, the three
+  # full-suite legs and the package/example jobs all read code the diff does
+  # not touch. `no_code` marks the class and the heavy jobs below resolve
   # `skipped` on it — which GitHub counts as a passing required check.
   # Unlike the cleanup class this one is a property of the whole pull request:
   # a docs commit followed by a code commit must resolve to the code lane, so
   # the range is taken as merge-base(base, head)..head and re-evaluated on
   # every synchronize.
   #
-  # The non-code set is a narrow allowlist — `docs/**`,
-  # `.github/workflows/**`, root `*.md`, `LICENSE`, `NOTICE`, and the two
-  # committed graph artifacts `graphify-out/graph.json` and
-  # `graphify-out/GRAPH_REPORT.md` — and anything outside it (pyproject.toml,
-  # uv.lock, .github/scripts/**, contributor diagram JSON, anything new) fails
-  # into the full run. The graph is on the list because no test reads the
-  # committed artifact (the index tests build their own in a temporary repo)
-  # and `index-freshness` below runs on every lane, so a graph-only refresh is
-  # still checked against the source it describes; before this, every refresh
-  # after master moved paid for the whole suite again. A dependency bump or a CI helper
-  # script is not classified, and a classifier that mis-skips tests on a code
-  # PR is the one unacceptable outcome; unrecognized means full lane.
+  # The non-code set is a narrow allowlist — `.github/workflows/**`, root
+  # `*.md`, `LICENSE`, `NOTICE`, and the two committed graph artifacts
+  # `graphify-out/graph.json` and `graphify-out/GRAPH_REPORT.md` — and
+  # anything outside it and outside Class 3 (pyproject.toml, uv.lock,
+  # .github/scripts/**, contributor diagram JSON, anything new) fails into the
+  # full run. The graph is on the list because no test reads the committed
+  # artifact (the index tests build their own in a temporary repo) and
+  # `index-freshness` below runs on every lane, so a graph-only refresh is
+  # still checked against the source it describes. A dependency bump or a CI
+  # helper script is not classified, and a classifier that mis-skips tests on
+  # a code PR is the one unacceptable outcome; unrecognized means full lane.
   # `.github/workflows/**` is allowlisted but not treated as a no-op: the
   # reduced lane keeps a YAML parse of the workflow files and the docs jobs —
   # a workflow-only PR is the one class where parse and trigger semantics are
   # the change.
   #
-  # Class 3 — a contributor-docs diff. The range is contributor markdown
-  # (`contributor/**/*.md`) plus, optionally, Class 2 paths. Unlike `docs/`,
-  # contributor pages are read by tests — `tests/test_contributor_docs.py`
-  # checks the paths the code map cites, and
-  # `tests/spec/test_the_contract_count_is_one_number.py` checks a count in a
-  # codemap — so skipping every test would mis-skip. `doc_tests` marks the
-  # class: `test-fast` runs only the test files that name the contributor tree
-  # as a path, and every other heavy job resolves `skipped` as in Class 2. The
-  # docs jobs follow the Class 2 rule. Which files are selected, and the test
-  # that keeps a reader from escaping the selection, are in
-  # `.github/scripts/ci_lanes.py` and `tests/spec/test_ci_lanes.py`.
+  # Class 3 — a documentation diff. The range is documentation pages
+  # (`docs/**`, `contributor/**/*.md`) plus, optionally, Class 2 paths. Pages
+  # are read by tests — `tests/test_contributor_docs.py` checks the paths the
+  # code map cites, `tests/spec/test_config_docs_ratchet.py` and
+  # `tests/cli/test_config_vocabulary.py` check the config reference against
+  # the code, `tests/surfaces/test_parameter_docs_table.py` checks a parameter
+  # table — so skipping every test would mis-skip. `docs/` sat in Class 2
+  # until those readers were found, which let a docs-only PR break them on
+  # master unseen. `doc_tests` marks the class: `test-fast` runs only the test
+  # files that name a documentation tree as a path, and every other heavy job
+  # resolves `skipped` as in Class 2. The docs jobs run when `docs/` or
+  # workflow YAML changed. Which files are selected, and the test that keeps a
+  # reader from escaping the selection, are in `.github/scripts/ci_lanes.py`
+  # and `tests/spec/test_ci_lanes.py`.
   #
   # Classes 2 and 3 are decided by `.github/scripts/ci_lanes.py classify`, the
   # one definition of both allowlists, so the lists are unit-tested rather
   # than pinned as text.
   #
   # Missing data — no base sha, an unresolvable merge base, a missing object,
-  # a classifier that errors — leaves every output false, and the gates below fail open into a full run.
+  # a classifier that errors — leaves every output false, and the gates below
+  # fail open into a full run.
   # A workflow-level path filter must never replace this gate: filtered jobs
   # never report a check run, and the required contexts on the master ruleset
   # would deadlock a docs-only PR on "Expected — Waiting for status to be
@@ -96,7 +99,7 @@ jobs:
           # The PR head, its parent and the base must all be available.
           fetch-depth: 0
 
-      - name: Detect final artifact cleanup commit, no-code and contributor-docs diffs
+      - name: Detect final artifact cleanup commit, no-code and documentation diffs
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -157,9 +160,9 @@ jobs:
           if [ "$skip" = true ]; then
             echo "Final artifact cleanup commit (.spec/features/ and/or contributor/architecture/research/) follows green validation; validation jobs will skip."
           elif [ "$no_code" = true ]; then
-            echo "No-code pull request: every changed path is docs, workflow YAML, root markdown or the committed graph; heavy validation jobs will skip." >&2
+            echo "No-code pull request: every changed path is workflow YAML, root markdown or the committed graph; heavy validation jobs will skip." >&2
           elif [ "$doc_tests" = true ]; then
-            echo "Contributor-docs pull request: test-fast runs only the tests that read contributor pages; the other heavy validation jobs will skip." >&2
+            echo "Documentation pull request: test-fast runs only the tests that read docs/ and contributor pages; the other heavy validation jobs will skip." >&2
           else
             echo "Full CI run: the range touches code or an unrecognized path, or the class could not be resolved." >&2
           fi
@@ -300,10 +303,10 @@ jobs:
   # Fast feedback: unit tests only, single Python version, no coverage.
   # Finishes quickly to give immediate signal on PRs.
   #
-  # The one heavy job that runs in the contributor-docs lane, and there it runs
-  # only the test files that name the contributor tree as a path
-  # (`ci_lanes.py doc-tests`) — the tests that can fail when a contributor page
-  # changes and nothing else does. Being a required context is why the
+  # The one heavy job that runs in the documentation lane, and there it runs
+  # only the test files that name a documentation tree as a path
+  # (`ci_lanes.py doc-tests`) — the tests that can fail when a page changes and
+  # nothing else does. Being a required context is why the
   # selection lives here rather than in a job of its own: a red doc test blocks
   # the merge. A selector that errors or selects nothing runs the whole fast
   # suite instead — wrong in the slow direction, never the silent one.
@@ -329,15 +332,38 @@ jobs:
         if: needs.spec-only-change.outputs.doc_tests != 'true'
         run: uv run pytest
 
-      - name: Run the tests that read contributor pages
+      - name: Run the tests that read documentation pages
         if: needs.spec-only-change.outputs.doc_tests == 'true'
         run: |
           set -euo pipefail
           if selected="$(python3 .github/scripts/ci_lanes.py doc-tests)"; then
             mapfile -t files <<<"$selected"
-            printf 'Contributor-docs lane: %s test file(s)\n' "${#files[@]}"
+            printf 'Documentation lane: %s test file(s)\n' "${#files[@]}"
             printf '  %s\n' "${files[@]}"
-            uv run pytest -n auto "${files[@]}"
+            root=()
+            plugin=()
+            for f in "${files[@]}"; do
+              case "$f" in
+                tests/*) root+=("$f") ;;
+                *) plugin+=("$f") ;;
+              esac
+            done
+            if [ "${#root[@]}" -gt 0 ]; then
+              uv run pytest -n auto "${root[@]}"
+            fi
+            # A plugin's suite runs as the plugin jobs run it: workspace
+            # packages installed, one pytest invocation per plugin, so two
+            # plugins' `tests` packages never share a session.
+            if [ "${#plugin[@]}" -gt 0 ]; then
+              uv sync --all-packages --all-extras
+              for suite in $(printf '%s\n' "${plugin[@]}" | sed 's#/tests/.*#/tests#' | sort -u); do
+                suite_files=()
+                for f in "${plugin[@]}"; do
+                  case "$f" in "$suite"/*) suite_files+=("$f") ;; esac
+                done
+                uv run pytest -q -rs "${suite_files[@]}"
+              done
+            fi
           else
             echo "::warning::ci_lanes.py doc-tests selected nothing; running the whole fast suite."
             uv run pytest
@@ -639,7 +665,7 @@ jobs:
   doc-verify:
     needs: spec-only-change
     # Same lane condition as docs-build: full lane always; in the no-code and
-    # contributor-docs lanes only when docs or workflow YAML changed, because
+    # documentation lanes only when docs or workflow YAML changed, because
     # those are the trees the documented commands read and publish through.
     if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && ((needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true') || needs.spec-only-change.outputs.docs_or_workflows == 'true')
     runs-on: ubuntu-latest
@@ -681,10 +707,11 @@ jobs:
   # copying its neighbours here fails on a missing `mkdocs` executable.
   docs-build:
     needs: spec-only-change
-    # Runs in the full lane as always. In the no-code and contributor-docs
-    # lanes it runs only when the diff touches docs or workflow YAML — the two
-    # allowlisted trees this job can fail on. A root-markdown-only PR skips it:
-    # no `mkdocs` input changed, and `mkdocs.yml` builds `docs/` alone.
+    # Runs in the full lane as always. In the no-code and documentation lanes
+    # it runs only when the diff touches docs or workflow YAML — the two trees
+    # this job can fail on. A root-markdown-only or contributor-page-only PR
+    # skips it: no `mkdocs` input changed, and `mkdocs.yml` builds `docs/`
+    # alone.
     if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && ((needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true') || needs.spec-only-change.outputs.docs_or_workflows == 'true')
     runs-on: ubuntu-latest
     steps:
@@ -749,7 +776,7 @@ jobs:
           if [ "${{ needs.spec-only-change.outputs.skip }}" = "true" ]; then
             echo "Prior PR validation was green; skipping the unchanged full suite for Python ${{ matrix.python-version }}."
           elif [ "${{ needs.spec-only-change.outputs.doc_tests }}" = "true" ]; then
-            echo "The pull request range touches only contributor pages and no-code paths; test-fast ran the tests that read them. Skipping the unchanged full suite for Python ${{ matrix.python-version }}."
+            echo "The pull request range touches only documentation pages and no-code paths; test-fast ran the tests that read them. Skipping the unchanged full suite for Python ${{ matrix.python-version }}."
           else
             echo "The pull request range touches no code; skipping the unchanged full suite for Python ${{ matrix.python-version }}."
           fi

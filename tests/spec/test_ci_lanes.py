@@ -7,15 +7,13 @@ so most of what is pinned here is the refusal side: a path the allowlists do
 not name, an empty or unreadable range, a contributor file that is not
 markdown — each lands in the full lane.
 
-The contributor-docs lane runs only the test files that name the contributor
-tree as a path. The selection is by text, so the test that matters most is
-`test_no_contributor_reader_escapes_the_selection`: a helper module or a plugin
-test that starts opening contributor pages fails it, instead of leaving the
-lane to skip that reader. The set it starts from was measured, not guessed: a
-run of the whole root suite with an audit hook on `open` found exactly two
-test files that open a page under `contributor/`
-(`tests/test_contributor_docs.py` and
-`tests/spec/test_the_contract_count_is_one_number.py`), and both are selected.
+The documentation lane runs only the test files that name `docs/` or
+`contributor/` as a path. The selection is by text, so the test that matters
+most is `test_no_doc_reader_escapes_the_selection`: a helper module or a
+plugin test that starts opening pages fails it, instead of leaving the lane
+to skip that reader. The set it starts from was measured, not guessed: a run
+of the whole root suite with an audit hook on `open` found the files in
+`MEASURED_READERS`, and every one is selected.
 """
 
 from __future__ import annotations
@@ -48,6 +46,21 @@ def _lanes() -> Any:
 
 lanes = _lanes()
 
+#: Every root-suite test file that opened a page under `docs/` or
+#: `contributor/` in an audited run of the whole suite (Dec 2026).
+MEASURED_READERS = {
+    "tests/test_contributor_docs.py",
+    "tests/spec/test_the_contract_count_is_one_number.py",
+    "tests/spec/test_config_docs_ratchet.py",
+    "tests/cli/test_config_vocabulary.py",
+    "tests/integration/test_documented_runtime_store.py",
+    "tests/surfaces/test_ai_config_docs.py",
+    "tests/surfaces/test_parameter_docs_table.py",
+    # Plugin suites, found by the escape check below, then run on their own.
+    "plugins/credentials/functualize-secrets-aws/tests/test_scenarios.py",
+    "plugins/credentials/functualize-secrets-bitwarden/tests/test_docs.py",
+}
+
 FULL = {"no_code": False, "doc_tests": False}
 NO_CODE = {"no_code": True, "doc_tests": False}
 DOC_TESTS = {"no_code": False, "doc_tests": True}
@@ -62,7 +75,6 @@ class TestTheNoCodeLane:
     @pytest.mark.parametrize(
         "paths",
         [
-            ("docs/guides/shell.md",),
             (".github/workflows/docs.yml",),
             ("README.md", "CHANGELOG.md"),
             ("LICENSE",),
@@ -79,8 +91,8 @@ class TestTheNoCodeLane:
             _lane("graphify-out/graph.json", "graphify-out/GRAPH_REPORT.md") == NO_CODE
         )
 
-    def test_a_graph_refresh_beside_docs_skips(self) -> None:
-        assert _lane("graphify-out/graph.json", "docs/index.md") == NO_CODE
+    def test_a_graph_refresh_beside_root_markdown_skips(self) -> None:
+        assert _lane("graphify-out/graph.json", "README.md") == NO_CODE
 
     @pytest.mark.parametrize(
         "path",
@@ -101,9 +113,27 @@ class TestTheNoCodeLane:
         assert _lane("graphify-out/graph.json", path) == FULL
 
 
-class TestTheContributorDocsLane:
+class TestTheDocumentationLane:
     def test_a_contributor_page_runs_the_doc_tests(self) -> None:
         assert _lane("contributor/guides/concurrency.md") == DOC_TESTS
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "docs/guides/shell.md",
+            "docs/api/config.md",
+            "docs/diagrams/boot.png",
+            "docs/stylesheets/extra.css",
+        ],
+    )
+    def test_a_docs_page_runs_the_doc_tests(self, path: str) -> None:
+        """`docs/` used to be no-code, so a docs-only PR skipped the tests
+        that check the config reference and parameter tables against the
+        code, and a broken page surfaced on master."""
+        assert _lane(path) == DOC_TESTS
+
+    def test_a_docs_page_beside_a_graph_refresh_runs_the_doc_tests(self) -> None:
+        assert _lane("docs/index.md", "graphify-out/graph.json") == DOC_TESTS
 
     def test_a_contributor_page_beside_a_graph_refresh_runs_the_doc_tests(self) -> None:
         """The shape that started this: a contributor guide and the graph it
@@ -143,6 +173,7 @@ class TestTheContributorDocsLane:
         self, path: str
     ) -> None:
         assert _lane("contributor/reference/code-map.md", path) == FULL
+        assert _lane("docs/index.md", path) == FULL
 
     def test_the_contributor_tree_root_is_not_a_page(self) -> None:
         assert _lane("contributor.md") == NO_CODE  # a root markdown file
@@ -202,9 +233,7 @@ class TestTheCommandLine:
 
 class TestTheDocTestSelection:
     def test_the_measured_readers_are_selected(self) -> None:
-        selected = set(lanes.doc_tests())
-        assert "tests/test_contributor_docs.py" in selected
-        assert "tests/spec/test_the_contract_count_is_one_number.py" in selected
+        assert set(lanes.doc_tests()) >= MEASURED_READERS
 
     def test_an_empty_tree_selects_nothing(self, tmp_path: Path) -> None:
         (tmp_path / "tests").mkdir()
@@ -218,10 +247,12 @@ class TestTheDocTestSelection:
             "ROOT / 'contributor/architecture/overview.md'",
             'Path("contributor/adr")',
             '"contributor/"',
+            '_ROOT / "docs" / "api" / "config.md"',
+            '"docs/guides/configuration.md"',
         ],
     )
     def test_a_path_literal_is_a_reader(self, source: str) -> None:
-        assert lanes.reads_contributor_tree(source)
+        assert lanes.reads_doc_tree(source)
 
     @pytest.mark.parametrize(
         "source",
@@ -230,19 +261,21 @@ class TestTheDocTestSelection:
             'f"{step} is documented in contributor/reference/x.md "',
             '"contributor/reference/x.md in the same commit"',
             "def test_lists_record_contributors(): ...",
+            '"see docs/guides/configuration.md for the table"',
+            '"""The `docs/` tree is built by mkdocs."""',
         ],
     )
     def test_a_prose_mention_is_not(self, source: str) -> None:
-        assert not lanes.reads_contributor_tree(source)
+        assert not lanes.reads_doc_tree(source)
 
-    def test_no_contributor_reader_escapes_the_selection(self) -> None:
-        """Every Python file that names the contributor tree as a path is a
+    def test_no_doc_reader_escapes_the_selection(self) -> None:
+        """Every Python file that names a documentation tree as a path is a
         root-suite test module the lane runs.
 
-        The lane runs `tests/**/test_*.py` files and nothing else, so a reader
-        anywhere else would be skipped by it: a helper under `tests/` that
-        builds the path for a test which never writes it, a `conftest.py`, a
-        plugin's own suite, an example's suite. If this fails, either move the
+        The lane runs `test_*.py` files of the root suite and of each plugin's
+        `tests/`, and nothing else, so a reader anywhere else would be skipped
+        by it: a helper that builds the path for a test which never writes it,
+        a `conftest.py`, an example's suite. If this fails, either move the
         path into the test that opens it, or widen `ci_lanes.doc_tests` to
         cover the new place — and keep this test the proof that it does.
         """
@@ -251,6 +284,7 @@ class TestTheDocTestSelection:
             _ROOT / "tests",
             _ROOT / "examples",
             *(_ROOT / "plugins").glob("*/*/tests"),
+            *(_ROOT / "plugins").glob("*/*/examples"),
         ]
         escaped = []
         for root in roots:
@@ -258,11 +292,11 @@ class TestTheDocTestSelection:
                 relative = path.relative_to(_ROOT).as_posix()
                 if relative in selected:
                     continue
-                if lanes.reads_contributor_tree(path.read_text(encoding="utf-8")):
+                if lanes.reads_doc_tree(path.read_text(encoding="utf-8")):
                     escaped.append(relative)
         assert escaped == [], (
-            "these files name the contributor tree as a path, but the "
-            f"contributor-docs lane does not run them: {escaped}"
+            "these files name a documentation tree as a path, but the "
+            f"documentation lane does not run them: {escaped}"
         )
 
 
@@ -314,7 +348,7 @@ class TestTheWorkflowRunsTheLanes:
         whole = steps["Run fast tests (unit only, no property tests)"]
         assert whole["if"] == "needs.spec-only-change.outputs.doc_tests != 'true'"
         assert whole["run"].strip() == "uv run pytest"
-        chosen = steps["Run the tests that read contributor pages"]
+        chosen = steps["Run the tests that read documentation pages"]
         assert chosen["if"] == "needs.spec-only-change.outputs.doc_tests == 'true'"
         assert "python3 .github/scripts/ci_lanes.py doc-tests" in chosen["run"]
         # The fallback runs the whole fast suite, never nothing.
