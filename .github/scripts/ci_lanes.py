@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Classify a pull request's range into the lane `ci.yml` runs, and select the
-tests the contributor-docs lane runs.
+tests the doc-tests lane runs.
 
 Called by the `spec-only-change` job and by `test-fast`; stdlib only, because
 the gate runs before any dependency is installed.
@@ -8,22 +8,21 @@ the gate runs before any dependency is installed.
     ci_lanes.py classify     changed paths on stdin, one per line; prints the
                              gate's range outputs as `key=value` lines for
                              `$GITHUB_OUTPUT`
-    ci_lanes.py doc-tests    prints the test files the contributor-docs lane
-                             runs, one per line, sorted; exits 1 on an empty
+    ci_lanes.py doc-tests    prints the test files the doc-tests lane runs, one per line, sorted; exits 1 on an empty
                              selection
 
 Three lanes are decided here. The fourth, the final artifact-cleanup commit,
 is a property of the head commit alone and stays in the workflow.
 
-- **no_code** — every path is on `NO_CODE`: documentation, workflow YAML, root
-  markdown, LICENSE, NOTICE, and the two committed knowledge-graph artifacts.
-  Nothing a test reads changed, so the heavy jobs skip. `index-freshness`
-  runs on every lane, so a graph-only refresh is still checked against the
-  source it claims to describe.
-- **doc_tests** — every path is on `NO_CODE` or is a contributor markdown
-  page, and at least one is a contributor page. A few tests read those pages,
-  so `test-fast` runs exactly the files `doc_tests()` selects and the other
-  heavy jobs skip.
+- **no_code** — every path is on `NO_CODE`: workflow YAML, root markdown,
+  LICENSE, NOTICE, and the two committed knowledge-graph artifacts. The heavy
+  jobs skip. `index-freshness` runs on every lane, so a graph-only refresh is
+  still checked against the source it claims to describe.
+- **doc_tests** — every path is on `NO_CODE` or is a documentation page
+  (`docs/**`, `contributor/**/*.md`), and at least one is a page. A few tests
+  read those pages — the code map, the config reference, the parameter
+  tables — so `test-fast` runs exactly the files `doc_tests()` selects and the
+  other heavy jobs skip.
 - **full** — anything else, including an empty or unreadable range. Both
   outputs false. A path the lists do not name is code until someone adds it.
 
@@ -42,12 +41,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Paths no test reads. `graphify-out/` is named file by file: those two are
+#: Paths that run no test. `graphify-out/` is named file by file: those two are
 #: the only portable artifacts `scripts/index-finalize.py` commits, and a new
 #: file in that directory is unknown until someone says otherwise.
+#:
+#: Root markdown stays here although three `tests/spec/` files read
+#: `AGENTS.md` or `CONTRIBUTING.md`: moving it is a separate decision.
 NO_CODE = re.compile(
-    r"^(docs/.+"
-    r"|\.github/workflows/.+"
+    r"^(\.github/workflows/.+"
     r"|[^/]+\.md"
     r"|LICENSE"
     r"|NOTICE"
@@ -55,15 +56,19 @@ NO_CODE = re.compile(
     r"|graphify-out/GRAPH_REPORT\.md)$"
 )
 
-#: Contributor pages: read by a handful of tests, never by shipped code.
-#: Markdown only; the diagram JSON beside them is unknown and runs the full lane.
-CONTRIBUTOR_DOC = re.compile(r"^contributor/.+\.md$")
+#: Documentation pages: read by a handful of tests, never by shipped code.
+#: Everything under `docs/` (pages, images, styles: the mkdocs input), and the
+#: contributor tree's markdown only; the diagram JSON beside it is unknown and
+#: runs the full lane.
+DOC_PAGE = re.compile(r"^(docs/.+|contributor/.+\.md)$")
 
-#: A string literal that names the contributor tree as a path: `"contributor"`
-#: as a join segment, or `"contributor/..."` with no whitespace before the
-#: closing quote. A prose mention in a docstring or an assertion message does
-#: not match, because such a mention reads nothing.
-CONTRIBUTOR_PATH_LITERAL = re.compile(r"""["']contributor(?:/[^"'\s]*)?["']""")
+#: A string literal that names a documentation tree as a path: `"docs"` or
+#: `"contributor"` as a join segment, or `"docs/..."` / `"contributor/..."`
+#: with no whitespace before the closing quote. A prose mention in a docstring
+#: or an assertion message does not match, because such a mention reads
+#: nothing. `"docs"` also matches the dependency group of that name, which
+#: over-selects a test or two and never under-selects one.
+DOC_PATH_LITERAL = re.compile(r"""["'](?:docs|contributor)(?:/[^"'\s]*)?["']""")
 
 
 def classify(paths: Iterable[str]) -> dict[str, bool]:
@@ -73,7 +78,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     doc_tests = (
         bool(changed)
         and not no_code
-        and all(NO_CODE.match(path) or CONTRIBUTOR_DOC.match(path) for path in changed)
+        and all(NO_CODE.match(path) or DOC_PAGE.match(path) for path in changed)
     )
     return {
         "no_code": no_code,
@@ -87,23 +92,28 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     }
 
 
-def reads_contributor_tree(source: str) -> bool:
-    """Whether a module's source names the contributor tree as a path."""
-    return bool(CONTRIBUTOR_PATH_LITERAL.search(source))
+def reads_doc_tree(source: str) -> bool:
+    """Whether a module's source names a documentation tree as a path."""
+    return bool(DOC_PATH_LITERAL.search(source))
 
 
 def doc_tests(root: Path = ROOT) -> list[str]:
-    """Every root-suite test file that names the contributor tree as a path.
+    """Every test file, in the root suite or a plugin's own suite, that names a
+    documentation tree as a path.
 
-    Selection is by text, so a new test that opens a contributor page joins the
-    lane by writing the path it opens. A helper module that builds the path for
-    a test elsewhere would escape it, which is what
-    `tests/spec/test_ci_lanes.py` refuses.
+    Selection is by text, so a new test that opens a page joins the lane by
+    writing the path it opens. A helper module that builds the path for a test
+    elsewhere would escape it, which is what `tests/spec/test_ci_lanes.py`
+    refuses. Plugin suites count because two of them check `docs/` pages
+    about their plugin; `test-fast` runs each plugin's files in that plugin's
+    own pytest invocation, as the plugin jobs do.
     """
+    suites = [root / "tests", *sorted((root / "plugins").glob("*/*/tests"))]
     selected = []
-    for path in sorted((root / "tests").rglob("test_*.py")):
-        if reads_contributor_tree(path.read_text(encoding="utf-8")):
-            selected.append(path.relative_to(root).as_posix())
+    for suite in suites:
+        for path in sorted(suite.rglob("test_*.py")):
+            if reads_doc_tree(path.read_text(encoding="utf-8")):
+                selected.append(path.relative_to(root).as_posix())
     return selected
 
 
@@ -115,7 +125,7 @@ def main(argv: list[str]) -> int:
     if argv == ["doc-tests"]:
         selected = doc_tests()
         if not selected:
-            print("ci_lanes: no test names the contributor tree", file=sys.stderr)
+            print("ci_lanes: no test names a documentation tree", file=sys.stderr)
             return 1
         print("\n".join(selected))
         return 0
