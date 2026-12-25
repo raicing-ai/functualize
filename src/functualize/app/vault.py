@@ -36,7 +36,6 @@ plaintext by being added carelessly.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import signal
 import threading
@@ -58,7 +57,8 @@ from functualize._config.vault import (
     VaultOrigin,
     VaultOriginConflictError,
 )
-from functualize._primitives.vault_identity import VaultIdentity
+from functualize._primitives.vault_identity import SHARED_SLOT, VaultIdentity
+from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -151,6 +151,8 @@ class WinningSource(StrEnum):
     FILE = "file"
     DEFAULT = "default"
     MISSING = "missing"
+    UNKNOWN = "unknown"
+    """Inspect found nothing declared that settles it."""
 
 
 class VaultPathError(ValueError):
@@ -216,6 +218,15 @@ class VaultInspectionReport:
     readability: Readability = Readability.ABSENT
     stale: bool | None = None
     winning_source: WinningSource = WinningSource.MISSING
+    mismatch: str | None = None
+    """How the stored entry differs from what is declared, or None if it matches:
+    ``no_declared_field``, ``plain_field`` (declared, but not secret),
+    ``group_field`` (a class job, whose fields are read at its group) or
+    ``other_environment`` (not the active one).
+
+    Never proof that the entry is unused: code can name any address, with
+    ``rc.config.get_model(Model, section=...)``, plugin config or ``Vault.read``.
+    So ``winning_source`` is ``UNKNOWN`` whenever this is set."""
 
 
 def resolve_vault_identity(
@@ -224,8 +235,21 @@ def resolve_vault_identity(
     group: str | None = None,
     job: str | None = None,
     field: str,
+    undeclared: bool = False,
 ) -> VaultIdentity:
-    """Validate a group, a leaf job, or a job within a group."""
+    """Validate a group, a leaf job, or a job within a group.
+
+    Args:
+        app: The app whose declarations are checked.
+        group: A group path, or an address a job reads with ``Vault.read``.
+        job: A leaf job name.
+        field: The secret field's name.
+        undeclared: Accept a group address or field that nothing declares. A
+            job may decide the address it reads while it runs, so no
+            declaration can exist for it. A field declared without the secret
+            marker, here or in a known group below, is still refused, because
+            it would never receive the value.
+    """
     if group is None and job is None:
         raise VaultPathError(
             "scope_required",
@@ -234,7 +258,7 @@ def resolve_vault_identity(
                 "group" if group is not None else "job", group or job or "", field
             ),
         )
-    if not field:
+    if not field.strip():
         raise VaultPathError(
             "unknown_field",
             "A field name is required.",
@@ -246,10 +270,21 @@ def resolve_vault_identity(
             "--job must be a leaf name; use --group deploy --job web.",
             path=_label("job", job, field),
         )
+    if undeclared and job is not None:
+        raise VaultPathError(
+            "undeclared_job",
+            "Only a group address can be undeclared. A job entry is read "
+            "through that job's own config field, so the field must exist.",
+            path=_label("job", job, field),
+        )
     if job is None:
         assert group is not None
         label = _label("group", group, field)
         spec = app.get_group_options_spec(group)
+        if undeclared and (
+            spec is None or _match_field(list(spec.fields), field) is None
+        ):
+            return _undeclared_identity(app, group, field, label)
         if spec is None:
             raise VaultPathError(
                 "unknown_group",
@@ -287,6 +322,45 @@ def resolve_vault_identity(
     return VaultIdentity("job", _descriptor_name(descriptor), match.name)
 
 
+def _undeclared_identity(
+    app: Any, address: str, field: str, label: str
+) -> VaultIdentity:
+    """The identity of an address nothing declares, or why it is refused."""
+    # Checked on the stored spelling: normalization turns a full-width dot into
+    # a separator and strips a segment of underscores to nothing.
+    target = normalize_name(address) or ""
+    if not all(part.strip() for part in target.split(".")):
+        raise VaultPathError(
+            "malformed_group",
+            f"Group address {address!r} has an empty segment.",
+            path=label,
+        )
+    identity = VaultIdentity.for_group(address, field)
+    # Help against a mistake, not protection: a plain field never receives a
+    # vault value, so one found here would not get what is about to be stored.
+    # Only groups that discovery already knows are asked; nothing is imported.
+    known = {
+        ".".join(parts[:depth])
+        for parts in (_descriptor_name(job).split(".") for job in app.get_jobs())
+        for depth in range(1, len(parts))
+    }
+    for group in sorted(known):
+        if not group.startswith(f"{target}."):
+            continue
+        spec = app.get_group_options_spec(group)
+        match = _match_field(list(spec.fields), field) if spec is not None else None
+        if match is not None and not match.secret:
+            raise VaultPathError(
+                "field_not_secret",
+                f"Group {group!r} inherits from {target!r}, but declares "
+                f"{match.name!r} without a secret marker, so it would not receive "
+                f"the value. Declare that field Secret[str], or choose another "
+                f"name.",
+                path=label,
+            )
+    return identity
+
+
 def _label(scope: str, target: str, field: str) -> str:
     """A readable identity for errors; never parsed and never a storage key."""
     parts = [
@@ -296,13 +370,47 @@ def _label(scope: str, target: str, field: str) -> str:
     return " ".join(part for part in parts if part)
 
 
-def _revalidate(app: Any, identity: VaultIdentity) -> VaultIdentity:
+def _revalidate(
+    app: Any, identity: VaultIdentity, *, undeclared: bool = False
+) -> VaultIdentity:
     """Check an identity a caller built, returning its canonical spelling."""
     if identity.scope == "job" and "." in identity.target:
         group, job = identity.target.rsplit(".", 1)
-        return resolve_vault_identity(app, group=group, job=job, field=identity.field)
-    scope = {identity.scope: identity.target}
-    return resolve_vault_identity(app, **scope, field=identity.field)
+        return resolve_vault_identity(
+            app, group=group, job=job, field=identity.field, undeclared=undeclared
+        )
+    return resolve_vault_identity(
+        app,
+        group=identity.target if identity.scope == "group" else None,
+        job=identity.target if identity.scope == "job" else None,
+        field=identity.field,
+        undeclared=undeclared,
+    )
+
+
+def _stored_spelling(identity: VaultIdentity) -> VaultIdentity:
+    """How the name as typed would be stored, whatever is declared today."""
+    if identity.scope == "group":
+        return VaultIdentity.for_group(
+            identity.target, identity.field, identity.environment
+        )
+    return VaultIdentity(
+        "job",
+        normalize_name(identity.target) or identity.target,
+        identity.field.replace("-", "_"),
+        identity.environment,
+    )
+
+
+def _is_other_job(typed: VaultIdentity, resolved: VaultIdentity) -> bool:
+    """Whether a short name was completed: ``d`` found the job ``deploy.d``.
+
+    Handy when storing. But ``d`` may also have been a job of its own once, and
+    its entry is still stored under that name.
+    """
+    return typed.scope == "job" and normalize_name(typed.target) != normalize_name(
+        resolved.target
+    )
 
 
 def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
@@ -313,6 +421,30 @@ def _active_identity(app: Any, identity: VaultIdentity) -> VaultIdentity:
         identity.field,
         app.configuration.active_environment(),
     )
+
+
+def _mismatch(
+    app: Any, stored: VaultIdentity, refusal: str | None, active: str
+) -> str | None:
+    """How a stored entry differs from what is declared, or None."""
+    from functualize._types.functualize_settings import SHELL_SUDO_PASSWORD
+
+    if stored.environment not in (SHARED_SLOT, active.casefold()):
+        return "other_environment"
+    if refusal == "field_not_secret":
+        return "plain_field"
+    if (stored.scope, stored.target, stored.field) == (
+        "job",
+        SHELL_SUDO_PASSWORD.section,
+        SHELL_SUDO_PASSWORD.key,
+    ):
+        return None
+    if refusal is not None:
+        return "no_declared_field"
+    if stored.scope != "job":
+        return None
+    descriptor = app.get_job(stored.target)
+    return "group_field" if getattr(descriptor, "owner_class", None) else None
 
 
 def _descriptor_name(descriptor: Any) -> str:
@@ -831,6 +963,7 @@ def vault_put(
     value: str,
     *,
     replace: bool = False,
+    undeclared: bool = False,
     cwd: str | Path | None = None,
 ) -> VaultMutationReport:
     """Store one value against a scoped identity.
@@ -841,6 +974,8 @@ def vault_put(
             else happens.
         value: The plaintext. Never logged, never returned, never in a report.
         replace: Permit overwriting an existing direct entry.
+        undeclared: Accept a group address nothing declares; see
+            :func:`resolve_vault_identity`.
         cwd: Project directory. Defaults to the working directory.
 
     Raises:
@@ -855,7 +990,7 @@ def vault_put(
     not cost someone the secret they already typed. This re-validates anyway,
     because a public function cannot assume its caller did.
     """
-    resolved = _active_identity(app, _revalidate(app, identity))
+    resolved = _active_identity(app, _revalidate(app, identity, undeclared=undeclared))
     resolution = _resolve_key(app, cwd)
     store = _open_store(cwd)
 
@@ -967,7 +1102,11 @@ def vault_remove(
     Args:
         app: Used only to canonicalize ``identity``. One that does **not**
             resolve is still attempted literally — see below.
-        identity: The scope, target and field of the entry.
+        identity: The scope, target and field of the entry. Without an
+            environment, only the active environment's entry is removed. The
+            entry shared by all environments is removed only when ``environment``
+            is ``base``. A name that code declares is canonicalized before it is
+            looked up, also when the identity was decoded from a stored key.
         cwd: Project directory.
 
     Returns:
@@ -979,20 +1118,57 @@ def vault_remove(
     the entries most needing removal are the ones whose job has since been
     renamed or deleted — validating against the current schema would make the
     orphans it exists to clear unreachable. An identity that resolves is
-    canonicalized so flag spelling works; one that does not is used verbatim
-    and simply matches nothing if it was a typo.
+    canonicalized so flag spelling works. Otherwise the name is tried in its
+    stored spelling, then verbatim; a typo simply matches nothing.
+
+    **A short job name is never completed.** ``d`` removes the entry stored for
+    ``d``, not the one of a job ``deploy.d``: that would delete a live secret in
+    place of an old one.
+
+    Raises:
+        VaultPathError: ``short_job_name``. Nothing is stored for the name given,
+            and the one job it could be short for has an entry. The message
+            gives that job's full address.
     """
-    with contextlib.suppress(VaultPathError):
-        canonical = _revalidate(app, identity)
-        identity = VaultIdentity(
-            canonical.scope,
-            canonical.target,
-            canonical.field,
-            identity.environment or app.configuration.active_environment(),
+    environment = identity.environment or app.configuration.active_environment()
+
+    def _here(spelling: VaultIdentity) -> VaultIdentity:
+        return VaultIdentity(
+            spelling.scope, spelling.target, spelling.field, environment
         )
-    target = identity.encode()
-    removed = _open_store(cwd).delete(target)
+
+    spellings = [_stored_spelling(identity), identity]
+    other = None
+    try:
+        resolved = _revalidate(app, identity)
+    except VaultPathError:
+        pass
+    else:
+        if _is_other_job(identity, resolved):
+            other = _here(resolved)
+        else:
+            spellings.insert(0, resolved)
+    attempts = [_here(spelling) for spelling in spellings]
+    store = _open_store(cwd)
+    removed = None
+    for attempt in attempts:
+        removed = store.delete(attempt.encode())
+        if removed is not None:
+            break
+    identity = attempt if removed is not None else attempts[0]
     if removed is None:
+        if other is not None and other.encode() in {
+            entry.key for entry in store.list_entries()
+        }:
+            group, _, leaf = other.target.rpartition(".")
+            raise VaultPathError(
+                "short_job_name",
+                f"Nothing is stored for job {identity.target!r} in environment "
+                f"{environment!r}. An entry is stored for {other.target!r}. "
+                f"To remove that one, use --group {group} "
+                f"--job {leaf} --field {other.field}.",
+                path=_label("job", identity.target, identity.field),
+            )
         return VaultMutationReport(identity=identity, origin=None, removed=False)
 
     return VaultMutationReport(
@@ -1030,26 +1206,32 @@ def vault_inspect(
 
     try:
         resolved = _revalidate(app, identity)
-        eligible = True
-    except VaultPathError:
-        resolved, eligible = identity, False
+        eligible, refusal = True, None
+    except VaultPathError as exc:
+        resolved, eligible, refusal = _stored_spelling(identity), False, exc.reason
 
     active = app.configuration.active_environment()
-    candidates = (
-        (
-            VaultIdentity(
-                resolved.scope, resolved.target, resolved.field, identity.environment
-            ),
+
+    def _candidates(name: VaultIdentity) -> tuple[VaultIdentity, ...]:
+        if identity.environment not in (None, active.casefold()):
+            return (
+                VaultIdentity(
+                    name.scope, name.target, name.field, identity.environment
+                ),
+            )
+        return VaultIdentity.lookup_candidates(
+            name.scope, name.target, name.field, active
         )
-        if identity.environment is not None
-        and identity.environment != active.casefold()
-        else VaultIdentity.lookup_candidates(
-            resolved.scope, resolved.target, resolved.field, active
-        )
-    )
 
     store = _open_store(cwd)
     entries = {entry.key: entry for entry in store.list_entries()}
+    if _is_other_job(identity, resolved):
+        # An entry under the name as typed is the one asked about, even when the
+        # name now also finds another job.
+        typed = _stored_spelling(identity)
+        if any(name.encode() in entries for name in _candidates(typed)):
+            resolved, eligible, refusal = typed, False, "unknown_job"
+    candidates = _candidates(resolved)
     selected = next(
         (
             (candidate, entries[candidate.encode()])
@@ -1067,6 +1249,8 @@ def vault_inspect(
             readability=Readability.ABSENT,
             winning_source=WinningSource.MISSING,
         )
+
+    mismatch = _mismatch(app, display, refusal, active)
 
     # A silent read: inspect never raises a dialog, and a locked keyring
     # reads as KEY_UNAVAILABLE at once. The short bound only guards a hung
@@ -1099,8 +1283,11 @@ def vault_inspect(
         key_provider=entry.key_provider,
         readability=readability,
         winning_source=(
-            WinningSource.VAULT
+            WinningSource.UNKNOWN
+            if mismatch is not None
+            else WinningSource.VAULT
             if readability is Readability.READABLE
             else WinningSource.MISSING
         ),
+        mismatch=mismatch,
     )

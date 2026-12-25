@@ -7,7 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.1] - 2026-12-23
+## [0.5.1] - 2026-12-25
+
+### Security — the vault fills only fields marked secret
+
+- **A plain field no longer receives a stored secret.** A `str` field could be
+  filled from the vault and then printed: when a parent group stored a secret
+  under the same field name, or when a field stopped being `Secret[str]` after
+  its value was stored. The vault is now asked only for a field that is itself
+  marked secret, in job config, class jobs, group options, plugin config,
+  `builtin env`, `builtin info` and the terminal UI. For any other field the
+  next source answers, and a warning names the address once.
+- **`rc.config.get()` no longer returns vault values (breaking).** It returned
+  the bare string even when the job declared the field `Secret[str]`. If a job
+  relied on it, do this instead:
+
+  ```python
+  class DeployConfig(BaseModel):
+      token: Secret[str]
+
+  @job
+  def deploy(config: DeployConfig) -> None:
+      token = config.token.get_secret_value()   # was: rc.config.get("token")
+  ```
+
+  `rc.config.get_model(DeployConfig)` works too, and the `Vault` capability
+  reads a group address chosen while the job runs. A plain field that relied on
+  the vault needs `Secret[str]`.
+- **`ResolutionChain.resolve()` takes `secret=` (breaking).** Code that resolves
+  a vault value through `app.resolution_chain()` passes `secret=True`, and
+  `resolve_section()` takes `fields={name: is_secret}`. Without them the vault
+  is not consulted.
+- **A secret is recognised the same way everywhere.** `Secret[str] | None`, also
+  with a `validation_alias`, and a `json_schema_extra` function that sets
+  `secret` were secret in some places and plain in others: `vault put` could
+  refuse a field the job masked, or the terminal UI could show it.
+- **`vault inspect` says when a stored entry matches no secret field.** It no
+  longer reports that the vault would win for a field that is not marked secret,
+  an address no field is declared at, or an entry of another environment. Code
+  may still read such an entry, so it does not call it unused. `--json` gains
+  `mismatch`, and `winning_source` is then `unknown`.
+
+### Added — a vault secret at an address nothing declares
+
+- **`func builtin vault put --group ADDRESS --field NAME --undeclared`** stores
+  a secret for a job that decides the address while it runs and reads it with
+  `Vault.read`. Two databases in one environment can now each have their own
+  token. Without the flag an unknown group is refused as before, and the message
+  names the flag. `[[vault_secret]]` takes `undeclared = true` for `vault sync`,
+  and `resolve_vault_identity` and `vault_put` take `undeclared=True`. A field
+  declared without a secret marker is refused either way. `vault share` does not
+  send undeclared entries yet.
+
+### Fixed — group paths with an underscore
+
+- **`GroupOptions` with an underscore in its group works.** For
+  `group="cloud_dev"` the group's flags were missing from `func cloud-dev` and
+  `vault put` called the group unknown. The path is now canonical
+  (`cloud-dev`), like a job's group. The discovery cache rebuilds once.
+- **`Vault.read`, `vault inspect` and `vault remove` accept either spelling** of
+  a group address. A read of `cloud_dev.d1` used to miss the entry stored for it.
+
+### Fixed — `vault remove` with the name of a job that moved into a group
+
+- **`vault remove --job d` removes the entry stored for `d`.** After job `d`
+  moved into group `deploy`, the command deleted the live secret of `deploy.d`
+  and kept the old one. A short job name is no longer completed to another job:
+  when nothing is stored for `d` but `deploy.d` has an entry, the command
+  refuses and names `--group deploy --job d`. In Python, `vault_remove` raises
+  `VaultPathError` with reason `short_job_name`.
+- **`vault inspect --job d` describes the entry of `d`** when there is one. It
+  showed the entry of `deploy.d`. Without one, the short name still finds that
+  job, and the answer names it.
+- The configuration guide explains what to change when a job is renamed or moved.
+
+### Fixed — `vault_remove` and the entry shared by all environments
+
+- **In Python, `vault_remove` removes the shared entry only when asked for it**,
+  with environment `base`. Asking for it used to remove the active environment's
+  entry instead, and a target no code declares, given without an environment,
+  could remove the shared one. `vault_inspect` asked for `base` now reports the
+  shared entry too.
+- **`VaultIdentity.environment` is `"base"` for the shared entry.** It was `None`,
+  the same as when no environment was named, and the two compared equal. Stored
+  keys do not change.
+- `func builtin vault remove` behaves as before: it removes the entry of the
+  active environment. To remove the shared entry of a job that no longer exists:
+
+  ```console
+  $ FUNCTUALIZE_ENV=base func builtin vault remove --job gone --field token --yes
+  ```
 
 ### Added — release candidates
 
@@ -27,6 +116,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them as well as the binaries, and every file in it has a signed build
   provenance attestation (`gh attestation verify`).
 
+### Fixed — inline TUI panel output
+
+- **Plain `print()` output from `PANEL` jobs now appears in the inline TUI.**
+  `FunctualizeInlineTUI` registers a single `PanelPrintCapture` print target
+  for its lifetime (`stdout` and `stderr`) and opens a capture session around
+  each `PANEL` job run inside `execute_job_sync`. Complete lines render live
+  and residual partial lines flush before the run's status footer (`✓ Done`,
+  `✗ Failed`, or `✗ Error`), rendered literally without Rich markup parsing
+  and with `stderr` styled red in the same output pane.
+- **Transient failures never switch capture off.** Opening or closing a
+  capture session before the app starts, or encountering a single exception
+  while writing to `#output-log`, no longer disables capture for later output
+  or later runs. All output moves through a single FIFO outbox on the app
+  thread with a bounded wait so a slow UI never discards queued output or
+  allows newer writes to overtake earlier ones, and shutdown discards
+  undeliverable output without hanging or raising.
+
 ### Fixed — release binaries
 
 - **Apple Silicon builds on `macos-15`.** GitHub retired the `macos-14`
@@ -38,6 +144,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   binaries. Each platform's binary now ships on its own, and `SHA256SUMS`
   covers the binaries that were built. Standalone binaries on 0.4.0 stay on
   0.4.0 until 0.5.1.
+- **The release can be rehearsed.** A manual run of the release workflow
+  builds every binary and `SHA256SUMS` and uploads nothing to PyPI unless
+  asked to.
 - **Changelog history restored.** A merge conflict on 2026-12-13 dropped the
   header and every version before 0.5.0 from this file. They are back, and the
   0.5.0 Bitwarden entry now gives the core range it actually ships with.

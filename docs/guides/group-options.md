@@ -139,7 +139,8 @@ eligible; ordinary group options keep the rest of this ladder.
 
 A dotted group path flattens for the environment variable and stays dotted for
 the config section: `group="deploy.web"` reads `DEPLOY_WEB__ENV` and
-`[deploy.web]`.
+`[deploy.web]`. An underscore in the path is a hyphen on the command line, as it
+is for job groups: `group="cloud_dev"` is `func cloud-dev`.
 
 **One variable covers the whole group.** `DEPLOY__ENV` is read by every job
 that declares `DeployOptions`, whatever that job is called and whatever group

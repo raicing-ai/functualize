@@ -13,7 +13,16 @@ from __future__ import annotations
 
 import enum
 import types
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, Union, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from functualize._config.errors import MissingKeyError
 
@@ -90,7 +99,13 @@ class JobConfigView:
         2. ResolutionChain (env vars → file sources → defaults)
         3. Caller-provided default parameter
 
-        This method never raises — it always returns a value or None.
+        This method never raises for a missing value — it returns the default.
+
+        It never returns a value stored in the vault: a key asked for by name
+        carries no declaration saying it is secret, and the bare string it
+        returns would print in clear. Read a stored secret from the job's
+        config model, through :meth:`get_model`, or with the ``Vault``
+        capability.
 
         Args:
             key: The configuration key.
@@ -100,6 +115,17 @@ class JobConfigView:
         Returns:
             Resolved value or default.
         """
+        return self._get(key, default, section, secret=None)
+
+    def _get(
+        self,
+        key: str,
+        default: Any = None,
+        section: str | None = None,
+        *,
+        secret: bool | None,
+    ) -> Any:
+        """:meth:`get` for a caller that knows the field's declaration."""
         effective_section = (
             section if section is not None else self._default_section_prefix
         )
@@ -111,7 +137,9 @@ class JobConfigView:
 
         # Step 2-3: Delegate to ResolutionChain
         try:
-            resolved = self._chain.resolve(key, effective_section, scope=self._scope)
+            resolved = self._chain.resolve(
+                key, effective_section, scope=self._scope, secret=secret
+            )
             return resolved.value
         except MissingKeyError:
             return default
@@ -121,6 +149,7 @@ class JobConfigView:
         key: str,
         section: str | None = None,
         *,
+        secret: bool | None = None,
         strict_sources: bool = False,
     ) -> tuple[str, str, Any] | None:
         """``(source_type, source_id, value)`` for ``key``, or None if unset.
@@ -133,6 +162,9 @@ class JobConfigView:
         ``config_view._chain`` and so could not see the override layer at all.
         A value set through :meth:`set` was what the run used and not what any
         surface showed.
+
+        ``secret`` is the field's declaration. Without it the vault is not
+        consulted, exactly as in the run.
 
         An unresolved key returns None. CLI preparation preserves an
         unreadable vault error so its delivery boundary can refuse the run.
@@ -148,7 +180,9 @@ class JobConfigView:
             return ("override", "set() at runtime", self._overrides[combined_key])
 
         try:
-            resolved = self._chain.resolve(key, effective_section, scope=self._scope)
+            resolved = self._chain.resolve(
+                key, effective_section, scope=self._scope, secret=secret
+            )
         except MissingKeyError:
             return None
         except VaultEntryUnreadableError:
@@ -203,6 +237,8 @@ class JobConfigView:
         Raises:
             pydantic.ValidationError: If values don't satisfy model schema.
         """
+        from functualize._types.redaction import is_secret_field
+
         effective_section = (
             section if section is not None else self._default_section_prefix
         )
@@ -211,8 +247,12 @@ class JobConfigView:
 
         # Use model_fields if available (Pydantic v2), fallback for duck typing
         fields = getattr(model_class, "model_fields", {})
-        for field_name in fields:
-            value = self.get(field_name, default=None, section=effective_section)
+        for field_name, field_info in fields.items():
+            value = self._get(
+                field_name,
+                section=effective_section,
+                secret=is_secret_field(field_info),
+            )
             if value is not None:
                 data[field_name] = value
 
@@ -271,6 +311,8 @@ def _unwrap_secret(tp: Any) -> tuple[Any, bool]:
     """
     from functualize._types.redaction import Secret
 
+    if get_origin(tp) is Annotated:
+        return _unwrap_secret(get_args(tp)[0])
     if tp is Secret or get_origin(tp) is Secret:
         return str, True
     return tp, False
@@ -291,13 +333,16 @@ def coerce_value(value: Any, target_type: Any) -> Any:
     if value is None:
         return None
 
+    from functualize._types.redaction import Secret, is_secret_annotation
+
+    if get_origin(target_type) is Annotated and is_secret_annotation(target_type):
+        target_type = get_args(target_type)[0]
+
     # Unwrap Secret[T]: coerce to T, then re-wrap. A caller that asked for a
     # secret must get a `Secret` back, not a bare string that happens to hold a
     # credential — the wrapper is what makes it mask in an f-string.
     inner_type, is_secret = _unwrap_secret(target_type)
     if is_secret:
-        from functualize._types.redaction import Secret
-
         if isinstance(value, Secret):
             return value
         return Secret(coerce_value(value, inner_type))
@@ -308,6 +353,8 @@ def coerce_value(value: Any, target_type: Any) -> Any:
         if value == "" or value is None:
             return None
         target_type = inner_type
+        if _unwrap_secret(target_type)[1]:
+            return coerce_value(value, target_type)
 
     # Unwrap list
     inner_type, is_list = _unwrap_list(target_type)
@@ -395,7 +442,8 @@ def resolve_job_config(
 
     for field_name, field_info in config_class.model_fields.items():
         target_type = getattr(field_info, "annotation", None)
-        if is_secret_field(field_info):
+        secret = is_secret_field(field_info)
+        if secret:
             config_view.reject_inline_provider(field_name)
 
         # 1. CLI value (if provided and not None)
@@ -421,7 +469,7 @@ def resolve_job_config(
         # All three moved into the chain. Removed outright rather than
         # deprecated: pre-1.0, and `.spec/CONSTITUTION.md` forbids compat
         # shims. See ADR-008.
-        config_val = config_view.get(field_name)
+        config_val = config_view._get(field_name, secret=secret)
         if config_val is not None:
             resolved[field_name] = _coerce_for_field(config_val, target_type)
             continue

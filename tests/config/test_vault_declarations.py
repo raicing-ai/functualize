@@ -26,8 +26,8 @@ def test_two_scopes_with_the_same_text_are_distinct() -> None:
         ]
     )
     assert [item.identity for item in parsed] == [
-        VaultIdentity("group", "deploy", "token"),
-        VaultIdentity("job", "deploy", "token"),
+        VaultIdentity("group", "deploy", "token", "base"),
+        VaultIdentity("job", "deploy", "token", "base"),
     ]
     assert [item.chain[0].reference for item in parsed] == ["a", "b"]
 
@@ -72,7 +72,7 @@ def test_base_and_unslotted_share_an_identity_but_named_overlay_is_distinct() ->
             ("config.prod.toml", {"vault_secret": [block]}),
         ]
     )
-    assert [item.identity.environment for item in parsed] == [None, "prod"]
+    assert [item.identity.environment for item in parsed] == ["base", "prod"]
 
     with pytest.raises(VaultDeclarationError, match="duplicate"):
         parse_vault_declarations(
@@ -136,3 +136,32 @@ def test_ordinary_sections_are_not_declarations() -> None:
         )
         == []
     )
+
+
+def _undeclared(value: object) -> list[tuple[str, dict[str, object]]]:
+    block = {
+        "group": "cloud_dev.d1",
+        "field": "api-token",
+        "source": "fake-sm://a",
+        "undeclared": value,
+    }
+    return [("config.base.toml", {"vault_secret": [block]})]
+
+
+def test_an_undeclared_block_is_canonical_and_marked() -> None:
+    [item] = parse_vault_declarations(_undeclared(True))
+    assert item.undeclared is True
+    assert item.identity == VaultIdentity("group", "cloud-dev.d1", "api_token", "base")
+
+
+def test_undeclared_must_be_a_boolean() -> None:
+    with pytest.raises(VaultDeclarationError, match="true or false"):
+        parse_vault_declarations(_undeclared("yes"))
+
+
+def test_a_blank_field_is_not_blamed_on_the_source() -> None:
+    [(path, sections)] = _undeclared(True)
+    sections["vault_secret"][0]["field"] = "  "  # type: ignore[index]
+
+    with pytest.raises(VaultDeclarationError, match="field must both be nonempty"):
+        parse_vault_declarations([(path, sections)])

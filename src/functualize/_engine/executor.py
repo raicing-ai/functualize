@@ -2213,7 +2213,7 @@ class JobExecutionEngine:
         Wrapped so it masks in any echo and is redacted from command displays;
         None when unset (``sh.sudo`` then requires an explicit ``password=``).
         """
-        value = self._resolve_shell_setting(SHELL_SUDO_PASSWORD.key)
+        value = self._resolve_shell_setting(SHELL_SUDO_PASSWORD.key, secret=True)
         if value is None:
             return None
         from functualize._types.redaction import Secret
@@ -2283,7 +2283,7 @@ class JobExecutionEngine:
             if isinstance(cap, WiredStdout):
                 cap.add_secrets(secrets)
 
-    def _resolve_shell_setting(self, key: str) -> str | None:
+    def _resolve_shell_setting(self, key: str, *, secret: bool = False) -> str | None:
         """Resolve a non-empty string from the ``[shell]`` config section."""
         resolver = getattr(self, "_settings_resolver", None)
         if resolver is not None:
@@ -2293,7 +2293,7 @@ class JobExecutionEngine:
         if chain is None:
             return None
         try:
-            resolved = chain.resolve(key, SHELL_PROGRAM.section)
+            resolved = chain.resolve(key, SHELL_PROGRAM.section, secret=secret)
         except Exception:
             return None
         value = getattr(resolved, "value", None)

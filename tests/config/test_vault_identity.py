@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ def test_group_and_job_with_same_target_and_field_have_distinct_keys() -> None:
 
 
 def test_dots_belong_to_the_target_and_round_trip() -> None:
-    original = VaultIdentity("job", "deploy.service", "iam_key")
+    original = VaultIdentity("job", "deploy.service", "iam_key", "base")
 
     assert VaultIdentity.decode(original.encode()) == original
 
@@ -48,9 +49,9 @@ def test_group_candidates_try_all_active_ancestors_before_shared() -> None:
         ("deploy.web.api", "prod"),
         ("deploy.web", "prod"),
         ("deploy", "prod"),
-        ("deploy.web.api", None),
-        ("deploy.web", None),
-        ("deploy", None),
+        ("deploy.web.api", "base"),
+        ("deploy.web", "base"),
+        ("deploy", "base"),
     ]
 
 
@@ -59,7 +60,7 @@ def test_job_candidates_stay_exact() -> None:
 
     assert [(item.target, item.environment) for item in candidates] == [
         ("deploy.web", "prod"),
-        ("deploy.web", None),
+        ("deploy.web", "base"),
     ]
 
 
@@ -139,13 +140,22 @@ class TestBaseIsTheSharedSlot:
 
     @pytest.mark.parametrize("spelling", ["base", "BASE", " Base "])
     def test_base_is_the_shared_identity(self, spelling: str) -> None:
-        shared = VaultIdentity("group", "deploy", "token")
+        shared = VaultIdentity("group", "deploy", "token", spelling)
 
-        assert VaultIdentity("group", "deploy", "token", spelling) == shared
-        assert (
-            VaultIdentity("group", "deploy", "token", spelling).encode()
-            == '["group","deploy","token"]'
-        )
+        assert shared.environment == "base"
+        assert shared.encode() == '["group","deploy","token"]'
+        assert VaultIdentity.decode(shared.encode()) == shared
+
+    def test_naming_no_environment_is_not_naming_the_shared_one(self) -> None:
+        """The difference is in the value itself, so no copy can lose it."""
+        shared = VaultIdentity.decode('["group","deploy","token"]')
+        unnamed = VaultIdentity("group", "deploy", "token")
+
+        assert unnamed != shared
+        assert unnamed.encode() == shared.encode()
+        for copy in (replace(shared), VaultIdentity(**asdict(shared))):
+            assert copy == shared
+            assert copy.environment == "base"
 
     def test_a_base_run_consults_shared_entries_once(self) -> None:
         candidates = VaultIdentity.lookup_candidates(
@@ -153,8 +163,8 @@ class TestBaseIsTheSharedSlot:
         )
 
         assert [(item.target, item.environment) for item in candidates] == [
-            ("deploy.web", None),
-            ("deploy", None),
+            ("deploy.web", "base"),
+            ("deploy", "base"),
         ]
 
     def test_the_slot_name_matches_the_config_layers(self) -> None:

@@ -20,6 +20,7 @@ from functualize._config.vault_key_resolver import KeyAccess, VaultKeyResolver
 from functualize._config.vault_source import VaultSource
 from functualize._primitives.vault_identity import VaultIdentity
 from functualize.app.presets import classic, env_only, remote_first, twelve_factor
+from functualize.job import GroupOptions, Vault
 
 _KEY = b"\x07" * KEY_BYTES
 
@@ -119,6 +120,66 @@ def test_sync_fetches_only_base_and_selected_overlay_with_composed_job(
         VaultIdentity("job", "deploy.web", "token").encode(),
         VaultIdentity("job", "deploy.web", "token", "prod").encode(),
     }
+
+
+@pytest.mark.parametrize("opted_in", [True, False])
+def test_sync_stores_an_undeclared_address_only_when_the_block_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+) -> None:
+    from functualize._config.vault_declarations import VaultDeclarationError
+    from functualize.app.utils import vault_location, vault_sync
+
+    provider = _FakeRemoteProvider()
+    app = _scoped_sync_app(tmp_path, monkeypatch, provider)
+    (tmp_path / "config.prod.toml").write_text(
+        '[[vault_secret]]\ngroup = "cloud_dev.d1.main"\nfield = "api_token"\n'
+        'source = "fake-sm://main"\n' + ("undeclared = true\n" if opted_in else "")
+    )
+    app.refresh()
+
+    if not opted_in:
+        with pytest.raises(VaultDeclarationError, match="undeclared = true"):
+            vault_sync(app, cwd=tmp_path)
+        assert provider.fetched == []
+        return
+
+    assert vault_sync(app, cwd=tmp_path).ok
+    stored = {e.key for e in SecretsVault(vault_location(tmp_path)).list_entries()}
+    wanted = VaultIdentity("group", "cloud-dev.d1.main", "api_token", "prod")
+    assert wanted.encode() in stored
+
+
+class Below(GroupOptions, group="cloud_dev.d1.main"):
+    api_token: str = "plain-default"
+
+
+def test_a_synced_undeclared_value_is_read_masked_and_fills_no_plain_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from functualize.app.core import request_for
+    from functualize.app.utils import vault_sync
+
+    app = _scoped_sync_app(tmp_path, monkeypatch, _FakeRemoteProvider())
+    (tmp_path / "config.prod.toml").write_text(
+        '[[vault_secret]]\ngroup = "cloud_dev.d1"\nfield = "api_token"\n'
+        'source = "fake-sm://main"\nundeclared = true\n'
+    )
+    app.refresh()
+    assert vault_sync(app, cwd=tmp_path).ok
+    app.refresh()
+
+    seen: list[str] = []
+
+    def use(options: Below, vault: Vault) -> None:
+        secret = vault.read("cloud_dev.d1.main", "api_token")
+        print(secret, options.api_token)
+        seen.extend([secret.get_secret_value(), options.api_token])
+
+    app.register_dynamic_job("use", use)
+    app.execute(request_for("use"))
+
+    assert seen == ["fetched:main", "plain-default"]
+    assert "fetched:main" not in "".join(capsys.readouterr())
 
 
 def test_sync_checks_direct_conflict_before_fetching_that_identity(

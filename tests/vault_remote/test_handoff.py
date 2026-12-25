@@ -146,7 +146,7 @@ class TestShareableEntries:
         shared = [
             c
             for c in shareable_entries(app, cwd=root)
-            if c.identity.environment is None
+            if c.identity.environment == "base"
         ]
         assert shared and not shared[0].shareable
         assert "not supported yet" in str(shared[0].reason)

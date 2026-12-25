@@ -44,6 +44,8 @@ from functualize._cli.tui.panels.config_table import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from functualize._cli.tui.app import FunctualizeInlineTUI
     from functualize.types import ConfigFileInfo
 
@@ -82,6 +84,11 @@ def _type_label(fd: Any) -> str:
     """
     contract = getattr(fd, "contract", None)
     return (contract.display if contract is not None else "") or "str"
+
+
+def _declared(fields: Iterable[Any]) -> dict[str, bool]:
+    """Each field's name with whether it is secret, as the chain asks for it."""
+    return {fd.name: getattr(fd, "secret", False) for fd in fields}
 
 
 def _scalar_to_display(value: Any) -> str:
@@ -135,7 +142,9 @@ def build_group_field_defs(
         try:
             chain = app._func_app.resolution_chain()
             if chain is not None:
-                resolved = chain.resolve_section(spec.group, scope="group")
+                resolved = chain.resolve_section(
+                    spec.group, scope="group", fields=_declared(spec.fields)
+                )
         except Exception as exc:
             app.log.warning(
                 f"build_group_field_defs: resolution for group {spec.group!r} "
@@ -319,7 +328,9 @@ def build_command_panels(app: FunctualizeInlineTUI) -> list[tuple[str, Any]]:
             if kernel_chain is not None:
                 group = getattr(descriptor, "group", None)
                 section = f"{group}.{job_name}" if group else job_name
-                kr = kernel_chain.resolve(fd.name, section=section)
+                kr = kernel_chain.resolve(
+                    fd.name, section=section, secret=getattr(fd, "secret", False)
+                )
                 # Collect all source values: winner + alternatives
                 all_sources = [(kr.source_type, kr.value)]
                 for src_type, _src_id, src_val in kr.alternatives:
@@ -520,7 +531,9 @@ def build_pending_execution(
                     # Determine section name (job_name or group.job_name)
                     group = getattr(descriptor, "group", None)
                     section = f"{group}.{job_name}" if group else job_name
-                    kernel_resolved = chain.resolve_section(section)
+                    kernel_resolved = chain.resolve_section(
+                        section, fields=_declared(field_descriptors)
+                    )
             except Exception as exc:
                 # Same failure surface as build_command_panels() above —
                 # log and fall back to field defaults.

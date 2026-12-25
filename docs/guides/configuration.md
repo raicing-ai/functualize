@@ -586,6 +586,92 @@ runtime override  >  explicit argument  >  vault  >  environment  >  config file
 
 Nothing changes for a project that has never used the vault.
 
+### When you rename or move a job
+
+A job's name, with its group, is the key for its stored secrets, its config
+section and its environment variables. When a job is renamed, or moves into
+another group, none of these follow, and nothing warns you: the job runs with its
+defaults, or stops because a required input is missing.
+
+Say job `sync_db` becomes `load_db` in group `deploy`. Have the secret's value
+ready first, because the vault never shows it. Then:
+
+1. Rename the job in the code.
+2. Rename its section in `config.base.toml` and in each `config.<env>.toml`:
+
+    ```toml
+    [deploy.load_db]   # was [sync_db]
+    region = "eu-west-1"
+    ```
+
+3. Rename its environment variables: `SYNC_DB_REGION` becomes
+   `DEPLOY_LOAD_DB_REGION`.
+4. Store the secret under the new name and remove the old entry:
+
+    ```bash
+    func builtin vault put --group deploy --job load_db --field token
+    func builtin vault remove --job sync_db --field token
+    func builtin vault list
+    ```
+
+Repeat step 4 for each environment, for example with `FUNCTUALIZE_ENV=prod` set,
+and on each machine, because every machine has its own vault.
+
+`vault remove` takes the old name as you wrote it (`sync_db`) or as `vault list`
+prints it (`sync-db`). It removes only the entry stored under that name. If job
+`web` moved into group `deploy`, `--job web` removes the old entry and never the
+one of `deploy.web`. When only `deploy.web` has an entry, the command refuses and
+shows the full address.
+
+**Secrets from a provider.** Change `job` and `group` in the `[[vault_secret]]`
+block instead of using `vault put`. After a rename, `vault sync` stops with
+`No job named` until you do. After a move that keeps the job's name, an old block
+with only `job` still finds the job as long as no other job has that name, and
+the sync shows the full address it stored to. Add the `group` anyway, so that the
+block keeps meaning this job.
+
+**Keep the old command working.** Add an [alias](../cli/aliases.md) in
+`pyproject.toml`. It covers running the job, not the `vault` commands:
+
+```toml
+[tool.functualize.aliases]
+sync-db = "deploy.load-db"
+```
+
+**To avoid most of this,** declare the secret on the group with a
+[`GroupOptions`](group-options.md) class. Renaming a job inside the group then
+leaves the entry alone; renaming the group does not. Or keep the value in a
+provider and use `vault sync`, so that a rename is an edit to the config file.
+
+### Only a secret field gets a vault value
+
+The vault fills a field only when **that field** is marked secret, with
+`Secret[str]`, `Secret[str] | None` or `Field(json_schema_extra={"secret": True})`.
+A plain field prints, so it never receives a stored value: not at the exact
+address, and not one it would inherit from a parent group. The vault is passed
+over, the next source answers, and the run says so once, naming the entry and the
+field that asked:
+
+```text
+The vault's value for 'group deploy.token' was not used here: 'group
+deploy.web.token' is not marked secret. To use it, declare that field Secret[str]
+in its config or options class. Otherwise rename the field.
+```
+
+`func builtin vault inspect` adds a note when an entry matches no secret field:
+the declared field is plain, no field is declared at that address, or the entry
+belongs to another environment. That does not prove the entry is unused. Code can
+name any address, so search your jobs and plugins for it before removing one.
+
+`rc.config.get("token")` asks by name, with no declaration, so it never returns a
+vault value either. Read the secret one of these ways instead:
+
+| You have | Use |
+|---|---|
+| The job's own config class | `config.token.get_secret_value()`, with `token: Secret[str]` |
+| Another config class | `rc.config.get_model(DeployConfig).token` |
+| A group address chosen while the job runs | the [`Vault` capability](#reading-a-groups-secret-from-a-job) |
+
 ### In CI, and without a keyring
 
 Neither `init` nor a keyring is required. The store is created by the first
@@ -626,7 +712,10 @@ source = "aws-ssm:///platform/deploy-token"
 Each block names `group`, a leaf `job`, or both, plus `field` and `source`.
 For example, `group = "deploy"` with `job = "web"` addresses the grouped
 job `deploy.web`. A dotted `job` value is refused with the split spelling.
-The target and field must exist and be marked secret. `config.base.toml`
+The target and field must exist and be marked secret, unless a group block sets
+`undeclared = true` for
+[an address a job decides at run time](#reading-a-groups-secret-from-a-job).
+`config.base.toml`
 declarations are shared (`base`); `config.prod.toml` declarations belong to
 `prod`. Sync reads base and the selected overlay and never fetches another
 environment's provider. Duplicate identities within the same environment,
@@ -737,6 +826,36 @@ def deploy_target(vault: Vault, log: Log) -> None:
 `vault` is supplied by the framework, never by the caller: it is not a CLI flag,
 an MCP argument or a TUI field. `read(group, field)` takes the group path (or a
 subject address) and the field, and nothing else — no environment, no source.
+Underscores and hyphens in the address are one spelling, as in job names:
+`cloudflare_dev.d1` and `cloudflare-dev.d1` name the same entry.
+
+**Storing a secret at such an address.** Nothing in your code declares
+`cloudflare_dev.d1.main`, so `vault put` cannot check it and refuses it, as it
+refuses a typo. Say that you mean it:
+
+```console
+$ func builtin vault put --group cloudflare_dev.d1.main --field api_token --undeclared
+$ func builtin vault put --group cloudflare_dev.d1.logs --field api_token --undeclared
+```
+
+Each address now has its own token. To fetch one from a provider, put the same
+opt-in in its block:
+
+```toml
+[[vault_secret]]
+group = "cloudflare_dev.d1.main"
+field = "api_token"
+source = "aws-sm://dev/d1-main-token"
+undeclared = true
+```
+
+A field that is declared without `Secret[str]`, at that address or in a group
+below it, is still refused: [a plain field never gets a vault
+value](#only-a-secret-field-gets-a-vault-value), so the secret would not arrive.
+
+The opt-in works for groups only, not with `--job`. `vault inspect` reports such
+an entry as `Eligible: no` with a note that no declared field matches it, and
+`vault share` does not send it yet.
 
 **Which entry it returns.** The same group lookup config resolution uses, and
 nothing past it:
@@ -1149,6 +1268,9 @@ config_view = rc.config
 # Get a value with fallback
 debug = config_view.get("debug", default="false", section="general")
 ```
+
+`get` never returns a value stored in the vault; see
+[Only a secret field gets a vault value](#only-a-secret-field-gets-a-vault-value).
 
 ## Introspection with `builtin info`
 

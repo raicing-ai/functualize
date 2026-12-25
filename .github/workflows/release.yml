@@ -5,12 +5,20 @@ on:
     tags:
       - "v*"
 
-  # Lets the publish path be exercised without creating a tag. A trusted
-  # publisher is keyed on (owner, repo, workflow, environment) — the trigger
-  # is not part of that tuple, so a manual run mints exactly the token a tag
-  # push would, and proves every project's publisher is configured. The upload
-  # itself is a no-op whenever the version is already on the index.
+  # A manual run is a rehearsal: it builds the wheels, all seven binaries and
+  # `SHA256SUMS`, and publishes nothing. That is how a change to this file is
+  # shown to work before a tag depends on it. Any branch will do.
+  #
+  # `publish` opts the PyPI upload back in. A trusted publisher is keyed on
+  # (owner, repo, workflow, environment) -- the trigger is not part of that
+  # tuple, so such a run mints exactly the token a tag push would. Files already
+  # on the index are skipped; files that are not are published for real.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also upload to PyPI (files already there are skipped)"
+        type: boolean
+        default: false
 
 jobs:
   # A tag push does not run CI: ci.yml triggers on pushes to master and on
@@ -124,9 +132,12 @@ jobs:
 
   publish:
     needs: build
-    # Keep this job eligible for workflow_dispatch after the tag-only
-    # verify-ci job is skipped; publish still requires a successful build.
-    if: always() && needs.build.result == 'success'
+    # A tag push publishes; a manual run does so only when asked. `always()`
+    # because the tag-only verify-ci job is skipped on a manual run, and a
+    # skipped ancestor would skip this job too.
+    if: >-
+      always() && needs.build.result == 'success'
+      && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

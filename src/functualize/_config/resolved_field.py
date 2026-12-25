@@ -179,9 +179,11 @@ def resolve_job_fields(
             continue
 
         resolved = (
-            config_view.resolve_with_source(name, job_name, strict_sources=True)
+            config_view.resolve_with_source(
+                name, job_name, secret=secret, strict_sources=True
+            )
             if strict_sources
-            else _chain_resolve(config_view, name, job_name)
+            else _chain_resolve(config_view, name, job_name, secret=secret)
         )
         if resolved is not None:
             source_type, source_id, value = resolved
@@ -296,7 +298,7 @@ def _model_default(
 
 
 def _chain_resolve(
-    config_view: JobConfigView, key: str, section: str
+    config_view: JobConfigView, key: str, section: str, *, secret: bool
 ) -> tuple[str, str, Any] | None:
     """``(source_type, source_id, value)`` from the view, or None if unset.
 
@@ -309,7 +311,7 @@ def _chain_resolve(
     """
     resolver = getattr(config_view, "resolve_with_source", None)
     if callable(resolver):
-        return resolver(key, section)  # type: ignore[no-any-return]
+        return resolver(key, section, secret=secret)  # type: ignore[no-any-return]
 
     # A test double predating the method. Falling back keeps introspection
     # working rather than reporting every field unset.
@@ -317,7 +319,7 @@ def _chain_resolve(
     if chain is None:
         return None
     try:
-        result = chain.resolve(key, section)
+        result = chain.resolve(key, section, secret=secret)
     except MissingKeyError:
         return None
     except Exception:

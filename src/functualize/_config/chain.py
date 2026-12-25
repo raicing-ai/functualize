@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from functualize._config.errors import MissingKeyError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from functualize._events import EventBus
     from functualize._types import Source
 
@@ -43,6 +45,15 @@ class ResolvedValue:
     source_id: str
     key: str
     alternatives: list[tuple[str, str, Any]] = field(default_factory=list)
+
+
+def _serves_only_secrets(source: Any) -> bool:
+    """Whether a source declares that it may fill only secret fields.
+
+    An optional attribute rather than a ``Source`` protocol member: ordinary
+    sources, including third-party ones, have nothing to say about it.
+    """
+    return getattr(source, "secrets_only", False) is True
 
 
 class ResolutionChain:
@@ -90,6 +101,7 @@ class ResolutionChain:
         section: str | None = None,
         *,
         scope: Literal["group", "job"] = "job",
+        secret: bool | None = None,
     ) -> ResolvedValue:
         """Resolve a key by consulting sources in precedence order.
 
@@ -103,6 +115,10 @@ class ResolutionChain:
             scope: Whether ``section`` names a group or a job. The chain is
                 provider-neutral: it forwards the scope to every source, and
                 each source decides whether its lookup spelling depends on it.
+            secret: Whether the field being filled is declared secret, or None
+                when the caller has no declaration. The vault is consulted
+                only for True, so a stored secret never reaches a value that
+                would be printed. The default is the safe side.
 
         Returns:
             ResolvedValue with the winning value and provenance metadata.
@@ -110,10 +126,14 @@ class ResolutionChain:
         Raises:
             MissingKeyError: If no source provides a value for the key.
         """
-        return self._walk(key, section, scope)
+        return self._walk(key, section, scope, secret)
 
     def _walk(
-        self, key: str, section: str | None, scope: Literal["group", "job"]
+        self,
+        key: str,
+        section: str | None,
+        scope: Literal["group", "job"],
+        secret: bool | None,
     ) -> ResolvedValue:
         """Consult every source in order and record provenance.
 
@@ -129,6 +149,11 @@ class ResolutionChain:
         found = False
 
         for source in self._sources:
+            if not secret and _serves_only_secrets(source):
+                # Worth saying only if this source would have won.
+                if not found:
+                    self._notify_withheld(source, key, section, scope, secret)
+                continue
             value = source.get(key, section, scope=scope)
             if value is None:
                 silent.append(source)
@@ -159,6 +184,23 @@ class ResolutionChain:
         return resolved
 
     @staticmethod
+    def _notify_withheld(
+        source: Any,
+        key: str,
+        section: str | None,
+        scope: Literal["group", "job"],
+        secret: bool | None,
+    ) -> None:
+        """Tell a secrets-only source it was passed over for a plain value.
+
+        Opt-in and duck-typed like :meth:`_notify_fallthrough`: the source
+        decides whether it held anything worth a warning.
+        """
+        notify = getattr(source, "note_withheld", None)
+        if notify is not None:
+            notify(key, section, scope=scope, declared=secret is not None)
+
+    @staticmethod
     def _notify_fallthrough(
         silent: list[Any],
         resolved: ResolvedValue,
@@ -184,7 +226,11 @@ class ResolutionChain:
                 notify(resolved, section, scope=scope)
 
     def resolve_section(
-        self, section: str, *, scope: Literal["group", "job"] = "job"
+        self,
+        section: str,
+        *,
+        scope: Literal["group", "job"] = "job",
+        fields: Mapping[str, bool] | None = None,
     ) -> dict[str, ResolvedValue]:
         """Resolve all keys in a section by querying each source.
 
@@ -194,13 +240,20 @@ class ResolutionChain:
         Args:
             section: The section/namespace to resolve.
             scope: Whether ``section`` names a group or a job.
+            fields: The fields the caller declares, each with whether it is
+                secret. A name missing here counts as plain, so the vault
+                neither fills it nor adds it to the result.
 
         Returns:
             Dict mapping key names to their ResolvedValue instances.
         """
+        declared = fields or {}
         all_keys: set[str] = set()
         for source in self._sources:
-            all_keys.update(source.keys(section, scope=scope))
+            keys = source.keys(section, scope=scope)
+            if _serves_only_secrets(source):
+                keys = keys & declared.keys()
+            all_keys.update(keys)
 
         self._emit(
             "config.resolution.start",
@@ -213,7 +266,9 @@ class ResolutionChain:
         results: dict[str, ResolvedValue] = {}
         for key in sorted(all_keys):
             with contextlib.suppress(MissingKeyError):
-                results[key] = self.resolve(key, section, scope=scope)
+                results[key] = self.resolve(
+                    key, section, scope=scope, secret=declared.get(key)
+                )
 
         duration_ms = (time.perf_counter() - start) * 1000
         self._emit(
@@ -232,6 +287,7 @@ class ResolutionChain:
         section: str | None = None,
         *,
         scope: Literal["group", "job"] = "job",
+        secret: bool | None = None,
     ) -> ResolvedValue:
         """Resolve a key and always gather all alternatives.
 
@@ -242,6 +298,7 @@ class ResolutionChain:
             key: The configuration key to inspect.
             section: Optional section/namespace for the key.
             scope: Whether ``section`` names a group or a job.
+            secret: Whether the field is declared secret; see :meth:`resolve`.
 
         Returns:
             ResolvedValue with the winning value and all alternatives
@@ -250,4 +307,4 @@ class ResolutionChain:
         Raises:
             MissingKeyError: If no source provides a value for the key.
         """
-        return self._walk(key, section, scope)
+        return self._walk(key, section, scope, secret)
