@@ -586,6 +586,63 @@ runtime override  >  explicit argument  >  vault  >  environment  >  config file
 
 Nothing changes for a project that has never used the vault.
 
+### When you rename or move a job
+
+A job's name, with its group, is the key for its stored secrets, its config
+section and its environment variables. When a job is renamed, or moves into
+another group, none of these follow, and nothing warns you: the job runs with its
+defaults, or stops because a required input is missing.
+
+Say job `sync_db` becomes `load_db` in group `deploy`. Have the secret's value
+ready first, because the vault never shows it. Then:
+
+1. Rename the job in the code.
+2. Rename its section in `config.base.toml` and in each `config.<env>.toml`:
+
+    ```toml
+    [deploy.load_db]   # was [sync_db]
+    region = "eu-west-1"
+    ```
+
+3. Rename its environment variables: `SYNC_DB_REGION` becomes
+   `DEPLOY_LOAD_DB_REGION`.
+4. Store the secret under the new name and remove the old entry:
+
+    ```bash
+    func builtin vault put --group deploy --job load_db --field token
+    func builtin vault remove --job sync_db --field token
+    func builtin vault list
+    ```
+
+Repeat step 4 for each environment, for example with `FUNCTUALIZE_ENV=prod` set,
+and on each machine, because every machine has its own vault.
+
+`vault remove` takes the old name as you wrote it (`sync_db`) or as `vault list`
+prints it (`sync-db`). It removes only the entry stored under that name. If job
+`web` moved into group `deploy`, `--job web` removes the old entry and never the
+one of `deploy.web`. When only `deploy.web` has an entry, the command refuses and
+shows the full address.
+
+**Secrets from a provider.** Change `job` and `group` in the `[[vault_secret]]`
+block instead of using `vault put`. After a rename, `vault sync` stops with
+`No job named` until you do. After a move that keeps the job's name, an old block
+with only `job` still finds the job as long as no other job has that name, and
+the sync shows the full address it stored to. Add the `group` anyway, so that the
+block keeps meaning this job.
+
+**Keep the old command working.** Add an [alias](../cli/aliases.md) in
+`pyproject.toml`. It covers running the job, not the `vault` commands:
+
+```toml
+[tool.functualize.aliases]
+sync-db = "deploy.load-db"
+```
+
+**To avoid most of this,** declare the secret on the group with a
+[`GroupOptions`](group-options.md) class. Renaming a job inside the group then
+leaves the entry alone; renaming the group does not. Or keep the value in a
+provider and use `vault sync`, so that a rename is an edit to the config file.
+
 ### Only a secret field gets a vault value
 
 The vault fills a field only when **that field** is marked secret, with

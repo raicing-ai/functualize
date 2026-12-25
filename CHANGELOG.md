@@ -66,6 +66,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`Vault.read`, `vault inspect` and `vault remove` accept either spelling** of
   a group address. A read of `cloud_dev.d1` used to miss the entry stored for it.
 
+### Fixed — `vault remove` with the name of a job that moved into a group
+
+- **`vault remove --job d` removes the entry stored for `d`.** After job `d`
+  moved into group `deploy`, the command deleted the live secret of `deploy.d`
+  and kept the old one. A short job name is no longer completed to another job:
+  when nothing is stored for `d` but `deploy.d` has an entry, the command
+  refuses and names `--group deploy --job d`. In Python, `vault_remove` raises
+  `VaultPathError` with reason `short_job_name`.
+- **`vault inspect --job d` describes the entry of `d`** when there is one. It
+  showed the entry of `deploy.d`. Without one, the short name still finds that
+  job, and the answer names it.
+- The configuration guide explains what to change when a job is renamed or moved.
+
 ### Fixed — `vault_remove` and the entry shared by all environments
 
 - **In Python, `vault_remove` removes the shared entry only when asked for it**,

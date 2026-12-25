@@ -389,11 +389,27 @@ def _revalidate(
 
 
 def _stored_spelling(identity: VaultIdentity) -> VaultIdentity:
-    """How an identity nothing declares would be stored."""
-    if identity.scope != "group":
-        return identity
-    return VaultIdentity.for_group(
-        identity.target, identity.field, identity.environment
+    """How the name as typed would be stored, whatever is declared today."""
+    if identity.scope == "group":
+        return VaultIdentity.for_group(
+            identity.target, identity.field, identity.environment
+        )
+    return VaultIdentity(
+        "job",
+        normalize_name(identity.target) or identity.target,
+        identity.field.replace("-", "_"),
+        identity.environment,
+    )
+
+
+def _is_other_job(typed: VaultIdentity, resolved: VaultIdentity) -> bool:
+    """Whether a short name was completed: ``d`` found the job ``deploy.d``.
+
+    Handy when storing. But ``d`` may also have been a job of its own once, and
+    its entry is still stored under that name.
+    """
+    return typed.scope == "job" and normalize_name(typed.target) != normalize_name(
+        resolved.target
     )
 
 
@@ -1102,19 +1118,37 @@ def vault_remove(
     the entries most needing removal are the ones whose job has since been
     renamed or deleted — validating against the current schema would make the
     orphans it exists to clear unreachable. An identity that resolves is
-    canonicalized so flag spelling works. A group address nothing declares
-    (``vault_put(..., undeclared=True)`` stores those) is tried in its stored
-    spelling first, then verbatim; a typo simply matches nothing.
+    canonicalized so flag spelling works. Otherwise the name is tried in its
+    stored spelling, then verbatim; a typo simply matches nothing.
+
+    **A short job name is never completed.** ``d`` removes the entry stored for
+    ``d``, not the one of a job ``deploy.d``: that would delete a live secret in
+    place of an old one.
+
+    Raises:
+        VaultPathError: ``short_job_name``. Nothing is stored for the name given,
+            and the one job it could be short for has an entry. The message
+            gives that job's full address.
     """
     environment = identity.environment or app.configuration.active_environment()
+
+    def _here(spelling: VaultIdentity) -> VaultIdentity:
+        return VaultIdentity(
+            spelling.scope, spelling.target, spelling.field, environment
+        )
+
+    spellings = [_stored_spelling(identity), identity]
+    other = None
     try:
-        spellings = [_revalidate(app, identity)]
+        resolved = _revalidate(app, identity)
     except VaultPathError:
-        spellings = [_stored_spelling(identity), identity]
-    attempts = [
-        VaultIdentity(spelling.scope, spelling.target, spelling.field, environment)
-        for spelling in spellings
-    ]
+        pass
+    else:
+        if _is_other_job(identity, resolved):
+            other = _here(resolved)
+        else:
+            spellings.insert(0, resolved)
+    attempts = [_here(spelling) for spelling in spellings]
     store = _open_store(cwd)
     removed = None
     for attempt in attempts:
@@ -1123,6 +1157,18 @@ def vault_remove(
             break
     identity = attempt if removed is not None else attempts[0]
     if removed is None:
+        if other is not None and other.encode() in {
+            entry.key for entry in store.list_entries()
+        }:
+            group, _, leaf = other.target.rpartition(".")
+            raise VaultPathError(
+                "short_job_name",
+                f"Nothing is stored for job {identity.target!r} in environment "
+                f"{environment!r}. An entry is stored for {other.target!r}. "
+                f"To remove that one, use --group {group} "
+                f"--job {leaf} --field {other.field}.",
+                path=_label("job", identity.target, identity.field),
+            )
         return VaultMutationReport(identity=identity, origin=None, removed=False)
 
     return VaultMutationReport(
@@ -1165,21 +1211,27 @@ def vault_inspect(
         resolved, eligible, refusal = _stored_spelling(identity), False, exc.reason
 
     active = app.configuration.active_environment()
-    candidates = (
-        (
-            VaultIdentity(
-                resolved.scope, resolved.target, resolved.field, identity.environment
-            ),
+
+    def _candidates(name: VaultIdentity) -> tuple[VaultIdentity, ...]:
+        if identity.environment not in (None, active.casefold()):
+            return (
+                VaultIdentity(
+                    name.scope, name.target, name.field, identity.environment
+                ),
+            )
+        return VaultIdentity.lookup_candidates(
+            name.scope, name.target, name.field, active
         )
-        if identity.environment is not None
-        and identity.environment != active.casefold()
-        else VaultIdentity.lookup_candidates(
-            resolved.scope, resolved.target, resolved.field, active
-        )
-    )
 
     store = _open_store(cwd)
     entries = {entry.key: entry for entry in store.list_entries()}
+    if _is_other_job(identity, resolved):
+        # An entry under the name as typed is the one asked about, even when the
+        # name now also finds another job.
+        typed = _stored_spelling(identity)
+        if any(name.encode() in entries for name in _candidates(typed)):
+            resolved, eligible, refusal = typed, False, "unknown_job"
+    candidates = _candidates(resolved)
     selected = next(
         (
             (candidate, entries[candidate.encode()])
