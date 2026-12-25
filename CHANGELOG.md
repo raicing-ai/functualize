@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
 ### Security — the vault fills only fields marked secret
 
 - **A plain field no longer receives a stored secret.** A `str` field could be
@@ -4206,7 +4208,8 @@ function knowing which.
   through the injected `Log` is deferred to a later release.
   *(Fixed in 0.1.1.)*
 
-[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/raicing-ai/functualize/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/raicing-ai/functualize/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/raicing-ai/functualize/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/raicing-ai/functualize/compare/v0.2.3...v0.3.0
