@@ -1,0 +1,74 @@
+name: Binary Smoke
+
+# Downloads the published standalone binaries, checks them against SHA256SUMS
+# and runs a job with each one on the platform it was built for.
+on:
+  push:
+    branches: ["claude/project-thread-e3cov3"]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15, file: functualize-aarch64-apple-darwin.tar.gz }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, file: functualize-x86_64-apple-darwin.tar.gz }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest, file: functualize-x86_64-pc-windows-msvc.zip }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm, file: functualize-aarch64-unknown-linux-gnu.tar.gz }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, file: functualize-aarch64-unknown-linux-musl.tar.gz }
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-latest, file: functualize-x86_64-unknown-linux-gnu.tar.gz }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest, file: functualize-x86_64-unknown-linux-musl.tar.gz }
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: "0.5.1"
+      FILE: ${{ matrix.file }}
+    steps:
+      - name: Download and check the published binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/raicing-ai/functualize/releases/download/v$VERSION"
+          curl -sSfLO "$base/$FILE"
+          curl -sSfLO "$base/SHA256SUMS"
+          want=$(tr -d '\r' < SHA256SUMS | awk -v f="$FILE" '$2 == f {print $1}')
+          got=$( (sha256sum "$FILE" 2>/dev/null || shasum -a 256 "$FILE") | awk '{print $1}')
+          echo "want $want"; echo "got  $got"
+          [ -n "$want" ] && [ "$want" = "$got" ]
+          mkdir bin
+          case "$FILE" in
+            *.zip) 7z x -obin "$FILE" > /dev/null ;;
+            *) tar -xzf "$FILE" -C bin ;;
+          esac
+          cat > hello.py <<'PY'
+          from functualize.job import job
+
+
+          @job
+          def hello(name: str = "x") -> None:
+              """Say hello."""
+              print("printed", name)
+          PY
+
+      - name: Run a job with it
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cat > check.sh <<'SH'
+          set -eu
+          out=$("$1" builtin version); echo "$out"
+          case "$out" in *"functualize $VERSION"*) ;; *) exit 1 ;; esac
+          out=$("$1" hello.py hello --name smoke); echo "$out"
+          case "$out" in *"printed smoke"*) ;; *) exit 1 ;; esac
+          "$1" builtin self doctor || true
+          SH
+          case "$TARGET" in
+            *-musl) docker run --rm --network none -e VERSION -v "$PWD:/w" -w /w alpine:3.20 sh check.sh bin/func ;;
+            *windows*) bash check.sh bin/func.exe ;;
+            *) bash check.sh bin/func ;;
+          esac
