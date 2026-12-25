@@ -1,6 +1,6 @@
 # ADR-051: The changelog is collated from fragments with towncrier
 
-**Status**: proposed
+**Status**: accepted
 **Date**: 2026-12-25
 **Deciders**: maintainer
 
