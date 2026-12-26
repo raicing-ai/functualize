@@ -119,6 +119,38 @@ jobs:
           uv run --no-project --with packaging \
             python .github/scripts/release_version.py stamp --tag "$TAG"
 
+      # The release body is the version's section of CHANGELOG.md (ADR-051),
+      # written here, before anything is built or published, so a tag with no
+      # section fails now rather than after PyPI has the version. A candidate
+      # gets its final's section under a line that says it is a candidate.
+      # A manual run is the rehearsal: it writes the notes for the version the
+      # tree declares into the run summary, and only warns when the section is
+      # missing, because a rehearsal often runs before Phase 0.
+      - name: Write the release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TAG" ]; then
+            python3 .github/scripts/changelog_notes.py release-notes \
+              --tag "$TAG" --out release-notes.md
+          else
+            version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+            if ! python3 .github/scripts/changelog_notes.py release-notes \
+              --tag "v$version" --out release-notes.md; then
+              echo "::warning::CHANGELOG.md has no section for $version yet; a tag would be refused here."
+              exit 0
+            fi
+          fi
+          { echo "## Release notes"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the release notes
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
       # Builds the core package plus every workspace plugin (plugins/*/*)
       # into dist/ — all of them are published to PyPI together below.
       - name: Build all workspace packages
@@ -619,6 +651,14 @@ jobs:
           name: release-bundle
           path: release/
 
+      # Written by the build job from CHANGELOG.md. Not `continue-on-error`:
+      # the build job refuses a tag without notes, so they are always there.
+      - name: Download the release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes/
+
       # Safe to repeat: it creates the release once, and afterwards only adds
       # the files that are missing. The notes are written at creation and never
       # touched again, because they are edited by hand after that. With no
@@ -628,4 +668,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: python3 .github/scripts/publish_release.py publish --tag "$TAG" --dir release
+        run: |
+          python3 .github/scripts/publish_release.py publish --tag "$TAG" \
+            --dir release --notes-file notes/release-notes.md

@@ -709,9 +709,9 @@ jobs:
     needs: spec-only-change
     # Runs in the full lane as always. In the no-code and documentation lanes
     # it runs only when the diff touches docs or workflow YAML — the two trees
-    # this job can fail on. A root-markdown-only or contributor-page-only PR
-    # skips it: no `mkdocs` input changed, and `mkdocs.yml` builds `docs/`
-    # alone.
+    # this job can fail on — or `CHANGELOG.md` and `changelog.d/`, which the
+    # Changelog page is built from (ADR-051). Any other root-markdown-only or
+    # contributor-page-only PR skips it: no `mkdocs` input changed.
     if: (!cancelled()) && needs.spec-only-change.outputs.skip != 'true' && ((needs.spec-only-change.outputs.no_code != 'true' && needs.spec-only-change.outputs.doc_tests != 'true') || needs.spec-only-change.outputs.docs_or_workflows == 'true')
     runs-on: ubuntu-latest
     steps:

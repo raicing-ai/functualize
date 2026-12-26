@@ -2,8 +2,8 @@
 name: sync-docs
 description: >
   Reconcile documentation with code changes. Detects doc/code drift from the
-  git diff, updates contributor docs and codemaps, and refreshes README /
-  CHANGELOG when the public surface changed. Use after completing a feature,
+  git diff, updates contributor docs and codemaps, and refreshes README and
+  the changelog fragments when the public surface changed. Use after completing a feature,
   before a release, or whenever docs feel stale.
 ---
 
@@ -47,7 +47,7 @@ Build the changed-file list, then map changes to their documentation owners:
 | `pyproject.toml` dependencies | `contributor/architecture/codemaps/dependencies.md` external-deps section, `README.md` install instructions |
 | Config keys, env vars, defaults | `docs/guides/`, `README.md` config section |
 | `src/functualize/{app,job,plugin,types,testing,workflow}/` (new public feature) | `examples/` — verify the feature has at least one runnable example in the appropriate category (`quickstart/`, `standalone/`, `project/`, or `plugins/`); check `examples/README.md` index |
-| Anything user-visible | `CHANGELOG.md` `[Unreleased]` section |
+| Anything user-visible | A fragment in `changelog.d/` (`changelog.d/README.md`), never `CHANGELOG.md` itself |
 
 For each mapped doc, read the relevant section and compare against the code. Record
 each mismatch as: file, section, what the code says, what the doc says.
@@ -65,7 +65,10 @@ Present the drift report, then apply fixes:
      `grep -r "^from functualize" src/`, entry points from `pyproject.toml`).
   2. Measure fan-in for `dependencies.md` (count import statements per module).
   3. Rewrite only the affected codemap file, keeping the established format.
-- Add an entry to `CHANGELOG.md` under `[Unreleased]` for user-visible changes.
+- For a user-visible change, add a fragment `changelog.d/<PR number>.<type>.md`
+  (or `+<slug>.<type>.md` before the PR has a number) as `changelog.d/README.md`
+  describes. Never edit `CHANGELOG.md` directly: towncrier collates the
+  fragments at release time (ADR-051).
 - Never invent features: if the doc claims something the code doesn't do, fix the
   doc (or flag it if it looks like a regression instead).
 

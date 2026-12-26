@@ -75,7 +75,7 @@ def positional():
     rest, out = args[3:], []
     while rest:
         word = rest.pop(0)
-        if word in ("--repo", "--title", "--pattern", "--dir"):
+        if word in ("--repo", "--title", "--pattern", "--dir", "--notes-file"):
             rest.pop(0)
         elif not word.startswith("--"):
             out.append(word)
@@ -95,7 +95,11 @@ elif args[1] == "create":
         "name": option("--title"),
         "draft": False,
         "prerelease": "--prerelease" in args,
-        "body": "generated notes" if "--generate-notes" in args else "",
+        "body": (
+            pathlib.Path(option("--notes-file")).read_text()
+            if "--notes-file" in args
+            else "generated notes" if "--generate-notes" in args else ""
+        ),
     }}
     store.mkdir()
     upload(positional(), False)
@@ -108,6 +112,9 @@ elif args[1] == "download":
 if state is not None:
     state_file.write_text(json.dumps(state))
 """
+
+
+CHANGELOG_NOTES = "### Fixed\n\n- Notes from the changelog.\n"
 
 
 def _digest(content: str) -> str:
@@ -133,8 +140,11 @@ class _GitHub:
             check=False,
         )
 
-    def attempt(self, tag: str = "v0.6.0", **built: str) -> Any:
-        """One run of the workflow's last two jobs over freshly built files."""
+    def attempt(self, tag: str = "v0.6.0", notes: bool = True, **built: str) -> Any:
+        """One run of the workflow's last two jobs over freshly built files.
+
+        ``notes`` writes the file the build job makes from ``CHANGELOG.md``.
+        """
         release = self.work / "release"
         release.mkdir(exist_ok=True)
         for old in (*release.iterdir(), self.work / "new.sha256"):
@@ -147,7 +157,11 @@ class _GitHub:
             subprocess.run(
                 ["bash", "-c", "sha256sum * > SHA256SUMS"], cwd=release, check=True
             )
-        return self.script("publish", tag)
+        notes_file = self.work / "notes.md"
+        notes_file.unlink(missing_ok=True)
+        if notes:
+            notes_file.write_text(CHANGELOG_NOTES)
+        return self.script("publish", tag, "--notes-file", "notes.md")
 
     def attested(self) -> set[str]:
         listed = self.work / "new.sha256"
@@ -201,7 +215,7 @@ class TestTheFirstRun:
         done = github.attempt(linux="linux 1", wheel="wheel 1")
 
         assert done.returncode == 0, done.stderr
-        assert github.state()["body"] == "generated notes"
+        assert github.state()["body"] == CHANGELOG_NOTES
         assert github.state()["name"] == "v0.6.0"
         assert github.files() == {"linux": "linux 1", "wheel": "wheel 1"}
         assert github.sums() == {
@@ -224,19 +238,24 @@ class TestTheFirstRun:
     ) -> None:
         done = github.attempt()
         assert done.returncode == 0, done.stderr
-        assert github.state()["body"] == "generated notes"
+        assert github.state()["body"] == CHANGELOG_NOTES
         assert not (github.home / "assets" / "SHA256SUMS").exists()
+
+    def test_without_a_notes_file_github_generates_them(self, github: _GitHub) -> None:
+        done = github.attempt(notes=False, linux="linux 1")
+        assert done.returncode == 0, done.stderr
+        assert github.state()["body"] == "generated notes"
 
 
 class TestARepeatedRun:
     def test_it_leaves_notes_that_were_edited_by_hand(self, github: _GitHub) -> None:
         github.attempt(linux="linux 1")
-        github.change(body="An announcement.\n\ngenerated notes")
+        github.change(body=f"An announcement.\n\n{CHANGELOG_NOTES}")
 
         done = github.attempt(linux="linux 1", mac="mac 1")
 
         assert done.returncode == 0, done.stderr
-        assert github.state()["body"] == "An announcement.\n\ngenerated notes"
+        assert github.state()["body"] == f"An announcement.\n\n{CHANGELOG_NOTES}"
 
     def test_it_adds_the_missing_file_and_keeps_the_published_ones(
         self, github: _GitHub

@@ -100,7 +100,11 @@ All checks must pass before any change is complete: `ruff check`, `ruff format -
   change. `message-hygiene` reports on every PR and is not yet a required
   context.
 - `CHANGELOG.md` is **hand-written prose, never generated** from commit
-  messages. Do not add a changelog generator without an ADR.
+  messages. Each user-visible PR adds a fragment,
+  `changelog.d/<PR number>.<type>.md`, and towncrier collates the fragments at
+  release time (ADR-051); never edit `CHANGELOG.md` by hand outside a release.
+  How to write one: `changelog.d/README.md`. The `changelog-fragment` check
+  reports a code PR without one and is not yet a required context.
 
 Full rules and rationale: `CONTRIBUTING.md` §§ Branching Strategy, Commit
 Message Convention, Pull Request Guidelines.
@@ -163,7 +167,7 @@ assumed*.
 | Writing tests | `contributor/reference/testing-strategy.md` (domain-mirrored dirs + `tests/_support/` fixtures; no `tests/unit/` or `tests/properties/` dirs). **A test that spawns a `func` subprocess must set `HOME` and all three `XDG_*` roots** — the autouse fake home is a *fixed* path shared by every checkout, and `func` writes an append-only install registry into it that nothing prunes |
 | Adding a symbol to a public package's `__all__`, or a public member to a public class | `contributor/guides/adding-public-api.md` step 8 + `contributor/reference/public-api-example-coverage.md` — every public API must have a caller in `examples/`. Examples are pytest-collected, so the example *is* the end-to-end test; and it is what makes a later "zero references" finding mean *dead* rather than *unknown* for public surface. Measured backlog: 108 of 161 public symbols have none |
 | Proposing a new layer, public API surface, or dependency-rule change | ADR is mandatory: record the decision in `contributor/adr/` (template: `contributor/adr/000-template.md`) |
-| Opening a PR, writing a release commit, or unsure how to name a branch | `CONTRIBUTING.md` §§ Branching Strategy / Commit Message Convention / Pull Request Guidelines — the summary in **Git discipline** above covers the common case; read these for breaking changes, the release commit, and why the changelog is hand-written |
+| Opening a PR, writing a release commit, or unsure how to name a branch | `CONTRIBUTING.md` §§ Branching Strategy / Commit Message Convention / Pull Request Guidelines — the summary in **Git discipline** above covers the common case; read these for breaking changes, the release commit, and how the changelog is written |
 | Adding or changing a job-facing surface (CLI flags, MCP tools, a TUI argument form) | `contributor/adr/010-job-schema-in-core.md` — every such surface must publish the *same* inputs, built by `functualize.app.utils.job_input_schema`. Two renderers is how `Stdout` and `Shell` shipped as required MCP arguments |
 | Editing anything under `skills/` or `.agents/skills/` | The two-directory rule below — they have different audiences, different lifecycles, and only one of them ships |
 | Cutting a release, or bumping the version | `contributor/guides/docs-example-parity.md` — run the executable docs/examples parity pass. The release audit's doc scan is *static*: it checks that paths, symbols and syntax exist. A behavioural claim like "this field is masked" passes it while being false, which is how a breaking change reached ~50 doc pages and 20 example projects unnoticed |
