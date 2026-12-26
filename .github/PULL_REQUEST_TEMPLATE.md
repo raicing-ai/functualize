@@ -30,6 +30,7 @@
 - [ ] Formatting passes (`uv run ruff format --check src/ tests/`)
 - [ ] Type checking passes (`uv run mypy src/`)
 - [ ] Import boundaries hold (`uv run lint-imports`)
+- [ ] A user-visible change has a fragment in `changelog.d/` (see `changelog.d/README.md`), or the PR is labelled `no-changelog`
 
 ## Related Issues
 

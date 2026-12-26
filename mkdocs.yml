@@ -30,6 +30,11 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
 
+# Fills docs/changelog.md from CHANGELOG.md and the unreleased fragments in
+# changelog.d/ (ADR-051).
+hooks:
+  - .github/scripts/changelog_notes.py
+
 plugins:
   - panzoom:
       include_selectors:
@@ -152,4 +157,5 @@ nav:
       - Custom State Backend: examples/plugins/custom-state-backend.md
       - Custom Adapter: examples/plugins/custom-adapter.md
       - File-Based Plugin: examples/plugins/file-based-plugin.md
+  - Changelog: changelog.md
   - Contributing: contributing.md

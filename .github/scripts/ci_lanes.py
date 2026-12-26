@@ -15,7 +15,8 @@ Three lanes are decided here. The fourth, the final artifact-cleanup commit,
 is a property of the head commit alone and stays in the workflow.
 
 - **no_code** — every path is on `NO_CODE`: workflow YAML, root markdown,
-  LICENSE, NOTICE, and the two committed knowledge-graph artifacts. The heavy
+  LICENSE, NOTICE, the changelog fragments in `changelog.d/`, and the two
+  committed knowledge-graph artifacts. The heavy
   jobs skip. `index-freshness` runs on every lane, so a graph-only refresh is
   still checked against the source it claims to describe.
 - **doc_tests** — every path is on `NO_CODE` or is a documentation page
@@ -47,9 +48,14 @@ ROOT = Path(__file__).resolve().parents[2]
 #:
 #: Root markdown stays here although three `tests/spec/` files read
 #: `AGENTS.md` or `CONTRIBUTING.md`: moving it is a separate decision.
+#:
+#: `changelog.d/*.md` are the changelog fragments (ADR-051), which only
+#: towncrier reads. The `changelog-fragment` workflow collates them on every
+#: pull request, so a fragment that does not parse is still caught.
 NO_CODE = re.compile(
     r"^(\.github/workflows/.+"
     r"|[^/]+\.md"
+    r"|changelog\.d/[^/]+\.md"
     r"|LICENSE"
     r"|NOTICE"
     r"|graphify-out/graph\.json"
@@ -83,8 +89,12 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
     return {
         "no_code": no_code,
         "doc_tests": doc_tests,
+        # The docs site's Changelog page is built from CHANGELOG.md and the
+        # fragments, so both count as docs input here.
         "docs_or_workflows": any(
-            path.startswith(("docs/", ".github/workflows/")) for path in changed
+            path.startswith(("docs/", ".github/workflows/", "changelog.d/"))
+            or path == "CHANGELOG.md"
+            for path in changed
         ),
         "workflows_changed": any(
             path.startswith(".github/workflows/") for path in changed

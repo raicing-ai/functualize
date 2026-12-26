@@ -113,6 +113,37 @@ class TestTheNoCodeLane:
         assert _lane("graphify-out/graph.json", path) == FULL
 
 
+class TestChangelogFragments:
+    """ADR-051: `changelog.d/*.md` is read by towncrier alone, which the
+    `changelog-fragment` workflow runs on every pull request."""
+
+    @pytest.mark.parametrize(
+        "path", ["changelog.d/212.fixed.md", "changelog.d/+slug.added.md"]
+    )
+    def test_a_fragment_runs_no_test(self, path: str) -> None:
+        assert _lane(path) == NO_CODE
+
+    def test_a_fragment_beside_a_docs_page_runs_the_doc_tests(self) -> None:
+        assert _lane("changelog.d/212.fixed.md", "docs/guides/shell.md") == DOC_TESTS
+
+    @pytest.mark.parametrize(
+        "path", ["changelog.d/sub/212.fixed.md", "changelog.d/212.fixed.rst"]
+    )
+    def test_anything_else_in_the_folder_runs_everything(self, path: str) -> None:
+        assert _lane(path) == FULL
+
+    @pytest.mark.parametrize(
+        "path", ["CHANGELOG.md", "changelog.d/212.fixed.md", "changelog.d/template.md"]
+    )
+    def test_the_changelog_is_docs_input(self, path: str) -> None:
+        """The docs site's Changelog page is built from both, so the docs jobs
+        run on a change to either."""
+        assert lanes.classify([path])["docs_or_workflows"] is True
+
+    def test_other_root_markdown_is_not_docs_input(self) -> None:
+        assert lanes.classify(["README.md"])["docs_or_workflows"] is False
+
+
 class TestTheDocumentationLane:
     def test_a_contributor_page_runs_the_doc_tests(self) -> None:
         assert _lane("contributor/guides/concurrency.md") == DOC_TESTS

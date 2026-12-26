@@ -16,7 +16,10 @@ describes the files people can download. Files the release does not hold yet are
 listed in ``--new-sums``, which is what the workflow attests: this run did not
 build the others. With nothing new, that file is not written.
 
-``publish`` creates the release, with generated notes, when there is none.
+``publish`` creates the release when there is none. Its notes are
+``--notes-file``, the version's section of ``CHANGELOG.md`` that
+``changelog_notes.py`` wrote; GitHub's generated list of pull requests is the
+fallback when no file is given or it is missing.
 When there is one it leaves the title, the notes and the flags alone, uploads
 the files it lacks, and then replaces ``SHA256SUMS`` if its content changed.
 That is the only file it ever replaces. It refuses to upload anything when a
@@ -130,7 +133,9 @@ def _read_sums(path: Path) -> dict[str, str]:
     return sums
 
 
-def publish(repo: str, tag: str, directory: Path) -> None:
+def publish(
+    repo: str, tag: str, directory: Path, notes_file: Path | None = None
+) -> None:
     files = _files(directory)
     sums = directory / SUMS
     if files and not sums.is_file():
@@ -148,9 +153,14 @@ def publish(repo: str, tag: str, directory: Path) -> None:
         # A candidate (`vX.Y.ZrcN`) is a prerelease: `releases/latest`, which
         # `self update` reads, skips it, so no installed binary is offered one.
         flags = ["--prerelease"] if "rc" in tag else []
+        if notes_file is not None and notes_file.is_file():
+            notes = ["--notes-file", str(notes_file)]
+        else:
+            print(f"no release notes file; {tag} gets GitHub's generated notes")
+            notes = ["--generate-notes"]
         _gh(
             *("release", "create", tag, *everything, "--repo", repo),
-            *("--title", tag, "--generate-notes", "--verify-tag", *flags),
+            *("--title", tag, *notes, "--verify-tag", *flags),
         )
         print(f"created {tag} with {len(everything)} files")
         return
@@ -193,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--dir", type=Path, required=True)
         if name == "keep":
             command.add_argument("--new-sums", type=Path, required=True)
+        else:
+            command.add_argument("--notes-file", type=Path)
     args = parser.parse_args(argv)
 
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -200,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "keep":
             keep(repo, args.tag, args.dir, args.new_sums)
         else:
-            publish(repo, args.tag, args.dir)
+            publish(repo, args.tag, args.dir, args.notes_file)
     except ReleaseError as error:
         print(error, file=sys.stderr)
         return 1

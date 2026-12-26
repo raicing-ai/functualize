@@ -66,16 +66,22 @@ save time.
 
 ## Gate 2: CHANGELOG Entry
 
-**Pass criteria:** CHANGELOG.md contains a heading matching `## [X.Y.Z] - YYYY-MM-DD` where `X.Y.Z` is the target release version, AND no release content intended for this version remains solely under the `## [Unreleased]` heading.
+**Pass criteria:** CHANGELOG.md contains a heading matching `## [X.Y.Z] - YYYY-MM-DD` where `X.Y.Z` is the target release version, collated by towncrier from `changelog.d/` (ADR-051); no entry sits between `## [Unreleased]` and the `<!-- towncrier release notes start -->` marker; and the release notes can be written from the section.
 
 **Verification steps:**
 
 1. Read `CHANGELOG.md`
 2. Search for a heading matching the pattern `## [<target_version>] - <ISO-8601-date>`
 3. Confirm the heading exists with a valid date (`YYYY-MM-DD`)
-4. Confirm that `## [Unreleased]` does not contain entries that should have been moved to the version heading
+4. Confirm the text between `## [Unreleased]` and the start marker holds no `###` heading and no `- ` entry: only the pointer to `changelog.d/`
+5. Run the check the release workflow runs, with the tag that will be pushed:
+   ```bash
+   python3 .github/scripts/changelog_notes.py release-notes --tag vX.Y.Z
+   ```
+   It must exit 0 and print the section. For a candidate, pass `vX.Y.ZrcN`: the first line must say it is a candidate.
+6. Confirm the fragments are still in `changelog.d/`: the section was built with `--keep`, so the final can be tagged on the candidate's commit
 
-**Expected output:** A version heading exists for the target version with a valid date. The `[Unreleased]` section is either empty or contains only items genuinely planned for a future release.
+**Expected output:** A version heading exists for the target version with a valid date, the `[Unreleased]` block is only the pointer, and the notes print.
 
 **Failure behavior:**
 
@@ -83,8 +89,9 @@ save time.
 - **Identify gate:** "Gate 2: CHANGELOG Entry"
 - **Expected vs actual:**
   - Missing heading: "Expected heading `## [X.Y.Z] - YYYY-MM-DD` in CHANGELOG.md, but no such heading found"
-  - Content still under Unreleased: "Found release content under `## [Unreleased]` that appears to belong to version X.Y.Z"
-- **Remediation:** Add a version heading with today's date (`## [X.Y.Z] - YYYY-MM-DD`) and move all relevant entries from `[Unreleased]` into it. Commit the change before re-running.
+  - Entry under Unreleased: "Found an entry written by hand under `## [Unreleased]`; entries are fragments in changelog.d/"
+  - Fragments gone: "changelog.d/ holds no fragments, so the section was built without `--keep`"
+- **Remediation:** Move any hand-written Unreleased entry into a fragment, then run `uv run towncrier build --version X.Y.Z --keep` (SKILL.md Phase 0 step 5). If the fragments were deleted by a build without `--keep`, restore them from git (`git checkout HEAD -- changelog.d/`) before re-running. Commit the change before re-running the gate.
 
 ---
 

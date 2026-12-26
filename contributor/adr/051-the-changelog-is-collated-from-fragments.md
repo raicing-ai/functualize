@@ -79,7 +79,7 @@ source, and both the GitHub Release and the docs site are fed from it.
 
 ### Releasing
 
-1. **Phase 0** runs `towncrier build --version X.Y.Z --keep --yes`. That
+1. **Phase 0** runs `towncrier build --version X.Y.Z --keep`. That
    writes `## [X.Y.Z] - YYYY-MM-DD` and its sections into `CHANGELOG.md` and
    keeps the fragments. `--keep` is what lets a candidate and its final share
    one commit: a default build deletes the fragments, so building again for the
@@ -93,7 +93,9 @@ source, and both the GitHub Release and the docs site are fed from it.
    commit. towncrier does not replace a section it already wrote, so the
    release skill does the removal.
 5. **Go:** `vX.Y.Z` is tagged on the same commit, as today.
-6. **Cleanup:** a pull request after the final runs `git rm changelog.d/*.md`.
+6. **Cleanup:** a pull request after the final deletes the fragments,
+   `git rm -q --ignore-unmatch -- 'changelog.d/[0-9]*.md' 'changelog.d/+*.md'`,
+   keeping `changelog.d/README.md` and the template.
    It may not be skipped: a fragment left behind is collated again into the
    next release.
 
@@ -142,6 +144,26 @@ accepted. The order:
 4. The release-body step in `release.yml`, rehearsed with the manual release
    run before the next candidate.
 5. The docs-site page.
+
+### Implementation notes
+
+Recorded when the rollout landed (2026-12-26), where it settled what this
+record left open or corrected it:
+
+- `--keep` and `--yes` cannot be combined (towncrier refuses), so Phase 0 runs
+  `--keep` alone. The cleanup pattern names fragments only, because
+  `changelog.d/*.md` would also delete the README and the template.
+- **GitHub Release:** the body is the section alone, followed by one link to
+  the compare view since the previous tag. The generated PR list is not kept:
+  it repeats the section in subject lines and carries `ci`, `test` and `chore`.
+  `publish_release.py` still falls back to it if the notes file is missing.
+- **The check** is its own workflow (`changelog.yml`) so that adding or
+  removing `no-changelog` runs it again without rerunning CI. It also passes a
+  documentation-only range and a range that only deletes fragments, and it
+  collates every fragment with `--draft` so one that does not parse fails on
+  its pull request.
+- `changelog.d/*.md` is in `ci_lanes.py`'s no-code allowlist: only towncrier
+  reads a fragment.
 
 ## Consequences
 

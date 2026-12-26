@@ -1,0 +1,91 @@
+name: Changelog
+
+# ADR-051: a pull request with a user-visible change adds a fragment to
+# `changelog.d/`, and towncrier collates the fragments into CHANGELOG.md when a
+# release is prepared. This job asks for the fragment when the pull request is
+# opened, instead of the release finding the gap. How to write one:
+# changelog.d/README.md.
+#
+# It passes without a fragment when
+#   - the range touches no code: `ci_lanes.py classify` puts it in the no-code
+#     or documentation lane (workflow YAML, root markdown, the committed graph,
+#     fragments, documentation pages);
+#   - the range only deletes fragments, which is the cleanup after a final;
+#   - the pull request is labelled `no-changelog` (internal tooling, tests, CI);
+#   - CHANGELOG.md itself changed, which is the release prep that collated the
+#     fragments. towncrier's own check passes it; a hand edit outside a release
+#     is reported as a warning.
+# Every fragment on the branch is also collated with `towncrier build --draft`,
+# so one that does not parse fails here and not at release time.
+#
+# Its own workflow, not a job in ci.yml, because adding or removing the label
+# has to run the check again (`labeled`, `unlabeled`) without rerunning CI.
+#
+# TRANSITIONAL(master ruleset): report-only for one release, as ADR-051's
+# rollout says, then registered as a required context. Registering it is a
+# repository-settings change; until then a red result is a review note.
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  changelog-fragment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # towncrier compares against the base branch, and the lane needs the
+          # merge base.
+          fetch-depth: 0
+
+      - name: Decide whether this pull request needs a fragment
+        id: need
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          NO_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        run: |
+          set -euo pipefail
+          need=true
+          base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
+          changed="$(git diff --name-status "$base" "$PR_HEAD")"
+          paths="$(printf '%s\n' "$changed" | cut -f2-)"
+          lanes="$(printf '%s\n' "$paths" | python3 .github/scripts/ci_lanes.py classify)"
+          lane() { printf '%s\n' "$lanes" | sed -n "s/^$1=\(true\|false\)\$/\1/p"; }
+          if [ "$NO_CHANGELOG" = true ]; then
+            echo "Labelled no-changelog: no fragment needed."
+            need=false
+          elif [ "$(lane no_code)" = true ] || [ "$(lane doc_tests)" = true ]; then
+            echo "The range touches no code: no fragment needed."
+            need=false
+          elif ! printf '%s\n' "$changed" | grep -qvE '^D'$'\t''changelog\.d/'; then
+            echo "The range only deletes fragments (the cleanup after a final)."
+            need=false
+          fi
+          if printf '%s\n' "$paths" | grep -qx 'CHANGELOG.md' \
+            && ! printf '%s\n' "$paths" | grep -q '^changelog\.d/'; then
+            echo "::warning file=CHANGELOG.md::CHANGELOG.md is collated from changelog.d/ at release time. Outside a release, add a fragment instead of editing it (changelog.d/README.md)."
+          fi
+          echo "need=$need" >> "$GITHUB_OUTPUT"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Require a fragment
+        if: steps.need.outputs.need == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! uvx --from 'towncrier>=25.8.0' towncrier check --compare-with "origin/$BASE_REF"; then
+            echo "::error::This pull request changes code and adds no changelog fragment. Add changelog.d/<PR number>.<type>.md (see changelog.d/README.md), or label it no-changelog if no reader of the release notes would notice the change."
+            exit 1
+          fi
+
+      - name: Collate every fragment
+        run: uvx --from 'towncrier>=25.8.0' towncrier build --draft --version next

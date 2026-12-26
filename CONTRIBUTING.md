@@ -438,9 +438,13 @@ work item that asked for it; make that link by hand in the tracker.
 #    version. It is not a release site and must not be bumped, so only the
 #    first match in each file counts.
 
-# 2. Update CHANGELOG.md
-#    - Move items from [Unreleased] to new [X.Y.Z] section
-#    - Add date: ## [X.Y.Z] - YYYY-MM-DD
+# 2. Collate the changelog fragments into CHANGELOG.md (ADR-051)
+uv run towncrier build --version X.Y.Z --keep
+#    - Writes ## [X.Y.Z] - YYYY-MM-DD and its sections, and KEEPS the
+#      fragments in changelog.d/, so a candidate and its final share this
+#      commit. The fragments are deleted by a cleanup PR after the final.
+#    - Add a one- or two-sentence highlight at the top of the section, and
+#      give a fragment to any user-visible change merged without one.
 #    - Update comparison links at bottom
 
 # 3. Commit the bump on the branch that carries the cut — normally the feature
@@ -500,6 +504,24 @@ platform: use *Re-run failed jobs*. A repeat only adds the files that are missin
 It leaves the release's notes alone, so they can be edited by hand, and it never
 replaces a published file except `SHA256SUMS`, which it extends
 (`.github/scripts/publish_release.py`).
+
+The release's notes are the version's `## [X.Y.Z]` section of `CHANGELOG.md`,
+written by `.github/scripts/changelog_notes.py` before anything is built: a tag
+whose version has no section is refused there, not after PyPI has the version.
+A candidate gets its final's section under a line saying it is a candidate. A
+manual run of the workflow is the rehearsal, and prints the notes into its
+summary.
+
+After the final, one more pull request deletes the fragments the release
+collated:
+
+```bash
+git rm -q --ignore-unmatch -- 'changelog.d/[0-9]*.md' 'changelog.d/+*.md'
+git commit -m "chore(release): clear the X.Y.Z changelog fragments"
+```
+
+It may not be skipped: a fragment left behind is collated again into the next
+release. `changelog.d/README.md` and `changelog.d/template.md` stay.
 
 The release workflow builds and publishes the core package **and every workspace
 plugin** (`uv build --all-packages`). One-time setup: each PyPI project
@@ -749,14 +771,37 @@ later code changes have not been covered by the previous run.
 Repository and organization admins can bypass the ruleset. Do not use it:
 every change — the version bump included — reaches `master` through a PR.
 
-### The changelog is written by hand
+### The changelog is written by hand, one fragment per pull request
 
 `CHANGELOG.md` is **not** generated from commit messages, and should not be.
 Its entries explain consequences ("a job module's import-time side effects run
 at first invocation rather than at boot") — the kind of thing a generator cannot
 produce from a subject line. Conventional Commits are used here for navigation
-and for grouping release notes, not as changelog source. Do not add a changelog
-generator without an ADR.
+and for grouping release notes, not as changelog source.
+
+The entries are written as **fragments** and collated by
+[towncrier](https://towncrier.readthedocs.io/), which orders and places what
+people wrote and writes no prose of its own
+([ADR-051](contributor/adr/051-the-changelog-is-collated-from-fragments.md)):
+
+- A pull request with a user-visible change adds
+  `changelog.d/<PR number>.<type>.md` (or `changelog.d/+<slug>.<type>.md` before
+  it has a number). The types, their sections and how to write the entry are in
+  [`changelog.d/README.md`](changelog.d/README.md). Never a tracker key in the
+  file name.
+- Do not edit `CHANGELOG.md` by hand outside a release. Two pull requests
+  appending under one heading is how the file lost every version before 0.5.0
+  on 2026-12-13.
+- The `changelog-fragment` check asks every pull request for one. It does not
+  ask for a no-code or documentation-only range, for the cleanup that deletes
+  fragments after a final, or for a pull request labelled `no-changelog`
+  (internal tooling, tests, CI). It reports and is not yet a required context.
+- At release, `towncrier build --version X.Y.Z --keep` collates the fragments
+  (see *Release Process* above and `.agents/skills/release/`). The GitHub Release body
+  and the docs site's Changelog page are both taken from that section, so the
+  three always say the same thing.
+
+Adding any other changelog generator still needs an ADR.
 
 ## Pull Request Guidelines
 

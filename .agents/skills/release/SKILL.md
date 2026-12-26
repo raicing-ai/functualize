@@ -327,9 +327,33 @@ Determine the target version, then:
    is a separate CI job from `test-fast`/`test-full`; running only the test
    suites will miss this entirely.
 
-5. **Date the changelog.** Insert `## [X.Y.Z] - YYYY-MM-DD` below `## [Unreleased]`,
-   leaving `[Unreleased]` in place and empty. Update the link-reference block at the
-   bottom: repoint `[Unreleased]` to `compare/vX.Y.Z...HEAD` and add the `[X.Y.Z]` row.
+5. **Collate the changelog** (ADR-051). Entries are fragments in `changelog.d/`;
+   towncrier writes them into `CHANGELOG.md`:
+
+   ```bash
+   uv run towncrier build --draft --version X.Y.Z   # read it first
+   uv run towncrier build --version X.Y.Z --keep
+   ```
+
+   That writes `## [X.Y.Z] - YYYY-MM-DD` and its sections below the start marker,
+   under the `## [Unreleased]` pointer, which stays as it is. **`--keep` is not
+   optional**: it leaves the fragments in place, so a candidate and its final share
+   one commit. (`--keep` and `--yes` cannot be combined; `--keep` alone is right.)
+   Then, by hand:
+
+   - **Reconcile.** List the PRs merged since the last tag
+     (`git log --oneline vPREV..HEAD`). Any user-visible change with no fragment gets
+     one now, and the section is rebuilt (see *Rebuilding the section* below).
+   - **Highlight.** Add one or two sentences at the top of the section, above its
+     first `###`, saying what the release is for.
+   - **Links.** Update the link-reference block at the bottom: repoint
+     `[Unreleased]` to `compare/vX.Y.Z...HEAD` and add the `[X.Y.Z]` row. The
+     GitHub Release takes its "every change" link from that row.
+
+   **Rebuilding the section.** towncrier does not replace a section it already
+   wrote. Delete the whole `## [X.Y.Z]` section by hand (heading to the line before
+   the previous version's heading), then run the `--keep` build again. This is also
+   what a no-go between candidates does.
 6. **Regenerate `uv.lock`** (`uv sync --all-extras`) — it records workspace member
    versions and will otherwise be stale.
 7. **Commit the bump to the branch that carries the cut** — normally the feature PR
@@ -393,8 +417,8 @@ uv run pytest -x -q --no-header
 
 #### Gate 2: CHANGELOG Entry
 
-- **Pass:** CHANGELOG.md contains a heading `## [X.Y.Z] - YYYY-MM-DD` matching the target version with a valid ISO 8601 date, and no release content remains solely under `## [Unreleased]`.
-- **Fail:** Missing version heading or content still under Unreleased. Remediation: "Add `## [X.Y.Z] - YYYY-MM-DD` heading and move entries from [Unreleased]. Commit the change."
+- **Pass:** CHANGELOG.md contains a heading `## [X.Y.Z] - YYYY-MM-DD` matching the target version with a valid ISO 8601 date, no entry sits between `## [Unreleased]` and the towncrier start marker, and `python3 .github/scripts/changelog_notes.py release-notes --tag vX.Y.Z` exits 0 (the release workflow runs the same check and refuses the tag otherwise).
+- **Fail:** Missing version heading, an entry written by hand under Unreleased, or no notes. Remediation: "Run `uv run towncrier build --version X.Y.Z --keep` (Phase 0 step 5); move any hand-written Unreleased entry into a fragment first. Commit the change."
 
 #### Gate 3: Root pyproject.toml Version
 
@@ -534,8 +558,20 @@ seven binaries, the GitHub release — before the final takes the name.
    git diff --stat vX.Y.Zrc1 HEAD   # must print nothing
    ```
 
-   **No-go:** fix through a PR as usual, then tag `vX.Y.Zrc2` on the new
-   commit. Never move a pushed tag.
+   **No-go:** fix through a PR as usual. The fix adds its fragment, and the same
+   PR rebuilds the `## [X.Y.Z]` section (Phase 0 step 5, *Rebuilding the
+   section*), so the next candidate's notes include it. Then tag `vX.Y.Zrc2` on the
+   new commit. Never move a pushed tag.
+5. **Clean up after the final.** A pull request deletes the fragments the release
+   collated, and nothing else:
+
+   ```bash
+   git rm -q --ignore-unmatch -- 'changelog.d/[0-9]*.md' 'changelog.d/+*.md'
+   ```
+
+   Not optional: a fragment left behind is collated again into the next release.
+   `changelog.d/README.md` and `changelog.d/template.md` stay. This applies to a
+   final cut without a candidate too.
 
 ## Invocation Variants
 

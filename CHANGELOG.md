@@ -7,13 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+Changes since the last release are written as fragments in
+[`changelog.d/`](changelog.d/README.md), one file per pull request, and collated
+here when a release is prepared. The docs site's Changelog page shows them as
+*Coming next*.
 
-- **A published release file no longer changes.** Repeating a release run, which
-  a missing build machine can make necessary, now only adds the files that are
-  missing. In 0.5.1 it also replaced four binaries with rebuilt ones, so their
-  checksums changed after publication, and it repeated the list of changes in
-  the release notes.
+<!-- towncrier release notes start -->
 
 ## [0.5.1] - 2026-12-25
 

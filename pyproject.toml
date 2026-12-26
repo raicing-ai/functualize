@@ -63,6 +63,8 @@ dev = [
     "import-linter>=2.0",
     # `.github/scripts/dead_code_delta.py` — the base-vs-head dead-code report.
     "vulture>=2.14",
+    # Collates `changelog.d/` fragments into CHANGELOG.md (ADR-051).
+    "towncrier>=25.8.0",
     "invoke>=2.2.0",
     "debugpy>=1.8.21",
     # Not in the `all` extra -- see the comment there: `bitwarden-sdk>=2.0.0`
@@ -81,6 +83,9 @@ docs = [
     # ci.yml docs-build job) fails on an unknown plugin, so omitting it here
     # breaks the docs build for everyone but the machine that pip-installed it.
     "mkdocs-panzoom-plugin>=0.5.2",
+    # The Changelog page's *Coming next* block is `towncrier build --draft`,
+    # run by the hook in `.github/scripts/changelog_notes.py` at build time.
+    "towncrier>=25.8.0",
 ]
 
 [project.optional-dependencies]
@@ -195,6 +200,61 @@ markers = [
     "substrate_probe: a substrate capability probe — it measures a backend directly through that backend's own client, never through functualize, and gates on credentials at module level so a contributor with no cloud account sees a skip rather than a failure (see tests/substrate_probe/conftest.py)",
     "jev_probe: a decision-provider (Jev / System One) capability probe — it measures the provider's HTTP contract directly and never through functualize, because no adapter exists yet to measure through; it gates on its credential at module level, so a contributor with no key sees a skip rather than a failure (see tests/jev_probe/conftest.py)",
 ]
+
+[tool.towncrier]
+# ADR-051: one Markdown fragment per user-visible change, collated into
+# CHANGELOG.md at release time. towncrier orders and places the text; people
+# write it. How to write a fragment: changelog.d/README.md.
+directory = "changelog.d"
+filename = "CHANGELOG.md"
+template = "changelog.d/template.md"
+start_string = "<!-- towncrier release notes start -->\n"
+title_format = "## [{version}] - {project_date}"
+issue_format = "[#{issue}](https://github.com/raicing-ai/functualize/pull/{issue})"
+# Neither is a fragment. towncrier refuses unknown files in `directory`.
+ignore = ["README.md", "template.md"]
+
+# Rendered in this order. Breaking changes first, so an upgrader reads them
+# first; "(breaking)" spelt inside another section is retired.
+[[tool.towncrier.type]]
+directory = "breaking"
+name = "Breaking changes"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "added"
+name = "Added"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "changed"
+name = "Changed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "deprecated"
+name = "Deprecated"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "removed"
+name = "Removed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "fixed"
+name = "Fixed"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "security"
+name = "Security"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "known"
+name = "Known issues"
+showcontent = true
 
 [tool.ruff]
 target-version = "py311"
