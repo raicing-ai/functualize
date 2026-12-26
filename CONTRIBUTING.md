@@ -495,6 +495,12 @@ be re-uploaded, so a bad tag is best followed by a new patch version. If a tag
 genuinely must be removed, set the ruleset's `enforcement` to `disabled`, fix
 it, and set it back to `active` — deliberately, and as two visible steps.
 
+A release run can be repeated, for example when GitHub had no free runner for one
+platform: use *Re-run failed jobs*. A repeat only adds the files that are missing.
+It leaves the release's notes alone, so they can be edited by hand, and it never
+replaces a published file except `SHA256SUMS`, which it extends
+(`.github/scripts/publish_release.py`).
+
 The release workflow builds and publishes the core package **and every workspace
 plugin** (`uv build --all-packages`). One-time setup: each PyPI project
 (`functualize` plus all `functualize-*` plugins) must have a

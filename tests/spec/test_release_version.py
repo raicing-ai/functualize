@@ -259,7 +259,8 @@ class TestThisRepository:
     def test_a_candidate_is_published_as_a_prerelease(self) -> None:
         text = _WORKFLOW.read_text(encoding="utf-8")
         release = text[text.index("\n  github-release:") :]
-        assert re.search(r"^\s*prerelease:\s*\$\{\{.*rc", release, re.MULTILINE)
+        # The flag itself is set, and tested, in publish_release.py.
+        assert re.search(r"publish_release\.py publish --tag \"\$TAG\"", release)
 
     def test_the_bake_pins_first_party_packages_to_the_built_wheels(self) -> None:
         """Without the pins a candidate's `functualize[all]==X.Y.ZrcN` would
