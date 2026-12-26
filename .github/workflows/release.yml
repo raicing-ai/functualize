@@ -531,6 +531,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download every binary
         uses: actions/download-artifact@v4
         with:
@@ -548,6 +550,18 @@ jobs:
           name: dist
           path: release/
 
+      # This run may be a repeat, and may have rebuilt binaries that are already
+      # public. The published copy wins, so the checksums below describe what
+      # people can download. The files that are new are listed for attestation.
+      - name: Keep the files that are already published
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 .github/scripts/publish_release.py keep \
+            --tag "$TAG" --dir release --new-sums new-files.sha256
+
       # Bare names, not `./*`: sha256sum writes the path it is given, and the
       # updater in every standalone binary up to 0.4.0 matches a line only by
       # the bare asset name. `./<asset>` lines left those binaries unable to
@@ -560,14 +574,16 @@ jobs:
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
-      # Signed build provenance for every line of SHA256SUMS, verifiable with
+      # Signed build provenance for every file, verifiable with
       # `gh attestation verify <file> --repo <owner>/<repo>`. Tags only: a
-      # manual run builds nothing anyone will download.
+      # manual run builds nothing anyone will download. Only the new files: the
+      # run that built a published one attested it, and this run did not build
+      # it. A repeat with nothing new has nothing to attest.
       - name: Attest build provenance
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && hashFiles('new-files.sha256') != ''
         uses: actions/attest-build-provenance@v3
         with:
-          subject-checksums: release/SHA256SUMS
+          subject-checksums: new-files.sha256
 
       - name: Upload the release bundle
         uses: actions/upload-artifact@v4
@@ -603,20 +619,13 @@ jobs:
           name: release-bundle
           path: release/
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          # A candidate (`vX.Y.ZrcN`) is a prerelease: `releases/latest`, which
-          # `self update` reads, skips it, so no installed binary is offered a
-          # candidate. The final is tagged on the same tree and becomes latest.
-          prerelease: ${{ contains(github.ref_name, 'rc') }}
-          # Every binary and every wheel and sdist, plus the checksum file
-          # covering all of them.
-          #
-          # `fail_on_unmatched_files` is the action's default, stated explicitly
-          # because this job now *relies* on it: when the binary pipeline did not
-          # finish, `release/` is empty and the release must still be created
-          # with its notes.
-          fail_on_unmatched_files: false
-          files: release/*
+      # Safe to repeat: it creates the release once, and afterwards only adds
+      # the files that are missing. The notes are written at creation and never
+      # touched again, because they are edited by hand after that. With no
+      # bundle, `release/` is absent and the release is still created with its
+      # notes.
+      - name: Create or complete the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 .github/scripts/publish_release.py publish --tag "$TAG" --dir release
