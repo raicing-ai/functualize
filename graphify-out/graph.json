@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "c899944ac66d0f8895310487e1dd63d7e91590b7c9127ff3d4124cf0ef0406ab",
+  "source_fingerprint": "bcf1b3ec63575de8358c7d0ac29b29367188037dbabb4a59b66a6cc01c5d3759",
   
   "directed": false,
   "multigraph": false,
@@ -183844,6 +183844,18 @@
       "type": "external"
     },
     {
+      "id": "functualize_tasks_testing_mock_tasks",
+      "label": "functualize_tasks_testing_mock_tasks",
+      "_origin": "semantic",
+      "community": 156,
+      "community_name": "Community 156",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "functualize_tasks_testing_mock_tasks",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "plugins_domains_functualize_tasks_src_functualize_tasks_testing_mock_tasks",
       "label": "plugins_domains_functualize_tasks_src_functualize_tasks_testing_mock_tasks",
       "_origin": "semantic",
@@ -183984,6 +183996,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "asyncio",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "pydantic_ai",
+      "label": "pydantic_ai",
+      "_origin": "semantic",
+      "community": 2,
+      "community_name": "Community 2",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "pydantic_ai",
       "source_file": "",
       "type": "external"
     },
@@ -184204,6 +184228,18 @@
       "type": "external"
     },
     {
+      "id": "src_functualize_types_init",
+      "label": "src_functualize_types_init",
+      "_origin": "semantic",
+      "community": 204,
+      "community_name": "Community 204",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "src_functualize_types_init",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "sys",
       "label": "sys",
       "_origin": "semantic",
@@ -184236,6 +184272,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "textual",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "textual_app",
+      "label": "textual_app",
+      "_origin": "semantic",
+      "community": 204,
+      "community_name": "Community 204",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "textual_app",
       "source_file": "",
       "type": "external"
     },
@@ -184548,6 +184596,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "functools",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "types",
+      "label": "types",
+      "_origin": "semantic",
+      "community": 28,
+      "community_name": "Community 28",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "types",
       "source_file": "",
       "type": "external"
     },
@@ -185020,6 +185080,18 @@
       "type": "external"
     },
     {
+      "id": "src_functualize_app_init",
+      "label": "src_functualize_app_init",
+      "_origin": "semantic",
+      "community": 9,
+      "community_name": "Community 9",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "src_functualize_app_init",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "uuid",
       "label": "uuid",
       "_origin": "semantic",
@@ -185088,72 +185160,6 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "textual_autocomplete_autocomplete",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "functualize_tasks_testing_mock_tasks",
-      "label": "functualize_tasks_testing_mock_tasks",
-      "community": 156,
-      "community_name": "Community 156",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "functualize_tasks_testing_mock_tasks",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "pydantic_ai",
-      "label": "pydantic_ai",
-      "community": 2,
-      "community_name": "Community 2",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "pydantic_ai",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "src_functualize_types_init",
-      "label": "src_functualize_types_init",
-      "community": 204,
-      "community_name": "Community 204",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "src_functualize_types_init",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "textual_app",
-      "label": "textual_app",
-      "community": 204,
-      "community_name": "Community 204",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "textual_app",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "types",
-      "label": "types",
-      "community": 28,
-      "community_name": "Community 28",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "types",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "src_functualize_app_init",
-      "label": "src_functualize_app_init",
-      "community": 9,
-      "community_name": "Community 9",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "src_functualize_app_init",
       "source_file": "",
       "type": "external"
     }
@@ -604566,5 +604572,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "b951dadba6a936860c66cf5874901b16f63ca62d"
+  "built_at_commit": "39d36c3aa63840e00d31f3e84c37aa8b44cf8eb7"
 }
