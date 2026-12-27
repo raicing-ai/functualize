@@ -5801,3 +5801,22 @@ place a typed address becomes the stored one; `Vault.read`, declarations,
 `inspect` and `remove` use it. Decision: ADR-044, amendment 2026-12-23.
 
 Not done: `vault share` and `redeem` refuse undeclared entries.
+
+## tags-define-and-query — 2026-12-27
+
+Jobs and runs have one kind of tag, a name with an optional value, and one query
+over them: `--where` on `builtin info jobs` and `builtin run list`, `where=` in
+Python and in the MCP tools `discover_jobs` and `list_runs`. `JOB_TAGS` tags every
+job of a file, and tags from a job transform are part of the job everywhere. A run
+saves its job's tags with their origin, and its job's group. `CACHE_VERSION`
+31 -> 32. The database schema is unchanged. Decision: ADR-040, amendment
+2026-12-27. User guide: `docs/guides/tags.md`.
+
+Known remainder:
+
+- A transform that hides or renames a job does not affect the listing of jobs in a
+  folder, as before.
+- Over 10,000 runs in memory a query takes 30 to 90 ms and `--tag` 4 ms. The goal
+  was a factor of two. On a real log of 500 runs both take the same time.
+- `list_runs` reads the whole log again for every run: about 1.7 s for 500 runs.
+- Tags that a running job adds, and plugins that act on tags, are not part of this.
