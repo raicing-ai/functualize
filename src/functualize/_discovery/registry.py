@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from functualize._discovery.ast_extractor import extract_first_level_dependencies
+from functualize._discovery.module_tags import add_file_tags, file_tags
 from functualize._discovery.naming import (
     normalize_name,
     qualified_name,
@@ -390,6 +391,7 @@ class JobRegistry:
                 source_file_path = None
 
         descriptors: list[JobDescriptor] = []
+        module_tags = file_tags(module)
 
         for attr_name in dir(module):
             if attr_name.startswith("_"):
@@ -536,7 +538,7 @@ class JobRegistry:
                     source_mtime=source_mtime,
                     content_hash=content_hash,
                     config_fields=config_fields if config_fields else parameters,
-                    declaration=declaration,
+                    declaration=add_file_tags(declaration, module_tags),
                     workflow=workflow_shape,
                     **extract_capability_markers(attr),
                 )

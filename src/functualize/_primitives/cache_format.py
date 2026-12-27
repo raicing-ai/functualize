@@ -190,7 +190,9 @@ from functualize._primitives.project_root import (
 # so the terminal UI would neither mask it nor fill it from the vault.
 # v31: a group declaration's path is canonical (`cloud-dev`, never `cloud_dev`).
 # A v30 entry keeps the written spelling, which no lookup asks for.
-CACHE_VERSION = 31
+# v32: a descriptor's tags include the file's `JOB_TAGS`. A v31 entry was built by
+# a scan that ignored the name, so an unchanged file would keep hiding its tags.
+CACHE_VERSION = 32
 
 # Cache file name within the resolved cache directory.
 CACHE_FILENAME = "cache.json"

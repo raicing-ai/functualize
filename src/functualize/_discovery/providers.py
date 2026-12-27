@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Any, get_args, get_origin
 
 from functualize._discovery.ast_extractor import class_in_source
 from functualize._discovery.collisions import resolve_name_collisions
+from functualize._discovery.module_tags import file_tags, with_module_tags
 from functualize._primitives import JobFilter, ModulePreFilter, iter_module_files
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
 from functualize._primitives.entry_points import entry_points
@@ -728,6 +729,7 @@ class StaticProvider:
             job_group=_module_job_group(module) if module is not None else None,
             source_file=source_file,
             decorators_by_func=decorators,
+            module_tags=file_tags(module),
         )
         return [replace(descriptor, source="<static>") for descriptor in descriptors]
 
@@ -763,7 +765,7 @@ class StaticProvider:
             omitted_contracts=extraction.omitted_contracts,
             source="<static>",
             metadata=extract_ext_metadata(func),
-            declaration=declaration,
+            declaration=with_module_tags(declaration, func),
             from_job_deps=from_job_names(func),
             workflow=workflow_shape,
             **extract_capability_markers(func),
@@ -977,6 +979,7 @@ class EntryPointProvider:
                 job_group=_module_job_group(module),
                 source_file=str(source),
                 decorators_by_func=extract_function_decorators(source),
+                module_tags=file_tags(module),
             )
         ]
 
@@ -997,6 +1000,7 @@ class EntryPointProvider:
 
         try:
             func = _import_real_function(lazy)
+            full = self._build_descriptor(lazy.name, func)
         except JobMaterializationError:
             # Already says what is wrong, and names the job. Handing it to the
             # warning below would turn it into a lazy descriptor that fails on
@@ -1011,7 +1015,6 @@ class EntryPointProvider:
             )
             return lazy
 
-        full = self._build_descriptor(lazy.name, func)
         # `_build_descriptor` reads the *function*, so it cannot know where the
         # job came from. Carry the entry-point provenance across, or
         # materialization would lose the module path it was resolved from.
@@ -1048,7 +1051,7 @@ class EntryPointProvider:
             omitted_contracts=extraction.omitted_contracts,
             source=getattr(obj, "__module__", "<entry_point>"),
             metadata=extract_ext_metadata(func),
-            declaration=declaration,
+            declaration=with_module_tags(declaration, func),
             from_job_deps=from_job_names(func),
             workflow=workflow_shape,
             **extract_capability_markers(func),

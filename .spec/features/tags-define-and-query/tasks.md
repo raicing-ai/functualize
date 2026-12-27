@@ -42,7 +42,7 @@ and `mypy src/` are clean for the files it touches.
     of a refused tag). Each now states the new rule. No other expected text changes.
   - Gate: those four files, with a Hypothesis test that compares the new reader
     with a copy of the 0.5.1 reader kept in the test.
-- [ ] **T4 File tags.** Files: `src/functualize/_discovery/module_tags.py` (new),
+- [x] **T4 File tags.** Files: `src/functualize/_discovery/module_tags.py` (new),
   `src/functualize/_discovery/sync.py`, `src/functualize/_discovery/providers.py`,
   `src/functualize/_discovery/registry.py`, `src/functualize/job/decorators.py`,
   `src/functualize/_primitives/cache_format.py`,
