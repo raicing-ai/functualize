@@ -5917,3 +5917,15 @@ Known remainder:
   was a factor of two. On a real log of 500 runs both take the same time.
 - `list_runs` reads the whole log again for every run: about 1.7 s for 500 runs.
 - Tags that a running job adds, and plugins that act on tags, are not part of this.
+
+## async-function-refusal — 2026-12-27
+
+Async jobs, workflow bodies and steps are refused at run time, and async hooks,
+subscribers and middleware at registration; the kernel stays synchronous. The
+refusal of a job is not made at discovery, because an async helper beside the
+job that calls it must not cost the file its other jobs. MCP tools that execute
+a job use a worker thread.
+
+Known remainder: a step named by string whose module is not imported yet is
+refused when the walk reaches it, not before the first step. Agent step
+executors, gate resolvers, notifiers and effect receivers are not checked.

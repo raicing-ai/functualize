@@ -56,6 +56,9 @@ answers `isError: false`, and so do the doors' own refusals
 gate's `tool_not_permitted`, a cancelled scope and a blocked workflow —
 those are answers, not errors.
 
+A job runs on a worker thread, so the server keeps answering other requests
+while it works. Two calls can therefore run at the same time.
+
 ### Workflow Tools
 
 | Tool | Description |

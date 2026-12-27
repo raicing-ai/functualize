@@ -1,10 +1,10 @@
 # Tasks
 
-- [ ] T1 Predicate and messages in `_primitives/async_functions.py`.
-- [ ] T2 Engine refuses async jobs, bodies and steps (AC-1 to AC-4, AC-6).
-- [ ] T3 Registries refuse async hooks, subscribers and middleware (AC-5).
-- [ ] T4 MCP tools execute on a worker thread (AC-7).
-- [ ] T5 Guides and changelog fragment.
+- [x] T1 Predicate and messages in `_primitives/async_functions.py`.
+- [x] T2 Engine refuses async jobs, bodies and steps (AC-1 to AC-4, AC-6).
+- [x] T3 Registries refuse async hooks, subscribers and middleware (AC-5).
+- [x] T4 MCP tools execute on a worker thread (AC-7).
+- [x] T5 Guides and changelog fragment.
 
 ## Task Dependency Graph
 
