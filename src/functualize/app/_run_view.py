@@ -48,7 +48,7 @@ from functualize._primitives.tag_query import OriginTag, parse_query
 from functualize._types.enums import RUN_STATES as RUN_STATES
 from functualize._types.naming import normalize_name
 from functualize._types.run_request import SURFACE_POLICY
-from functualize._types.tags import START, Tag, provided_job_tags
+from functualize._types.tags import START, Tag, is_reserved, provided_job_tags
 
 __all__ = [
     "RUN_STATES",
@@ -154,15 +154,20 @@ def provided_run_tags(row: dict[str, Any]) -> list[str]:
     return [tag.text for tag in tags]
 
 
-def _searchable(record: dict[str, Any], state: str) -> list[OriginTag]:
-    """What a query sees of a run."""
+def _searchable(
+    record: dict[str, Any], state: str, names: frozenset[str]
+) -> list[OriginTag]:
+    """What a query that looks at ``names`` sees of a run."""
     tags: list[OriginTag] = [
         (
             entry.get("from"),
             Tag(entry.get("name"), entry.get("value"), entry.get("text") or ""),
         )
         for entry in _tags(record)
+        if (entry.get("name") or entry.get("text")) in names
     ]
+    if not any(is_reserved(name) for name in names):
+        return tags
     provided = _provided(
         record.get("job"), _group(record), record.get("surface"), state
     )
@@ -295,7 +300,9 @@ def list_runs(
         ):
             continue
         if query is not None and not query.matches(
-            _searchable(record, _derive_state(record, this_runner=this_runner))
+            _searchable(
+                record, _derive_state(record, this_runner=this_runner), query.names
+            )
         ):
             continue
         rows.append(_describe(run_id, record, store, this_runner=this_runner))

@@ -348,6 +348,7 @@ accepts tags, and tags are plain text that must never hold a secret. The
 | AC-15 | Random values through the quoting helper, then a query | each one finds its own tag |
 | AC-16 | A job run twice, with different tags | the second run is served from the cache as today, with the same result and exit code |
 | AC-17 | 10,000 runs with 10 tags each, given to the shared search function | `where` takes at most twice the time of `--tag`. The default log holds 500 (P5) |
+| AC-17, as built | 500 runs with 10 tags each, in a real log | `where` and `--tag` take the same time (1.7 s each, measured 2026-12-27): reading the log is nearly all of it. Over 10,000 runs already in memory the factor of two is NOT met: about 4 ms for `--tag` and 30 to 90 ms for `where`, because `--tag` is one lookup per run |
 | AC-18 | A new run log opened with 0.5.1 | `run list` and `run show` work |
 
 ## Not in this feature

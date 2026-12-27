@@ -596,12 +596,23 @@ def test_the_python_spelling_of_a_job_is_found_by_its_name() -> None:
     assert len(_jobs("func.job=load-it")) == 1
 
 
-def test_an_abandoned_run_is_found_by_its_state() -> None:
-    store = _store()
-    store.open_run({"job": "lost", "surface": "app.execute", "runner": "elsewhere"})
-    assert _jobs("func.status=abandoned") == [
-        row["job"] for row in list_runs(store, state="abandoned")
-    ]
+class _WithoutStatus:
+    """A store whose runs have neither an end nor a status."""
+
+    def run_ids(self) -> list[str]:
+        return ["r1"]
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        return {"job": "lost", "surface": "app.execute", "runner": "elsewhere"}
+
+    def children_of(self, run_id: str) -> list[str]:
+        return []
+
+
+def test_the_state_that_is_shown_is_the_one_that_is_searched() -> None:
+    (row,) = list_runs(_WithoutStatus(), where="func.status=abandoned")
+    assert row["state"] == "abandoned"
+    assert list_runs(_WithoutStatus(), where="func.status=running") == []
 
 
 class TestALogWrittenBy051:

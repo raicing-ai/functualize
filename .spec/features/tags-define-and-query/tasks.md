@@ -124,7 +124,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 6
 
-- [ ] **T12 The whole feature.** Files:
+- [x] **T12 The whole feature.** Files:
   `tests/surfaces/test_tag_query_parity.py` (new),
   `plugins/substrates/functualize-substrate-sqlite/tests/test_run_tags_search.py`
   (new), `tests/perf/test_run_search.py` (new),
