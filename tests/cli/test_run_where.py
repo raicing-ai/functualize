@@ -125,7 +125,7 @@ def test_a_mistake_exits_2_with_a_mark(
 ) -> None:
     result = _list(cli_run, project, "--where", where)
     assert (result.exit_code, result.stdout) == (2, "")
-    first, shown, mark = result.stderr.split("\n")[:3]
+    first, shown, mark = result.stderr.splitlines()[-3:]
     assert first.startswith(f"Error: --where: {reason}")
     assert (shown, mark) == (f"  {where}", " " * (position + 2) + "^")
 

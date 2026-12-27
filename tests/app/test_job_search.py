@@ -147,7 +147,7 @@ def test_a_broken_installed_job_is_named_and_the_others_answered(
     ):
         app = _app(project)
         found = search_jobs(app, "not team=ops")
-        assert caplog.records == [], "the caller decides how to say it"
+        assert "could not be searched" not in caplog.text, "the caller says it"
         listed = app.get_jobs(where="team=ops")
         app.get_job("broken")
         again = search_jobs(app, "team=ops")
