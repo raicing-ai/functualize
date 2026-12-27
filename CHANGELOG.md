@@ -12,32 +12,6 @@ Changes since the last release are written as fragments in
 here when a release is prepared. The docs site's Changelog page shows them as
 *Coming next*.
 
-### Fixed — delivery adapters drop part of a job's result
-
-- **HTTP (and Lambda) return a model's fields, not its text.** A job that
-  returned a Pydantic model or a dataclass answered an HTTP caller with the
-  value's `str` form (`"host='db1' free_gb=42"`) — at the top level and at
-  every nesting level — where MCP returned the same value as its fields,
-  and a Lambda response raised `TypeError: Object of type M is not JSON
-  serializable`. Both adapters now apply one shared JSON-safe conversion
-  (`functualize.types.json_safe`): a model or a dataclass arrives as an
-  object of its fields, a `date`/`time`/`datetime` as its ISO string, an
-  enum as its value, a tuple as a list, recursing through lists and dicts.
-  Plain values and dicts are unchanged, and a value the rule cannot
-  convert still arrives as its `str` form rather than failing the
-  response.
-- **MCP `run_job` and the async tools say why a run failed.** A run that
-  ended `failure`, `invalid` or `timeout` used to come back from `run_job`
-  with `isError: false`, its status and no reason anywhere, while the
-  job's own MCP tool answered `isError: true` with the reason. `run_job`
-  and `get_execution_status` now share the per-job tools' rule: a failed,
-  refused or timed-out run is `isError: true`, the reason (`str(exception)`,
-  never a traceback) is the text content and the structured reply's
-  `error` field, and a failed async run records its reason. A successful
-  run is unchanged, as are the door refusals (`job_not_found`,
-  `job_not_accessible`, `job_not_runnable`), a waiting gate's
-  `tool_not_permitted`, a cancelled scope and a blocked workflow.
-
 <!-- towncrier release notes start -->
 
 ## [0.5.1] - 2026-12-25
