@@ -73,7 +73,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 3
 
-- [ ] **T6 The run remembers.** Files:
+- [x] **T6 The run remembers.** Files:
   `src/functualize/_engine/recording/run_tags.py` (new),
   `src/functualize/_engine/executor.py`,
   `tests/engine/test_run_record_run_tags.py`.
