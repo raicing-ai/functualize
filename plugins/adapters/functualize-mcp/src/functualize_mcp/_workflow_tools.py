@@ -63,6 +63,7 @@ from functualize.app.utils import (
 from functualize.app.utils import (
     pending_gates as _pending_gates,
 )
+from functualize.types import TagQueryError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -504,17 +505,21 @@ class WorkflowToolProvider:
         state: str | None = None,
         scope_id: str | None = None,
         limit: int = 20,
+        where: str | None = None,
     ) -> dict[str, Any]:
-        return {
-            "runs": list_runs(
+        try:
+            runs = list_runs(
                 self.run_store,
                 job=job,
                 surface=surface,
                 state=state,
                 scope_id=scope_id,
                 limit=limit,
+                where=where,
             )
-        }
+        except TagQueryError as exc:
+            return _error("invalid_where", str(exc))
+        return {"runs": runs}
 
     _list_runs.__name__ = "list_runs"
     _list_runs.__qualname__ = "list_runs"
@@ -526,7 +531,8 @@ class WorkflowToolProvider:
         + ", ".join(RUN_STATES)
         + "; scope_id — only runs that executed in that workflow scope, which "
         "is how a blocked-and-resumed workflow's several runs are found; "
-        "limit — how many rows at most, applied after filtering. "
+        "limit — how many rows at most, applied after filtering; "
+        "where — a tag query, such as team=data and func.state=failed. "
         "A run is one execution and is read afterwards; a workflow scope is a "
         "position and is resumed. Use list_workflows for the latter."
     )

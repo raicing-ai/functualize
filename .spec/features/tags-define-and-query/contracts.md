@@ -26,7 +26,8 @@ func builtin run list [--where QUERY] [existing options]
 | An installed job could not be read | the other rows | one line that names the job and the reason | 0 |
 
 A row with `--where` is today's row, then two spaces, then its tags separated by
-one space. In JSON, `info jobs --where` rows gain `"tags": ["team=data", "slow"]`.
+one space. In `run list` these are all tags of the run, so they take the place of
+the start tags that the row shows without `--where`. In JSON, `info jobs --where` rows gain `"tags": ["team=data", "slow"]`.
 Without `--where`, those rows do not change.
 
 ## Python

@@ -19,6 +19,7 @@ from functualize_mcp._tools import MCPToolRegistry
 
 from functualize._primitives.run_store import RunStore
 from functualize.app.core import FunctualizeApp
+from functualize.app.utils import JobSearch
 
 if TYPE_CHECKING:
     from functualize.types import RunRequest
@@ -60,6 +61,7 @@ class FakeDescriptor:
     config_fields: list[FakeField] = field(default_factory=list)
     parameters: list[FakeField] = field(default_factory=list)
     declaration: Any = field(default_factory=dict)
+    source: str = "jobs.py"
 
 
 class FakeJobResult:
@@ -240,6 +242,32 @@ class TestDiscoverJobs:
         result = asyncio.run(registry._discover_jobs())
 
         assert result == {"jobs": []}
+
+    def test_where_finds_visible_jobs_only(self, basic_app: FakeApp):
+        """A query narrows the visible jobs. It never uncovers a hidden one."""
+        registry = MCPToolRegistry(basic_app, config=MCPConfig())
+        found = asyncio.run(registry._discover_jobs(where="ops or internal"))
+        assert [job["name"] for job in found["jobs"]] == ["deploy"]
+        assert "unreadable" not in found
+
+    def test_where_with_a_mistake_is_an_error(self, basic_app: FakeApp):
+        registry = MCPToolRegistry(basic_app, config=MCPConfig())
+        found = asyncio.run(registry._discover_jobs(where="ops and"))
+        assert found["error"]["code"] == "invalid_where"
+        assert "ops and" in found["error"]["message"]
+        assert "^" in found["error"]["message"]
+        assert "jobs" not in found
+
+    def test_unreadable_names_leave_out_hidden_jobs(self, monkeypatch):
+        """The names of installed jobs that nobody could read, minus hidden ones."""
+        app = FakeApp(descriptors=[FakeDescriptor("seen"), FakeDescriptor("secret")])
+        monkeypatch.setattr(
+            "functualize_mcp._tools.search_jobs",
+            lambda _app, _where: JobSearch([], [("secret", "x"), ("seen", "x")]),
+        )
+        registry = MCPToolRegistry(app, config=MCPConfig(exclude_jobs=["secret"]))
+        found = asyncio.run(registry._discover_jobs(where="team"))
+        assert found == {"jobs": [], "unreadable": ["seen"]}
 
 
 # ---------------------------------------------------------------------------

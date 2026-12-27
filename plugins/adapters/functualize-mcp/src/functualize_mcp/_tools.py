@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING, Any
 
 from functualize._types.enums import RunStatus
 from functualize._types.errors import ScopeCancelledError
-from functualize.types import Family, RunRequest, wire_value
+from functualize.app.utils import search_jobs
+from functualize.types import Family, RunRequest, TagQueryError, wire_value
 from functualize_mcp._translator import JobToolTranslator
 
 if TYPE_CHECKING:
@@ -175,17 +176,31 @@ class MCPToolRegistry:
     # Tool implementations
     # ------------------------------------------------------------------
 
-    async def _discover_jobs(self) -> dict[str, Any]:
+    async def _discover_jobs(self, where: str | None = None) -> dict[str, Any]:
         """Discover available jobs and return their summaries.
 
         Returns a list of visible job summaries respecting visibility,
         include-tags, and exclude-jobs configuration. Each summary
         contains the job's name, description, and tags.
 
+        Args:
+            where: A tag query. Only visible jobs that match are returned.
+
         Returns:
-            Dict with "jobs" key containing list of job summary dicts.
+            Dict with "jobs" key containing list of job summary dicts. When a
+            query could not read some installed jobs, "unreadable" names the
+            visible ones. A mistake in the query is an "invalid_where" error.
         """
-        descriptors = self._app.get_jobs()
+        unreadable: list[str] = []
+        if where is None:
+            descriptors = self._app.get_jobs()
+        else:
+            try:
+                found = search_jobs(self._app, where)
+            except TagQueryError as exc:
+                return _error_response("invalid_where", str(exc))
+            descriptors = found.jobs
+            unreadable = self._visible_names({name for name, _ in found.unreadable})
         visible = self._translator._filter_descriptors(descriptors, self._config)
 
         jobs: list[dict[str, Any]] = []
@@ -209,6 +224,8 @@ class MCPToolRegistry:
                 }
             )
 
+        if unreadable:
+            return {"jobs": jobs, "unreadable": unreadable}
         return {"jobs": jobs}
 
     _discover_jobs.__name__ = "discover_jobs"
@@ -216,7 +233,9 @@ class MCPToolRegistry:
     _discover_jobs.__doc__ = (
         "Discover available functualize jobs. Returns a list of visible job "
         "summaries with name, description, and tags. Respects visibility "
-        "settings and tag/name filters."
+        "settings and tag/name filters. Args: where — a tag query, such as "
+        "team=data and not deprecated; and, or, not, in, != and parentheses "
+        "work, and func.job and func.group are tags too."
     )
 
     async def _get_job_schema(self, name: str) -> dict[str, Any]:
@@ -572,6 +591,14 @@ class MCPToolRegistry:
             if descriptor.name == name:
                 return descriptor
         return None
+
+    def _visible_names(self, names: set[str]) -> list[str]:
+        """Those of ``names`` that this server may mention, in listing order."""
+        if not names:
+            return []
+        listed = [job for job in self._app.get_jobs() if job.name in names]
+        visible = self._translator._filter_descriptors(listed, self._config)
+        return [job.name for job in visible]
 
     def _is_visible(self, descriptor: Any) -> bool:
         """Check if a job descriptor is visible given the current config.

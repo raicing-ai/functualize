@@ -928,7 +928,22 @@ class TestRegistration:
             "state",
             "scope_id",
             "limit",
+            "where",
         }
+
+    async def test_list_runs_searches_by_tag(self) -> None:
+        app = _gated_app()
+        store = RunStore(app.substrate)
+        store.open_run({"run_id": "r1", "job": "a", "run_tags": {"team": "data"}})
+        store.open_run({"run_id": "r2", "job": "b"})
+        provider = WorkflowToolProvider(app, run_store=store)
+
+        rows = (await provider._list_runs(where="team=data"))["runs"]
+        assert [row["run_id"] for row in rows] == ["r1"]
+
+        refused = await provider._list_runs(where="team=")
+        assert refused["error"] == "invalid_where"
+        assert "^" in refused["message"]
 
     def test_every_tool_is_registered(self) -> None:
         registered: list[str] = []

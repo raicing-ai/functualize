@@ -319,6 +319,20 @@ class TestMCPDiscoverJobsVisibilityProperty:
         assert actual_names == expected_names
 
     @given(data=st.data())
+    def test_a_query_never_uncovers_a_hidden_job(self, data: st.DataObject) -> None:
+        """A query that matches every job returns exactly the visible set."""
+        descriptors = data.draw(
+            descriptors_with_unique_names_st(min_size=1, max_size=10)
+        )
+        config = data.draw(mcp_config_for_descriptors_st(descriptors))
+        registry = MCPToolRegistry(FakeApp(descriptors=descriptors), config=config)
+
+        everything = asyncio.run(registry._discover_jobs(where="not func.job=0"))
+
+        found = {job["name"] for job in everything["jobs"]}
+        assert found == compute_expected_visible(descriptors, config)
+
+    @given(data=st.data())
     def test_internal_jobs_never_appear(self, data: st.DataObject) -> None:
         """For any MCPConfig, jobs with visibility="internal" are never
         returned by discover_jobs.

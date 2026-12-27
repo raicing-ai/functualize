@@ -102,7 +102,7 @@ and `mypy src/` are clean for the files it touches.
   `tests/fixtures/runs_written_by_0_5_1.json` (new, written by the released 0.5.1).
   - Covers the run half of B8, old runs in B6; AC-5, AC-6, AC-7.
   - Gate: `pytest tests/integration/test_run_view.py`
-- [ ] **T9 `info jobs --where`.** Files: `src/functualize/_cli/info.py`,
+- [x] **T9 `info jobs --where`.** Files: `src/functualize/_cli/info.py`,
   `src/functualize/_cli/builtins/_info.py`, `tests/cli/test_info_subcommands.py`.
   - Covers B9 for jobs; AC-14.
   - Gate: `pytest tests/cli/test_info_subcommands.py
@@ -110,11 +110,11 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 5
 
-- [ ] **T10 `run list --where` and `run show`.** Files:
+- [x] **T10 `run list --where` and `run show`.** Files:
   `src/functualize/_cli/builtins/_run.py`, `tests/cli/test_run_where.py` (new).
   - Covers B9 for runs; AC-1 on files, AC-12, AC-14.
   - Gate: `pytest tests/cli/test_run_where.py tests/cli/test_run_tags.py`
-- [ ] **T11 MCP.** Files:
+- [x] **T11 MCP.** Files:
   `plugins/adapters/functualize-mcp/src/functualize_mcp/_tools.py`,
   `plugins/adapters/functualize-mcp/src/functualize_mcp/_workflow_tools.py`,
   `tests/plugins/test_mcp_tools.py`, `tests/plugins/test_mcp_workflow_tools.py`,

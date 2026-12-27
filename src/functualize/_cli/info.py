@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from functualize.app.core import FunctualizeApp
+    from functualize.app.utils import JobDescriptor
 
 __all__ = [
     "RENDERERS",
@@ -323,7 +324,9 @@ def collision_notices(app: FunctualizeApp) -> dict[str, list[str]]:
     return notices
 
 
-def job_catalog(app: FunctualizeApp) -> list[dict[str, Any]]:
+def job_catalog(
+    app: FunctualizeApp, found: Sequence[JobDescriptor] | None = None
+) -> list[dict[str, Any]]:
     """Every discovered job, in the shape a listing needs.
 
     Deliberately shallow: names, summaries and the few flags that change how a
@@ -332,11 +335,15 @@ def job_catalog(app: FunctualizeApp) -> list[dict[str, Any]]:
     A name no claimant registered — a strict collision — is the one row that
     is not a job. It appears anyway, because "your job is not here" is answered
     by showing the name and both definitions, not by omitting it.
+
+    ``found`` is the answer of a tag query. The listing then holds only those
+    jobs, with their tags, and no collision rows: such a name has no tags.
     """
     catalog: list[dict[str, Any]] = []
     collisions_by_name = collision_projection(app)
     registered: set[str] = set()
-    for descriptor in sorted(app.get_jobs(), key=lambda d: d.name):
+    jobs = app.get_jobs() if found is None else found
+    for descriptor in sorted(jobs, key=lambda d: d.name):
         registered.add(descriptor.name)
         entry: dict[str, Any] = {
             "name": descriptor.name,
@@ -347,7 +354,11 @@ def job_catalog(app: FunctualizeApp) -> list[dict[str, Any]]:
         }
         if collisions := collisions_by_name.get(descriptor.name):
             entry["collisions"] = collisions
+        if found is not None:
+            entry["tags"] = _declared_tags(descriptor)
         catalog.append(entry)
+    if found is not None:
+        return catalog
 
     # A strict collision's name is a name the user wrote, and the listing is
     # where they look for it. It has no descriptor — neither claimant
@@ -371,6 +382,12 @@ def job_catalog(app: FunctualizeApp) -> list[dict[str, Any]]:
         )
     catalog.sort(key=lambda entry: entry["name"])
     return catalog
+
+
+def _declared_tags(descriptor: JobDescriptor) -> list[str]:
+    """The job's tags as their authors wrote them: its own, its file's, plugins'."""
+    declaration = descriptor.declaration
+    return list(declaration.tags) if declaration is not None else []
 
 
 def job_detail(app: FunctualizeApp, name: str) -> dict[str, Any] | None:
@@ -413,7 +430,7 @@ def job_detail(app: FunctualizeApp, name: str) -> dict[str, Any] | None:
         # `tags` and `examples` are lists, never None -- empty when the job has
         # none, so a consumer need not guard. `extra_description` and
         # `category` are None when unset, matching `JobDeclaration`'s defaults.
-        "tags": list(getattr(declaration, "tags", ()) or ()),
+        "tags": _declared_tags(descriptor),
         "examples": list(getattr(declaration, "examples", ()) or ()),
         "extra_description": getattr(declaration, "extra_description", None),
         "category": getattr(declaration, "category", None),
@@ -711,6 +728,20 @@ def full_report(app: FunctualizeApp, cli_config: Any = None) -> dict[str, Any]:
     return report
 
 
+def with_tags(row: str, tags: Sequence[str]) -> str:
+    """A row of a listing, with the tags of what it describes at the end.
+
+    A tag may hold any text, so a line break or an escape sequence in one is
+    shown, not sent to the terminal.
+    """
+    if not tags:
+        return row
+    shown = " ".join(tags)
+    if not shown.isprintable():
+        shown = "".join(c if c.isprintable() else repr(c)[1:-1] for c in shown)
+    return f"{row}  {shown}"
+
+
 def render_catalog_text(catalog: list[dict[str, Any]]) -> list[str]:
     """The catalog as aligned columns — no box drawing, safe through a pipe."""
     from functualize.types import CommandPath
@@ -723,7 +754,8 @@ def render_catalog_text(catalog: list[dict[str, Any]]) -> list[str]:
     for entry in catalog:
         summary = entry["summary"]
         marker = "  [tty]" if entry["requires_tty"] else ""
-        lines.append(f"{entry['name']:<{width}}  {summary}{marker}".rstrip())
+        row = f"{entry['name']:<{width}}  {summary}{marker}".rstrip()
+        lines.append(with_tags(row, entry.get("tags", ())))
         if collisions := entry.get("collisions"):
             path = str(CommandPath.of(entry.get("group"), entry["name"]))
             lines.extend(

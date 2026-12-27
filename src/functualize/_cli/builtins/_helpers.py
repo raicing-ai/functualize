@@ -8,13 +8,16 @@ import platform
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from functualize.app.utils import (
     ExitCode,
     Family,
     is_failure,
 )
+
+if TYPE_CHECKING:
+    from functualize.types import TagQueryError
 
 
 def _resolve_editor() -> str | None:
@@ -374,6 +377,14 @@ def _state_mode_line(mode: str, marker: Path | None) -> str:
     return (
         "standalone (no .functualize/ found; create one to keep state in the project)"
     )
+
+
+def _refuse_query(error: TagQueryError) -> NoReturn:
+    """Print a ``--where`` mistake with its mark, and exit as a usage error."""
+    import click
+
+    click.echo(f"Error: --where: {error}", err=True)
+    raise SystemExit(ExitCode.USAGE)
 
 
 def _mount(cli_group: Any, command: Any, name: str) -> None:
