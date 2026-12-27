@@ -109,6 +109,23 @@ class RunStatus(Enum):
         return self is RunStatus.SUCCESS
 
 
+#: Every value `state` can take: every `RunStatus` a run can close with, plus
+#: the one value a reader derives.
+#:
+#: **Derived from `RunStatus`, not written out.** The first version of this
+#: line was a hand-written tuple and it was wrong — it guessed six values where
+#: there are ten, omitting `cancelled`, `skipped`, `timeout` and `unknown`. A
+#: surface enumerating it would have rejected four legal filters. That is
+#: exactly the sixth-copy failure `contributor/reference/pitfalls.md` §6
+#: describes, committed while writing a comment citing §6.
+RUN_STATES: tuple[str, ...] = (
+    *sorted(status.value.lower() for status in RunStatus),
+    #: Not a `RunStatus`: no run ever *reports* being abandoned, because a run
+    #: that could report it would not be abandoned. See `app/_run_view.py`.
+    "abandoned",
+)
+
+
 class RunType(Enum):
     """Type of run context invocation."""
 

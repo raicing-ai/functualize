@@ -11,7 +11,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 0
 
-- [ ] **T1 One tag.** Files: `src/functualize/_types/tags.py` (new),
+- [x] **T1 One tag.** Files: `src/functualize/_types/tags.py` (new),
   `src/functualize/types/__init__.py`, `tests/types/test_tags.py` (new).
   `Tag`, `split_tag`, `is_reserved`, `provided_job_tags`, `quote_tag`; export
   `quote_tag`.
@@ -21,7 +21,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 1
 
-- [ ] **T2 The query.** Files: `src/functualize/_primitives/tag_query.py` (new),
+- [x] **T2 The query.** Files: `src/functualize/_primitives/tag_query.py` (new),
   `src/functualize/types/__init__.py`, `tests/primitives/test_tag_query.py` (new).
   - Covers B7; AC-3, AC-15 and the parser half of AC-12.
   - Gate: `pytest tests/primitives/test_tag_query.py`: every line of the B7 table,

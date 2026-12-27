@@ -44,7 +44,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from functualize._types.enums import RunStatus
+from functualize._types.enums import RUN_STATES as RUN_STATES
 from functualize._types.run_request import SURFACE_POLICY
 
 __all__ = [
@@ -55,22 +55,6 @@ __all__ = [
     "run_events",
     "run_tree",
 ]
-
-#: Every value `state` can take: every `RunStatus` a run can close with, plus
-#: the one value this module derives.
-#:
-#: **Derived from `RunStatus`, not written out.** The first version of this
-#: line was a hand-written tuple and it was wrong — it guessed six values where
-#: there are ten, omitting `cancelled`, `skipped`, `timeout` and `unknown`. A
-#: surface enumerating it would have rejected four legal filters. That is
-#: exactly the sixth-copy failure `contributor/reference/pitfalls.md` §6
-#: describes, committed while writing a comment citing §6.
-RUN_STATES: tuple[str, ...] = (
-    *sorted(status.value.lower() for status in RunStatus),
-    #: Not a `RunStatus`: no run ever *reports* being abandoned, because a run
-    #: that could report it would not be abandoned. See `_derive_state`.
-    "abandoned",
-)
 
 
 def _parse(stamp: Any) -> datetime | None:

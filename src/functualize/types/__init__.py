@@ -13,6 +13,7 @@ Usage::
 # import `_engine` (surface-request-parity/T4), and an error nobody outside the
 # engine can name is an error nobody outside the engine can handle.
 from functualize._engine.missing_value import MissingValueError
+from functualize._primitives.tag_query import TagQueryError
 from functualize._types import (
     CacheInfo,
     ConfigFileInfo,
@@ -57,6 +58,7 @@ from functualize._types.run_request import (
     RunSurface,
     request_from_envelope,
 )
+from functualize._types.tags import quote_tag
 
 __all__ = [
     "ExitCode",
@@ -70,6 +72,9 @@ __all__ = [
     # child a parent invoked; public beside the result it carries.
     "JobFailedError",
     "MissingValueError",
+    # The error of a `where` query, and the helper that puts any text into one.
+    "TagQueryError",
+    "quote_tag",
     "RUN_SURFACES",
     "RunRequest",
     "request_from_envelope",
