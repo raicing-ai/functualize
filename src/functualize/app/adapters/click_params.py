@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
     from functualize._types.descriptors import JobDescriptor
     from functualize._types.run_request import RunSurface
+    from functualize._types.tags import RunTags
     from functualize.app.core import FunctualizeApp
 
 logger = logging.getLogger(__name__)
@@ -219,7 +220,7 @@ def build_job_engine_callback(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> Callable[..., Any]:
     """Build the DI/config/lifecycle callback a click command invokes.
 
@@ -732,7 +733,7 @@ class _GrammarTarget:
     prompt_gates: bool | None = None
     output_format: str | None = None
     force: bool | None = None
-    run_tags: Mapping[str, str] | None = None
+    run_tags: RunTags | None = None
 
 
 def _split_wf_flags(
@@ -1158,7 +1159,7 @@ def create_job_click_command(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
     _grammar_context: _GrammarContext | None = None,
     _grammar_start: tuple[str, ...] | None = None,
 ) -> click.Command:

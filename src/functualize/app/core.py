@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from functualize._types.persistence import RuntimeStore, RuntimeStoreFactory
     from functualize._types.protocols import StoreSubstrate
     from functualize._types.settings import AppSettingsSchema
+    from functualize._types.tags import RunTags
     from functualize.job._workflow_scope import WorkflowScope
 
 DEFAULT_CONFIG_FILE_REGEX = r"^config\.(\w+)\.(\w+)$"
@@ -188,7 +189,7 @@ class FunctualizeApp:
             config_sources if config_sources is not None else ConfigSources()
         )
         self._settings_snapshot: ResolvedSettings | None = self._config_sources.resolved
-        self._run_tag_defaults: Mapping[str, str] | None = None
+        self._run_tag_defaults: RunTags | None = None
         self._plugin_sources = (
             plugin_sources if plugin_sources is not None else PluginSources()
         )

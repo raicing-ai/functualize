@@ -161,11 +161,11 @@ _LONG = "v" * 257
 #: (flag spellings, env value, config `[run] tags` TOML, expected message)
 _REFUSED = [
     pytest.param(
-        ["harness"],
+        ["nightly="],
         None,
         None,
-        "--run-tag 'harness': a run tag is key:value (missing ':').",
-        id="flag-missing-colon",
+        "--run-tag 'nightly=': a run tag needs a value after '='.",
+        id="flag-equals-without-value",
     ),
     pytest.param(
         [":claude"],
@@ -197,10 +197,11 @@ _REFUSED = [
     ),
     pytest.param(
         None,
-        "tier:2,bad",
+        "tier:2,Bad",
         None,
-        "FUNCTUALIZE_RUN_TAGS item 1 'tier:2,bad': a run tag value cannot contain ','.",
-        id="env-colonless-tail",
+        "FUNCTUALIZE_RUN_TAGS item 2 'Bad': "
+        "a run tag key uses a-z, 0-9, '.', '_' and '-'.",
+        id="env-second-item",
     ),
     pytest.param(
         None,
@@ -338,7 +339,7 @@ class TestARefusedTagStopsBeforeBoot:
 class TestBuiltinMode:
     @pytest.mark.parametrize(
         ("tags", "detail"),
-        [('["broken"]', "broken"), ('["team:a", "team:b"]', "items 1 and 2")],
+        [('["Broken"]', "Broken"), ('["team:a", "team:b"]', "items 1 and 2")],
     )
     def test_standard_boot_refuses_project_tags_before_imports(
         self,
@@ -368,7 +369,7 @@ class TestBuiltinMode:
 
     @pytest.mark.parametrize(
         ("tags", "detail"),
-        [('["broken"]', "broken"), ('["team:a", "team:b"]', "items 1 and 2")],
+        [('["Broken"]', "Broken"), ('["team:a", "team:b"]', "items 1 and 2")],
     )
     def test_http_serve_reports_project_tag_usage_error(
         self,
@@ -447,7 +448,7 @@ class TestARealProcess:
     """The same contract through a real `func` process, not `main()` in-process."""
 
     @pytest.mark.parametrize("source", ["flag", "env", "config"])
-    def test_comma_value_is_refused_before_job_import(
+    def test_wrong_tag_is_refused_before_job_import(
         self, source: str, project_tree, tmp_path: Path, xdg_dirs
     ) -> None:
         project = _release_project(project_tree, tmp_path)
@@ -460,20 +461,20 @@ class TestARealProcess:
         }
         args = ["release"]
         if source == "flag":
-            args[:0] = ["--run-tag", "k:a,b"]
+            args[:0] = ["--run-tag", "k:"]
         elif source == "env":
-            env["FUNCTUALIZE_RUN_TAGS"] = "k:a,b"
+            env["FUNCTUALIZE_RUN_TAGS"] = "k:"
         else:
             xdg_dirs.functualize_config.mkdir(parents=True)
             (xdg_dirs.functualize_config / "config.toml").write_text(
-                '[run]\ntags = ["k:a,b"]\n'
+                '[run]\ntags = ["k:"]\n'
             )
 
         result = _func(project.root, env, *args)
         assert result.returncode == 2, result.stderr
-        assert "a run tag value cannot contain ','" in result.stderr
+        assert "a run tag needs a value after ':'" in result.stderr
         if source == "env":
-            assert "FUNCTUALIZE_RUN_TAGS item 1 'k:a,b'" in result.stderr
+            assert "FUNCTUALIZE_RUN_TAGS item 1 'k:'" in result.stderr
         assert not project.imported.exists()
 
     def test_flag_tags_the_run_and_a_bad_env_blocks_builtin_info(

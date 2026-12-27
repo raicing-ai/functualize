@@ -44,6 +44,7 @@ from functualize._engine.input_preparation import (
 )
 from functualize._engine.missing_value import MissingValueError
 from functualize._engine.recording.run_recorder import RunRecorder
+from functualize._engine.recording.run_tags import valued_tags
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
 from functualize._engine.workflow_orchestrator import WorkflowOrchestrator
 from functualize._events import EventBus, HookEvent, HookRegistry
@@ -1178,7 +1179,7 @@ class JobExecutionEngine:
                         else {}
                     ),
                     "force": request.force,
-                    "run_tags": dict(request.run_tags),
+                    "run_tags": valued_tags(request.run_tags),
                     "runner": runner_identity(),
                 }
             )
@@ -1200,7 +1201,7 @@ class JobExecutionEngine:
                             surface=request.surface,
                             now=datetime.now(UTC),
                             run_id=run_id,
-                            run_tags=request.run_tags,
+                            run_tags=valued_tags(request.run_tags),
                             scope_id=scope_id,
                             parent_run_id=request.parent_run_id,
                             invoke_depth=request.invoke_depth,

@@ -27,7 +27,7 @@ and `mypy src/` are clean for the files it touches.
   - Gate: `pytest tests/primitives/test_tag_query.py`: every line of the B7 table,
     every listed error with its position, and Hypothesis tests for "a query and its
     `not` split everything in two" and "a quoted value finds itself".
-- [ ] **T3 Start tags.** Files: `src/functualize/_config/run_tags.py`,
+- [x] **T3 Start tags.** Files: `src/functualize/_config/run_tags.py`,
   `src/functualize/_types/run_request.py`, `src/functualize/_app/impl.py`,
   `src/functualize/app/config.py`, `src/functualize/app/core.py` (annotation),
   `src/functualize/app/adapters/_request_builder.py`,
@@ -37,8 +37,9 @@ and `mypy src/` are clean for the files it touches.
   `tests/cli/test_run_tags_pre_boot.py`, `tests/app/test_facade_request.py`.
   - Covers B2, the start half of B1 and B10; AC-4.
   - Tests that change meaning: `test_run_tags_layers.py:45` and `:63`,
-    `test_run_tags_pre_boot.py:167` and `:202`. Each now states the new rule. No
-    other expected text changes.
+    `test_run_tags_pre_boot.py:167`, `:202`, `:342`, `:372` and `:440` (the last three
+    were found while building: they used a name alone, or a comma, as their example
+    of a refused tag). Each now states the new rule. No other expected text changes.
   - Gate: those four files, with a Hypothesis test that compares the new reader
     with a copy of the 0.5.1 reader kept in the test.
 - [ ] **T4 File tags.** Files: `src/functualize/_discovery/module_tags.py` (new),

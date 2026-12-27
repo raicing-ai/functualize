@@ -28,7 +28,7 @@ from functualize.app.config import (
     resolve_run_tags,
 )
 from functualize.app.core import FunctualizeApp, request_for
-from functualize.types import RunRequest
+from functualize.types import RunRequest, RunStatus
 
 
 @pytest.fixture(autouse=True)
@@ -185,3 +185,21 @@ def test_the_legacy_job_name_form_is_gone(app: FunctualizeApp) -> None:
     """
     with pytest.raises(TypeError, match="name"):
         app.execute("greet", name="d")  # type: ignore[arg-type]
+
+
+def test_request_tags_take_any_text_but_no_reserved_name(app: FunctualizeApp) -> None:
+    result = app.execute(
+        RunRequest(
+            job_name="greet",
+            surface="app.execute",
+            run_tags={"nightly": None, "note": 'a, "b"'},
+        )
+    )
+    assert result.status is RunStatus.SUCCESS
+
+    with pytest.raises(RunTagError, match=r"'func\.job': names that start with"):
+        app.execute(
+            RunRequest(
+                job_name="greet", surface="app.execute", run_tags={"func.job": "x"}
+            )
+        )

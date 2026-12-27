@@ -22,6 +22,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final, Literal, Protocol, get_args
 
+from functualize._types.tags import RunTags  # noqa: TC001 - a public field's type
+
 
 class InputCollectorPort(Protocol):
     """A run-owned input endpoint; concrete prompts live outside this layer."""
@@ -332,7 +334,8 @@ class RunRequest:
     (F5) cannot record what the request never carried.
 
     ``run_tags`` is fixed for a run; a child receives the exact map and cannot
-    add, change or remove an entry.
+    add, change or remove an entry. A value of ``None`` is a name alone, such as
+    ``nightly``. Names that start with ``func.`` are refused.
     """
 
     job_name: str
@@ -343,7 +346,7 @@ class RunRequest:
     prompt_gates: bool = False
     output_format: str = "auto"
     force: bool = False
-    run_tags: Mapping[str, str] = field(default_factory=lambda: _EMPTY)
+    run_tags: RunTags = field(default_factory=lambda: _EMPTY)
 
     # Execution inputs.
     group_option_values: Mapping[str, Any] | None = None

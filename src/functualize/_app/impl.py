@@ -1496,8 +1496,13 @@ def prepare_run_request(app: Any, request: RunRequest) -> RunRequest:
     It lives here rather than in ``execute`` because the facade has a line
     budget (``tests/test_facade_loc_limits.py``).
     """
-    from functualize._config.run_tags import merge_layers, resolve_run_tags
+    from functualize._config.run_tags import (
+        merge_layers,
+        refuse_reserved,
+        resolve_run_tags,
+    )
 
+    refuse_reserved(request.run_tags, where="RunRequest.run_tags")
     if app._run_tag_defaults is None:
         app._run_tag_defaults = resolve_run_tags(app.settings.layers)
     return request.replace(
