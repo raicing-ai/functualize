@@ -30,6 +30,7 @@ job from a shell, which an agent over MCP cannot do.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 from datetime import UTC, datetime
@@ -382,7 +383,9 @@ class WorkflowToolProvider:
         resolved = resolve_advanceable(self.operator_store, workflow_id)
         if isinstance(resolved, dict):
             return resolved
-        return resume_scope(
+        # Off the event loop, as in `JobTool.run`: resuming runs the workflow.
+        return await asyncio.to_thread(
+            resume_scope,
             self._app,
             self.operator_store,
             resolved,
@@ -427,7 +430,10 @@ class WorkflowToolProvider:
         self, workflow_id: str, tool: str, args: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Run one of a blocked gate's tools, inside that gate's scope."""
-        return call_gate_tool(self._app, self.store, workflow_id, tool, args)
+        # Off the event loop, as in `JobTool.run`.
+        return await asyncio.to_thread(
+            call_gate_tool, self._app, self.store, workflow_id, tool, args
+        )
 
     _call_gate_tool.__name__ = "call_gate_tool"
     _call_gate_tool.__qualname__ = "call_gate_tool"

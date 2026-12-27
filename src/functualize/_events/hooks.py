@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from functualize._primitives.async_functions import refuse_async_callback
+
 logger = logging.getLogger(__name__)
 
 
@@ -173,7 +175,11 @@ class HookRegistry:
         Args:
             event: The lifecycle event (use HookEvent or ConfigHookEvent constants).
             hook: The callable to invoke. Signature depends on event.
+
+        Raises:
+            TypeError: If the hook is an async function.
         """
+        refuse_async_callback(hook, f"{event} hook")
         if event not in self._global_hooks:
             self._global_hooks[event] = []
         self._global_hooks[event].append(hook)
@@ -187,7 +193,11 @@ class HookRegistry:
             job_name: The name of the job this hook applies to.
             event: The lifecycle event (use HookEvent constants).
             hook: The callable to invoke.
+
+        Raises:
+            TypeError: If the hook is an async function.
         """
+        refuse_async_callback(hook, f"{event} hook")
         if job_name not in self._job_hooks:
             self._job_hooks[job_name] = {}
         if event not in self._job_hooks[job_name]:

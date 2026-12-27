@@ -14,6 +14,7 @@ These tools are registered with the FastMCP instance during server boot.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
@@ -308,14 +309,16 @@ class MCPToolRegistry:
         # `functualize.types.request_from_envelope`).
         kwargs = arguments or {}
         try:
-            result = self._app.execute(
+            # Off the event loop, as in `JobTool.run`.
+            result = await asyncio.to_thread(
+                self._app.execute,
                 RunRequest(
                     job_name=name,
                     surface="mcp.run-job",
                     kwargs=kwargs,
                     group_option_values=group_option_values or None,
                     workflow_scope_id=scope_id,
-                )
+                ),
             )
             envelope = outcome_envelope(result)
             if is_failed_run(envelope["status"]):
