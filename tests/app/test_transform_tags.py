@@ -97,8 +97,11 @@ def test_a_folder_job_has_the_tag_in_every_view(project: Path, lazy: bool) -> No
         assert seen.declaration.tags == expected
 
 
-def test_a_transform_present_at_registration_adds_its_tag_once(project: Path) -> None:
-    app = _app(project)
+@pytest.mark.parametrize("lazy", [True, False])
+def test_a_transform_present_at_registration_adds_its_tag_once(
+    project: Path, lazy: bool
+) -> None:
+    app = _app(project, lazy=lazy)
     app.extensions.add_job_transform(AddTag("cost=low"))
     generation = app.catalog_generation
 

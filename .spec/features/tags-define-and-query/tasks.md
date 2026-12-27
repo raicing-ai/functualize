@@ -150,7 +150,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 8
 
-- [ ] **T14 Verify.** No product files.
+- [x] **T14 Verify.** No product files.
   - `uv run ruff check src/ tests/ plugins/`, `uv run ruff format --check`,
     `uv run mypy src/`, `uv run lint-imports`, then the test tier that `test-tiers`
     selects.
