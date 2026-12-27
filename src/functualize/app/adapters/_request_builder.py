@@ -23,7 +23,7 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from types import MappingProxyType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from functualize._types.enums import RunStatus
 from functualize._types.exit_codes import exit_code_for_status
@@ -41,6 +41,9 @@ from functualize._types.run_request import (
     current_interaction,
     resolve_interaction,
 )
+
+if TYPE_CHECKING:
+    from functualize._types.tags import RunTags
 
 # The default surface: the app's own CLI door (contracts.md §5). The eager
 # path builds from a live signature and the lazy path from a cached
@@ -257,7 +260,7 @@ def build_request(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
     surface: RunSurface,
     app: object = None,
     input_collector: InputCollectorPort | None = None,
@@ -338,7 +341,7 @@ def execute_reduced_invocation(
     output_format: str | None = None,
     prompt_gates: bool | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
     on_start: Callable[[], None] | None = None,
     on_end: Callable[[], None] | None = None,
 ) -> int:

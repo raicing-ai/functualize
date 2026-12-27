@@ -143,7 +143,7 @@ def test_run_tags_are_reserved_for_the_strict_layer_resolver(
     snapshot = resolve_settings(
         FUNCTUALIZE_SETTINGS,
         tmp_path,
-        env={"FUNCTUALIZE_RUN_TAGS": "x:1,y"},
+        env={"FUNCTUALIZE_RUN_TAGS": "x:1,y:"},
         global_dir=tmp_path / "xdg",
     )
 
@@ -151,7 +151,7 @@ def test_run_tags_are_reserved_for_the_strict_layer_resolver(
     assert "run.tags" not in snapshot.provenance
     assert snapshot.contributes[project] == frozenset({"run.tags"})
     with pytest.raises(RunTagError, match="FUNCTUALIZE_RUN_TAGS"):
-        resolve_run_tags(snapshot.layers, environ={"FUNCTUALIZE_RUN_TAGS": "x:1,y"})
+        resolve_run_tags(snapshot.layers, environ={"FUNCTUALIZE_RUN_TAGS": "x:1,y:"})
 
 
 def _calls(path: Path) -> list[ast.Call]:

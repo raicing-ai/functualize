@@ -43,6 +43,8 @@ each README a step-by-step verification checklist:
 - **freshness_lab/** — a job that caches its own artifact and decides its own
   freshness (`Fingerprint(decides=True)` + `Freshness`), with the control job
   that is skipped instead
+- **tags_lab/** — tags on jobs and runs (`JOB_TAGS`, `--run-tag`), and one
+  `--where` query that finds both
 - **deploy_tool/** — an app that is *not* `func`: its own command name, config
   table, `DEPLOY_TOOL_*` env prefix and generated root flags
 - **hermetic_router/** — a decision gate that routes requests over four

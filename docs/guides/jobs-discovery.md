@@ -509,7 +509,7 @@ def run(rc: RunContext) -> None:
 | `extra_description` | `str \| None` | Description beyond the docstring summary, for AI/LLM consumption |
 | `category` | `str \| None` | Grouping category for job organization |
 | `examples` | `tuple[str, ...] \| list[str]` | Usage examples |
-| `tags` | `tuple[str, ...] \| list[str]` | Searchable tags; also drives `func mcp serve --include-tags` |
+| `tags` | `tuple[str, ...] \| list[str]` | [Tags](tags.md) to find the job and its runs by, on top of the file's `JOB_TAGS`; also drives `func mcp serve --include-tags` |
 | `visibility` | `"external" \| "internal"` | `"internal"` hides the job from MCP. Defaults to `"external"` |
 | `config_section` | `str \| None` | Config section this job reads |
 

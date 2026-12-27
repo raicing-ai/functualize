@@ -90,12 +90,26 @@ Layer 1: Provider Persistence (disk)
 
 Layer 2: Kernel Facade Memo (in-memory)
   app.get_jobs() memoized; invalidated by app.add_job_provider()
+  app.get_jobs(where=...) filters that list (_app/job_search.py); it is not memoized
 
 Layer 3: Engine Resolution Plan (in-memory)
   ResolutionPlan cached by id(function); never invalidated (signatures immutable in-process)
 ```
 
 The `_cli/main.py` fast path additionally reads **routing names** (job/group names) from the same `cache.json` file (resolved via `cache_format.resolve_cache_path`) to skip a cold-boot AST scan for `Mode` detection on every invocation.
+
+### Tag queries
+
+```
+job tags:  @job / class / file JOB_TAGS ─▶ discovery cache ─▶ transforms (_app/job_tags.py) ─▶ registry
+start tags: settings files, environment, --run-tag, RunRequest ─▶ _config/run_tags.py ─▶ RunRequest.run_tags
+both ─▶ run record: `tags` with origins, `group` (_engine/recording/run_tags.py)
+
+query text ─▶ _primitives/tag_query.py ─┬▶ _app/job_search.py   info jobs · get_jobs · discover_jobs
+                                        └▶ app/_run_view.py     run list · list_runs (Python and MCP)
+```
+
+`func.*` tags are computed when a query asks for them and are never stored.
 
 ## 4. Hook Event Timeline
 

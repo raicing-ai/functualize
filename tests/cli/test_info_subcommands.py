@@ -444,3 +444,103 @@ def test_info_subcommands_are_registered_in_the_builtin_registry():
     info = next(c for c in BUILTIN_COMMANDS if c.name == "info")
     assert {s for s, _ in info.subcommands} == {"jobs", "schema", "all"}
     assert not info.requires_subcommand, "bare `func builtin info` must stay valid"
+
+
+# -- `info jobs --where` ------------------------------------------------------
+
+_TAGGED = {
+    "tagged.py": (
+        "from functualize.job import job\n"
+        'JOB_TAGS = ["team=data"]\n'
+        "@job\n"
+        "def load() -> None:\n"
+        '    """Load the data."""\n'
+        '@job(tags=["team:web", "Data Team"], group="infra")\n'
+        "def plan() -> None:\n"
+        '    """Plan it."""\n'
+    )
+}
+
+
+@pytest.fixture
+def tagged(project_tree):
+    return project_tree(jobs=_TAGGED)
+
+
+def test_where_prints_todays_row_and_the_tags(cli_run, tagged):
+    result = cli_run(["builtin", "info", "jobs", "--where", "team"], cwd=tagged)
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        "infra.plan  Plan it.  team:web Data Team",
+        "load        Load the data.  team=data",
+    ]
+    result = cli_run(
+        ["builtin", "info", "jobs", "--where", "func.job=load"], cwd=tagged
+    )
+    assert result.stdout.splitlines() == ["load  Load the data.  team=data"]
+
+
+def test_where_json_gains_tags_and_nothing_else_changes(cli_run, tagged):
+    plain = json.loads(
+        cli_run(["builtin", "info", "jobs", "--json"], cwd=tagged).stdout
+    )
+    assert all("tags" not in row for row in plain)
+    found = json.loads(
+        cli_run(
+            ["builtin", "info", "jobs", "--json", "--where", "team!=data"], cwd=tagged
+        ).stdout
+    )
+    assert [row.pop("tags") for row in found] == [["team:web", "Data Team"]]
+    assert found == [row for row in plain if row["name"] == "infra.plan"]
+
+
+def test_where_without_a_match_is_not_an_error(cli_run, tagged):
+    args = ["builtin", "info", "jobs", "--where", "team=nobody"]
+    result = cli_run(args, cwd=tagged)
+    assert (result.exit_code, result.stdout) == (0, "No matching jobs.\n")
+    result = cli_run([*args, "--json"], cwd=tagged)
+    assert (result.exit_code, json.loads(result.stdout)) == (0, [])
+
+
+def test_a_wrong_query_is_marked_and_prints_no_rows(cli_run, tagged):
+    result = cli_run(
+        ["builtin", "info", "jobs", "--where", "team=data func.status=failure"],
+        cwd=tagged,
+    )
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert result.stderr.endswith(
+        "Error: --where: expected 'and', 'or' or the end\n"
+        "  team=data func.status=failure\n"
+        "            ^\n"
+    )
+
+
+def test_a_name_and_a_query_together_are_refused(cli_run, tagged):
+    result = cli_run(["builtin", "info", "jobs", "load", "--where", "team"], cwd=tagged)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert "give a job NAME or a --where query, not both" in result.stderr
+
+
+def test_an_unreadable_installed_job_is_named_on_stderr(cli_run, tagged):
+    from tests.discovery.test_entry_point_jobs import (
+        _FakeEntryPoint,
+        _with_entry_points,
+    )
+
+    with _with_entry_points(_FakeEntryPoint("broken", "not_installed_here:work")):
+        result = cli_run(
+            ["builtin", "info", "jobs", "--json", "--where", "team=data"], cwd=tagged
+        )
+    assert result.exit_code == 0
+    assert [row["name"] for row in json.loads(result.stdout)] == ["load"]
+    lines = [line for line in result.stderr.splitlines() if "broken" in line]
+    assert len(lines) == 1
+    assert "could not be searched: No module named 'not_installed_here'" in lines[0]
+
+
+def test_a_tag_cannot_break_its_row():
+    from functualize._cli.info import with_tags
+
+    assert with_tags("row", ["a\nb", "\x1b[31mred", "é"]) == (
+        "row  a\\nb \\x1b[31mred é"
+    )

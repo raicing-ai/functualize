@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
+    from functualize.app.config import RunTags
+
 try:
     import click
 except ModuleNotFoundError as exc:  # pragma: no cover - no-extra install only
@@ -526,7 +528,7 @@ def _handle_bare(
     cli_flags: dict[str, Any],
     *,
     _app_ref: list[Any] | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> None:
     """Handle bare ``func`` invocation (no positional arguments).
 
@@ -702,7 +704,7 @@ def _config_sources_for_flags(cli_config: Any, flags: dict[str, Any]) -> Any:
     )
 
 
-def _merge_run_tags(flag_items: list[str] | None) -> Mapping[str, str]:
+def _merge_run_tags(flag_items: list[str] | None) -> RunTags:
     """Resolve raw selected file, environment, and flag tags before discovery."""
     from functualize.app.config import (
         RunTagError,
@@ -1128,7 +1130,7 @@ def _execute_scanned_job(
     output_format: str,
     prompt_gates: bool,
     force: bool,
-    run_tags: Mapping[str, str] | None,
+    run_tags: RunTags | None,
     node: Any | None = None,
     jobs_by_path: Mapping[str, Any] | None = None,
     plugins_by_path: Mapping[str, Any] | None = None,
@@ -1258,7 +1260,7 @@ def _dispatch_group(
     output_format: str = "none",
     prompt_gates: bool = False,
     force: bool = False,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> int:
     """Resolve and execute a group sub-command against an already-booted app.
 
@@ -1569,7 +1571,7 @@ def _handle_group(
     _app_ref: list[Any] | None = None,
     prompt_gates: bool = False,
     force: bool = False,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> int:
     """Handle Mode.GROUP: boot app, then delegate to _dispatch_group.
 
@@ -1625,7 +1627,7 @@ def _handle_job(
     _app_ref: list[Any] | None = None,
     prompt_gates: bool = False,
     force: bool = False,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> int:
     """Handle Mode.JOB: boot app, find job, parse args, execute.
 
@@ -2007,7 +2009,7 @@ def _handle_single_file(
     _app_ref: list[Any] | None = None,
     prompt_gates: bool = False,
     force: bool = False,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> int:
     """Handle single-file execution mode directly over file-owned descriptors."""
     from functualize._cli.pep723 import maybe_delegate_to_uv, parse_script_metadata

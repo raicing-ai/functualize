@@ -29,6 +29,11 @@ from typing import TYPE_CHECKING, Any
 
 from functualize._discovery.ast_extractor import extract_first_level_dependencies
 from functualize._discovery.group_options_extractor import extract_group_options_spec
+from functualize._discovery.module_tags import (
+    add_file_tags,
+    file_tags,
+    refuse_reserved_tags,
+)
 from functualize._discovery.naming import normalize_name, qualified_name
 from functualize._discovery.schema_extractor import extract_field_descriptors
 from functualize._primitives.config_class_detection import detect_config_class
@@ -273,6 +278,10 @@ def _extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
             content_hash=content_hash,
         )
 
+    # Read once per file. A wrong `JOB_TAGS` raises here, so the file is reported
+    # like any other that cannot be loaded.
+    module_tags = file_tags(module)
+
     dotted_module_path = module_name
     extract_first_level_dependencies(source_path, project_root)
 
@@ -336,7 +345,7 @@ def _extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
                 content_hash=content_hash,
                 config_fields=config_fields if config_fields else parameters,
                 decorators=decorators_by_func.get(job_func.__name__, ()),
-                declaration=declaration,
+                declaration=add_file_tags(declaration, module_tags),
                 from_job_deps=from_job_names(job_func),
                 workflow=workflow_shape,
                 **extract_capability_markers(job_func),
@@ -356,6 +365,7 @@ def _extract_module(source_file: str, project_root: Path) -> ModuleExtraction:
                 source_mtime=source_mtime,
                 content_hash=content_hash,
                 decorators_by_func=decorators_by_func,
+                module_tags=module_tags,
             )
         )
 
@@ -601,7 +611,9 @@ def _job_class_tags(
     for base in job_class.__mro__:
         declared = base.__dict__.get("JOB_TAGS")
         if isinstance(declared, tuple | list):
-            merged.extend(tag for tag in declared if isinstance(tag, str))
+            tags = [tag for tag in declared if isinstance(tag, str)]
+            refuse_reserved_tags(tags, where=f"{base.__name__}.JOB_TAGS")
+            merged.extend(tags)
 
     seen: set[str] = set()
     ordered = []
@@ -621,6 +633,7 @@ def class_job_descriptors(
     source_mtime: float = 0.0,
     content_hash: str = "",
     decorators_by_func: dict[str, tuple[str, ...]] | None = None,
+    module_tags: tuple[str, ...] = (),
 ) -> list[JobDescriptor]:
     """Turn one job class into one :class:`JobDescriptor` per public method.
 
@@ -639,6 +652,7 @@ def class_job_descriptors(
         content_hash: Source content hash, for cache invalidation.
         decorators_by_func: Decorator roots keyed by ``"<Class>.<method>"``
             (with a bare-method-name fallback), from the source AST.
+        module_tags: The module's ``JOB_TAGS``, added after the class's own.
 
     Returns:
         The descriptors, one per job method. Empty for an abstract class and
@@ -705,7 +719,7 @@ def class_job_descriptors(
         # exec, cache, deps). ``declaration.group`` is normalized so
         # ``descriptor.group == normalize_name(declaration.group)`` holds for a
         # class job exactly as it does for a function.
-        effective = JobDeclaration(
+        class_tagged = JobDeclaration(
             group=effective_group,
             extra_description=(
                 method_declaration.extra_description
@@ -740,6 +754,7 @@ def class_job_descriptors(
             ),
             exec=method_declaration.exec if method_declaration is not None else None,
         )
+        effective = add_file_tags(class_tagged, module_tags) or class_tagged
         # ``<Class>.<method>`` first: a method's own decorators are recorded
         # there together with its class's, because the class's ``@job`` is what
         # brings the method into existence (D8). The bare name is the fallback

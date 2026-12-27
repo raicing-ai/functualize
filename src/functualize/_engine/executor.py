@@ -44,6 +44,7 @@ from functualize._engine.input_preparation import (
 )
 from functualize._engine.missing_value import MissingValueError
 from functualize._engine.recording.run_recorder import RunRecorder
+from functualize._engine.recording.run_tags import run_tag_entries, valued_tags
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
 from functualize._engine.workflow_orchestrator import WorkflowOrchestrator
 from functualize._events import EventBus, HookEvent, HookRegistry
@@ -65,6 +66,7 @@ NoneType = type(None)
 if TYPE_CHECKING:
     from functualize._engine.middleware import ExecutionMiddlewareChain
     from functualize._engine.result import RegisteredJob
+    from functualize._types.descriptors import JobDescriptor
     from functualize._types.group_options import GroupOptions
     from functualize._types.interactivity import PromptCollector
     from functualize._types.persistence import RuntimeStore
@@ -1112,6 +1114,14 @@ class JobExecutionEngine:
         self._scopes[scope_id] = scope
         return scope
 
+    def _admitted_job(self, name: str) -> JobDescriptor | None:
+        """The host's description of a job, or None: a run never fails over it."""
+        try:
+            return self._host.admitted_job(name) if self._host is not None else None
+        except Exception:  # noqa: BLE001 - an observation is never worth a run
+            logger.debug("could not read the tags of %s", name, exc_info=True)
+            return None
+
     def _open_run_record(
         self, request: RunRequest, kwargs: dict[str, Any]
     ) -> str | None:
@@ -1137,9 +1147,11 @@ class JobExecutionEngine:
             scope_id = request.workflow_scope_id or getattr(
                 request.parent_scope, "scope_id", None
             )
+            job = self._admitted_job(request.job_name)
             run_id = store.open_run(
                 {
                     "job": request.job_name,
+                    "group": job.group if job is not None else None,
                     # AC-2: which surface started this run, answerable from the
                     # record rather than inferred from what else is in it.
                     "surface": request.surface,
@@ -1178,7 +1190,9 @@ class JobExecutionEngine:
                         else {}
                     ),
                     "force": request.force,
-                    "run_tags": dict(request.run_tags),
+                    # `run_tags` is what 0.5.1 reads; `tags` holds all of them.
+                    "run_tags": valued_tags(request.run_tags),
+                    "tags": run_tag_entries(job, request.run_tags),
                     "runner": runner_identity(),
                 }
             )
@@ -1200,7 +1214,7 @@ class JobExecutionEngine:
                             surface=request.surface,
                             now=datetime.now(UTC),
                             run_id=run_id,
-                            run_tags=request.run_tags,
+                            run_tags=valued_tags(request.run_tags),
                             scope_id=scope_id,
                             parent_run_id=request.parent_run_id,
                             invoke_depth=request.invoke_depth,

@@ -49,6 +49,7 @@ from functualize._config.run_tags import (
 )
 from functualize._discovery import Job
 from functualize._primitives.entry_point_groups import PLUGINS
+from functualize._types.tags import RunTags as RunTags
 
 if TYPE_CHECKING:
     from functualize._config import ResolutionChain

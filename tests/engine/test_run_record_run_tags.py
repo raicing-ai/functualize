@@ -1,9 +1,9 @@
-"""The run record carries the request's run tags, and nothing else does.
+"""The run record carries a run's tags, and nothing else does.
 
-`_open_run_record` writes one more key — ``"run_tags": dict(request.run_tags)``
-— into the dict it already builds. The document store keeps the dict as given,
-so the map a run started with is the map its record carries, and nothing ever
-rewrites it.
+`_open_run_record` writes ``run_tags`` (the start tags that have a value), ``tags``
+(those of the job and of the start, with their origins) and ``group``. The
+document store keeps the dict as given, so what a run started with is what its
+record carries, and nothing ever rewrites it.
 
 The other half is what the key must *not* do. Tags are an observation about a
 run, never an input to it: they are not in ``args_hash`` (so a tagged and an
@@ -35,7 +35,9 @@ from functualize._primitives.run_store import RunStore
 from functualize._primitives.scope_store import ScopeStore
 from functualize._types.enums import RunStatus
 from functualize._types.run_request import RunRequest
-from functualize.job import Fingerprint, Invoke, RunContext, job
+from functualize.app.config import JobSources
+from functualize.job import Deps, Fingerprint, Invoke, RunContext, job
+from functualize.workflow import END, Edge, Step, workflow
 
 THREE_TAGS = {"harness": "claude", "model": "opus", "session-id": "abc"}
 
@@ -104,35 +106,6 @@ class TestTheRecordCarriesTheMap:
 
         assert _only_record(runs)["run_tags"] == THREE_TAGS
 
-
-def test_app_child_run_copies_effective_defaults_and_override(_project: Path) -> None:
-    config = _project / ".functualize.toml"
-    config.write_text('[run]\ntags = ["team:file", "source:project"]\n')
-
-    def child() -> str:
-        return "child"
-
-    def parent(invoke: Invoke) -> str:
-        config.write_text('[run]\ntags = ["team:changed"]\n')
-        invoke("child")
-        return "parent"
-
-    app = FunctualizeApp("tagged")
-    app.register_dynamic_job("parent", parent)
-    app.register_dynamic_job("child", child)
-    result = app.execute(
-        RunRequest(
-            job_name="parent", surface="app.execute", run_tags={"team": "request"}
-        )
-    )
-
-    assert result.status is RunStatus.SUCCESS, result.exception
-    store = RunStore(app.execution_engine._state_store().substrate)
-    records = [store.get_run(run_id) for run_id in store.run_ids()]
-    by_job = {record["job"]: record for record in records if record}
-    assert by_job["parent"]["run_tags"] == {"team": "request", "source": "project"}
-    assert by_job["child"]["run_tags"] == by_job["parent"]["run_tags"]
-
     def test_an_untagged_run_stores_an_empty_map(
         self, engine: JobExecutionEngine, runs: RunStore
     ) -> None:
@@ -187,11 +160,47 @@ def test_app_child_run_copies_effective_defaults_and_override(_project: Path) ->
 
         untagged, tagged = (runs.get_run(rid) for rid in runs.run_ids())
         assert untagged is not None and tagged is not None
-        varying = {"started_at", "ended_at", "duration_ms", "scope_id", "run_tags"}
+        varying = {
+            "started_at",
+            "ended_at",
+            "duration_ms",
+            "scope_id",
+            "run_tags",
+            "tags",
+        }
         assert {k: v for k, v in untagged.items() if k not in varying} == {
             k: v for k, v in tagged.items() if k not in varying
         }
         assert set(untagged) == set(tagged)
+
+
+def test_app_child_run_copies_effective_defaults_and_override(_project: Path) -> None:
+    config = _project / ".functualize.toml"
+    config.write_text('[run]\ntags = ["team:file", "source:project"]\n')
+
+    def child() -> str:
+        return "child"
+
+    def parent(invoke: Invoke) -> str:
+        config.write_text('[run]\ntags = ["team:changed"]\n')
+        invoke("child")
+        return "parent"
+
+    app = FunctualizeApp("tagged")
+    app.register_dynamic_job("parent", parent)
+    app.register_dynamic_job("child", child)
+    result = app.execute(
+        RunRequest(
+            job_name="parent", surface="app.execute", run_tags={"team": "request"}
+        )
+    )
+
+    assert result.status is RunStatus.SUCCESS, result.exception
+    store = RunStore(app.execution_engine._state_store().substrate)
+    records = [store.get_run(run_id) for run_id in store.run_ids()]
+    by_job = {record["job"]: record for record in records if record}
+    assert by_job["parent"]["run_tags"] == {"team": "request", "source": "project"}
+    assert by_job["child"]["run_tags"] == by_job["parent"]["run_tags"]
 
 
 class TestTagsAreNotAnInput:
@@ -355,3 +364,165 @@ def test_a_shelled_out_func_is_tagged_and_has_no_parent(tmp_path: Path) -> None:
     assert by_job["test"]["run_tags"] == {"harness": "claude"}
     assert by_job["coverage.report"]["run_tags"] == {"harness": "claude"}
     assert by_job["coverage.report"]["parent_run_id"] is None
+
+
+# -- The job's own tags ------------------------------------------------------
+
+
+def _by_job(app: FunctualizeApp) -> dict[str, dict[str, Any]]:
+    store = RunStore(app.execution_engine._state_store().substrate)
+    records = [store.get_run(run_id) for run_id in store.run_ids()]
+    return {record["job"]: record for record in records if record}
+
+
+def _start(name: str, value: str | None) -> dict[str, Any]:
+    return {"name": name, "value": value, "from": "start"}
+
+
+def _job(text: str, name: str | None, value: str | None) -> dict[str, Any]:
+    return {"name": name, "value": value, "from": "job", "text": text}
+
+
+@job(tags=["team:data", "Data Team", "nightly"], group="infra.db")
+def tagged_child() -> str:
+    return "child"
+
+
+def test_a_run_keeps_job_tags_start_tags_and_their_origins(_project: Path) -> None:
+    app = FunctualizeApp("tagged")
+    app.register_dynamic_job("infra.db.load", tagged_child, group="infra.db")
+    app.execute(
+        RunRequest(
+            job_name="infra.db.load",
+            surface="app.execute",
+            run_tags={"team": "ops", "nightly": None},
+        )
+    )
+
+    record = _by_job(app)["infra.db.load"]
+    assert record["group"] == "infra.db"
+    assert record["run_tags"] == {"team": "ops"}
+    assert record["tags"] == [
+        _job("team:data", "team", "data"),
+        _job("Data Team", None, None),
+        _job("nightly", "nightly", None),
+        _start("team", "ops"),
+        _start("nightly", None),
+    ]
+
+
+def test_a_nested_run_has_its_own_job_and_the_same_start(_project: Path) -> None:
+    @job(tags=["role=parent"], deps=Deps("before"))
+    def parent(invoke: Invoke) -> str:
+        invoke("child")
+        invoke.parallel([("fan", {})])
+        return "parent"
+
+    @job(tags=["role=before"])
+    def before() -> None: ...
+
+    @job(tags=["role=fan"])
+    def fan() -> None: ...
+
+    app = FunctualizeApp("tagged")
+    app.register_dynamic_job("child", tagged_child)
+    app.register_dynamic_job("before", before)
+    app.register_dynamic_job("fan", fan)
+    app.register_dynamic_job("parent", parent)
+    result = app.execute(
+        RunRequest(
+            job_name="parent",
+            surface="app.execute",
+            run_tags={"env": "prod", "x": None},
+        )
+    )
+    assert result.status is RunStatus.SUCCESS, result.exception
+
+    start = [_start("env", "prod"), _start("x", None)]
+    records = _by_job(app)
+    for name in ("parent", "before", "fan"):
+        assert records[name]["tags"] == [
+            _job(f"role={name}", "role", name),
+            *start,
+        ], name
+    assert records["child"]["tags"][:2] == [
+        _job("team:data", "team", "data"),
+        _job("Data Team", None, None),
+    ]
+    assert records["child"]["tags"][-2:] == start
+
+
+def test_a_workflow_step_has_its_own_job_and_the_same_start(_project: Path) -> None:
+    @workflow(steps=[Step("child")], edges=[Edge(source="child", target=END)])
+    @job(tags=["role=flow"])
+    def flow() -> None: ...
+
+    app = FunctualizeApp("tagged")
+    app.register_dynamic_job("child", tagged_child)
+    app.register_dynamic_job("flow", flow)
+    result = app.execute(
+        RunRequest(job_name="flow", surface="app.execute", run_tags={"env": "prod"})
+    )
+    assert result.status is RunStatus.SUCCESS, result.exception
+
+    records = _by_job(app)
+    assert records["flow"]["tags"][0] == _job("role=flow", "role", "flow")
+    assert records["child"]["tags"][0] == _job("team:data", "team", "data")
+    for name in ("flow", "child"):
+        assert records[name]["tags"][-1] == _start("env", "prod")
+
+
+def test_a_job_whose_description_cannot_be_read_is_still_recorded(
+    _project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = FunctualizeApp("tagged")
+    app.register_dynamic_job("child", tagged_child)
+
+    def fail(name: str) -> None:
+        raise RuntimeError("no description")
+
+    monkeypatch.setattr(app, "admitted_job", fail)
+    result = app.execute(
+        RunRequest(job_name="child", surface="app.execute", run_tags={"env": "prod"})
+    )
+
+    assert result.status is RunStatus.SUCCESS
+    record = _by_job(app)["child"]
+    assert record["tags"] == [_start("env", "prod")]
+    assert record["group"] is None
+
+
+def test_a_cached_run_gives_the_same_result_with_other_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-16: a tag in the file changes neither the cache nor the outcome."""
+    project = tmp_path / "retagged"
+    (project / "jobs").mkdir(parents=True)
+    (project / "data.txt").write_text("input\n")
+    monkeypatch.chdir(project)
+
+    def run(tags: str, env: str) -> Any:
+        AppState.reset()
+        (project / "jobs" / "pipe.py").write_text(
+            "from functualize.job import Fingerprint, job\n"
+            f"JOB_TAGS = [{tags!r}]\n"
+            '@job(cache=Fingerprint(sources=["data.txt"]))\n'
+            "def build() -> str:\n    return 'built'\n"
+        )
+        app = FunctualizeApp(
+            "retagged", job_sources=JobSources(directories=[str(project / "jobs")])
+        )
+        result = app.execute(
+            RunRequest(job_name="build", surface="func.job", run_tags={"env": env})
+        )
+        store = RunStore(app.execution_engine._state_store().substrate)
+        record = store.get_run(store.run_ids()[-1])
+        assert record is not None
+        return result, [tag["value"] for tag in record["tags"]]
+
+    first, first_tags = run("team=data", "dev")
+    second, second_tags = run("team=web", "prod")
+
+    assert (first.status, second.status) == (RunStatus.SUCCESS, RunStatus.SKIPPED)
+    assert first_tags == ["data", "dev"]
+    assert second_tags == ["web", "prod"]

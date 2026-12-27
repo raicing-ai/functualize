@@ -95,6 +95,7 @@ nav:
     - Configuration System: guides/configuration.md
     - Jobs and Auto-Discovery: guides/jobs-discovery.md
     - Job classes: guides/job-classes.md
+    - Tags: guides/tags.md
     - Subjects: guides/subjects.md
     - Group Options: guides/group-options.md
     - JobConfig with Pydantic: guides/job-config.md

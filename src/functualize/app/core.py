@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from functualize._types.persistence import RuntimeStore, RuntimeStoreFactory
     from functualize._types.protocols import StoreSubstrate
     from functualize._types.settings import AppSettingsSchema
+    from functualize._types.tags import RunTags
     from functualize.job._workflow_scope import WorkflowScope
 
 DEFAULT_CONFIG_FILE_REGEX = r"^config\.(\w+)\.(\w+)$"
@@ -188,7 +189,7 @@ class FunctualizeApp:
             config_sources if config_sources is not None else ConfigSources()
         )
         self._settings_snapshot: ResolvedSettings | None = self._config_sources.resolved
-        self._run_tag_defaults: Mapping[str, str] | None = None
+        self._run_tag_defaults: RunTags | None = None
         self._plugin_sources = (
             plugin_sources if plugin_sources is not None else PluginSources()
         )
@@ -345,6 +346,12 @@ class FunctualizeApp:
             return self.job_registry.get_descriptor(name)
         except KeyError:
             return None
+
+    def admitted_job(self, name: str) -> JobDescriptor | None:
+        """The job that a run of ``name`` runs, with all its tags and its group."""
+        from functualize._app.job_tags import admitted_job
+
+        return admitted_job(self, name)
 
     def admitted_contracts(self, name: str) -> Mapping[str, ParameterContract] | None:
         """The boot-admitted contracts for a job, by any name ``get_job`` resolves."""
@@ -548,13 +555,20 @@ class FunctualizeApp:
 
     # ─── Job Facade ──────────────────────────────────────────────────────
 
-    def get_jobs(self) -> list[JobDescriptor]:
-        """Return all discovered job descriptors (Layer 2 memoized)."""
-        if self._jobs_memo is not None:
-            return self._jobs_memo
-        result = self.job_registry.get_descriptors()
-        self._jobs_memo = result
-        return result
+    def get_jobs(self, *, where: str | None = None) -> list[JobDescriptor]:
+        """Return all discovered job descriptors, or those that a query matches.
+
+        ``where`` is a query over tags, such as ``"team=data and not slow"``. A
+        query that uses more than ``func.job`` imports the modules of installed
+        jobs, because their tags are unknown until then. A job that cannot be
+        imported is left out and logged.
+
+        Raises:
+            TagQueryError: The query has a mistake.
+        """
+        from functualize._app.job_search import get_jobs
+
+        return get_jobs(self, where)
 
     def get_job(self, name: str) -> JobDescriptor | None:
         """Retrieve a single job descriptor by name."""

@@ -38,11 +38,13 @@ def _write_config(xdg_dirs: Any, text: str) -> None:
     (xdg_dirs.functualize_config / "config.toml").write_text(text)
 
 
-def test_env_comma_tail_is_refused_as_a_value() -> None:
+def test_env_comma_always_separates_two_tags() -> None:
+    assert parse_env("note:a,b") == {"note": "a", "b": None}
     with pytest.raises(RunTagError) as error:
-        parse_env("note:a,b")
+        parse_env("note:a,B")
     assert str(error.value) == (
-        "FUNCTUALIZE_RUN_TAGS item 1 'note:a,b': a run tag value cannot contain ','."
+        "FUNCTUALIZE_RUN_TAGS item 2 'B': "
+        "a run tag key uses a-z, 0-9, '.', '_' and '-'."
     )
 
 
@@ -60,8 +62,7 @@ def test_env_space_after_comma_still_separates_tags(
     ]
     assert parse_env("") == {}
     assert parse_env(" , ") == {}
-    with pytest.raises(RunTagError, match="missing ':'"):
-        parse_env("missing-colon")
+    assert parse_env("a-name-alone") == {"a-name-alone": None}
 
 
 class TestThreeLayersMerge:

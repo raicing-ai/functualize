@@ -289,6 +289,13 @@ is correct: arguments carry secrets, and capturing them is a separate redaction 
 decision. `RunView`, `RunTree` and `RunQuery` (`_types/persistence.py`) are the reader side of this
 group.
 
+**Tags.** A record in the run log also holds `group`, the job's group, and `tags`, a list of
+`{name, value, from, text}` with every tag of the job (`from: "job"`) and of the start
+(`from: "start"`). `run_tags` stays the start tags that have a value, and the relational `run_tags`
+table (revision 5) holds the same. A tag query reads the run log on both stores, so neither the
+schema nor `RunQuery` knows about it. A record without `tags` is from an older version: its job tags
+are unknown, and its group is the part of the job name before the last dot.
+
 ### 2.3 Workflow aggregate
 
 | Table | Essential fields | Invariants / indexes |

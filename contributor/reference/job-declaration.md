@@ -52,6 +52,17 @@ from functualize.job.decorators import job, Deps, Fingerprint, Guards, Exec, Ret
 def provision(sh: Shell, config: ProvisionConfig): ...
 ```
 
+### Tags
+
+`declaration.tags` holds text, exactly as written. `_types/tags.py` is the one
+place that splits it into a name and a value, and `_primitives/tag_query.py` the
+one query. Four sources write into it, in this order: `@job(tags=...)` on the
+function or method, the class (`@job(tags=...)`, then its `JOB_TAGS` along the
+MRO), the file's `JOB_TAGS` (`_discovery/module_tags.py`; skipped for a name that
+is already there), and job transforms (`_app/job_tags.py`). Discovery caches the
+first three. Transforms are applied at every boot, so a plugin that is removed
+takes its tags along.
+
 ### Grouped value objects
 
 Operational kwargs are grouped into five typed objects:

@@ -8,10 +8,37 @@ from . import (
     RUN_STATES,
     _mount,
     _project_substrate,
+    _refuse_query,
 )
 
 if TYPE_CHECKING:
     import click
+
+
+def _start_tags(row: dict[str, Any]) -> list[str]:
+    """The start tags in the ``KEY:VALUE`` spelling that ``--tag`` reads."""
+    start = {e["name"]: e["value"] for e in row["tags"] if e["from"] == "start"}
+    return [
+        name if start[name] is None else f"{name}:{start[name]}"
+        for name in sorted(start)
+    ]
+
+
+def _all_tags(row: dict[str, Any]) -> list[str]:
+    return [_tag_text(entry) for entry in row["tags"]]
+
+
+def _tag_text(entry: dict[str, Any]) -> str:
+    """A tag as its author wrote it, or a start tag as it can be typed again."""
+    from functualize.types import quote_tag
+
+    if entry.get("text") is not None:
+        return str(entry["text"])
+    name, value = entry["name"], entry["value"]
+    if value is None:
+        return str(name)
+    needs_quotes = any(c.isspace() or c in ',"' for c in value)
+    return f"{name}={quote_tag(value) if needs_quotes else value}"
 
 
 def register_run(builtin_app: click.Group) -> None:
@@ -72,6 +99,13 @@ def register_run(builtin_app: click.Group) -> None:
         metavar="KEY:VALUE",
         help="Only runs carrying every specified run tag.",
     )
+    @click.option(
+        "--where",
+        "where",
+        default=None,
+        metavar="QUERY",
+        help="Only runs whose tags match, e.g. 'team=data and func.status=failure'.",
+    )
     @click.option("--limit", type=int, default=20, help="How many rows at most.")
     @click.option(
         "--format",
@@ -88,6 +122,7 @@ def register_run(builtin_app: click.Group) -> None:
         state: str | None,
         scope_id: str | None,
         tag: tuple[str, ...],
+        where: str | None,
         limit: int,
         fmt: str,
     ) -> None:
@@ -96,24 +131,33 @@ def register_run(builtin_app: click.Group) -> None:
         The opposite order from `workflow list`, and deliberately: a scope list
         answers "what is waiting on me", where order is incidental; a run list
         answers "what just happened", where it is the whole question.
+
+        --where searches the tags of the job and of the start, and func.job,
+        func.group, func.surface and func.status. It also prints each run's tags.
         """
+        from functualize._cli.info import with_tags
         from functualize.app.config import RunTagError, parse_tag
         from functualize.app.utils import list_runs
+        from functualize.types import TagQueryError
 
         try:
             tags = tuple(parse_tag(item, where="--tag") for item in tag)
         except RunTagError as exc:
             raise click.UsageError(str(exc)) from exc
 
-        items = list_runs(
-            _run_store(ctx),
-            job=job,
-            surface=surface,
-            state=state,
-            scope_id=scope_id,
-            tags=tags,
-            limit=limit,
-        )
+        try:
+            items = list_runs(
+                _run_store(ctx),
+                job=job,
+                surface=surface,
+                state=state,
+                scope_id=scope_id,
+                tags=tags,
+                where=where,
+                limit=limit,
+            )
+        except TagQueryError as exc:
+            _refuse_query(exc)
         if fmt == "json":
             import json
 
@@ -127,14 +171,12 @@ def register_run(builtin_app: click.Group) -> None:
             # the moment the one-liner had its own shape, `--format json` and
             # the MCP survey stopped being the same rows.
             took = "-" if it["duration_ms"] is None else f"{it['duration_ms']:.0f}ms"
-            tags_text = " ".join(
-                f"{key}:{it['run_tags'][key]}" for key in sorted(it["run_tags"])
-            )
-            click.echo(
+            row = (
                 f"{it['run_id']}  {it['job']}  {it['state']}  "
                 f"{it['surface'] or '-'}  {took}"
-                + (f"  {tags_text}" if tags_text else "")
             )
+            tags_shown = _start_tags(it) if where is None else _all_tags(it)
+            click.echo(with_tags(row, tags_shown))
 
     @run_app.command("show")
     @click.argument("run_id")
@@ -158,7 +200,13 @@ def register_run(builtin_app: click.Group) -> None:
         """Everything known about one run."""
         import json
 
-        from functualize.app.utils import describe_run, run_events, run_tree
+        from functualize._cli.info import with_tags
+        from functualize.app.utils import (
+            describe_run,
+            provided_run_tags,
+            run_events,
+            run_tree,
+        )
 
         store = _run_store(ctx)
         payload = run_tree(store, run_id) if tree else describe_run(store, run_id)
@@ -182,6 +230,13 @@ def register_run(builtin_app: click.Group) -> None:
         if run_tags:
             tags_text = " ".join(f"{key}:{run_tags[key]}" for key in sorted(run_tags))
             click.echo(f"run_tags: {tags_text}")
+        if payload["tags"]:
+            click.echo("tags:")
+            for entry in payload["tags"]:
+                click.echo(with_tags(f"  {entry['from']:<5}", [_tag_text(entry)]))
+        click.echo("provided:")
+        for text in provided_run_tags(payload):
+            click.echo(f"  {text}")
         if events:
             click.echo(f"events: {len(payload.get('events') or [])}")
             for event in payload.get("events") or []:

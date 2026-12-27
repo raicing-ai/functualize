@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from types import MappingProxyType
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from functualize._config.run_tags import (
     RunTagError,
@@ -17,6 +20,7 @@ from functualize._config.run_tags import (
     resolve_run_tags,
 )
 from functualize._config.settings_layers import SettingsLayer
+from functualize._types.tags import quote_tag
 
 
 def test_parse_tag_splits_only_first_colon() -> None:
@@ -182,4 +186,126 @@ def test_selected_file_refusal_names_path_and_item(
 
 def test_environment_still_uses_strict_grammar_through_layer_resolver() -> None:
     with pytest.raises(RunTagError, match="FUNCTUALIZE_RUN_TAGS"):
-        resolve_run_tags((), environ={"FUNCTUALIZE_RUN_TAGS": "a:1,b"})
+        resolve_run_tags((), environ={"FUNCTUALIZE_RUN_TAGS": "a:1,B"})
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("nightly", {"nightly": None}),
+        ("env=prod,nightly", {"env": "prod", "nightly": None}),
+        ("note:a=b", {"note": "a=b"}),
+        ("deploy:op:up", {"deploy": "op:up"}),
+        ("a=b:c", {"a": "b:c"}),
+        ("note=a,b", {"note": "a", "b": None}),
+        ('note="a,b"', {"note": "a,b"}),
+        ('note="a,b" , env=prod', {"note": "a,b", "env": "prod"}),
+        ('note="two words"', {"note": "two words"}),
+        (r'note="say \"hi\" \\"', {"note": 'say "hi" \\'}),
+        ('a=x"y', {"a": 'x"y'}),
+        ("env=prod,", {"env": "prod"}),
+    ],
+)
+def test_typed_text_splits_at_commas_and_quotes_keep_them(
+    typed: str, expected: dict[str, str | None]
+) -> None:
+    assert parse_flag_list([typed]) == expected
+    assert parse_env(typed) == expected
+
+
+@pytest.mark.parametrize(
+    ("typed", "reason"),
+    [
+        ("note=two words", "a value with a space in it needs double quotes"),
+        ("note= x", "a value with a space in it needs double quotes"),
+        ('note="a,b', "the double quote is not closed"),
+        ('note="a"b', "or text follows it"),
+        (r'note="a\n"', "the double quote is not closed"),
+        ('note=""', "needs a value after '='"),
+        ("nightly:", "needs a value after ':'"),
+        ("=x", "needs a key before '='"),
+        ("Nightly", "a run tag key uses"),
+        ("func.job", "names that start with 'func.' belong to Functualize"),
+        ("ok,func.job=x", "'func.job=x': names that start with 'func.'"),
+        ("nightly,nightly=1", "'nightly'"),
+    ],
+)
+def test_typed_text_refusals(typed: str, reason: str) -> None:
+    for parse in (parse_env, lambda text: parse_flag_list([text])):
+        with pytest.raises(RunTagError) as error:
+            parse(typed)
+        assert reason.replace("a value with", "a run tag value with") in str(
+            error.value
+        )
+
+
+def test_an_empty_flag_is_refused_and_an_empty_variable_is_not() -> None:
+    for empty in ("", " ", ","):
+        assert parse_env(empty) == {}
+        with pytest.raises(RunTagError, match="a run tag is missing"):
+            parse_flag_list([empty])
+
+
+def test_a_settings_string_is_one_tag_with_ordinary_text() -> None:
+    assert parse_config_list(
+        ["note=a,b", 'q="x"', "s=two words", "nightly", "c: x"]
+    ) == {"note": "a,b", "q": '"x"', "s": "two words", "nightly": None, "c": " x"}
+    for refused in ("a,b", "Env=1", "x=", "func.job=x", ""):
+        with pytest.raises(RunTagError, match="item 1"):
+            parse_config_list([refused])
+
+
+def test_a_name_alone_and_a_value_override_each_other_by_layer() -> None:
+    assert merge_layers({"nightly": None}, {"nightly": "1"}) == {"nightly": "1"}
+    assert merge_layers({"nightly": "1"}, {"nightly": None}) == {"nightly": None}
+
+
+# -- What 0.5.1 accepted keeps its meaning ----------------------------------
+#
+# A copy of the 0.5.1 reader. It exists only to compare.
+
+
+def _parse_0_5_1(items: list[str]) -> dict[str, str] | None:
+    parsed: dict[str, str] = {}
+    for item in items:
+        key, _, value = item.partition(":")
+        if (
+            not value
+            or any(char.isspace() for char in item)
+            or "," in value
+            or re.fullmatch(r"[a-z0-9][a-z0-9._-]*", key) is None
+            or len(value) > 256
+            or key in parsed
+        ):
+            return None
+        parsed[key] = value
+    return parsed
+
+
+def _env_0_5_1(raw: str) -> dict[str, str] | None:
+    return _parse_0_5_1([item.strip() for item in raw.split(",") if item.strip()])
+
+
+def _renamed(tags: dict[str, str]) -> bool:
+    """Compatibility items 1 and 2: ``func.`` names and an opening quote."""
+    return any(
+        key.startswith("func.") or value.startswith('"') for key, value in tags.items()
+    )
+
+
+@given(st.text(alphabet='ab.A:=, -1"\\\n', max_size=12))
+def test_text_accepted_by_0_5_1_keeps_its_meaning(raw: str) -> None:
+    before = _env_0_5_1(raw)
+    if before is not None and not _renamed(before):
+        assert parse_env(raw) == before
+    single = _parse_0_5_1([raw])
+    if single is not None and not _renamed(single):
+        assert parse_flag_list([raw]) == single
+    if single is not None and not any(key.startswith("func.") for key in single):
+        assert parse_config_list([raw]) == single
+
+
+@given(st.text(min_size=1, max_size=40))
+def test_every_value_can_be_typed_in_quotes(value: str) -> None:
+    typed = f"note={quote_tag(value)}, nightly"
+    assert parse_env(typed) == {"note": value, "nightly": None}

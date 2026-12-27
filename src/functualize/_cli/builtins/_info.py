@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from . import (
     ExitCode,
     _mount,
+    _refuse_query,
     _state_location,
     _state_mode_line,
 )
@@ -195,12 +196,24 @@ def register_info(builtin_app: click.Group) -> None:
         default=False,
         help="Emit JSON. Default it with FUNCTUALIZE_CLI_OUTPUT=json.",
     )
+    @click.option(
+        "--where",
+        "where",
+        default=None,
+        metavar="QUERY",
+        help="Only jobs whose tags match, e.g. 'team=data and not slow'.",
+    )
     @click.pass_context
-    def info_jobs(ctx: click.Context, name: str | None, json_out: bool) -> None:
+    def info_jobs(
+        ctx: click.Context, name: str | None, json_out: bool, where: str | None
+    ) -> None:
         """List discovered jobs, or show one in detail.
 
         With no NAME this is the catalog — every job with its one-line summary.
         With a NAME it is that job in full, including its input schema.
+
+        A query with --where uses tags, func.job and func.group, and prints the
+        tags of each job. It reads installed jobs, which a plain listing does not.
         """
         from functualize._cli.info import (
             job_catalog,
@@ -209,7 +222,12 @@ def register_info(builtin_app: click.Group) -> None:
             render_collision_notice,
             resolve_renderer,
         )
-        from functualize.types import CommandPath
+        from functualize.app.utils import search_jobs
+        from functualize.types import CommandPath, TagQueryError
+
+        if name is not None and where is not None:
+            click.echo("Error: give a job NAME or a --where query, not both.", err=True)
+            raise SystemExit(ExitCode.USAGE)
 
         app, cli_config = _info_app_and_config(ctx)
         renderer = resolve_renderer(json_out, cli_config)
@@ -246,9 +264,23 @@ def register_info(builtin_app: click.Group) -> None:
                 click.echo(f"    {param['name']}: {param.get('type')} ({flag})")
             return
 
-        catalog = job_catalog(app)
+        if where is None:
+            catalog = job_catalog(app)
+        else:
+            try:
+                found = search_jobs(app, where)
+            except TagQueryError as exc:
+                _refuse_query(exc)
+            for unread, reason in found.unreadable:
+                click.echo(
+                    f"Warning: job '{unread}' could not be searched: {reason}", err=True
+                )
+            catalog = job_catalog(app, found.jobs)
         if renderer == "json":
             _emit_json(catalog)
+            return
+        if where is not None and not catalog:
+            click.echo("No matching jobs.")
             return
         for line in render_catalog_text(catalog):
             click.echo(line)

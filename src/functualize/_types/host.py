@@ -294,8 +294,8 @@ class PluginHost(Protocol):
 
     # --- job lookup ---
 
-    def get_jobs(self) -> list[JobDescriptor]:
-        """Every discovered job descriptor."""
+    def get_jobs(self, *, where: str | None = None) -> list[JobDescriptor]:
+        """Every discovered job descriptor, or those that a tag query matches."""
         ...
 
     def get_job(self, name: str) -> JobDescriptor | None:

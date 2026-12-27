@@ -45,6 +45,31 @@ accepts tags in this version", "runs started from the TUI are untagged" and
 `_cli/run_tags.py` wording below records the 2026-10-29 revision and is
 superseded by this amendment.
 
+**Amended 2026-12-27 — jobs and runs have one kind of tag, and one query.** The
+observation, exact-copy and fixed-at-open decisions stand. What changes:
+
+| Before | Now |
+|---|---|
+| A run tag is `key:value`, split at the first `:` | A tag is a name with an optional value, split at the first `:` or `=`. Job tags are read the same way. Names that start with `func.` are reserved |
+| A value holds no comma and no whitespace, and `--run-tag` holds one tag | Typed text splits at commas, and double quotes keep a comma or a space. In a list of strings, each string is one tag |
+| A run knows only the tags of its start | It also saves a copy of its job's tags, each with its origin, and the job's group |
+| A filter matches exact pairs only | `--tag` still does. `--where` is a query with `and`, `or`, `not` and `in`, the same for jobs and runs, on the command line, in Python and over MCP |
+| Every run row carries `run_tags` | It also carries `tags` and `group`. `run_tags` keeps its meaning: start tags with a value |
+
+- *Why a copy of the job's tags.* The code changes and old runs do not. A run
+  from an older version has no job tags, and a query does not borrow today's.
+- *Why both values stay.* The job may say `team=data` and the start `team=ops`.
+  Both are true, about different things, so neither replaces the other. `job/`
+  and `start/` ask for one of them.
+- *Why `not` finds a missing tag.* `team!=data` is `not team=data`, so every job
+  or run is in exactly one of the two answers.
+- *Why a query imports installed jobs.* They are listed without importing them,
+  so their tags are unknown, and `not team` would name jobs that have a team.
+  The cost falls only on a query that needs tags or groups.
+- *What stays out.* `RunQuery` has no query and the database schema does not
+  change, so an older version can still open both. The importer still copies no
+  tags.
+
 ## Context
 
 People and tools want to find and group runs by facts the job knows nothing

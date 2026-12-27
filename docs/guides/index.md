@@ -11,6 +11,7 @@ Whether you're configuring layered settings, building auto-discovered jobs, exte
 - [Configuration System](configuration.md) — Layered TOML configuration with environment overlays, upward directory search, per-job sections, and credentials declared with `Secret[str]`
 - [Jobs and Auto-Discovery](jobs-discovery.md) — How jobs are discovered via `pkgutil`, registered as CLI commands, and grouped into sub-commands
 - [Job classes](job-classes.md) — `@job` on a `pydantic.BaseModel`: methods as jobs, the group rule, one configuration section per class, merged tags, and what a name collision refuses
+- [Tags](tags.md) — describe jobs and runs with tags, and find both with one query
 - [Subjects](subjects.md) — When a job module should be a class: the subject test, the three axes (substrate / actions / target), and how a subject class is declared
 - [JobConfig with Pydantic](job-config.md) — Declarative, typed job configuration with automatic CLI option generation, multi-source resolution, and the `JOB_FIELD` environment convention
 - [RunContext Lifecycle](run-context.md) — Lifecycle hooks for setup, teardown, and error handling with metadata tracking and workflow steps
