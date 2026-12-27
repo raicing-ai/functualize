@@ -359,11 +359,12 @@ accepts tags, and tags are plain text that must never hold a secret. The
 
 ## Choices made in this spec
 
-These were left open by the approved design. Each can be changed before the plan.
+These were left open by the approved design. C-1 is decided. The others can be
+changed before the plan.
 
 | # | Choice | Not chosen |
 |---|---|---|
-| C-1 | A query on tags or groups imports installed plain-function jobs | Answer without them and print a notice. Faster, but `not team` would be wrong or incomplete |
+| C-1 | A query on tags or groups imports installed plain-function jobs. **Decided by the maintainer, 2026-12-27** | Answer without them and print a notice. Faster, but `not team` would be wrong or incomplete |
 | C-2 | No limit on job tags | 32, as for start tags. It would stop some jobs that load today |
 | C-3 | No SQLite schema change until running jobs can add tags | Change it now. Older versions could then no longer open the database |
 | C-4 | The importer still does not copy tags | Copy them. No command reads the table they would go to |
