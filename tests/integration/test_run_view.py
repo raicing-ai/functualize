@@ -605,6 +605,9 @@ class _WithoutStatus:
     def get_run(self, run_id: str) -> dict[str, Any]:
         return {"job": "lost", "surface": "app.execute", "runner": "elsewhere"}
 
+    def events_for(self, run_id: str) -> list[dict[str, Any]]:
+        return []
+
     def children_of(self, run_id: str) -> list[str]:
         return []
 

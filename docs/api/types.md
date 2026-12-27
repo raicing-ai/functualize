@@ -145,6 +145,16 @@ Returns `None` for every status that owes nothing, so a caller can write `if (li
 !!! note "Why this exists"
     Nine call sites used to translate a `RunStatus` into something a caller could act on, each with its own copy of the rules, and two of them disagreed about whether a paused (`BLOCKED`) run counts as a failure. `functualize.types` is now the single authority: a delivery surface asks, it does not decide. See `report_line`'s sibling `is_failure(status, *, family=...)` for the family-scoped failure question (not part of this page's public surface).
 
+## `TagQueryError` and `quote_tag`
+
+For [tag queries](../guides/tags.md).
+
+`TagQueryError` is a `ValueError` for a query with a mistake. `reason` says what is wrong in one line, `query` is the text, and `position` counts from 0 to the place. `str(error)` shows all three, with a mark under the place.
+
+`quote_tag(text: str) -> str` returns `text` in double quotes, as a value or a label for a query. Use it for text that you did not write yourself.
+
+`RunRequest.run_tags` is a `Mapping[str, str | None]`. A name with `None` is a tag without a value.
+
 ## Global flag vocabulary
 
 `GLOBAL_BOOL_FLAGS`, `GLOBAL_OPTIONS_ALWAYS_VALUE`, `GLOBAL_OPTIONS_WITH_VALUE` and `OPTIONAL_VALUE_VALID_SET` are the four tables that say how functualize's *global* options consume the tokens after them. They are public because the CLI is forbidden from reaching `_types/` directly — `_cli/` may import public folders only — so the re-export is the sanctioned route, not an accident.

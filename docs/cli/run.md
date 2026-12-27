@@ -85,9 +85,22 @@ this process.
 
 ### Filtering by tag
 
-A **run tag** is a `key:value` label attached to a run when it starts — which
-harness launched it, which session, which bug it reproduces. `--tag` finds the
-runs that carry it:
+A **run tag** describes one run and is given when it starts — which harness
+launched it, which session, which bug it reproduces. It is a name with an
+optional value: `repro=bug-412`, or only `nightly`. `--where` finds runs with a
+query over these tags, the tags of the job, and what Functualize knows about the
+run:
+
+```bash
+func builtin run list --where 'team=data and func.status=failure and not nightly'
+```
+
+With `--where`, each row ends with **all** of the run's tags: the job's as they
+were written, then those of the start as `name=value`. The query language is in
+[Tags](../guides/tags.md#write-a-query).
+
+`--tag` is the older and simpler filter. It takes one `key:value` pair of the
+start and stays as it was:
 
 ```bash
 func builtin run list --tag repro:bug-412 --tag attempt:3
@@ -102,11 +115,13 @@ run-01M6316CWX94YJYNZZ5E0MG3WQ  nightly-build  success  func.job  16ms  attempt:
 - **Matching is exact and case-sensitive.** `--tag repro:Bug-412` does not match
   `repro:bug-412`; no match prints `No matching runs.` and exits `0`. A
   `--tag` that is not `key:value` is a usage error, exit `2`.
-- **`--limit` still comes last**, after the tag filter, like every other filter.
+- **`--limit` still comes last**, after `--tag` and `--where`, like every other
+  filter. A run must pass every filter that you give.
 - In the table, a run's tags come **last**, sorted by key and separated by
   spaces. An untagged run's line is exactly what it was before tags existed.
-  `run show` prints nonempty tags on a `run_tags:` line after `parent_run_id`
-  when that field is present. Untagged runs have no tag line.
+  `run show` prints the start tags that have a value on a `run_tags:` line. Below
+  it, `tags:` lists every tag with where it came from, `job` or `start`, and
+  `provided:` lists the `func.*` tags.
 
 A run gets its tags from these places, merged per key, a later source winning:
 
@@ -116,20 +131,24 @@ A run gets its tags from these places, merged per key, a later source winning:
    nearest last — `[tool.functualize.run] tags` in a `pyproject.toml`. These
    are the files the settings walk already selects: one per directory, from
    the working directory upward, stopping at the nearest `root = true`;
-3. `FUNCTUALIZE_RUN_TAGS="harness:claude,model:opus"` in the environment —
-   comma-separated, surrounding spaces trimmed, blank items skipped. A
-   nonempty piece without `:` after a valid tag is refused as a comma in that
-   preceding tag's value, since it cannot be distinguished from a missing
-   colon in the next tag; a piece with `:` starts a new tag;
-4. `--run-tag KEY:VALUE` before the job name, repeatable:
-   `func --run-tag harness:claude nightly-build`. `builtin` commands start no
-   run and refuse it: `Error: No such option '--run-tag'.`
+3. `FUNCTUALIZE_RUN_TAGS="harness=claude,nightly"` in the environment —
+   split at commas, surrounding spaces trimmed, blank items skipped;
+4. `--run-tag` before the job name, repeatable, and split at commas too:
+   `func --run-tag harness=claude,nightly nightly-build`. `builtin` commands
+   start no run and refuse it: `Error: No such option '--run-tag'.`
+
+In the environment and on the command line, double quotes keep a comma or a
+space inside a value: `--run-tag 'note="see ticket, then ask"'`. In a settings
+file each string of the list is one tag, so it needs no quotes:
+`tags = ["note=see ticket, then ask"]`. `team:data` and `team=data` are the same
+tag. A name that starts with `func.` is refused.
 
 So a project can tag every run started inside it, a nested project overrides
 its parent key by key, and the environment and the command line still win. A
 key given twice in one source is refused, naming that source — for a settings
 file, its path and the two item positions; the same key in two sources is an
-override. A run holds at most 32 tags after the merge.
+override. A run holds at most 32 start tags after the merge, and a value at most
+256 characters.
 
 `func` merges the tags before it discovers anything, so a malformed or
 repeated tag stops the command with exit `2` before any job module is imported.
@@ -159,8 +178,9 @@ not visible on `RunContext`.
 > written to the run log and shown by `run list`, `run show`, `--format json`
 > and the MCP tools.
 
-A run's tags are not its job's declared `@job(tags=[...])`: those describe the
-job and are reported by `func builtin info jobs`; `--tag` never matches them.
+The tags of the job, from `@job(tags=[...])` or `JOB_TAGS`, describe the job. A
+run saves a copy of them, which `--where` searches and `--tag` never matches.
+`func builtin info jobs --where` searches the jobs themselves.
 
 ## `func builtin run show`
 
@@ -195,8 +215,11 @@ test asserts the CLI's JSON equals it.
 func builtin run list --format json | jq '.runs[] | select(.duration_ms > 1000)'
 ```
 
-Every row carries `run_tags`, the run's tags as an object — `{}` for a run with
-none, including runs recorded before tags existed:
+Every row carries `run_tags`, the start tags that have a value, as an object —
+`{}` for a run with none, including runs recorded before tags existed. `tags` is
+the list of all tags, each with `name`, `value` and `from` (`job` or `start`),
+and for a job tag also `text`, as it was written. `group` is the group of the
+job, or `null`:
 
 ```bash
 func builtin run list --format json | jq '.runs[] | select(.run_tags.harness == "claude")'
@@ -212,5 +235,6 @@ Verb for verb, for an agent rather than a terminal:
 | `run show` | `get_run` (`tree=true` for the nested form) |
 | `run show --events` | `get_run_events` |
 
-Each run the tools return carries `run_tags`, because they return the same
-projection. They take no tag input: `list_runs` has no tag filter.
+Each run the tools return carries `run_tags`, `tags` and `group`, because they
+return the same projection. `list_runs` takes the same query as `--where`, in
+`where`. No tool gives a run tags.

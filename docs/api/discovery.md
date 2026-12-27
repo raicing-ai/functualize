@@ -19,6 +19,8 @@ from functualize.app import JobSources
 
 A frozen dataclass representing a registered job's full metadata. Accessible via `app.get_jobs()`, `app.get_job(name)`, or `rc.discovery.get_job_schema(name)`.
 
+`app.get_jobs(where="team=data and not slow")` returns the jobs that match a [tag query](../guides/tags.md), and raises `TagQueryError` for a mistake in it. `declaration.tags` holds the tags of the job, its class, its file and plugins, as they were written.
+
 ### Primary fields
 
 | Field | Type | Description |

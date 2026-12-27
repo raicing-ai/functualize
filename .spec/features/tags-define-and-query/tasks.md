@@ -134,7 +134,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 7
 
-- [ ] **T13 Documentation.** Files: `docs/cli/run.md`, `docs/cli/config.md`,
+- [x] **T13 Documentation.** Files: `docs/cli/run.md`, `docs/cli/config.md`,
   `docs/cli/index.md`, `docs/api/types.md`, `docs/api/discovery.md`,
   `docs/guides/mcp.md`, `docs/guides/jobs-discovery.md`,
   `docs/guides/job-classes.md`, `contributor/reference/job-declaration.md`,
