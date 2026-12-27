@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from functualize._app.job_search import JobSearch, search_jobs
 from functualize._config.job_config import _unwrap_optional as unwrap_optional_type
 from functualize._config.merge import merge_config_layers
 from functualize._config.project_dirs import (
@@ -169,6 +170,7 @@ from functualize.app._run_view import (
     describe_run,
     job_history,
     list_runs,
+    provided_run_tags,
     run_events,
     run_tree,
 )
@@ -294,6 +296,9 @@ __all__ = [
     "walk_is_live",
     "watch_scope",
     "list_runs",
+    "provided_run_tags",
+    "JobSearch",
+    "search_jobs",
     "list_scopes",
     "LIVE_STATUSES",
     "DiscoveryOverrides",

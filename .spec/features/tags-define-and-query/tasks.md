@@ -84,7 +84,7 @@ and `mypy src/` are clean for the files it touches.
   - Gate: `pytest tests/engine/test_run_record_run_tags.py`, and
     `pytest plugins/substrates/functualize-substrate-sqlite/tests/test_run_sql.py`
     as its own command (two `conftest.py` files collide in one).
-- [ ] **T7 Search jobs.** Files: `src/functualize/_app/job_search.py` (new),
+- [x] **T7 Search jobs.** Files: `src/functualize/_app/job_search.py` (new),
   `src/functualize/_discovery/pipeline.py`,
   `src/functualize/_discovery/providers.py`, `src/functualize/app/core.py`,
   `src/functualize/app/utils.py`, `src/functualize/_types/host.py`,
@@ -97,7 +97,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 4
 
-- [ ] **T8 Search runs.** Files: `src/functualize/app/_run_view.py`,
+- [x] **T8 Search runs.** Files: `src/functualize/app/_run_view.py`,
   `tests/integration/test_run_view.py`,
   `tests/fixtures/runs_written_by_0_5_1.json` (new, written by the released 0.5.1).
   - Covers the run half of B8, old runs in B6; AC-5, AC-6, AC-7.

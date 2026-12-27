@@ -555,11 +555,20 @@ class FunctualizeApp:
 
     # ─── Job Facade ──────────────────────────────────────────────────────
 
-    def get_jobs(self) -> list[JobDescriptor]:
-        """Return all discovered job descriptors (Layer 2 memoized)."""
-        if self._jobs_memo is None:
-            self._jobs_memo = self.job_registry.get_descriptors()
-        return self._jobs_memo
+    def get_jobs(self, *, where: str | None = None) -> list[JobDescriptor]:
+        """Return all discovered job descriptors, or those that a query matches.
+
+        ``where`` is a query over tags, such as ``"team=data and not slow"``. A
+        query that uses more than ``func.job`` imports the modules of installed
+        jobs, because their tags are unknown until then. A job that cannot be
+        imported is left out and logged.
+
+        Raises:
+            TagQueryError: The query has a mistake.
+        """
+        from functualize._app.job_search import get_jobs
+
+        return get_jobs(self, where)
 
     def get_job(self, name: str) -> JobDescriptor | None:
         """Retrieve a single job descriptor by name."""

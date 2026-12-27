@@ -290,6 +290,9 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         # F12). Public because all four callers live outside core.
         "request_from_envelope",
         "MissingValueError",
+        # A tag query: its error, and the helper that puts any text into one.
+        "TagQueryError",
+        "quote_tag",
         "RUN_SURFACES",
         "JobResult",
         # The shell spelling of a job, beside its dotted identity: one value

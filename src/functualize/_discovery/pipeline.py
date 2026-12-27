@@ -270,7 +270,7 @@ class ResolutionPipeline:
 
         return result
 
-    def resolve_one(self, name: str) -> JobDescriptor | None:
+    def resolve_one(self, name: str, *, strict: bool = False) -> JobDescriptor | None:
         """Execute get_job resolution for a single name.
 
         Queries providers in registration order, stops at first non-None.
@@ -278,6 +278,8 @@ class ResolutionPipeline:
 
         Args:
             name: The job name to look up.
+            strict: Raise when a provider that can tell (``load_job``) cannot read
+                the job, instead of taking the bare listing it falls back to.
 
         Returns:
             The resolved JobDescriptor or None if not found.
@@ -285,7 +287,8 @@ class ResolutionPipeline:
         result: JobDescriptor | None = None
 
         for entry in self._providers:
-            raw = entry.provider.get_job(name)
+            load = getattr(entry.provider, "load_job", None) if strict else None
+            raw = (load or entry.provider.get_job)(name)
             if raw is not None:
                 # Apply provider-level transform_get chain
                 current: JobDescriptor | None = raw

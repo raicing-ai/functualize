@@ -872,16 +872,31 @@ class EntryPointProvider:
         Accepts the canonical spelling (``build-wheel``) or the Python one
         (``build_wheel``), matching how the rest of dispatch normalizes input.
         """
-        wanted = normalize_name(name)
-        for lazy in self.list_jobs():
-            if lazy.name not in (name, wanted):
-                continue
-            if lazy.name in self._materialized:
-                return self._materialized[lazy.name]
-            full = self._materialize(lazy)
-            self._materialized[lazy.name] = full
-            return full
-        return None
+        lazy = self._listed(name)
+        if lazy is None:
+            return None
+        if lazy.name not in self._materialized:
+            self._materialized[lazy.name] = self._materialize(lazy)
+        return self._materialized[lazy.name]
+
+    def load_job(self, name: str) -> JobDescriptor | None:
+        """Like :meth:`get_job`, but a module that cannot be imported raises.
+
+        For a caller that must tell "this job has no such tag" from "nobody could
+        read this job", such as a search.
+        """
+        lazy = self._listed(name)
+        if lazy is None:
+            return None
+        known = self._materialized.get(lazy.name)
+        if known is None or known.function is None:
+            known = self._materialized[lazy.name] = self._load(lazy)
+        return known
+
+    def _listed(self, name: str) -> JobDescriptor | None:
+        """The listed job with this canonical or Python name."""
+        names = (name, normalize_name(name))
+        return next((job for job in self.list_jobs() if job.name in names), None)
 
     def _enumerate(self) -> list[JobDescriptor]:
         """Build a lazy descriptor per entry point, importing at most one class.
@@ -996,11 +1011,8 @@ class EntryPointProvider:
         raises that case as a :class:`JobMaterializationError` and it is
         re-raised below rather than folded into the warning.
         """
-        from functualize._discovery.lazy_wrapper import _import_real_function
-
         try:
-            func = _import_real_function(lazy)
-            full = self._build_descriptor(lazy.name, func)
+            return self._load(lazy)
         except JobMaterializationError:
             # Already says what is wrong, and names the job. Handing it to the
             # warning below would turn it into a lazy descriptor that fails on
@@ -1015,6 +1027,11 @@ class EntryPointProvider:
             )
             return lazy
 
+    def _load(self, lazy: JobDescriptor) -> JobDescriptor:
+        """Import ``lazy``'s module and describe what its entry point names."""
+        from functualize._discovery.lazy_wrapper import _import_real_function
+
+        full = self._build_descriptor(lazy.name, _import_real_function(lazy))
         # `_build_descriptor` reads the *function*, so it cannot know where the
         # job came from. Carry the entry-point provenance across, or
         # materialization would lose the module path it was resolved from.

@@ -44,14 +44,18 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+from functualize._primitives.tag_query import OriginTag, parse_query
 from functualize._types.enums import RUN_STATES as RUN_STATES
+from functualize._types.naming import normalize_name
 from functualize._types.run_request import SURFACE_POLICY
+from functualize._types.tags import START, Tag, provided_job_tags
 
 __all__ = [
     "RUN_STATES",
     "describe_run",
     "job_history",
     "list_runs",
+    "provided_run_tags",
     "run_events",
     "run_tree",
 ]
@@ -110,6 +114,62 @@ def _derive_state(record: dict[str, Any], *, this_runner: str | None) -> str:
     return "abandoned"
 
 
+def _group(record: dict[str, Any]) -> str | None:
+    """The job's group. An older version saved only the name, which holds it."""
+    if "group" in record:
+        group: str | None = record["group"]
+        return group
+    return str(record.get("job") or "").rpartition(".")[0] or None
+
+
+def _tags(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every saved tag with its origin.
+
+    An older version saved only the start tags. Its job tags are not known, and
+    today's code is not asked: it may have changed since.
+    """
+    if "tags" in record:
+        return [dict(entry) for entry in record["tags"] or ()]
+    return [
+        {"name": name, "value": value, "from": START}
+        for name, value in (record.get("run_tags") or {}).items()
+    ]
+
+
+def _provided(
+    job: str | None, group: str | None, surface: str | None, state: str
+) -> list[Tag]:
+    """The ``func.*`` tags of a run: read from what is known, never saved."""
+    # A run records the name it was asked for, which may be the Python spelling.
+    tags = provided_job_tags(normalize_name(job) or job, group) if job else []
+    for name, value in (("func.surface", surface), ("func.status", state)):
+        if value:
+            tags.append(Tag(name, value, f"{name}={value}"))
+    return tags
+
+
+def provided_run_tags(row: dict[str, Any]) -> list[str]:
+    """The ``func.*`` tags of a row, as text."""
+    tags = _provided(row["job"], row["group"], row["surface"], row["state"])
+    return [tag.text for tag in tags]
+
+
+def _searchable(record: dict[str, Any], state: str) -> list[OriginTag]:
+    """What a query sees of a run."""
+    tags: list[OriginTag] = [
+        (
+            entry.get("from"),
+            Tag(entry.get("name"), entry.get("value"), entry.get("text") or ""),
+        )
+        for entry in _tags(record)
+    ]
+    provided = _provided(
+        record.get("job"), _group(record), record.get("surface"), state
+    )
+    tags.extend((None, tag) for tag in provided)
+    return tags
+
+
 def _describe(
     run_id: str, record: dict[str, Any], store: Any, *, this_runner: str | None
 ) -> dict[str, Any]:
@@ -123,6 +183,7 @@ def _describe(
     return {
         "run_id": run_id,
         "job": record.get("job"),
+        "group": _group(record),
         "surface": record.get("surface"),
         "state": _derive_state(record, this_runner=this_runner),
         "status": record.get("status"),
@@ -135,9 +196,11 @@ def _describe(
         "runner": record.get("runner"),
         "args_hash": record.get("args_hash"),
         "force": bool(record.get("force")),
-        # Stored, not derived: the map the run was started with. A record
+        # Stored, not derived: the start tags that have a value. A record
         # written before run tags existed has no key and reads as `{}`.
         "run_tags": dict(record.get("run_tags") or {}),
+        # All of them, with their origins: the job's own, and those of the start.
+        "tags": _tags(record),
         "group_option_values": record.get("group_option_values") or {},
         "children": [child.get("run_id") for child in store.children_of(run_id)],
         "event_count": len(store.events_for(run_id)),
@@ -174,6 +237,7 @@ def list_runs(
     state: str | None = None,
     scope_id: str | None = None,
     tags: Sequence[tuple[str, str]] = (),
+    where: str | None = None,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Runs matching the filters, **newest first**.
@@ -198,9 +262,17 @@ def list_runs(
         tags: Only runs carrying **every** one of these ``(key, value)`` run
             tags, matched exactly and case-sensitively. A run with no tags
             matches no tag filter.
+        where: A query over the tags of the job and of the start, and over what
+            Functualize knows about a run, such as
+            ``"team=data and func.status=failure"``. Combined with the other
+            filters.
         limit: How many rows at most. Applied **after** filtering, so a narrow
             filter is not starved by a flood of unrelated recent runs.
+
+    Raises:
+        TagQueryError: ``where`` has a mistake.
     """
+    query = parse_query(where, scope="run") if where is not None else None
     this_runner = _this_runner()
     rows: list[dict[str, Any]] = []
     for run_id in sorted(store.run_ids(), reverse=True):
@@ -220,6 +292,10 @@ def list_runs(
             continue
         if tags and any(
             (record.get("run_tags") or {}).get(key) != value for key, value in tags
+        ):
+            continue
+        if query is not None and not query.matches(
+            _searchable(record, _derive_state(record, this_runner=this_runner))
         ):
             continue
         rows.append(_describe(run_id, record, store, this_runner=this_runner))

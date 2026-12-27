@@ -1,0 +1,259 @@
+{
+  "format_version": 1,
+  "runs": {
+    "run-01MAV7WD628JA4A0HGFRAJ5AQG": {
+      "job": "infra.plan",
+      "surface": "func.group",
+      "args_hash": "fa72345785bd5efaa3b9c654872b83d6c17b9886076c603d2390e57ca014dfb1",
+      "scope_id": "infra.plan-8043472a",
+      "parent_run_id": null,
+      "invoke_depth": 0,
+      "group_option_values": {},
+      "force": false,
+      "run_tags": {
+        "env": "prod"
+      },
+      "runner": "vm/pid-29861",
+      "status": "success",
+      "started_at": "2026-12-27T07:54:14.082404+00:00",
+      "ended_at": "2026-12-27T07:54:14.095058+00:00"
+    },
+    "run-01MAV7WDFR2FKBF4H0DV2RB9TZ": {
+      "job": "infra.db.dump",
+      "surface": "func.group",
+      "args_hash": "fa72345785bd5efaa3b9c654872b83d6c17b9886076c603d2390e57ca014dfb1",
+      "scope_id": "infra.db.dump-22800320",
+      "parent_run_id": null,
+      "invoke_depth": 0,
+      "group_option_values": {},
+      "force": false,
+      "run_tags": {
+        "env": "prod",
+        "note": "x=y"
+      },
+      "runner": "vm/pid-29862",
+      "status": "failure",
+      "started_at": "2026-12-27T07:54:14.392319+00:00",
+      "ended_at": "2026-12-27T07:54:14.395759+00:00"
+    },
+    "run-01MAV7WDS27FZRXRCF7ZWX8V56": {
+      "job": "infrared.scan",
+      "surface": "func.group",
+      "args_hash": "fa72345785bd5efaa3b9c654872b83d6c17b9886076c603d2390e57ca014dfb1",
+      "scope_id": "infrared.scan-0d3e038a",
+      "parent_run_id": null,
+      "invoke_depth": 0,
+      "group_option_values": {},
+      "force": false,
+      "run_tags": {},
+      "runner": "vm/pid-29863",
+      "status": "success",
+      "started_at": "2026-12-27T07:54:14.690595+00:00",
+      "ended_at": "2026-12-27T07:54:14.694404+00:00"
+    },
+    "run-01MAV7WE2D5P2VSJVXG46T797Y": {
+      "job": "load",
+      "surface": "func.job",
+      "args_hash": "fa72345785bd5efaa3b9c654872b83d6c17b9886076c603d2390e57ca014dfb1",
+      "scope_id": "load-749a6772",
+      "parent_run_id": null,
+      "invoke_depth": 0,
+      "group_option_values": {},
+      "force": false,
+      "run_tags": {
+        "env": "dev"
+      },
+      "runner": "vm/pid-29864",
+      "status": "success",
+      "started_at": "2026-12-27T07:54:14.989259+00:00",
+      "ended_at": "2026-12-27T07:54:14.992883+00:00"
+    },
+    "run-01MAV7WEBMBVJQGBKEBVK6DFZB": {
+      "job": "crash",
+      "surface": "func.job",
+      "args_hash": "fa72345785bd5efaa3b9c654872b83d6c17b9886076c603d2390e57ca014dfb1",
+      "scope_id": "crash-9c81714f",
+      "parent_run_id": null,
+      "invoke_depth": 0,
+      "group_option_values": {},
+      "force": false,
+      "run_tags": {
+        "env": "prod"
+      },
+      "runner": "vm/pid-29865",
+      "status": "running",
+      "started_at": "2026-12-27T07:54:15.284763+00:00",
+      "ended_at": null
+    }
+  },
+  "events": {
+    "run-01MAV7WD628JA4A0HGFRAJ5AQG": [
+      {
+        "seq": 1,
+        "at": "2026-12-27T07:54:14.095658+00:00",
+        "event": "job.execute.start",
+        "resource": "infra.plan",
+        "payload": {
+          "job_name": "infra.plan",
+          "invoke_depth": 0
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-27T07:54:14.095667+00:00",
+        "event": "job.teardown.start",
+        "resource": "infra.plan",
+        "payload": {
+          "job_name": "infra.plan"
+        }
+      },
+      {
+        "seq": 3,
+        "at": "2026-12-27T07:54:14.095670+00:00",
+        "event": "job.teardown.end",
+        "resource": "infra.plan",
+        "payload": {
+          "job_name": "infra.plan",
+          "duration_ms": 10.983352000039304
+        }
+      },
+      {
+        "seq": 4,
+        "at": "2026-12-27T07:54:14.095672+00:00",
+        "event": "job.execute.end",
+        "resource": "infra.plan",
+        "payload": {
+          "job_name": "infra.plan",
+          "duration_ms": 10.990298000024268,
+          "status": "success"
+        }
+      }
+    ],
+    "run-01MAV7WDFR2FKBF4H0DV2RB9TZ": [
+      {
+        "seq": 1,
+        "at": "2026-12-27T07:54:14.396491+00:00",
+        "event": "job.execute.start",
+        "resource": "infra.db.dump",
+        "payload": {
+          "job_name": "infra.db.dump",
+          "invoke_depth": 0
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-27T07:54:14.396501+00:00",
+        "event": "job.teardown.start",
+        "resource": "infra.db.dump",
+        "payload": {
+          "job_name": "infra.db.dump"
+        }
+      },
+      {
+        "seq": 3,
+        "at": "2026-12-27T07:54:14.396504+00:00",
+        "event": "job.teardown.end",
+        "resource": "infra.db.dump",
+        "payload": {
+          "job_name": "infra.db.dump",
+          "duration_ms": 2.1895410000070115
+        }
+      },
+      {
+        "seq": 4,
+        "at": "2026-12-27T07:54:14.396506+00:00",
+        "event": "job.execute.end",
+        "resource": "infra.db.dump",
+        "payload": {
+          "job_name": "infra.db.dump",
+          "duration_ms": 2.1955780000553204,
+          "status": "failure"
+        }
+      }
+    ],
+    "run-01MAV7WDS27FZRXRCF7ZWX8V56": [
+      {
+        "seq": 1,
+        "at": "2026-12-27T07:54:14.695214+00:00",
+        "event": "job.execute.start",
+        "resource": "infrared.scan",
+        "payload": {
+          "job_name": "infrared.scan",
+          "invoke_depth": 0
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-27T07:54:14.695224+00:00",
+        "event": "job.teardown.start",
+        "resource": "infrared.scan",
+        "payload": {
+          "job_name": "infrared.scan"
+        }
+      },
+      {
+        "seq": 3,
+        "at": "2026-12-27T07:54:14.695227+00:00",
+        "event": "job.teardown.end",
+        "resource": "infrared.scan",
+        "payload": {
+          "job_name": "infrared.scan",
+          "duration_ms": 2.2241090000534314
+        }
+      },
+      {
+        "seq": 4,
+        "at": "2026-12-27T07:54:14.695229+00:00",
+        "event": "job.execute.end",
+        "resource": "infrared.scan",
+        "payload": {
+          "job_name": "infrared.scan",
+          "duration_ms": 2.2311180000542663,
+          "status": "success"
+        }
+      }
+    ],
+    "run-01MAV7WE2D5P2VSJVXG46T797Y": [
+      {
+        "seq": 1,
+        "at": "2026-12-27T07:54:14.993741+00:00",
+        "event": "job.execute.start",
+        "resource": "load",
+        "payload": {
+          "job_name": "load",
+          "invoke_depth": 0
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-12-27T07:54:14.993768+00:00",
+        "event": "job.teardown.start",
+        "resource": "load",
+        "payload": {
+          "job_name": "load"
+        }
+      },
+      {
+        "seq": 3,
+        "at": "2026-12-27T07:54:14.993772+00:00",
+        "event": "job.teardown.end",
+        "resource": "load",
+        "payload": {
+          "job_name": "load",
+          "duration_ms": 2.1974019998651784
+        }
+      },
+      {
+        "seq": 4,
+        "at": "2026-12-27T07:54:14.993774+00:00",
+        "event": "job.execute.end",
+        "resource": "load",
+        "payload": {
+          "job_name": "load",
+          "duration_ms": 2.2038469999188237,
+          "status": "success"
+        }
+      }
+    ]
+  }
+}
