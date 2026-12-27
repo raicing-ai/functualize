@@ -347,6 +347,12 @@ class FunctualizeApp:
         except KeyError:
             return None
 
+    def admitted_job(self, name: str) -> JobDescriptor | None:
+        """The job that a run of ``name`` runs, with all its tags and its group."""
+        from functualize._app.job_tags import admitted_job
+
+        return admitted_job(self, name)
+
     def admitted_contracts(self, name: str) -> Mapping[str, ParameterContract] | None:
         """The boot-admitted contracts for a job, by any name ``get_job`` resolves."""
         admitted = getattr(self, "_admitted_contracts", {})
@@ -551,11 +557,9 @@ class FunctualizeApp:
 
     def get_jobs(self) -> list[JobDescriptor]:
         """Return all discovered job descriptors (Layer 2 memoized)."""
-        if self._jobs_memo is not None:
-            return self._jobs_memo
-        result = self.job_registry.get_descriptors()
-        self._jobs_memo = result
-        return result
+        if self._jobs_memo is None:
+            self._jobs_memo = self.job_registry.get_descriptors()
+        return self._jobs_memo
 
     def get_job(self, name: str) -> JobDescriptor | None:
         """Retrieve a single job descriptor by name."""

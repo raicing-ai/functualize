@@ -91,7 +91,10 @@ class ExtensionsFacade:
 
     def add_job_transform(self, transform: JobTransform) -> None:
         """Register an app-level transform (applies to ALL providers)."""
+        from functualize._app.job_tags import apply_late_transform
+
         self._app._resolution_pipeline.add_transform(transform)
+        apply_late_transform(self._app, transform)
         self._app._jobs_memo = None
 
     def register_agent_step_executor(self, executor: AgentStepExecutor) -> None:

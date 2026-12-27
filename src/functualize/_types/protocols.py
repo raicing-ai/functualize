@@ -600,6 +600,14 @@ class EngineHost(Protocol):
         """
         ...
 
+    def admitted_job(self, name: str) -> JobDescriptor | None:
+        """The job that a run of ``name`` runs, with all its tags and its group.
+
+        Differs from :meth:`get_descriptor` for an installed job only: that one is
+        registered without reading what it declares. Asked when a run opens.
+        """
+        ...
+
     def registered_jobs(self) -> Mapping[str, RegisteredJob]:
         """Every registered job, as a read-only mapping.
 

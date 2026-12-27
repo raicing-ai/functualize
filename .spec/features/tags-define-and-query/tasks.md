@@ -58,7 +58,7 @@ and `mypy src/` are clean for the files it touches.
 
 ## Wave 2
 
-- [ ] **T5 The admitted job.** Files: `src/functualize/_app/job_tags.py` (new),
+- [x] **T5 The admitted job.** Files: `src/functualize/_app/job_tags.py` (new),
   `src/functualize/_app/boot.py`, `src/functualize/_app/impl.py`,
   `src/functualize/_app/extensions_facade.py`, `src/functualize/app/core.py`,
   `src/functualize/app/utils.py`, `src/functualize/_types/protocols.py`,

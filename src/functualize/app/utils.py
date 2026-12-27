@@ -2422,6 +2422,7 @@ def load_single_file_jobs(
 
     from functualize._app import register_descriptors
     from functualize._app.boot import admit_job_descriptor
+    from functualize._app.job_tags import with_transform_tags
     from functualize._discovery.sync import extract_module
     from functualize._primitives.job_identity import real_source_path
 
@@ -2469,6 +2470,7 @@ def load_single_file_jobs(
             else desc.name
         )
         reg_desc = replace(desc, name=run_name) if run_name != desc.name else desc
+        (reg_desc,) = with_transform_tags(app, [reg_desc])
         if app.get_job(reg_desc.name) is None:
             to_register.append(reg_desc)
         entries.append((orig_segments, reg_desc))

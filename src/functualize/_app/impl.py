@@ -850,6 +850,8 @@ def register_dynamic_job(
     )
     import contextlib
 
+    from functualize._app.job_tags import with_transform_tags
+    from functualize._discovery.module_tags import with_module_tags
     from functualize._discovery.providers import (
         extract_capability_markers,
         extract_ext_metadata,
@@ -896,11 +898,14 @@ def register_dynamic_job(
         source_file="<dynamic>",
         source_mtime=0.0,
         content_hash="",
-        declaration=getattr(function, "__functualize_job__", None),
+        declaration=with_module_tags(
+            getattr(function, "__functualize_job__", None), function
+        ),
         workflow=workflow_shape_of(function),
         from_job_deps=from_job_names(function),
         **extract_capability_markers(function),
     )
+    (descriptor,) = with_transform_tags(app, [descriptor])
     from functualize._app.boot import admit_job_descriptor
 
     admit_job_descriptor(app, descriptor)
