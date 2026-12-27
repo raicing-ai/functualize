@@ -1,172 +1,122 @@
 # Shell Capability Reference
 
 **Audience:** contributors working on the `Shell` capability or engine integration.
-**Status:** shipped (S0–S5). S6 (shell output channel + `stream=True` default sink +
-`silent`) is ~90% done.
 
-## 1. Layer Placement
+How to *use* the capability is in the [Shell guide](../../docs/guides/shell.md). This page
+holds what a contributor needs on top of it: where the parts live, why they behave as they
+do, and what must not change by accident.
+
+## 1. Layer placement
 
 | Layer | Location | Purpose |
 |-------|----------|---------|
-| Protocol | `_types/shell.py` | `ShellProtocol` — all surface-independent contracts |
-| Implementation | `_engine/capabilities/shell.py` | DI-registered capability, subprocess lifecycle |
-| Public API | `functualize.job` | Re-exported for job authors |
-| Testing | `functualize.testing` | `FakeShell` with pattern→result table |
-| Redaction | `_types/redaction.py` | `Secret[T]` wrapper, shared secret masking |
+| Vocabulary | `_types/shell.py` | `ShellResult`, `ShellError`, `Responder`, `FailingResponder` |
+| Implementation | `_engine/capabilities/shell.py` | `WiredShell`: command forms, subprocess lifecycle |
+| Wiring | `_engine/executor.py` (`_resolve_shell_sinks`) | Chooses the echo and output channels of the surface |
+| Public API | `functualize.job` | Re-exports for job authors |
+| Testing | `functualize.testing` | `FakeShell` |
+| Redaction | `_types/redaction.py` | `Secret`, `redact`, `reveal` |
 
-## 2. Command Forms
+## 2. Design intent
 
-Three forms, in order of preference:
+- **Output is returned, not printed.** Only the job knows whether output is a value, a
+  message or noise. `stream=True` is how a job asks for it to be shown.
+- **The echo is a diagnostic, streamed output is data.** `$ cmd` goes to stderr when output
+  is piped; streamed stdout goes to stdout. So `func build | grep …` sees only the command's
+  own output. In the TUI both go to the panel.
+- **The echo is on by default.** A task runner that hides what it ran is confusing.
+  `silent=True` removes it.
+- **`ShellError` does not put the output in its message.** It names the command and the exit
+  code, and carries the full `ShellResult` as `.result`. The job decides what to show. Keep
+  them separate: output can be very long, and it is not redacted.
+- **A bare string is refused.** It could be a shell line or a program name, and splitting it
+  silently is where injection bugs start.
+- **A timeout always raises**, also with `check=False`: a killed command has no clean exit.
 
-### List form (safe default)
+## 3. Command forms
 
-```python
-result = sh(["git", "commit", "-m", msg], capture=True)
-```
+| Form | Runs as |
+|---|---|
+| `sh(["git", "commit", "-m", msg])` | argv, no shell |
+| `sh("git commit -m {msg}", msg=msg)` | values quoted, then split to argv; no shell |
+| `sh("cat *.log \| sort", shell=True)` | the platform shell, verbatim |
+| `sh("grep {p} *.log", p=pattern, shell=True)` | values quoted, then the platform shell |
 
-Preferred idiom. No shell injection risk. Each argument is a separate list element.
+The platform shell is `/bin/sh -c`, or on Windows `pwsh` with a fallback to `cmd`. `[shell]
+program` overrides it.
 
-### Template form (auto-quoting)
+## 4. How output moves
 
-```python
-result = sh("git commit -m {msg}", msg="Release {version}")
-```
+| Call | `result.stdout` | `result.stderr` | Shown live |
+|---|---|---|---|
+| default | yes | yes | nothing |
+| `stream=True` or a callable | yes | yes | stdout |
+| `pty=True` | both streams, joined | empty | only with `stream` |
+| `capture=False` | empty | empty | both, inherited from the process |
+| `background=True` | empty | empty | both, inherited from the process |
 
-Uses `shlex.quote()` on each value. Safer than raw strings but still involves shell parsing
-on POSIX (uses `/bin/sh -c` for template substitution).
+Inherited output bypasses `sys.stdout`, so the TUI panel never receives it.
 
-### Raw form (`shell=True`)
+The options and their defaults are listed in the guide under *All options*, and the fields of
+`ShellResult` under *The result*. The signature of `WiredShell.__call__` is the source.
 
-```python
-result = sh("git commit -m '$MSG' | gpg --sign", shell=True)
-```
+## 5. Process lifecycle
 
-Raw shell string. Only when the other forms cannot express the pipeline. `shell=True`
-must be explicit.
-
-### Per-platform shell selection
-
-POSIX: `/bin/sh`. Windows: `pwsh` → `cmd` fallback. Template/string quoting is per-platform
-(`shlex` on POSIX, subprocess argv rules on Windows).
-
-## 3. Execution Options
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `capture` | `bool` | `False` | Capture stdout/stderr into `ShellResult` |
-| `stream` | `bool` | `False` | Stream stdout/stderr to the surface's output channel |
-| `check` | `bool` | `True` | Raise on non-zero exit |
-| `pty` | `bool` | `False` | Use pseudo-terminal allocation |
-| `env` | `dict` | `None` | Additional environment variables (merged with `os.environ`) |
-| `replace_env` | `bool` | `False` | Replace entire environment with `env` |
-| `cwd` | `str \| Path` | `None` | Working directory |
-| `timeout` | `float` | `None` | Subprocess timeout (enforceable — subprocess is killed) |
-| `retry` | `Retry` | `None` | Retry config for this command |
-| `watchers` | `list[Responder]` | `None` | Stdout/stderr pattern responders |
-| `in_stream` | `bytes \| str` | `None` | Data piped to stdin |
-| `label` | `str` | `None` | Perf/EventBus label for this invocation |
-| `shell` | `bool` | `False` | Use raw shell string (must be explicit) |
-
-## 4. `ShellResult`
-
-```python
-@dataclass
-class ShellResult:
-    command: str | None  # Redacted if Secret was used (set to None)
-    stdout: str
-    stderr: str
-    returncode: int
-    duration_ms: float
-    timed_out: bool
-    ok: bool  # returncode == 0
-```
-
-`command` is redacted to `None` when `Secret[T]` values were passed, so logs/telemetry
-never leak secrets.
-
-## 5. Context Managers
-
-### `sh.cd(path)`
-
-```python
-with sh.cd("/tmp"):
-    sh(["pwd"])  # /tmp
-```
-
-Thread-local directory change. Nestable.
-
-### `sh.prefix(prefix)`
-
-```python
-with sh.prefix("source venv/bin/activate"):
-    sh(["pip", "list"])
-```
-
-Prepends a shell prefix command (e.g. virtualenv activation). Thread-local, nestable.
-Uses semicolons to chain nested prefixes.
+- Each command starts in a session of its own (`start_new_session` on POSIX), so a timeout can
+  kill the whole process group.
+- The cost is that the terminal does not deliver Ctrl+C to the command. It can
+  outlive `func` in every mode. With `pty=True` it loses its terminal and stops when it next
+  writes. With `stream=True` alone, `func` waits in the reader threads until a second Ctrl+C.
+  A job that follows something uses `background=True` with `defer`, as the guide shows.
+- For the same reason `/dev/tty` cannot be opened by the command.
+- A program that cannot start gives `returncode` 127, with the OS error in `stderr`.
+- `sh.cd(path)` and `sh.prefix(words)` are nestable context managers. A prefix is put in front
+  of the argv; it is not a shell statement.
 
 ## 6. `sh.sudo()`
 
-```python
-result = sh.sudo(["systemctl", "restart", "nginx"])
-```
+`sh.sudo(["systemctl", "restart", "nginx"])` runs `sudo -S` and answers its prompt with a
+`FailingResponder`, which stops on `Sorry, try again`.
 
-- Password from config (`[shell] sudo_password` or `FUNCTUALIZE_SUDO_PASSWORD`)
-- Interactive fallback when no config password and surface is interactive
-- `--preserve-env` by default (controlled by `preserve_env=True/False`)
+- The password comes from `password=`, then from the `[shell] sudo_password` setting or
+  `FUNCTUALIZE_SHELL_SUDO_PASSWORD`, then from a prompt when the surface is interactive.
+- `preserve_env=True` adds `--preserve-env`. The default is `False`.
+- Only the list form is accepted.
 
-## 7. `sh.defer(callable, *, background=False)`
+## 7. `sh.defer(command, **options)`
 
-```python
-sh.defer(lambda: sh(["docker", "stop", cid]))
-```
+- Takes a command and the options of `sh(...)`, not a Python callable.
+- Runs last in, first out, when the engine leaves the job: after success, failure, a timeout
+  or Ctrl+C.
+- Runs with `check=False`, so a failing cleanup never replaces the job's own outcome.
+- Background commands that are still running are left alone. `defer` is how a job stops them.
 
-- LIFO execution order (most recent deferred runs first)
-- Signal-aware (SIGINT/SIGTERM triggers defer stack)
-- Engine-owned unwind (runs in the engine's cleanup hook, not the job's exception handler)
-- `background=True`: run the deferred callable in a daemon thread (non-blocking)
+## 8. Secret masking
 
-## 8. Secret Masking
+`Secret` values in the list form, in template parameters and in `env` are replaced by the mask
+in the echo, in `ShellResult.command`, in `ShellError` and in the event payloads.
 
-```python
-from functualize._types.redaction import Secret
+The command's **output is not masked**, neither in the result nor when it is streamed.
 
-password = Secret("s3cret")
-sh(["curl", "-u", f"admin:{password}", url])
-```
+## 9. Perf and events
 
-- `Secret[T]` wraps any value for redaction
-- `ShellResult.command` is set to `None` when secrets are present
-- Redaction module (`_types/redaction.py`) is shared across shell, logging, and EventBus
-
-**Wired sinks:** logs, shell result, EventBus payloads, PerfTimeline labels.
-**Deferred sinks:** TUI display, JSON serialization, child-app passthrough.
-
-## 9. Perf + EventBus Integration
-
-Shell invocations emit:
-- `shell.command.start` / `shell.command.end` events
-- PerfTimeline phases named `shell.<label>`
-- `ShellResult` is attached to the event payload
+- `shell.command.start` and `shell.command.end` events. Output is never sent as events.
+- One perf phase for each call, named `shell.<label>`. The label defaults to the program name.
+- A background command sends only the start event and has no perf phase.
 
 ## 10. Testing with `FakeShell`
 
 ```python
+from functualize.job import ShellResult
 from functualize.testing import FakeShell
 
-fake = FakeShell()
-fake.register("git status", ShellResult("git status", "clean\n", "", 0, 12.0, False, True))
+sh = FakeShell({"git status": ShellResult(0, "clean\n", "", "git status", 1.0)})
 
-with fake:
-    sh = DI.resolve(Shell)
-    r = sh(["git", "status"])
-    assert r.stdout == "clean\n"
-    assert r.ok
+assert sh(["git", "status"]).stdout == "clean\n"
+assert sh.calls[0].argv == ["git", "status"]
 ```
 
-- **Pattern→result table:** register expected commands and their `ShellResult`.
-- **`.calls`:** list of `(cmd, kwargs)` for every invocation.
-- **Loud on unexpected:** unregistered commands raise with a clear message and the
-  full args list.
-- **`Secret` in list form:** detects the `Secret` wrapper and redacts it
-  from the recorded command list (matching production behavior).
+- Keys are the exact command, or a compiled regular expression matched with `search`.
+- `.calls` holds one record for each call, with `argv`, `command` and `kwargs`.
+- A command without an entry raises `AssertionError`.
+- A non-zero result raises `ShellError` unless `check=False`, as the real shell does.
