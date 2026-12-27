@@ -3,8 +3,8 @@
 One kind of tag for jobs and runs, one new way to define tags (a whole job
 file), and one query language that finds jobs and runs by them.
 
-**Status:** draft, waiting for the maintainer's confirmation. No plan and no
-code before that.
+**Status:** confirmed by the maintainer, 2026-12-27. The points marked
+*(settled in the plan)* were added while planning.
 
 This is the first of two features. The second lets a running job add tags to
 its own run. Nothing here depends on it.
@@ -76,7 +76,9 @@ value `a=b`, and `deploy:op:up` stays `deploy` with the value `op:up`.
   loading because of it.
 - Names that start with `func.` belong to Functualize (B5). A job tag, file tag
   or start tag with such a name is refused, and the message says where it was
-  written. If a plugin adds one, the message names the tag and the job.
+  written. If a plugin adds one, that tag is dropped with
+  a warning that names the tag and the job, and the job stays *(settled in the
+  plan)*.
 
 ### B2. Commas and quotes
 
@@ -119,7 +121,8 @@ def invoices(): ...                 # team=finance only
   methods of job classes defined there. A job imported from another file keeps
   that file's tags.
 - It applies in the same way to job folders, single-file runs, statically wired
-  jobs and jobs from installed packages.
+  jobs, jobs from installed packages, and jobs registered from code *(settled in
+  the plan)*.
 - A file tag is a default. If the job or its class has a tag with the same name,
   the file's tag is left out. File tags come after the job's and class's tags.
 - It must be a list or tuple of strings. Otherwise the file fails to load, in the
@@ -217,7 +220,8 @@ These are errors:
 - `==`, `&&`, `||`, `!slow` and a comma between tags. The message gives the right
   word;
 - quotes around a whole tag, `"team=data"`;
-- an unknown `func.` name;
+- an unknown `func.` name, and an origin before a `func.` name, such as
+  `start/func.job` *(settled in the plan)*;
 - a value of `func.status` or `func.surface` that does not exist. The message
   lists the valid ones;
 - in a job search, anything that only runs have: `func.status`, `func.surface`
@@ -250,7 +254,7 @@ query imports those modules first, so that `not team` gives a true answer. A
 listing without a query stays as fast as today, and so does a query that uses
 only `func.job`. If a module cannot be imported, its
 job is left out of the result and a message names it. The other jobs are still
-answered.
+answered. MCP does not name a job that is hidden from it *(settled in the plan)*.
 
 ### B9. What is shown
 
