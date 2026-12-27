@@ -53,7 +53,6 @@ from functualize._events.run_log import pop_run, push_run
 from functualize._primitives import DIRegistry, MissingProviderError
 from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
 from functualize._primitives.async_functions import (
-    async_job_message,
     is_async_function,
     is_unstarted_async,
 )
@@ -62,6 +61,7 @@ from functualize._primitives.parameter_contract import build_contracts
 from functualize._types import AmbiguousJobError, JobResult, RunStatus
 from functualize._types import run_request as _rr
 from functualize._types.annotations import resolved_hints
+from functualize._types.errors import AsyncJobError
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
@@ -174,7 +174,7 @@ def _call_recording_escape(
             # "never awaited" warning from following the real error.
             if inspect.iscoroutine(result):
                 result.close()
-            raise TypeError(async_job_message(job_name))
+            raise AsyncJobError(job_name)
         return result
     except BaseException as exc:
         escaped.append(exc)
@@ -1528,7 +1528,7 @@ class JobExecutionEngine:
         )
         if async_name is not None:
             return self._failure_before_execution(
-                context, job_name, TypeError(async_job_message(async_name))
+                context, job_name, AsyncJobError(async_name)
             )
 
         contracts = self._contracts_for_job(job_name, function)

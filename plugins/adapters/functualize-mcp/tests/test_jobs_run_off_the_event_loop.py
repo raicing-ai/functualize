@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,6 +24,12 @@ from functualize.app.core import FunctualizeApp
 from functualize.workflow import END, Edge, Gate, Step, workflow
 
 Call = Callable[[FunctualizeApp, str], Awaitable[Any]]
+
+
+@pytest.fixture(autouse=True)
+def _own_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workflow scopes are stored per project directory."""
+    monkeypatch.chdir(tmp_path)
 
 
 async def _per_job_tool(app: FunctualizeApp, name: str) -> Any:

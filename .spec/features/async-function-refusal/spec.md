@@ -13,8 +13,9 @@
 ## Behaviour
 
 - **AC-1** Running an `async def` job (or async generator) returns a `FAILURE` result whose
-  `TypeError` names the job and says to call `asyncio.run()` inside a normal job. The body, its
+  `AsyncJobError` (a `TypeError`) names the job and says to call `asyncio.run()` inside a normal job. The body, its
   dependencies and its `PRE_EXECUTE` / `BEFORE_JOB` hooks do not run.
+  The command line prints the message as one `Error:` line and exits with 1.
 - **AC-2** A synchronous callable that *returns* a coroutine or async generator (a decorator that
   forwards the call) fails the same way, and leaves no "never awaited" warning.
 - **AC-3** A synchronous wrapper that runs the coroutine itself is an ordinary job.

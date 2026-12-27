@@ -17,11 +17,18 @@ import pytest
 
 from functualize._primitives.async_functions import is_async_function
 from functualize._types.enums import RunStatus
+from functualize._types.errors import AsyncJobError
 from functualize.app import FunctualizeApp, JobSources
 from functualize.job import job
 from functualize.plugin import HookEvent
 from functualize.types import RunRequest
 from functualize.workflow import END, Edge, Step, workflow
+
+
+@pytest.fixture(autouse=True)
+def _own_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scopes and run records are stored per project directory."""
+    monkeypatch.chdir(tmp_path)
 
 
 def _run(app: FunctualizeApp, name: str) -> Any:
@@ -30,7 +37,7 @@ def _run(app: FunctualizeApp, name: str) -> Any:
 
 def _assert_refused(result: Any, name: str) -> None:
     assert result.status is RunStatus.FAILURE
-    assert isinstance(result.exception, TypeError)
+    assert isinstance(result.exception, AsyncJobError)
     assert f"'{name}'" in str(result.exception)
     assert "asyncio.run(" in str(result.exception)
 
@@ -70,7 +77,7 @@ def test_an_async_job_fails_without_firing_its_start_hooks(
         result = _run(app, "load")
 
     _assert_refused(result, "load")
-    assert fired == ["TypeError"]
+    assert fired == ["AsyncJobError"]
 
 
 def test_a_forwarding_decorator_does_not_hide_an_async_job(
@@ -199,3 +206,18 @@ def test_the_predicate_sees_through_partials_and_instances() -> None:
     assert is_async_function(_AsyncCallable())
     assert not is_async_function(lambda: None)
     assert not is_async_function(_AsyncCallable)
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_the_command_line_prints_the_reason_without_a_traceback(
+    app: FunctualizeApp, capsys: pytest.CaptureFixture[str], hidden: bool
+) -> None:
+    from functualize.app.adapters.click_params import deliver_job_result
+
+    app.register_dynamic_job("load", (lambda: _coroutine()) if hidden else _coroutine)
+
+    with pytest.raises(SystemExit) as exit_info:
+        deliver_job_result(_run(app, "load"), "load", app)
+
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err.startswith("Error: Job 'load' is an async function")

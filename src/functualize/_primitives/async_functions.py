@@ -12,7 +12,6 @@ import inspect
 from typing import Any
 
 __all__ = [
-    "async_job_message",
     "is_async_function",
     "is_unstarted_async",
     "refuse_async_callback",
@@ -41,15 +40,6 @@ def is_async_function(function: Any) -> bool:
 def is_unstarted_async(value: Any) -> bool:
     """Whether ``value`` is a coroutine or async generator nobody has run."""
     return inspect.iscoroutine(value) or inspect.isasyncgen(value)
-
-
-def async_job_message(job_name: str) -> str:
-    """Why an async job is refused, and what to write instead."""
-    return (
-        f"Job '{job_name}' is an async function, and functualize runs jobs "
-        f"synchronously, so its body would never run. Make the job a normal "
-        f"`def` and call the async code inside it with `asyncio.run(...)`."
-    )
 
 
 def refuse_async_callback(callback: Any, kind: str) -> None:

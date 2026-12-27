@@ -31,6 +31,23 @@ class JobFailedError(Exception):
         super().__init__(message)
 
 
+class AsyncJobError(TypeError):
+    """A job is an async function, which the synchronous kernel cannot run.
+
+    Its own type so a process boundary can print the message without frames:
+    it says what to change in the job, and a traceback through the framework
+    would bury that.
+    """
+
+    def __init__(self, job_name: str) -> None:
+        self.job_name = job_name
+        super().__init__(
+            f"Job '{job_name}' is an async function, and functualize runs jobs "
+            f"synchronously, so its body would never run. Make the job a normal "
+            f"`def` and call the async code inside it with `asyncio.run(...)`."
+        )
+
+
 class RecursionLimitError(Exception):
     """Raised when invoke_depth reaches max_invoke_depth.
 

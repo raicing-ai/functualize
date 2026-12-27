@@ -169,10 +169,6 @@ def deploy(rc: RunContext) -> None:
 retries, guards, fingerprints — not to register the function. Reach for it
 when you need those, not by reflex.
 
-Always `def`, never `async def`: jobs, workflow steps and hooks are called
-synchronously, and an async one is refused. Call async code with
-`asyncio.run(...)` inside the job.
-
 ### 2.3 Returning a value does not print it
 
 Output goes through the `Stdout` capability. A returned value is for

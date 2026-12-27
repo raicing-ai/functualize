@@ -23,7 +23,7 @@ Smells BEFORE: none structural; the defect is a missing check. Skill consulted:
 
 ## Approach
 
-- One predicate and one message per kind of callable, in `_primitives/async_functions.py`.
+- One predicate in `_primitives/async_functions.py`.
 - Jobs are refused at run time, not at discovery or decoration: refusing either of those would
   take down the other jobs of the file (AC-6). The check sits right after materialization, and
   uses the existing `_failure_before_execution`.
