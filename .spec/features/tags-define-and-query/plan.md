@@ -151,11 +151,19 @@ points that the spec left open, now written there:
 3. "Every job the file defines" includes jobs registered from code.
 4. A job hidden from MCP is not named in `unreadable` either.
 
+## Open for the maintainer's review
+
+- **Plugins that hide or rename jobs.** Today such a plugin does not change the
+  listing of a project's own job folder: a hidden job is still listed. This plan
+  keeps that and leaves it for a separate fix. It is the plan's default, not yet a
+  decision of the maintainer. The other choice is to fix it here, which changes the
+  spec and the lists that some projects see.
+
 ## Surviving smells
 
 | Smell | Where | Why it stays | Maintainer review |
 |---|---|---|---|
-| Duplicated code: two admission paths | `_app/boot.py`, `resolve_and_register_jobs` | Removing it changes which jobs hiding and renaming plugins leave in listings. The spec excludes that. Tags no longer depend on the path | **Yes**: accept for now, and fix separately |
+| Duplicated code: two admission paths | `_app/boot.py`, `resolve_and_register_jobs` | Removing it changes which jobs hiding and renaming plugins leave in listings. The spec excludes that. Tags no longer depend on the path | **Yes, open**: see the section above |
 | Large class | `JobExecutionEngine` | It is there today and is over the 500-line rule already. This feature adds about 5 lines and puts the logic in `_engine/recording/`. Splitting it is its own work | No |
 | Data clump: `run_tags` beside `tags` in the record | run record and rows | Existing readers and 0.5.1 need `run_tags`. Both are written in one place from one value | No |
 | Shotgun surgery: the start-tag type passes through many signatures | `_cli/main.py`, `app/adapters/*` | The alias makes the next change a single edit. Replacing the parameter chain is not needed here | No |
