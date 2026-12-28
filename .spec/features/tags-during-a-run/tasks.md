@@ -48,7 +48,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 3
 
-- [ ] **T5 `rc.tag`.** Files: `src/functualize/_engine/executor.py`,
+- [x] **T5 `rc.tag`.** Files: `src/functualize/_engine/executor.py`,
   `src/functualize/_engine/capabilities/runcontext.py`,
   `src/functualize/_types/run_request.py` (docstring),
   `tests/engine/test_rc_tag.py` (new), `tests/engine/test_run_record_run_tags.py`.
