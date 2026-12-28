@@ -57,7 +57,18 @@ origin   = "job" | "start" | "live"
 | Case | Message |
 |---|---|
 | Another value | `this run already added quality=suspect; a tag's value cannot change` |
+| Two values in one call | `rc.tag gives 'quality' two values: suspect and good` |
 | Too many | `a running job may add at most 32 tags` |
 | Run ended | `this run has ended; a tag cannot be added any more` |
 | No tag | `rc.tag needs at least one tag` |
 | Not a valid tag | the message that `--run-tag` gives today, with `rc.tag` as the place |
+
+A `RunContext` that was built by hand, without an engine, raises the `RuntimeError`
+that `rc.invoke` raises there: `Cannot add tags: RunContext was not created by
+JobExecutionEngine`.
+
+## The warning when a tag is not saved
+
+Logged once for each run, on `functualize.job.<name>`:
+
+`could not save the tags of this run yet; trying again with the next tag and at its end`

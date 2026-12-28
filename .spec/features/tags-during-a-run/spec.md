@@ -3,8 +3,8 @@
 A running job can add tags to its own run, and can pass a tag on to the jobs it
 starts. The run is then found by what the job learned while it worked.
 
-**Status:** proposed, 2026-12-28. Waits for the maintainer's confirmation. No code
-is written.
+**Status:** confirmed by the maintainer, 2026-12-28, with all five choices as
+recommended. The plan is in `plan.md`. No code is written.
 
 This is the second of two features. The first, `tags-define-and-query`, is merged
 (#185): one kind of tag for jobs and runs, saved with its origin, and `--where`.
@@ -84,6 +84,7 @@ origin is `live`.
 - a second value for a name that **this run added itself**;
 - a 33rd tag on one run (B7);
 - a call after the run has ended, for example from a thread that is still going;
+- two values for one name in the same call;
 - a call without a tag, or with something that is not a string.
 
 ```python
@@ -231,7 +232,8 @@ Without it a test could not see them, because a job cannot read tags.
 
 ## Choices made in this spec
 
-The approved design left these open. Each can be changed before the plan.
+The approved design left these open. The maintainer confirmed all five on
+2026-12-28.
 
 | # | Choice | Not chosen |
 |---|---|---|
