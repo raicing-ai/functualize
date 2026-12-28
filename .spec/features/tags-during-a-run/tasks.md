@@ -8,7 +8,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 0
 
-- [ ] **T1 One check for a tag.** Files: `src/functualize/_types/tags.py`,
+- [x] **T1 One check for a tag.** Files: `src/functualize/_types/tags.py`,
   `src/functualize/_config/run_tags.py`, `src/functualize/types/__init__.py`,
   `tests/types/test_tags.py`, `tests/test_public_api_surface.py`.
   - Move `RunTagError`, `MAX_TAGS`, `MAX_VALUE_LEN` and the check of one tag. Write

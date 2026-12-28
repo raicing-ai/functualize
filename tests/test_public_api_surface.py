@@ -293,6 +293,8 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         # A tag query: its error, and the helper that puts any text into one.
         "TagQueryError",
         "quote_tag",
+        # Raised by `rc.tag`, and for a start tag that is not valid.
+        "RunTagError",
         "RUN_SURFACES",
         "JobResult",
         # The shell spelling of a job, beside its dotted identity: one value

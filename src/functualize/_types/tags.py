@@ -18,15 +18,24 @@ from typing import Final, TypeAlias
 
 __all__ = [
     "JOB",
+    "KEY_RULE",
+    "LIVE",
+    "MAX_TAGS",
+    "MAX_VALUE_LEN",
     "PROVIDED",
     "RESERVED_PREFIX",
+    "RESERVED_RULE",
     "START",
     "TAG_NAME_RE",
+    "RunTagError",
     "RunTags",
     "Tag",
+    "check_tag",
+    "cut_tag",
     "is_reserved",
     "provided_job_tags",
     "quote_tag",
+    "read_tag",
     "split_tag",
 ]
 
@@ -35,14 +44,29 @@ RunTags: TypeAlias = Mapping[str, str | None]
 
 TAG_NAME_RE: Final = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
-#: Where a tag on a run came from: the job's own definition, or its start.
+#: Where a tag on a run came from: the job's own definition, its start, or the
+#: job while it ran.
 JOB: Final = "job"
 START: Final = "start"
+LIVE: Final = "live"
+
+#: Limits for tags that a run is given, at its start and while it runs.
+MAX_VALUE_LEN: Final = 256
+MAX_TAGS: Final = 32
 
 #: Names with this prefix are read from what is known about a job or a run.
 #: Nobody can write them.
 RESERVED_PREFIX: Final = "func."
 PROVIDED: Final = ("func.job", "func.group", "func.surface", "func.status")
+
+KEY_RULE: Final = "a run tag key uses a-z, 0-9, '.', '_' and '-'."
+RESERVED_RULE: Final = (
+    f"names that start with '{RESERVED_PREFIX}' belong to Functualize."
+)
+
+
+class RunTagError(ValueError):
+    """A run tag cannot be accepted from its stated source."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,16 +83,53 @@ class Tag:
         return self.text if self.name is None else self.name
 
 
+def cut_tag(text: str) -> tuple[str, str, str | None]:
+    """``(name, separator, value)``; without a separator the value is ``None``."""
+    found = re.search(r"[=:]", text)
+    if found is None:
+        return text, "", None
+    return text[: found.start()], found[0], text[found.end() :]
+
+
 def split_tag(text: str) -> Tag:
     """Read one tag. Never refuses: what does not fit is a label."""
-    separator = re.search(r"[=:]", text)
-    if separator is None:
-        name, value = text, None
-    else:
-        name, value = text[: separator.start()], text[separator.end() :]
+    name, _, value = cut_tag(text)
     if TAG_NAME_RE.fullmatch(name) is None or value == "":
         return Tag(None, None, text)
     return Tag(name, value, text)
+
+
+def read_tag(text: object, *, where: str) -> tuple[str, str | None]:
+    """Read one string as one tag of a run. Commas, spaces and quotes are text.
+
+    Raises:
+        RunTagError: The tag is not valid. The message names ``where``.
+    """
+    if not isinstance(text, str):
+        raise RunTagError(f"{where}: a run tag must be a string.")
+    return check_tag(*cut_tag(text), text=text, where=where)
+
+
+def check_tag(
+    key: str, separator: str, value: str | None, *, text: str, where: str
+) -> tuple[str, str | None]:
+    """Refuse a key or value that a tag of a run cannot have."""
+    prefix = f"{where} '{text}':"
+    if separator and not key:
+        raise RunTagError(f"{prefix} a run tag needs a key before '{separator}'.")
+    if value == "":
+        raise RunTagError(f"{prefix} a run tag needs a value after '{separator}'.")
+    if any(char.isspace() for char in key):
+        raise RunTagError(f"{prefix} a run tag cannot contain whitespace.")
+    if TAG_NAME_RE.fullmatch(key) is None:
+        raise RunTagError(f"{prefix} {KEY_RULE}")
+    if is_reserved(key):
+        raise RunTagError(f"{prefix} {RESERVED_RULE}")
+    if value is not None and len(value) > MAX_VALUE_LEN:
+        raise RunTagError(
+            f"{prefix} a run tag value cannot exceed {MAX_VALUE_LEN} characters."
+        )
+    return key, value
 
 
 def is_reserved(text: str) -> bool:

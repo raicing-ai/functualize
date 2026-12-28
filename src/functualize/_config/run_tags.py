@@ -8,30 +8,33 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from functualize._types.tags import RESERVED_PREFIX, TAG_NAME_RE, RunTags, is_reserved
+from functualize._types.tags import (
+    KEY_RULE,
+    MAX_TAGS,
+    MAX_VALUE_LEN,
+    RESERVED_RULE,
+    TAG_NAME_RE,
+    RunTagError,
+    RunTags,
+    check_tag,
+    cut_tag,
+    is_reserved,
+    read_tag,
+)
 
 if TYPE_CHECKING:
     from functualize._config.settings_layers import SettingsLayer
 
-MAX_VALUE_LEN = 256
-MAX_TAGS = 32
-
-_KEY_RULE = "a run tag key uses a-z, 0-9, '.', '_' and '-'."
-_RESERVED_RULE = f"names that start with '{RESERVED_PREFIX}' belong to Functualize."
 #: A typed item whose value opens with a double quote, up to that quote.
 _QUOTE_OPENS = re.compile(r'[^=:,]*[=:](?=")')
 _QUOTED_VALUE = re.compile(r'"((?:[^"\\]|\\["\\])*)"\s*(?=,|\Z)')
-
-
-class RunTagError(ValueError):
-    """A run tag cannot be accepted from its stated source."""
 
 
 def parse_tag(text: str, *, where: str) -> tuple[str, str]:
     """Parse one ``key:value`` filter of ``run list --tag``.
 
     A filter names one exact pair, so it needs a value and takes no quotes.
-    Start tags are read by `parse_typed` and `parse_item`.
+    Start tags are read by `parse_typed` and `read_tag`.
     """
     if not isinstance(text, str):
         raise RunTagError(f"{where}: a run tag must be a string.")
@@ -48,20 +51,12 @@ def parse_tag(text: str, *, where: str) -> tuple[str, str]:
     if "," in value:
         raise RunTagError(f"{prefix} a run tag value cannot contain ','.")
     if TAG_NAME_RE.fullmatch(key) is None:
-        raise RunTagError(f"{prefix} {_KEY_RULE}")
+        raise RunTagError(f"{prefix} {KEY_RULE}")
     if len(value) > MAX_VALUE_LEN:
         raise RunTagError(
             f"{prefix} a run tag value cannot exceed {MAX_VALUE_LEN} characters."
         )
     return key, value
-
-
-def parse_item(text: object, *, where: str) -> tuple[str, str | None]:
-    """Read one string of a list as one tag. Commas, spaces and quotes are text."""
-    if not isinstance(text, str):
-        raise RunTagError(f"{where}: a run tag must be a string.")
-    key, separator, value = _split(text)
-    return _checked(key, separator, value, text=text, where=where)
 
 
 def parse_typed(raw: str, *, where: str) -> list[tuple[str, str, str | None]]:
@@ -91,7 +86,7 @@ def parse_typed(raw: str, *, where: str) -> list[tuple[str, str, str | None]]:
         if not text:
             continue
         item_where = _numbered(where, len(parsed) + 1)
-        key, separator, value = _split(text)
+        key, separator, value = cut_tag(text)
         if opening is not None:
             value = re.sub(r"\\(.)", r"\1", quoted[1]) if quoted else value
         elif value is not None and any(char.isspace() for char in value):
@@ -100,7 +95,7 @@ def parse_typed(raw: str, *, where: str) -> list[tuple[str, str, str | None]]:
                 "a run tag value with a space in it needs double quotes."
             )
         parsed.append(
-            (text, *_checked(key, separator, value, text=text, where=item_where))
+            (text, *check_tag(key, separator, value, text=text, where=item_where))
         )
     return parsed
 
@@ -109,37 +104,7 @@ def refuse_reserved(tags: RunTags, *, where: str) -> None:
     """Refuse a name that only Functualize may use."""
     for key in tags:
         if is_reserved(key):
-            raise RunTagError(f"{where} '{key}': {_RESERVED_RULE}")
-
-
-def _split(text: str) -> tuple[str, str, str | None]:
-    """``(key, separator, value)``; without a separator the value is ``None``."""
-    found = re.search(r"[=:]", text)
-    if found is None:
-        return text, "", None
-    return text[: found.start()], found[0], text[found.end() :]
-
-
-def _checked(
-    key: str, separator: str, value: str | None, *, text: str, where: str
-) -> tuple[str, str | None]:
-    """Refuse a key or value that a start tag cannot have."""
-    prefix = f"{where} '{text}':"
-    if separator and not key:
-        raise RunTagError(f"{prefix} a run tag needs a key before '{separator}'.")
-    if value == "":
-        raise RunTagError(f"{prefix} a run tag needs a value after '{separator}'.")
-    if any(char.isspace() for char in key):
-        raise RunTagError(f"{prefix} a run tag cannot contain whitespace.")
-    if TAG_NAME_RE.fullmatch(key) is None:
-        raise RunTagError(f"{prefix} {_KEY_RULE}")
-    if is_reserved(key):
-        raise RunTagError(f"{prefix} {_RESERVED_RULE}")
-    if value is not None and len(value) > MAX_VALUE_LEN:
-        raise RunTagError(
-            f"{prefix} a run tag value cannot exceed {MAX_VALUE_LEN} characters."
-        )
-    return key, value
+            raise RunTagError(f"{where} '{key}': {RESERVED_RULE}")
 
 
 def _numbered(where: str, position: int) -> str:
@@ -185,7 +150,7 @@ def parse_config_list(
         location = "[run] tags in the global config" if where == "[run] tags" else where
         raise RunTagError(f"{location} must be a list of strings.")
     parsed = [
-        (item, *parse_item(item, where=_numbered(where, position)))
+        (item, *read_tag(item, where=_numbered(where, position)))
         for position, item in enumerate(items, 1)
     ]
     return _once(parsed, where=where)
