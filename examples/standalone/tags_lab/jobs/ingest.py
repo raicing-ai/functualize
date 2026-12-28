@@ -1,6 +1,6 @@
 """Three jobs that share the tags of their file."""
 
-from functualize.job import job
+from functualize.job import RunContext, job
 
 JOB_TAGS = ["team=data", "area=ingest"]
 
@@ -12,8 +12,13 @@ def load() -> None:
 
 
 @job(tags=["area=billing"])
-def invoices() -> None:
+def invoices(rc: RunContext) -> None:
     """Load the invoices. This `area` replaces the one of the file."""
+    amounts = [120, None, 80]
+    if None in amounts:
+        # Known only now. `load` starts later, so it gets the tag too.
+        rc.tag("quality=suspect", children=True)
+    rc.invoke("load")
     print("loaded invoices")
 
 

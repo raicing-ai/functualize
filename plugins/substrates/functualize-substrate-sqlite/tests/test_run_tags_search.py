@@ -14,7 +14,7 @@ from functualize._config.chain import ResolutionChain
 from functualize._config.sources import DefaultSource
 from functualize.app.config import ConfigSources, PluginSources
 from functualize.app.utils import RunStore, list_runs
-from functualize.job import job
+from functualize.job import RunContext, job
 from functualize.types import RunRequest
 
 
@@ -24,7 +24,8 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     AppState.reset()
 
     @job(tags=["team=data", "Data Team"])
-    def load() -> None: ...
+    def load(rc: RunContext) -> None:
+        rc.tag("quality=suspect")
 
     @job(tags=["team=web"])
     def plan() -> None:
@@ -59,6 +60,8 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         ("team=data", ["load", "load"]),
         ('nightly and "Data Team"', ["load"]),
         ("not env", ["load"]),
+        ("live/quality=suspect", ["load", "load"]),
+        ("live/env", []),
         ("func.group=infra and func.status=failure", ["infra.plan"]),
     ],
 )
@@ -76,7 +79,10 @@ def test_the_runs_are_in_the_database(app: FunctualizeApp, tmp_path: Path) -> No
 def test_the_tag_table_holds_only_start_tags_with_a_value(
     app: FunctualizeApp, tmp_path: Path
 ) -> None:
-    """Its rows are what a query against the database read before this feature."""
+    """Its rows are what a query against the database read before this feature.
+
+    Live tags are not in it, though both runs of ``load`` have one.
+    """
     with sqlite3.connect(tmp_path / "state.db") as database:
         rows = database.execute("SELECT key, value FROM run_tags").fetchall()
     assert sorted(rows) == [("env", "dev"), ("env", "prod")]

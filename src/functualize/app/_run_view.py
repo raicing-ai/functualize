@@ -204,7 +204,8 @@ def _describe(
         # Stored, not derived: the start tags that have a value. A record
         # written before run tags existed has no key and reads as `{}`.
         "run_tags": dict(record.get("run_tags") or {}),
-        # All of them, with their origins: the job's own, and those of the start.
+        # All of them, with their origins: the job's own, those of the start, and
+        # those that the job added while it ran.
         "tags": _tags(record),
         "group_option_values": record.get("group_option_values") or {},
         "children": [child.get("run_id") for child in store.children_of(run_id)],

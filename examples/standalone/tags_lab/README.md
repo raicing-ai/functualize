@@ -3,8 +3,8 @@
 Describe jobs and runs with tags, then find them with one query language.
 
 A tag is a name with an optional value: `team=data`, or only `nightly`. A job
-has tags in its code. A run has the tags of its job, and those you add when you
-start it. Tags are plain text and are saved with the run, so never put a secret
+has tags in its code. A run has the tags of its job, those you add when you
+start it, and those that the job adds while it runs. Tags are plain text and are saved with the run, so never put a secret
 in one.
 
 ```bash
@@ -15,7 +15,7 @@ cd examples/standalone/tags_lab
 
 | File | Why it looks like this |
 |---|---|
-| `jobs/ingest.py` | `JOB_TAGS` gives every job of the file `team=data` and `area=ingest`. `invoices` declares its own `area`, which replaces the one of the file. `check` has no `@job` and still has the tags of the file. It always fails, so there is a failure to look for. |
+| `jobs/ingest.py` | `JOB_TAGS` gives every job of the file `team=data` and `area=ingest`. `invoices` declares its own `area`, which replaces the one of the file. It finds a missing amount, tags its own run, and starts `load`. `check` has no `@job` and still has the tags of the file. It always fails, so there is a failure to look for. |
 | `jobs/site.py` | A group with two jobs. Only `publish` has tags, so `preview` shows what a query says about a job without a team. |
 | `pyproject.toml` | `[tool.functualize] jobs_directories = ["jobs"]`, so `func` works here without an install. |
 
@@ -57,11 +57,26 @@ A comma separates tags, and double quotes keep one inside a value.
 
 `func builtin run show RUN_ID` lists every tag of one run and where it came from.
 
+## Find what a job learned while it ran
+
+`invoices` calls `rc.tag("quality=suspect", children=True)` when an amount is
+missing, and then starts `load`:
+
+```bash
+func invoices
+```
+
+| # | Run | Expect |
+|---|-----|--------|
+| 14 | `func builtin run list --where 'quality=suspect'` | `load` and `invoices` |
+| 15 | `func builtin run list --where 'live/quality=suspect'` | `invoices`, which added the tag itself |
+| 16 | `func builtin run list --where 'start/quality=suspect'` | `load`, which was started with it |
+
 ## Tests
 
 ```bash
 uv run pytest examples/standalone/tags_lab -v
 ```
 
-The test runs the commands of both tables, in the same order, with the real
+The test runs the commands of all tables, in the same order, with the real
 `func` in a copy of this directory.

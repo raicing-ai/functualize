@@ -83,7 +83,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 5
 
-- [ ] **T8 The whole feature.** Files: `tests/surfaces/test_tag_query_parity.py`,
+- [x] **T8 The whole feature.** Files: `tests/surfaces/test_tag_query_parity.py`,
   `tests/cli/test_run_where.py`, `tests/integration/test_run_view.py`,
   `tests/integration/test_live_tags_process.py` (new),
   `plugins/substrates/functualize-substrate-sqlite/tests/test_run_tags_search.py`,
@@ -92,7 +92,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
   `examples/standalone/tags_lab/tests/test_tags_lab.py`.
   - AC-1 and AC-2 with a real second process, on files and on SQLite; AC-5 on SQLite;
     AC-10; AC-12.
-  - No product file. If one turns out to need a change, it is added here and said so.
+  - No product file, except a comment in `src/functualize/app/_run_view.py`.
   - Gate: each file as its own command. The plugin suite and the main suite collide in
     one command (two `conftest.py` files).
 
