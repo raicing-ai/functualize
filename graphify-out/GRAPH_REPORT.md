@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 15890 nodes · 34130 edges · 579 communities (403 shown, 176 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2358 edges (avg confidence: 0.92)
+- 15900 nodes · 34141 edges · 545 communities (420 shown, 125 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2361 edges (avg confidence: 0.92)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `31e770d1`
+- Built from commit: `561079ee`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -106,6 +106,7 @@
 - Community 89
 - Community 90
 - Community 91
+- Community 92
 - Community 93
 - Community 94
 - Community 95
@@ -116,6 +117,7 @@
 - Community 100
 - Community 101
 - Community 102
+- Community 103
 - Community 104
 - Community 105
 - Community 106
@@ -199,6 +201,7 @@
 - Community 185
 - Community 186
 - Community 187
+- Community 188
 - Community 189
 - Community 190
 - Community 191
@@ -224,6 +227,7 @@
 - Community 211
 - Community 212
 - Community 213
+- Community 214
 - Community 215
 - Community 216
 - Community 217
@@ -252,7 +256,6 @@
 - Community 241
 - Community 242
 - Community 244
-- Community 245
 - Community 246
 - Community 247
 - Community 248
@@ -264,7 +267,6 @@
 - Community 254
 - Community 255
 - Community 256
-- Community 257
 - Community 258
 - Community 259
 - Community 260
@@ -279,7 +281,6 @@
 - Community 269
 - Community 270
 - Community 271
-- Community 272
 - Community 273
 - Community 275
 - Community 276
@@ -374,9 +375,12 @@
 - Community 366
 - Community 367
 - Community 368
+- Community 369
 - Community 370
 - Community 371
+- Community 372
 - Community 373
+- Community 374
 - Community 375
 - Community 376
 - Community 377
@@ -433,8 +437,6 @@
 - Community 430
 - Community 431
 - Community 432
-- Community 433
-- Community 434
 - Community 437
 - Community 438
 - Community 439
@@ -475,10 +477,9 @@
 - Community 475
 - Community 476
 - Community 477
+- Community 479
 - Community 480
-- Community 481
 - Community 482
-- Community 483
 - Community 484
 - Community 485
 - Community 486
@@ -486,20 +487,14 @@
 - Community 488
 - Community 489
 - Community 490
-- Community 491
 - Community 492
-- Community 493
 - Community 496
-- Community 497
-- Community 498
 - Community 500
 - Community 501
 - Community 502
-- Community 503
 - Community 504
 - Community 505
 - Community 506
-- Community 507
 - Community 508
 - Community 509
 - Community 510
@@ -511,144 +506,134 @@
 - Community 518
 - Community 519
 - Community 520
-- Community 521
-- Community 522
 - Community 524
 - Community 525
-- Community 529
+- Community 527
 - Community 530
 - Community 531
 - Community 532
-- Community 533
-- Community 534
-- Community 536
 - Community 537
-- Community 543
-- Community 547
 - Community 557
-- Community 561
 - Community 570
 - Community 573
 - Community 574
 - Community 575
 - Community 580
-- Community 581
 - Community 582
 - Community 588
 - Community 595
 - Community 596
-- Community 615
 
 ## God Nodes (most connected - your core abstractions)
-1. `_Any` - 1311 edges
+1. `_Any` - 1307 edges
 2. `FunctualizeApp` - 226 edges
 3. `JobDescriptor` - 213 edges
 4. `FunctualizeInlineTUI` - 212 edges
 5. `ScopeStore` - 117 edges
 6. `JobExecutionEngine` - 102 edges
 7. `PluginHost` - 75 edges
-8. `RunRequest` - 71 edges
-9. `RunContext` - 68 edges
+8. `RunRequest` - 70 edges
+9. `RunContext` - 69 edges
 10. `PromptRequest` - 68 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Pass a tag to the jobs that a job starts` --references--> `Invoke`  [INFERRED]
-  docs/guides/tags.md → src/functualize/_engine/capabilities/invoke.py
-- ``rc.events.perf_mark(name)` / `rc.events.perf_mark_start(name)` / `rc.events.perf_mark_end(name)`` --references--> `Perf`  [INFERRED]
-  docs/api/context.md → src/functualize/_engine/capabilities/perf.py
-- `Signature-Adaptive Dispatch` --references--> `RunContext`  [INFERRED]
-  docs/guides/hooks.md → src/functualize/_engine/capabilities/runcontext.py
-- `How auto-discovery works` --references--> `FunctualizeApp`  [INFERRED]
-  docs/guides/jobs-discovery.md → src/functualize/app/core.py
+- `JSON` --references--> `list_runs()`  [INFERRED]
+  docs/cli/run.md → src/functualize/app/_run_view.py
+- `MCP` --references--> `list_runs()`  [INFERRED]
+  docs/cli/run.md → src/functualize/app/_run_view.py
 - `Filtering by tag` --references--> `RunRequest`  [INFERRED]
   docs/cli/run.md → src/functualize/_types/run_request.py
+- `Signature-Adaptive Dispatch` --references--> `RunContext`  [INFERRED]
+  docs/guides/hooks.md → src/functualize/_engine/capabilities/runcontext.py
+- `Pass a tag to the jobs that a job starts` --references--> `Invoke`  [INFERRED]
+  docs/guides/tags.md → src/functualize/_engine/capabilities/invoke.py
 
 ## Import Cycles
-- 2-file cycle: `src/functualize/_engine/dependency_runner.py -> src/functualize/_engine/executor.py -> src/functualize/_engine/dependency_runner.py`
 - 2-file cycle: `plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_tool_translator.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py`
+- 2-file cycle: `src/functualize/_engine/dependency_runner.py -> src/functualize/_engine/executor.py -> src/functualize/_engine/dependency_runner.py`
 - 2-file cycle: `src/functualize/ui/_prompt_modal.py -> src/functualize/ui/textual_app.py -> src/functualize/ui/_prompt_modal.py`
 
-## Communities (579 total, 176 thin omitted)
+## Communities (545 total, 125 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.02
-Nodes (38): _scan_cwd_directories(), _should_skip_directory(), build_job_filter_from_config(), build_pre_filter_from_config(), get_default_pre_filter(), AmbiguousProviderError, DIValidationError, MissingProviderError (+30 more)
+Nodes (29): terminal_available(), _make_vault(), _per_invocation_types(), execute_middleware_chain(), MiddlewareEntry, MiddlewareRegistry, _resolve_middleware_kwargs(), _resume_generators() (+21 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.04
-Nodes (39): _config_source_hint(), _print_validation_error(), build_job_engine_callback(), _run_with_group(), wrapper(), create_job_command(), _declares_workflow(), deliver_job_result() (+31 more)
-
-### Community 3 - "Community 3"
 Cohesion: 0.02
-Nodes (48): Global flag vocabulary, Overview, Public API, `report_line`, Types Module — Run Model Vocabulary, `wire_value` and `status_from_wire`, `rc.discovery.get_job_schema(job_name)`, Run Status State Machine (+40 more)
+Nodes (94): `wire_value` and `status_from_wire`, AgentEpilogGroup, _apply_setting_overrides(), _build_job_command(), _config_source_hint(), _describe_source(), _dotted_group_path(), FallbackGroup (+86 more)
 
 ### Community 4 - "Community 4"
 Cohesion: 0.02
-Nodes (54): get_recent_invocations(), InvocationPreset, PendingExecution, ResolvedValueCompat, SavedBarState, BreadcrumbHeader, _as_text(), build_pending_execution() (+46 more)
+Nodes (51): 7. TUI SmartBar Data Flow (full-screen TUI), _split_with_unclosed_quote(), tokenize_smart_bar(), PendingExecution, ResolvedValueCompat, _is_negative_number(), _as_text(), build_command_panels() (+43 more)
 
 ### Community 5 - "Community 5"
 Cohesion: 0.01
-Nodes (9): FunctualizeInlineTUI, FocusMode, FocusState, FocusZone, InsertModeController, action_zone_cycle(), enter_normal_mode(), exit_to_command_mode() (+1 more)
+Nodes (30): executable_candidates(), path_candidates(), FunctualizeInlineTUI, _build_builtin_cli(), _builtin_context_obj(), execute_builtin_sync(), _write(), execute_job_async() (+22 more)
 
 ### Community 6 - "Community 6"
-Cohesion: 0.01
-Nodes (36): request_for(), HooksFacade, resolve_gate(), apply_late_transform(), LocalVaultReaderFactory, grammar_completion_candidates(), _is_repeatable_item(), _owner_permits_option() (+28 more)
+Cohesion: 0.02
+Nodes (24): __getattr__(), _setting_value(), domain_remedy(), _qualified_name(), resolve_declared_setting(), _with_domain_remedy(), _first_existing_candidate_file(), import_job() (+16 more)
 
 ### Community 7 - "Community 7"
 Cohesion: 0.02
-Nodes (76): register_discovered_jobs(), register_plugin_commands(), shadowed_plugin_commands(), create_callback_click_command(), discovery_refusal_message(), job_trie_path(), plugin_command_path(), unshadowed_plugin_commands() (+68 more)
+Nodes (84): shadowed_plugin_commands(), _show_command_not_found(), passed_setting_flags(), job_trie_path(), plugin_command_path(), unshadowed_plugin_commands(), JobSources, PluginSources (+76 more)
 
 ### Community 9 - "Community 9"
-Cohesion: 0.02
-Nodes (53): 1.1 Attempt, 1. State machines, before any table, 2.4 Interactions and effects, 3. The JSON boundary, 4. Transaction catalogue, 5. Fencing, Runtime Persistence Data Model Reference, Why never around a job body (+45 more)
+Cohesion: 0.10
+Nodes (6): 5. Fencing, WorkflowRecorder, Claimed, ClaimWorkflow, Conflict, SuspendAtGate
 
 ### Community 10 - "Community 10"
-Cohesion: 0.05
+Cohesion: 0.04
 Nodes (4): DrillDownRequested, InsertRequested, SettingChanged, SettingsPanel
 
 ### Community 11 - "Community 11"
-Cohesion: 0.01
-Nodes (33): How Jobs and Hooks Relate, Who Registers Hooks?, _build_job_command(), _get_job_panel(), _handle_bare_invocation(), _inline_tui_enabled(), _launch_shell(), _register_trie_node() (+25 more)
+Cohesion: 0.02
+Nodes (7): How Jobs and Hooks Relate, Who Registers Hooks?, _find_job_config_class(), _show_job_config(), FunctualizeApp, FallbackCommand, GatesFacade
+
+### Community 12 - "Community 12"
+Cohesion: 0.04
+Nodes (17): ExtensionsFacade, get_plugin(), make_instrument_decorator(), make_on_event_decorator(), decorator(), register_agent_step_executor(), register_notifier(), register_plugin_command() (+9 more)
 
 ### Community 13 - "Community 13"
-Cohesion: 0.09
-Nodes (17): _lease_has_lapsed(), walk_is_live(), check_generation(), claim(), _expiry(), is_expired(), Lease, LeaseHeldError (+9 more)
+Cohesion: 0.07
+Nodes (18): _lease_has_lapsed(), walk_is_live(), watch_scope(), check_generation(), claim(), _expiry(), is_expired(), Lease (+10 more)
 
 ### Community 14 - "Community 14"
-Cohesion: 0.01
-Nodes (115): Identity and description parameters, Job Metadata, get_group_options_spec(), register_dynamic_job(), admitted_job(), _with_tags(), retired_file_selector_targets(), _matching_sections() (+107 more)
-
-### Community 15 - "Community 15"
-Cohesion: 0.04
-Nodes (12): executable_candidates(), path_candidates(), _scan_path_executables(), DynamicInputBar, make_ask_mode(), make_shell_mode(), register_shell_mode(), run_shell_command() (+4 more)
+Cohesion: 0.02
+Nodes (72): get_group_options_spec(), register_dynamic_job(), extract_group_options_fields(), extract_group_options_spec(), _detect_config_class(), _displace_foreign_siblings(), _import_real_function(), LazyJobFunction (+64 more)
 
 ### Community 16 - "Community 16"
-Cohesion: 0.04
-Nodes (12): InlinePlugin, Prompt, StdinCollector, _echo_suppressed(), _is_console(), _LineReader, PlainPrompter, _selectable_fd() (+4 more)
+Cohesion: 0.03
+Nodes (23): `rc.prompts.ask(request)`, InlinePlugin, _is_inline_available(), Prompt, StdinCollector, _echo_suppressed(), _is_console(), _LineReader (+15 more)
 
 ### Community 18 - "Community 18"
-Cohesion: 0.04
-Nodes (51): generate_vault_key(), vault_clear(), vault_duration(), vault_entries(), vault_location(), Materialize, parse_selector(), RowStatus (+43 more)
+Cohesion: 0.02
+Nodes (84): generate_vault_key(), vault_clear(), vault_duration(), vault_entries(), vault_location(), VaultKeyUnavailableError, _active_slot(), _All (+76 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.07
-Nodes (10): describe(), find_unknown_keys(), _is_table(), _is_table_array(), _section_findings(), _suggest(), _top_level_keys(), unknown_keys_in_layers() (+2 more)
+Cohesion: 0.04
+Nodes (20): _click_type(), declared_flag_settings(), early_setting_flags(), generated_setting_options(), option_name_for(), resolve_app_settings(), _config_path_locations(), _app_values() (+12 more)
 
 ### Community 20 - "Community 20"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (8): _canonical(), _error(), _now(), _refuse_unknown_gates(), _wrapped(), _refuse_unreadable_scopes(), _wrapped(), WorkflowToolProvider
 
 ### Community 21 - "Community 21"
 Cohesion: 0.02
-Nodes (64): admit_contracts(), admit_job_descriptor(), admitted_module_names(), adopt_descriptor_declaration(), boot_standard(), boot_static(), _build_dormant_vault_source(), build_resolution_chain() (+56 more)
+Nodes (65): admit_job_descriptor(), admitted_module_names(), adopt_descriptor_declaration(), boot_standard(), boot_static(), _build_dormant_vault_source(), build_resolution_chain(), build_vault_source() (+57 more)
 
 ### Community 22 - "Community 22"
 Cohesion: 0.14
 Nodes (5): _Building, _check_segments(), _job_segments(), NodeKind, _split_group()
 
+### Community 23 - "Community 23"
+Cohesion: 0.05
+Nodes (3): _LocalVaultReader, LocalVaultReaderFactory, VaultSource
+
 ### Community 24 - "Community 24"
-Cohesion: 0.02
-Nodes (45): missing_executor_hint(), AgentStepRegistry, CliPromptExecutor, failure_key(), notify_key(), DidNotRun, EffectRecovery, Ran (+37 more)
+Cohesion: 0.04
+Nodes (23): AgentStepRegistry, DidNotRun, EffectRecovery, Ran, StepStatus, WalkState, WorkflowOrchestrator, prepare_step() (+15 more)
 
 ### Community 25 - "Community 25"
 Cohesion: 0.02
@@ -656,251 +641,275 @@ Nodes (97): [0.5.0] - 2026-12-15, Added — a job can read a group's secret from
 
 ### Community 26 - "Community 26"
 Cohesion: 0.04
-Nodes (48): _reject_legacy_inline(), walk(), _active_identity(), _descriptor_name(), _found_key(), _init_with(), _is_other_job(), _label() (+40 more)
+Nodes (43): _active_identity(), _descriptor_name(), _found_key(), _Address, _init_with(), _is_other_job(), _label(), _match_field() (+35 more)
 
 ### Community 27 - "Community 27"
-Cohesion: 0.06
+Cohesion: 0.05
 Nodes (5): _is_injected(), build_preflight_lines(), _line(), format_preflight_field_line(), _strip_rich_markup()
 
 ### Community 28 - "Community 28"
-Cohesion: 0.04
-Nodes (6): _DetailRow, InsertRequested, ReadOnlyRejected, Saved, SaveFailed, SourceChainDetailView
+Cohesion: 0.03
+Nodes (7): SourceChainProvider, _DetailRow, InsertRequested, ReadOnlyRejected, Saved, SaveFailed, SourceChainDetailView
 
 ### Community 29 - "Community 29"
-Cohesion: 0.03
-Nodes (26): AgentEpilogGroup, _apply_setting_overrides(), _bare_tty_available(), check_name_conflicts(), CliAdapter, _callback(), _describe_source(), _dotted_group_path() (+18 more)
+Cohesion: 0.06
+Nodes (8): 2. Job Execution Lifecycle, _bare_tty_available(), check_name_conflicts(), CliAdapter, _callback(), _handle_bare_invocation(), _inline_tui_enabled(), _launch_shell()
 
 ### Community 30 - "Community 30"
-Cohesion: 0.04
-Nodes (18): 6. Retention, including the cap nobody has costed, _AppendEffect, _AppendEvent, _at(), _completed_at(), _DocumentEffectWriter, _DocumentEventWriter, _DocumentTransaction (+10 more)
+Cohesion: 0.03
+Nodes (29): 4.1 The outbox's delivery contract, 4. Transaction catalogue, _AppendEffect, _AppendEvent, _at(), _completed_at(), _DocumentEffectWriter, _DocumentEventWriter (+21 more)
 
 ### Community 31 - "Community 31"
-Cohesion: 0.07
-Nodes (11): _blank_scope(), _apply(), _apply(), _apply(), _apply(), _apply(), _apply(), _apply() (+3 more)
+Cohesion: 0.06
+Nodes (14): _blank_scope(), _now(), _apply(), _apply(), _apply(), _apply(), _apply(), _apply() (+6 more)
 
 ### Community 32 - "Community 32"
-Cohesion: 0.04
-Nodes (20): _LocalVaultReader, format_duration(), InvalidDurationError, parse_duration(), _parse_ts(), _random_nonce(), _require_key(), resolve_keyring_timeout() (+12 more)
+Cohesion: 0.05
+Nodes (20): format_duration(), InvalidDurationError, parse_duration(), _parse_ts(), _random_nonce(), _require_key(), resolve_keyring_timeout(), resolve_max_age() (+12 more)
 
 ### Community 33 - "Community 33"
-Cohesion: 0.04
-Nodes (37): 1.4 Input request (gates), answer_gate(), _answer_gate_port(), _downstream_of(), _drafted_message(), _error(), gate_draft(), _gate_draft_port() (+29 more)
+Cohesion: 0.03
+Nodes (44): 1.4 Input request (gates), answer_gate(), _answer_gate_port(), _downstream_of(), _drafted_message(), _error(), gate_draft(), _gate_draft_port() (+36 more)
 
 ### Community 34 - "Community 34"
-Cohesion: 0.07
-Nodes (15): Job names are canonical, job(), apply(), _make_global_only_decorator(), _make_hook_decorator(), _make_middleware_decorator(), decorator(), suppress_live() (+7 more)
+Cohesion: 0.04
+Nodes (20): Job names are canonical, refuse_reserved_tags(), job(), apply(), _make_global_only_decorator(), _make_hook_decorator(), _make_middleware_decorator(), decorator() (+12 more)
 
 ### Community 35 - "Community 35"
-Cohesion: 0.09
-Nodes (8): SqlDriver, SqlEffectQueue, _json(), SqlWorkflowReader, _time(), SqliteRuntimeStore, NotYetImplemented, parse_iso()
+Cohesion: 0.12
+Nodes (5): _json(), SqlRunReader, build(), SqlWorkflowReader, _time()
 
 ### Community 36 - "Community 36"
-Cohesion: 0.02
-Nodes (100): `OPTIONAL_VALUE_VALID_SET`, _plugin_callback_params(), _plugin_param_click_type(), extract_group_options_fields(), _parameter_contracts(), _field_contract(), without_secret_default(), _enum_choices() (+92 more)
+Cohesion: 0.04
+Nodes (50): _annotation(), ArgumentBinder, BindingFinding, BindRefusal, _choice_tokens(), _contract_is_secret(), _missing(), _signature_default() (+42 more)
 
 ### Community 37 - "Community 37"
-Cohesion: 0.02
-Nodes (43): build_engine(), _config_view_factory(), _field_resolver(), _setting_value(), resolve_declared_setting(), ConfigSources, classic(), env_only() (+35 more)
+Cohesion: 0.04
+Nodes (13): build_engine(), _config_view_factory(), _field_resolver(), ResolutionChain, ResolvedValue, _serves_only_secrets(), _env_token(), JobConfigView (+5 more)
 
 ### Community 38 - "Community 38"
-Cohesion: 0.05
-Nodes (9): iso(), _completed_at(), _Keep, _predecessors(), SqlWorkflowWriter, _status_sql(), require_transition(), IllegalTransition (+1 more)
+Cohesion: 0.03
+Nodes (24): SqlEffectWriter, SqlEventWriter, SqlInputWriter, SqlRunWriter, _statuses(), BufferedTransaction, dumps(), iso() (+16 more)
 
 ### Community 39 - "Community 39"
 Cohesion: 0.04
 Nodes (7): ConfigSnapshot, ConfigSnapshotStore, compute_config_diff(), ConfigDiffEntry, BackRequested, DiffViewWidget, LoadSessionRequested
 
 ### Community 40 - "Community 40"
-Cohesion: 0.03
-Nodes (20): build_command_panels(), build_group_field_defs(), file_resolution_disabled(), _scalar_to_display(), _type_label(), sort_fields_by_priority(), _determine_file_status(), _determine_section() (+12 more)
+Cohesion: 0.04
+Nodes (7): ConfigTablePanel, DrillDownRequested, FieldDef, InsertRequested, OverrideReset, SourceChanged, ValueEdited
 
 ### Community 41 - "Community 41"
-Cohesion: 0.10
-Nodes (6): BusNames, _close(), SecretServiceAdapter, ask(), run(), _SessionBusNames
+Cohesion: 0.07
+Nodes (13): config_files(), _file_source_infos(), _scan_path_executables(), ConfigFileEntry, _determine_file_status(), _determine_section(), discover_config_files(), _extract_fields_from_file() (+5 more)
 
 ### Community 42 - "Community 42"
-Cohesion: 0.10
-Nodes (12): active_collector(), eligible(), selected(), active_live_zone(), _Arbitrated, _is_live_zone(), _isatty(), iter_fanout_surfaces() (+4 more)
+Cohesion: 0.03
+Nodes (38): Global flag vocabulary, `report_line`, `request_from_envelope`, `RunSurface` and `RUN_SURFACES`, Types Module — Run Model Vocabulary, build_request(), _click_obj(), _ConsoleHostCollector (+30 more)
 
 ### Community 43 - "Community 43"
-Cohesion: 0.13
-Nodes (11): add_app(), domain(), init(), job(), list_app(), list_domains(), plugin(), run() (+3 more)
+Cohesion: 0.08
+Nodes (15): add_app(), domain(), init(), job(), list_app(), list_domains(), plugin(), run() (+7 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.09
-Nodes (11): 2.1 Runtime identity, 2.2 Runs and attempts, 2.3 Workflow aggregate, 2. Schema, SqlRunReader, build(), _DocumentRunReader, _run_view() (+3 more)
+Cohesion: 0.11
+Nodes (12): 2.1 Runtime identity, 2.2 Runs and attempts, 2.3 Workflow aggregate, 2.4 Interactions and effects, 2. Schema, _DocumentRunReader, _run_view(), EffectWriter (+4 more)
 
 ### Community 45 - "Community 45"
-Cohesion: 0.06
-Nodes (9): _is_inline_available(), AcknowledgeWidget, ConfirmDestructiveWidget, ConfirmNeutralWidget, MultiSelectWidget, PromptResult, SecretInputWidget, SelectWidget (+1 more)
+Cohesion: 0.09
+Nodes (6): AcknowledgeWidget, ConfirmDestructiveWidget, ConfirmNeutralWidget, MultiSelectWidget, PromptResult, SelectWidget
 
 ### Community 46 - "Community 46"
 Cohesion: 0.03
-Nodes (33): _cache_entry_sources_fresh(), _fetch_first(), import_job(), _is_sha256_hex(), read_display_modules_from_cache(), read_routing_names_from_cache(), read_routing_rows_from_cache(), _read_validated_cache_payload() (+25 more)
+Nodes (29): vault_status(), VaultStatusReport, _key_failure(), _wait_for_unlock(), run(), describe_key_failure(), KeyAccess, KeyLookup (+21 more)
 
 ### Community 47 - "Community 47"
-Cohesion: 0.04
-Nodes (28): `invoke.parallel`, Job Invocation, `rc.invoke(job_name, *, timeout=None, **kwargs)`, `rc.invoke_parallel(jobs)`, Complete Example, Error Isolation, Execution Order, Global vs Job-Scoped Hooks (+20 more)
+Cohesion: 0.03
+Nodes (32): ADR-040: Run Tags Are an Observation, Fixed When the Run Opens, Consequences, Context, Decision, Negative, Positive, Findings (measured vs code-read), `invoke.parallel` (+24 more)
 
 ### Community 48 - "Community 48"
-Cohesion: 0.15
-Nodes (8): collect_convention_directories(), _flatten_dedup_resolve(), read_toml_file(), resolve_effective_directories(), resolve_effective_directories_from_layers(), resolve_plugin_directories(), _warn(), _with_scalar_wrapped()
+Cohesion: 0.06
+Nodes (4): check_workflow_depth(), WorkflowGraphChangedError, _iteration_hash(), _now()
 
 ### Community 49 - "Community 49"
 Cohesion: 0.05
-Nodes (10): check_outbox_agreement(), drain(), registered_receivers(), ExtensionsFacade, DrainReport, OutboxDispatcher, retry_delay(), _utcnow() (+2 more)
+Nodes (16): Why never around a job body, _view(), drain(), registered_receivers(), DrainReport, OutboxDispatcher, retry_delay(), _utcnow() (+8 more)
 
 ### Community 50 - "Community 50"
-Cohesion: 0.13
-Nodes (11): answer(), cancelled(), empty(), enabled_values(), _is_empty(), _normalise(), timed_out(), validate_request() (+3 more)
+Cohesion: 0.09
+Nodes (15): DiscoveryConfig, build_discovery_cache_provider(), register_cache(), _build_provider_for_cwd(), cache_check(), cache_clear(), cache_rebuild(), cache_show() (+7 more)
 
 ### Community 51 - "Community 51"
 Cohesion: 0.04
-Nodes (40): See also, advanceable_scopes(), _bound_values(), call_gate_tool(), cancel_scope(), _canonical(), _clear_epilogue(), _cutoff() (+32 more)
+Nodes (36): See also, advanceable_scopes(), _bound_values(), call_gate_tool(), cancel_scope(), _canonical(), _clear_epilogue(), _cutoff() (+28 more)
 
 ### Community 52 - "Community 52"
-Cohesion: 0.03
-Nodes (28): builtin_child_descriptions(), _count_positional_tokens(), CursorContext, parse_cursor_context(), _smart_split(), filter_used_flags(), FlagDescriptor, _child_namespace() (+20 more)
+Cohesion: 0.05
+Nodes (7): builtin_child_descriptions(), _DropdownItemStub, _grammar_arguments(), _make_dropdown_item(), SmartBarAutoComplete, _strip_markup(), _type_label()
 
 ### Community 54 - "Community 54"
-Cohesion: 0.11
-Nodes (3): Findings of 2026-12-22: parallel children and scope completion, State, StateUnavailableError
+Cohesion: 0.07
+Nodes (4): Findings of 2026-12-22: parallel children and scope completion, PortBackedState, State, StateUnavailableError
 
 ### Community 55 - "Community 55"
-Cohesion: 0.05
-Nodes (7): 1.3 Workflow scope, 4.1 The outbox's delivery contract, FrontierWalk, GraphModel, step_key(), GateService, classify_return_value()
+Cohesion: 0.04
+Nodes (10): 1.3 Workflow scope, FrontierWalk, GraphModel, step_key(), GateService, current_iteration(), iteration_step_key(), classify_return_value() (+2 more)
 
 ### Community 56 - "Community 56"
 Cohesion: 0.04
-Nodes (9): register_ai_outbound_gate_strategy(), MCPHistoryToolRegistry, MCPAdapterPlugin, list_command(), start_command(), stop_command(), tools_command(), read_cached_group_options() (+1 more)
+Nodes (8): MCPAdapterPlugin, list_command(), schema_command(), start_command(), stop_command(), JevPlugin, JevDecisionProvider, PluginHost
 
 ### Community 57 - "Community 57"
 Cohesion: 0.06
-Nodes (14): check_required_capabilities(), _required_capabilities(), RequiredCapability, receiver_requirements(), _configured_url(), DocumentRuntimeStoreFactory, _refuse_stranded_data(), _scheme_of() (+6 more)
+Nodes (18): check_required_capabilities(), _required_capabilities(), RequiredCapability, check_outbox_agreement(), receiver_requirements(), _configured_url(), DocumentRuntimeStoreFactory, _refuse_stranded_data() (+10 more)
 
 ### Community 58 - "Community 58"
-Cohesion: 0.09
-Nodes (3): RungEvidence, GateResolver, missing_strategy_hint()
+Cohesion: 0.05
+Nodes (7): AIOutboundGateResolver, GateContext, RungEvidence, GateRegistry, GateResolver, GateStrategy, GateResolutionError
 
 ### Community 59 - "Community 59"
-Cohesion: 0.07
-Nodes (4): _first_existing_candidate_file(), ResourceLocator, _SearchSource, _UpwardSearch
+Cohesion: 0.03
+Nodes (39): build_cached_provider(), build_resource_locator(), deep_merge(), merge_config_layers(), _stops(), collect_convention_directories(), _flatten_dedup_resolve(), project_config_layers() (+31 more)
 
 ### Community 60 - "Community 60"
-Cohesion: 0.16
-Nodes (5): API Reference, Internal Module References, Public Modules, Guides, Topics
+Cohesion: 0.17
+Nodes (3): Job Module — RunContext, Guides, Topics
 
 ### Community 61 - "Community 61"
-Cohesion: 0.12
-Nodes (13): `TagQueryError`, `quote_tag` and `RunTagError`, Jobs from installed packages, Runs from older versions, Where a query works, _all_tags(), register_run(), run_list(), _run_store() (+5 more)
+Cohesion: 0.18
+Nodes (8): _refuse_query(), _all_tags(), register_run(), run_list(), _run_store(), _start_tags(), _tag_text(), with_tags()
+
+### Community 62 - "Community 62"
+Cohesion: 0.06
+Nodes (4): _error_response(), MCPManagementToolRegistry, ServerInfo, ServerManager
+
+### Community 63 - "Community 63"
+Cohesion: 0.10
+Nodes (12): _acquire_lock(), _acquire_lock_windows(), atomic_write_json(), empty_fresh(), file_lock(), _lock_timeout(), _msvcrt_locking(), normalize_fresh() (+4 more)
 
 ### Community 64 - "Community 64"
-Cohesion: 0.06
-Nodes (5): FuncSettingsStore, _is_writable(), _scalar_to_str(), _short_display(), _resolved_shell_program()
+Cohesion: 0.05
+Nodes (7): FuncSettingsStore, _is_writable(), _scalar_to_str(), _short_display(), execute_shell_handoff(), _resolved_shell_program(), _shell_invocation()
 
 ### Community 66 - "Community 66"
-Cohesion: 0.09
-Nodes (23): LocalSqliteDriver, _validated_marker(), _copy(), _cutover(), _existing(), _finish(), _fresh(), import_legacy() (+15 more)
+Cohesion: 0.15
+Nodes (16): _copy(), _cutover(), _existing(), _finish(), _fresh(), import_legacy(), ImportReport, _locked() (+8 more)
 
 ### Community 67 - "Community 67"
-Cohesion: 0.16
-Nodes (8): inject_from_step(), reusable_return_value(), NotCarriable, NotRecorded, read_node(), Recorded, resolve_bound_values(), FromStepUnavailableError
+Cohesion: 0.07
+Nodes (13): inject_from_step(), reusable_return_value(), NotCarriable, NotRecorded, read_node(), Recorded, resolve_bound_values(), FromStepUnavailableError (+5 more)
 
 ### Community 68 - "Community 68"
-Cohesion: 0.05
-Nodes (7): SqlEffectWriter, SqlEventWriter, SqlInputWriter, SqlRunWriter, BufferedTransaction, RequestRow, ScopeRow
+Cohesion: 0.08
+Nodes (12): build_command_tree(), command_kind(), PluginCommandProvider, resolve_command_path(), _capture_session_state(), launch_inline_tui(), _restore_session_state(), _run_handoff() (+4 more)
+
+### Community 69 - "Community 69"
+Cohesion: 0.04
+Nodes (11): Overview, Public API, _click_param_contract(), JobCommandProvider, JobNode, _param_public_name(), PluginCommandNode, PluginNamespaceNode (+3 more)
 
 ### Community 70 - "Community 70"
-Cohesion: 0.07
-Nodes (11): _build_builtin_cli(), _builtin_context_obj(), execute_builtin_sync(), _write(), _write(), invoke_builtin(), _needs_marshal(), _report_tui_delivery_failure() (+3 more)
+Cohesion: 0.08
+Nodes (4): LiveTagLog, LiveTags, _read(), _text()
 
 ### Community 71 - "Community 71"
-Cohesion: 0.08
-Nodes (17): available(), available_rows(), AvailableRow, _binary_and_config(), CatalogEntry, discover_extensions(), ExtensionEntry, extensions_from() (+9 more)
+Cohesion: 0.05
+Nodes (32): detect_from_process(), announce(), _call(), clear_pending(), load_pending(), pending_path(), plan_or_exit(), refuse() (+24 more)
 
 ### Community 72 - "Community 72"
-Cohesion: 0.07
-Nodes (10): is_failed_run(), outcome_envelope(), wire_metadata(), wire_status(), AsyncExecution, _error_response(), _get_attr_or_key(), MCPToolRegistry (+2 more)
-
-### Community 73 - "Community 73"
 Cohesion: 0.06
-Nodes (4): _display_command(), JobBrowserPanel, JobSelected, _normalize_for_filter()
+Nodes (12): is_failed_run(), outcome_envelope(), wire_metadata(), wire_status(), _execute_job(), _is_error(), AsyncExecution, _error_response() (+4 more)
 
 ### Community 74 - "Community 74"
-Cohesion: 0.04
-Nodes (11): PluginConfigRegistry, FilePluginSource, CircularDependencyError, _has_config_declaration(), MissingDependencyError, PluginMetadata, PluginWithConfigResolved, _resolve_plugin_config() (+3 more)
+Cohesion: 0.08
+Nodes (7): CircularDependencyError, MissingDependencyError, PluginMetadata, PluginWithConfigResolved, topological_sort(), clear_entry_point_cache(), entry_points()
 
 ### Community 75 - "Community 75"
-Cohesion: 0.07
-Nodes (29): _changed_paths(), check_graph(), check_serena(), check_zvec(), _digest(), eligible_files(), _excluded(), _exclusions() (+21 more)
+Cohesion: 0.10
+Nodes (25): _changed_paths(), check_graph(), check_serena(), check_zvec(), _digest(), eligible_files(), _excluded(), _exclusions() (+17 more)
 
 ### Community 76 - "Community 76"
-Cohesion: 0.08
-Nodes (7): _call_recording_escape(), _execute_job(), _mark_raised_by_job(), ExecutionMiddlewareChain, MiddlewareEntry, _resume_generators(), AsyncJobError
+Cohesion: 0.10
+Nodes (12): _count_positional_tokens(), CursorContext, parse_cursor_context(), _smart_split(), filter_used_flags(), FlagDescriptor, grammar_completion_candidates(), _is_repeatable_item() (+4 more)
 
 ### Community 77 - "Community 77"
 Cohesion: 0.09
 Nodes (6): DepScheduler, NodeOutcome, NodeResult, _normalize(), SchedulePlan, ScheduleReport
 
-### Community 79 - "Community 79"
-Cohesion: 0.06
-Nodes (12): run_sync(), __getattr__(), _extract_tool_calls(), _extract_usage(), PydanticAI, ToolScopeTranslator, _wrapper(), evaluate_tool_approval() (+4 more)
-
 ### Community 80 - "Community 80"
-Cohesion: 0.11
-Nodes (3): _now(), _apply(), _apply()
+Cohesion: 0.08
+Nodes (3): PluginConfigRegistry, _has_config_declaration(), _resolve_plugin_config()
 
 ### Community 81 - "Community 81"
 Cohesion: 0.01
-Nodes (70): PluginMetadata, _detect_app_name(), _get_missing_adapter_members(), validate_adapter(), builtin_descriptions(), default_opener(), AffinityMatch, AnnotationScan (+62 more)
+Nodes (65): `OPTIONAL_VALUE_VALID_SET`, PluginMetadata, MCPConfig, tools_command(), SchemaExporter, JobTool, MCPServer, _get_attr_or_key() (+57 more)
 
-### Community 83 - "Community 83"
-Cohesion: 0.08
-Nodes (16): _complete_inputs(), _echo_resolved_help(), _format_grammar_error(), _format_grammar_help(), GrammarCommand, GrammarGroup, _GrammarTarget, _invoke_grammar() (+8 more)
+### Community 82 - "Community 82"
+Cohesion: 0.11
+Nodes (8): 1.1 Attempt, 1. State machines, before any table, RunRecorder, _DocumentRunWriter, Attempt, FinishAttempt, RunWriter, StartAttempt
 
 ### Community 84 - "Community 84"
-Cohesion: 0.08
-Nodes (11): Convenience Methods, Prompting for User Input, `rc.prompts.ask(request)`, `rc.prompts.choice(question, choices, *, default=None)`, `rc.prompts.confirm(question, *, destructive=False, default=None)`, `rc.prompts.text(question, *, default=None, secret=False, placeholder=None, validator=None)`, _ConsoleHostCollector, _build_question() (+3 more)
+Cohesion: 0.02
+Nodes (33): 6. Interactivity Data Flow (Input/Output Decoupling), _get_missing_adapter_members(), validate_adapter(), register_surface(), missing_executor_hint(), CliPromptExecutor, TTY, group_env_var_for() (+25 more)
+
+### Community 85 - "Community 85"
+Cohesion: 0.09
+Nodes (5): classic(), env_only(), remote_first(), twelve_factor(), DefaultSource
 
 ### Community 86 - "Community 86"
-Cohesion: 0.08
-Nodes (20): detect_from_process(), announce(), _call(), clear_pending(), load_pending(), pending_path(), plan_or_exit(), refuse() (+12 more)
-
-### Community 87 - "Community 87"
-Cohesion: 0.05
-Nodes (5): LivePanelWidget, PanelLiveHandle, PanelLiveZone, marshal(), LiveConstruct
+Cohesion: 0.32
+Nodes (3): _owned_environment(), python_(), uv_()
 
 ### Community 88 - "Community 88"
-Cohesion: 0.05
-Nodes (5): ConfigurationView, DependencyView, ExtensionsView, GatesView, HooksView
+Cohesion: 0.07
+Nodes (4): ConfigurationView, DependencyView, GatesView, HooksView
 
 ### Community 89 - "Community 89"
-Cohesion: 0.09
-Nodes (4): Event Emission, `rc.events.emit(event_name, resource="", **payload)`, SubscriptionHandle, TrieRouter
+Cohesion: 0.03
+Nodes (21): install_config_event_sink(), EventSink, set_event_sink(), EventBusAdapter, EventBus, EventCatalog, EventMetadata, StructuredEvent (+13 more)
+
+### Community 90 - "Community 90"
+Cohesion: 0.21
+Nodes (20): register_workflow(), _json_text(), _parse_set(), _render_draft(), _render_scope(), _render_walk_event(), _resume_exit(), workflow_answer() (+12 more)
+
+### Community 91 - "Community 91"
+Cohesion: 0.08
+Nodes (3): Confirmed, Dismissed, PathFieldEditor
+
+### Community 93 - "Community 93"
+Cohesion: 0.16
+Nodes (10): _add_dependency(), class_in_source(), extract_first_level_dependencies(), _get_relative_base(), _is_within(), _resolve_file_path(), _resolve_module_path(), _try_resolve() (+2 more)
+
+### Community 94 - "Community 94"
+Cohesion: 0.16
+Nodes (10): config_path(), describe(), find_unknown_keys(), _is_table(), _is_table_array(), _section_findings(), _suggest(), _top_level_keys() (+2 more)
 
 ### Community 96 - "Community 96"
-Cohesion: 0.09
-Nodes (19): resolve_user_data_dir(), register_skills(), _require_skills_locations(), skills_install(), skills_list(), skills_materialize(), skills_path(), directory_stem() (+11 more)
+Cohesion: 0.10
+Nodes (3): WorkflowEdgeShape, WorkflowNodeShape, WorkflowShape
 
 ### Community 97 - "Community 97"
-Cohesion: 0.03
-Nodes (86): _help_parts(), _contract_metavar(), _descriptor_passes_filter(), _field_choices_index(), grammar_argument_rows(), grammar_help_rows(), _group_options_from_payload(), project_command_metadata() (+78 more)
+Cohesion: 0.04
+Nodes (69): _group_options_from_payload(), _contracts_for(), _add_cf(), _bool_neg(), _f(), _finish(), _group_contract(), _miss() (+61 more)
 
 ### Community 98 - "Community 98"
-Cohesion: 0.05
-Nodes (36): _show_info_impl(), command_kind(), _refuse_query(), register_info(), _emit_json(), info_all(), _info_app_and_config(), info_group() (+28 more)
+Cohesion: 0.04
+Nodes (49): _show_info_impl(), register_info(), _emit_json(), info_all(), _info_app_and_config(), info_group(), info_jobs(), info_schema() (+41 more)
 
 ### Community 99 - "Community 99"
-Cohesion: 0.15
-Nodes (4): _drive_watchers(), _drain(), _handle_output(), _write()
+Cohesion: 0.11
+Nodes (7): builtin_context_obj(), _absolute_import_libs(), CliConfig, _validate_aliases(), _warn(), resolve_user_config_dir(), config_show()
 
 ### Community 100 - "Community 100"
-Cohesion: 0.06
-Nodes (27): _bundled_pip(), capture(), capture_environment(), _declares_functualize(), detect(), _detect_mode(), Detection, drop_from_receipt() (+19 more)
+Cohesion: 0.05
+Nodes (31): _bundled_pip(), capture(), capture_environment(), _declares_functualize(), detect(), _detect_mode(), Detection, drop_from_receipt() (+23 more)
+
+### Community 101 - "Community 101"
+Cohesion: 0.08
+Nodes (11): _enum_choices(), _field_type_annotation(), InputPreparationService, InputProvenance, _is_invocation_only_container(), _MissingTarget, PreparationFinding, PreparationOutcome (+3 more)
 
 ### Community 102 - "Community 102"
-Cohesion: 0.02
-Nodes (71): `register_for_job`, `register_global`, Registration Methods, catalog_definition(), _make_global_only_decorator(), _make_hook_decorator(), decorator(), _make_middleware_decorator() (+63 more)
+Cohesion: 0.03
+Nodes (29): `register_for_job`, `register_global`, Registration Methods, _make_global_only_decorator(), _make_hook_decorator(), decorator(), _global_wrapper(), _job_wrapper() (+21 more)
 
 ### Community 105 - "Community 105"
 Cohesion: 0.17
@@ -911,19 +920,19 @@ Cohesion: 0.07
 Nodes (3): NewFileCandidate, NewFilePickerView, Selected
 
 ### Community 107 - "Community 107"
-Cohesion: 0.07
-Nodes (6): Perf, Phase, _check_agent_capability_coverage(), _check_name_agreement(), CapabilityContext, CapabilitySpec
+Cohesion: 0.06
+Nodes (9): InvokeResult, JobContext, _make_job_context(), Live, _make_live(), _check_agent_capability_coverage(), _check_name_agreement(), CapabilityContext (+1 more)
 
 ### Community 109 - "Community 109"
-Cohesion: 0.11
-Nodes (14): _canonical(), forget_addition(), InstallRecord, load(), _locked(), Manifest, manifest_path(), marker_path() (+6 more)
+Cohesion: 0.10
+Nodes (15): _canonical(), forget_addition(), InstallRecord, load(), _locked(), Manifest, manifest_path(), marker_path() (+7 more)
 
 ### Community 110 - "Community 110"
-Cohesion: 0.09
-Nodes (15): _builtin_structure(), CompletionData, _dedupe(), extract_completion_data(), job_flags(), walk(), _field_choices(), _normalize_field() (+7 more)
+Cohesion: 0.15
+Nodes (8): CompletionData, _fish_arg(), _fish_cond(), _fish_squote(), _render_bash(), _render_fish(), _render_zsh(), _sh_squote()
 
 ### Community 111 - "Community 111"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (17): env_var_for(), func_setting(), FuncSetting, setting_schema(), _spec(), tui_settings(), _tui_spec(), validate_func_setting() (+9 more)
 
 ### Community 112 - "Community 112"
@@ -939,16 +948,16 @@ Cohesion: 0.06
 Nodes (32): Hierarchy (Internal), Internal Location, Overview, Public API, Behavior Modes, Configuration, Cycle Detection, Cycle Error Messages (+24 more)
 
 ### Community 116 - "Community 116"
-Cohesion: 0.06
-Nodes (19): ADR-040: Run Tags Are an Observation, Fixed When the Run Opens, Consequences, Context, Decision, Negative, Positive, `request_from_envelope`, `RunSurface` and `RUN_SURFACES` (+11 more)
+Cohesion: 0.11
+Nodes (3): LogNotifier, missing_notifier_hint(), Notification
 
 ### Community 117 - "Community 117"
-Cohesion: 0.05
-Nodes (7): MCPConfig, _error_response(), MCPManagementToolRegistry, ServerManager, _get_attr_or_key(), JobToolTranslator, MCPToolDef
+Cohesion: 0.14
+Nodes (8): is_stdin_available(), iter_stdin_ndjson(), read_stdin(), resolve_stdin_params(), _stdin_data_ready(), _stdin_is_a_pipe(), stdin_markers_for(), streaming_stdin_params()
 
 ### Community 119 - "Community 119"
-Cohesion: 0.10
-Nodes (4): ScopeStateStore, _apply(), _apply(), ScopeStateUnreadableError
+Cohesion: 0.09
+Nodes (6): _apply(), scope_state_key(), ScopeStateStore, _apply(), _apply(), ScopeStateUnreadableError
 
 ### Community 120 - "Community 120"
 Cohesion: 0.06
@@ -959,44 +968,48 @@ Cohesion: 0.06
 Nodes (32): 1. Create the package structure, 2. Write pyproject.toml, 3. Implement the plugin, 4. Add to workspace, 5. Install locally for development, 6. Test it, Adapter Plugin (delivery surface), Capability Plugin (registers a CLI command) (+24 more)
 
 ### Community 122 - "Community 122"
-Cohesion: 0.02
-Nodes (17): list_project_config_files(), ConfigTarget, _build_env_var_target(), discover_config_targets(), _discover_project_files(), _get_user_config_target(), _try_add_file_target(), _NotSet (+9 more)
+Cohesion: 0.03
+Nodes (16): list_project_config_files(), ConfigTarget, _build_env_var_target(), discover_config_targets(), _discover_project_files(), _get_user_config_target(), _try_add_file_target(), _NotSet (+8 more)
 
 ### Community 123 - "Community 123"
-Cohesion: 0.17
-Nodes (7): _ai_config_from(), _auto_select_provider(), discover_ai_providers(), _load_entry_point(), resolve_ai_provider(), select_ai_provider(), _select_explicit_provider()
+Cohesion: 0.07
+Nodes (13): BudgetEnforcer, AIConfig, AINotAvailableError, BudgetExceededError, ToolNotPermittedError, _ai_config_from(), _auto_select_provider(), discover_ai_providers() (+5 more)
 
 ### Community 124 - "Community 124"
-Cohesion: 0.09
-Nodes (23): _actions(), _commit(), finalize(), _lease_acquire(), _lease_dir(), _lease_stale(), _load_preflight(), main() (+15 more)
+Cohesion: 0.10
+Nodes (21): _actions(), _commit(), finalize(), _lease_acquire(), _lease_dir(), _lease_stale(), _load_preflight(), main() (+13 more)
 
 ### Community 125 - "Community 125"
 Cohesion: 0.10
-Nodes (17): prepare_run_request(), _file_label(), merge_layers(), _numbered(), _once(), parse_config_list(), parse_env(), parse_flag_list() (+9 more)
+Nodes (21): `rc.tag(*tags, children=False)`, Tags, `TagQueryError`, `quote_tag` and `RunTagError`, prepare_run_request(), _file_label(), merge_layers(), _numbered(), _once() (+13 more)
 
 ### Community 126 - "Community 126"
-Cohesion: 0.04
-Nodes (7): SourceAnnotation, FileResolver, FileSource, ProviderRegistry, RemoteProvider, RemoteSource, SourceAnnotationLike
+Cohesion: 0.05
+Nodes (6): SourceAnnotation, FileResolver, ProviderRegistry, RemoteProvider, RemoteSource, SourceAnnotationLike
 
 ### Community 127 - "Community 127"
-Cohesion: 0.07
-Nodes (15): CutoverMarkerInvalid, database_path(), default_database_path(), _has_row(), _legacy_runtime_rows(), LegacyImportRequired, _marker_rows(), SqliteRuntimeStoreFactory (+7 more)
+Cohesion: 0.09
+Nodes (12): CutoverMarkerInvalid, database_path(), _has_row(), _legacy_runtime_rows(), LegacyImportRequired, _marker_rows(), SqliteRuntimeStoreFactory, _tables() (+4 more)
+
+### Community 129 - "Community 129"
+Cohesion: 0.12
+Nodes (4): get_default_pre_filter(), AllOf, ASTModulePreFilter, DefaultModulePreFilter
 
 ### Community 130 - "Community 130"
-Cohesion: 0.10
-Nodes (8): `FailingResponder`, Shell Capability — Errors and Responders, `ShellError`, FailingResponder, Responder, Shell, ShellError, ShellResult
+Cohesion: 0.04
+Nodes (23): `FailingResponder`, Shell Capability — Errors and Responders, `ShellError`, _as_pattern(), _derive_label(), _drive_watchers(), _make_shell(), _pattern_repr() (+15 more)
 
 ### Community 131 - "Community 131"
-Cohesion: 0.08
-Nodes (23): decision_record(), blocked_reason_from(), _unregistered_message(), append_candidate(), _archived(), _at(), candidates_for(), consume_request() (+15 more)
+Cohesion: 0.10
+Nodes (20): decision_record(), append_candidate(), _archived(), _at(), candidates_for(), consume_request(), decision_for(), _evidence_refs() (+12 more)
 
 ### Community 132 - "Community 132"
-Cohesion: 0.11
-Nodes (6): _count_scopes(), empty_scopes(), _found_version(), normalize_scopes(), stamp_scopes(), ScopeStoreUnreadableError
+Cohesion: 0.09
+Nodes (8): _BranchReaderMissingError, _count_scopes(), empty_scopes(), _found_version(), normalize_scopes(), stamp_scopes(), _trim(), ScopeStoreUnreadableError
 
 ### Community 133 - "Community 133"
-Cohesion: 0.06
-Nodes (7): 1.2 Run, _run_store_for_project(), stamp_runs(), _now(), RunStore, _apply(), _apply()
+Cohesion: 0.03
+Nodes (15): 1.2 Run, 3. The JSON boundary, 6. Retention, including the cap nobody has costed, 7. Migration discipline, Runtime Persistence Data Model Reference, MCPHistoryToolRegistry, _run_store_for_project(), empty_runs() (+7 more)
 
 ### Community 134 - "Community 134"
 Cohesion: 0.07
@@ -1007,44 +1020,44 @@ Cohesion: 0.08
 Nodes (24): CLI Reference, Command Format, Commands, Concepts, Run Commands, Runs and workflow scopes are different things, Scaffold Commands, User App Commands (+16 more)
 
 ### Community 136 - "Community 136"
-Cohesion: 0.06
-Nodes (4): _show_modal(), _format_context_data(), PromptModal, TextualApp
+Cohesion: 0.09
+Nodes (3): _show_modal(), _format_context_data(), PromptModal
 
 ### Community 137 - "Community 137"
-Cohesion: 0.18
-Nodes (5): ChecksumMismatchError, extract_executable(), _listed_name(), UpdateUnavailableError, verify()
+Cohesion: 0.14
+Nodes (4): _call_guard(), guard_key(), GuardEvaluator, PreconditionCache
 
 ### Community 138 - "Community 138"
-Cohesion: 0.09
-Nodes (7): create_cli_source_from_context(), create_cli_source_from_params(), extract_explicit_params(), map_option_name_to_key(), UnrecognizedCliKeyError, validate_keys_against_model(), CliSource
+Cohesion: 0.04
+Nodes (19): create_cli_source_from_context(), create_cli_source_from_params(), extract_explicit_params(), map_option_name_to_key(), UnrecognizedCliKeyError, validate_keys_against_model(), AnnotationResolutionError, AnnotationResolutionFailure (+11 more)
+
+### Community 139 - "Community 139"
+Cohesion: 0.05
+Nodes (7): Run Status State Machine, RunContext Metadata, ParallelObserver, ObservabilityFacade, JobPhase, RunContextMetadata, RunStatus
 
 ### Community 140 - "Community 140"
-Cohesion: 0.03
-Nodes (56): _active_slot(), _Address, _All, apply_import(), check_before_redeem(), _env_label(), export_name(), ImportPlan (+48 more)
-
-### Community 141 - "Community 141"
-Cohesion: 0.08
-Nodes (3): FreshStore, _apply(), _apply()
+Cohesion: 0.07
+Nodes (22): _aead_decrypt(), _aead_encrypt(), AuthenticationFailed, _b64e(), canonical(), create_share(), decode_fragment_key(), _derive_kek() (+14 more)
 
 ### Community 142 - "Community 142"
 Cohesion: 0.06
 Nodes (29): 1. Author in-repo at `skills/`, distribute via the skills CLI and a plugin marketplace, 2. Do not build `func builtin agents install` yet, 3. Scaffold is not the delivery mechanism, 4. Three skills, split by task rather than topic, 5. Frontmatter stays on the portable six fields, 6. Secrets never live in a config file, ADR-006: End-User Agent Skills — Authoring Location and Distribution Strategy, Alternatives Considered (+21 more)
 
 ### Community 143 - "Community 143"
-Cohesion: 0.08
-Nodes (35): apply_workflow_flags(), _deposit(), _record(), resolve_workflow_flags(), _resume_target(), _show(), _sole_scope(), _store() (+27 more)
+Cohesion: 0.12
+Nodes (15): apply_workflow_flags(), _deposit(), _record(), resolve_workflow_flags(), _resume_target(), _show(), _sole_scope(), _store() (+7 more)
 
 ### Community 144 - "Community 144"
-Cohesion: 0.06
-Nodes (11): AI, _validate_response(), AINotAvailableError, BudgetExceededError, ToolNotPermittedError, AIInboundGateResolver, register_ai_inbound_gate_strategy(), AIProvider (+3 more)
+Cohesion: 0.04
+Nodes (18): AI, _validate_response(), evaluate_tool_approval(), is_tool_refusal(), mark_gate_failure(), refusal_message(), unwrap_gate_failure(), AIInboundGateResolver (+10 more)
 
 ### Community 145 - "Community 145"
-Cohesion: 0.17
-Nodes (7): Available, latest_release(), perform(), read_release_source(), ReleaseSource, replace_binary(), sweep_stale()
+Cohesion: 0.08
+Nodes (15): Available, ChecksumMismatchError, default_opener(), extract_executable(), _is_newer(), key(), latest_release(), _listed_name() (+7 more)
 
 ### Community 146 - "Community 146"
-Cohesion: 0.10
-Nodes (4): find_related_displays(), get_auto_switch_target(), is_display_related(), DisplayProvider
+Cohesion: 0.12
+Nodes (5): AffinityMatch, find_related_displays(), get_auto_switch_target(), is_display_related(), DisplayProvider
 
 ### Community 147 - "Community 147"
 Cohesion: 0.11
@@ -1067,23 +1080,23 @@ Cohesion: 0.27
 Nodes (4): _line(), _load_finalize(), main(), _parser()
 
 ### Community 152 - "Community 152"
-Cohesion: 0.06
-Nodes (11): _callable_to_tool_def(), _descriptor_to_tool_def(), _filter_descriptors(), _FilterApproval, _fold_gates(), _get_descriptors(), _get_tags(), _ScopeFilter (+3 more)
+Cohesion: 0.08
+Nodes (6): _filter_descriptors(), _FilterApproval, _fold_gates(), _get_tags(), _ScopeFilter, _stamp_filter()
 
 ### Community 153 - "Community 153"
 Cohesion: 0.07
 Nodes (28): [0.3.0] - 2026-09-18, Added — a code of conduct, and one more layer contract enforced, Added — a run's events are persisted, Added — a secret you have, not only one a provider holds, Added — a workflow can be driven to completion without a shell, Added — architecture diagrams, Added — seams for building on functualize, Added — the remote configuration layer (+20 more)
 
 ### Community 154 - "Community 154"
-Cohesion: 0.03
-Nodes (19): _active_backend(), AdapterOutcome, AdapterRead, _first_in_chain(), GenericAdapter, _ident(), KeyringAdapter, MacKeychainAdapter (+11 more)
+Cohesion: 0.02
+Nodes (29): classify(), parse_slot(), _active_backend(), AdapterOutcome, AdapterRead, _first_in_chain(), GenericAdapter, _GivenBackend (+21 more)
 
 ### Community 155 - "Community 155"
 Cohesion: 0.07
 Nodes (28): 10. Nothing that can block runs on the event loop, 11. `sys.modules` scraping is broken under lazy boot, 12. Under lazy boot, "it was imported at boot" is false, 13. Registration order versus reader order, 14. Do not declare what the runtime cannot enforce, 15. Assert the right answer, not the absence of one wrong answer, 16. A syscall on the left of `and` runs for every candidate, 17. `ast.parse` proves syntax, and nothing else (+20 more)
 
 ### Community 157 - "Community 157"
-Cohesion: 0.04
+Cohesion: 0.05
 Nodes (7): FullscreenTuiApp, MainScreen, FlowTreeWidget, LogPanelWidget, _status_icon(), StatusBarWidget, FuncEvent
 
 ### Community 158 - "Community 158"
@@ -1091,36 +1104,40 @@ Cohesion: 0.07
 Nodes (28): Adapter Mode, Comparison Table, Decision Guide, Directory Mode, Example, Example with custom presets, Example with DI and plugins, Example with RunContext (+20 more)
 
 ### Community 159 - "Community 159"
-Cohesion: 0.04
-Nodes (42): _absolute_import_libs(), CliConfig, resolve_app_settings(), _validate_aliases(), _warn(), resolve_user_config_dir(), register_prefix(), env_command() (+34 more)
+Cohesion: 0.07
+Nodes (29): job_config_fields(), register_prefix(), env_command(), history_command(), parallel_command(), shell_init_command(), register_suffix(), register_config() (+21 more)
 
 ### Community 160 - "Community 160"
-Cohesion: 0.29
-Nodes (3): gate_checkpoints(), mcp_state(), pending_gate_input()
+Cohesion: 0.23
+Nodes (4): register_ai_outbound_gate_strategy(), gate_checkpoints(), mcp_state(), pending_gate_input()
 
 ### Community 162 - "Community 162"
-Cohesion: 0.12
-Nodes (9): AccessDeniedError, CredentialsNotFoundError, EndpointUnreachableError, _login_hint(), RegionNotSetError, SecretNotFoundError, SsoSessionExpiredError, translate() (+1 more)
+Cohesion: 0.14
+Nodes (8): AccessDeniedError, CredentialsNotFoundError, EndpointUnreachableError, _login_hint(), RegionNotSetError, SsoSessionExpiredError, translate(), _where()
 
 ### Community 164 - "Community 164"
 Cohesion: 0.06
 Nodes (4): _envelope(), HttpAdapter, HttpServerCore, HttpServerPlugin
 
+### Community 166 - "Community 166"
+Cohesion: 0.02
+Nodes (38): Identity and description parameters, Job Metadata, _field_choices_index(), own_job_canonicals(), project_command_metadata(), ProjectedOption, _address(), _address_segments() (+30 more)
+
 ### Community 167 - "Community 167"
 Cohesion: 0.05
-Nodes (4): ArgumentHistory, InProcessIntrospector, _type_label(), ValueCompletion
+Nodes (9): builtin_descriptions(), builtin_subcommand_names(), builtin_subcommands(), ArgumentHistory, get_recent_invocations(), InvocationPreset, InProcessIntrospector, _type_label() (+1 more)
 
 ### Community 169 - "Community 169"
-Cohesion: 0.07
-Nodes (7): _global_wrapper(), _job_wrapper(), JobRegistry, HookRegistry, decorator(), _global_wrapper(), _job_wrapper()
+Cohesion: 0.03
+Nodes (30): _resolve_substrate_claim(), ConfigSources, ExecutionConfig, request_for(), _claimant(), get_job(), get_workflow_scope(), install_substrate() (+22 more)
 
 ### Community 170 - "Community 170"
-Cohesion: 0.07
-Nodes (10): 8. A Workflow Walk's Writes (the runtime store port), _attempt_of(), _DocumentWorkflowReader, _lease_record(), _step_view(), _workflow_view(), EventView, StepView (+2 more)
+Cohesion: 0.08
+Nodes (8): _attempt_of(), _DocumentWorkflowReader, _step_view(), _workflow_view(), EventView, WorkflowQuery, WorkflowReader, WorkflowView
 
 ### Community 171 - "Community 171"
-Cohesion: 0.22
-Nodes (3): group_env_var_for(), MissingValueError, resolve_missing_value()
+Cohesion: 0.15
+Nodes (10): build_source_map(), _describe_changes(), evaluate(), _evaluate_checksum(), _evaluate_timestamp(), expand_generates(), FingerprintVerdict, hash_file() (+2 more)
 
 ### Community 172 - "Community 172"
 Cohesion: 0.08
@@ -1130,13 +1147,13 @@ Nodes (25): 1. Root-cause model, 2. Smell mapping, 3.10 Explicit rejections (a r
 Cohesion: 0.08
 Nodes (26): Behavior, Boolean Values, CLI Flags, Configuration, Dotenv Support, Empty Values, Environment Variables, Environment Variables (+18 more)
 
-### Community 174 - "Community 174"
-Cohesion: 0.06
-Nodes (6): _dispatch_to_surfaces(), StructuredEvent, _is_tty(), stdout_live_session(), StdoutLiveHandle, StdoutSurface
-
 ### Community 175 - "Community 175"
 Cohesion: 0.08
 Nodes (24): 1. Collapse detection to one answer, 1b. Connect the two halves of the secrets system, 2. Emit the `.env` skeleton — no `--template` flag needed, 3. `[secrets]` — withdrawn, 4. Required-ness belongs to Pydantic, 5. Preflight shows presence, never value, A1. The TUI keeps its own resolver — deliberately, A2. `JOB__FIELD` was removed outright, not deprecated (+16 more)
+
+### Community 176 - "Community 176"
+Cohesion: 0.06
+Nodes (16): Convenience Methods, Core Properties, DI Access, Event Emission, Job Phases, Logging, Prompting, `rc.events.emit(event_name, resource="", **payload)` (+8 more)
 
 ### Community 177 - "Community 177"
 Cohesion: 0.08
@@ -1148,35 +1165,31 @@ Nodes (3): AmbiguousKeyError, SecretNotFoundError, SecretsManagerProvider
 
 ### Community 179 - "Community 179"
 Cohesion: 0.09
-Nodes (5): BarReadiness, _is_negative_number(), ReadinessChanged, RequestExecute, SmartBar
+Nodes (4): ReadinessChanged, RequestExecute, SavedBarState, SmartBar
 
 ### Community 180 - "Community 180"
 Cohesion: 0.08
 Nodes (23): `app/` — Application Construction, `_app/` — Composition Root, `_cli/` — CLI + TUI Delivery, `_cli/tui/` — Full-Screen TUI Subsystem (largest single subsystem), `_config/` — Configuration Resolution, `_discovery/` — Job Finding, `_engine/` — Execution Lifecycle, `_events/` — Cross-Cutting (+15 more)
 
 ### Community 181 - "Community 181"
-Cohesion: 0.11
-Nodes (14): collisions(), _dict(), _digest(), LegacySnapshot, read_snapshot(), _Reads, Refusal, _request() (+6 more)
+Cohesion: 0.14
+Nodes (12): collisions(), _dict(), _digest(), LegacySnapshot, read_snapshot(), _Reads, Refusal, _request() (+4 more)
 
 ### Community 182 - "Community 182"
-Cohesion: 0.09
-Nodes (19): _error_response(), _derive_state(), _describe(), describe_run(), _duration_ms(), _group(), _is_a_launch(), job_history() (+11 more)
+Cohesion: 0.07
+Nodes (22): _error_response(), _derive_state(), _describe(), describe_run(), _duration_ms(), _group(), _is_a_launch(), job_history() (+14 more)
 
 ### Community 183 - "Community 183"
-Cohesion: 0.09
-Nodes (6): 6. Interactivity Data Flow (Input/Output Decoupling), Custom Event Emission, `rc.events.emit(event_name, resource="", **payload)`, TTY, TerminalUnavailable, Surface
-
-### Community 185 - "Community 185"
-Cohesion: 0.09
-Nodes (4): Findings (measured vs code-read), Live, LiveHandle, _make_live()
+Cohesion: 0.07
+Nodes (8): AgentExecutorUnavailableError, IllegalTransition, JobDependencyError, NotifierUnavailableError, OrphanedPluginMetadataError, RuntimeStoreCapabilityError, TerminalUnavailable, WorkflowDepthExceededError
 
 ### Community 186 - "Community 186"
-Cohesion: 0.22
-Nodes (8): ADR-035: An Interrupted Effecting Step Stops In Doubt, Alternatives Considered, Consequences, Context, Decision, Negative, Neutral, Positive
+Cohesion: 0.16
+Nodes (6): _cyclic_nodes(), find_cycle(), dfs(), GraphCycleError, MissingNodeError, topological_order()
 
 ### Community 189 - "Community 189"
-Cohesion: 0.06
-Nodes (6): _renders_for(), SqlInputReader, _DocumentInputReader, _generation_of(), recorded_answer(), InputRequest
+Cohesion: 0.04
+Nodes (12): SqlInputReader, _DocumentInputReader, _DocumentInputWriter, _generation_of(), _lease_record(), GateCandidate, GateDecision, ConsumeInput (+4 more)
 
 ### Community 190 - "Community 190"
 Cohesion: 0.13
@@ -1194,13 +1207,21 @@ Nodes (22): How to read a cell, Jev / System One decision-provider capability ma
 Cohesion: 0.14
 Nodes (14): How to read a cell, Open questions, Provenance of the R2 and Supabase columns, Provenance of the two AWS columns, Q1 — Is R2's conditional `PutObject` atomic under concurrent writers?, Q2 — What is D1's absolute REST latency from a developer's machine?, Q3 — Does anything depend on `Stored.revision` being an `int`?, Reproducing this (+6 more)
 
+### Community 194 - "Community 194"
+Cohesion: 0.12
+Nodes (3): FilePostfixPreFilter, FilePrefixPreFilter, _fingerprint()
+
 ### Community 195 - "Community 195"
-Cohesion: 0.14
-Nodes (11): 7. Migration discipline, ForeignKeyMigrationDriver, _apply(), _check_ledger(), _check_objects(), _check_shipped(), _load(), migrate() (+3 more)
+Cohesion: 0.08
+Nodes (13): ForeignKeyMigrationDriver, SqlDriver, _apply(), _check_ledger(), _check_objects(), _check_shipped(), _load(), migrate() (+5 more)
+
+### Community 197 - "Community 197"
+Cohesion: 0.11
+Nodes (4): _load_jinja_env(), ScaffoldGenerator, _validate_name(), get_template()
 
 ### Community 198 - "Community 198"
-Cohesion: 0.28
-Nodes (3): execute_middleware_chain(), _resolve_middleware_kwargs(), _resume_generators()
+Cohesion: 0.12
+Nodes (3): DisplayClassPreFilter, GroupOptionsPreFilter, record_discovery_failure()
 
 ### Community 199 - "Community 199"
 Cohesion: 0.17
@@ -1215,32 +1236,36 @@ Cohesion: 0.09
 Nodes (22): Add a job in bare mode (no project), Add a job to an existing project, Adding it to an existing uv project, Create a job file, Create the structure, Exposing a Global CLI Command (uv project), How `func` finds jobs from the current directory, Install and run (+14 more)
 
 ### Community 202 - "Community 202"
-Cohesion: 0.08
-Nodes (10): register_domains(), domains_list(), DomainMetadata, boot_domain_registry(), discover_domains(), DomainInfo, DomainRegistry, _read_configured_provider() (+2 more)
+Cohesion: 0.07
+Nodes (11): 1. Boot Sequence (`FunctualizeApp` initialization), register_domains(), domains_list(), DomainMetadata, boot_domain_registry(), discover_domains(), DomainInfo, DomainRegistry (+3 more)
 
 ### Community 203 - "Community 203"
-Cohesion: 0.13
+Cohesion: 0.11
 Nodes (4): LocalTaskProvider, _delete(), _link(), _update()
 
 ### Community 204 - "Community 204"
-Cohesion: 0.13
-Nodes (10): _bucket(), _apply_section_changes(), _apply_top_level_changes(), format_toml_value(), _normalize_hint(), _quote(), _replace_atomically(), SectionEdits (+2 more)
+Cohesion: 0.10
+Nodes (12): _bucket(), apply_overrides_to_targets(), _write_to_config_file(), _apply_section_changes(), _apply_top_level_changes(), format_toml_value(), _normalize_hint(), _quote() (+4 more)
 
 ### Community 205 - "Community 205"
-Cohesion: 0.12
-Nodes (16): Calling async code, Duplicate command detection, `fingerprint()` is not optional, Function eligibility criteria, How auto-discovery works, It composes; it does not replace, JOB_GROUP and sub-command grouping, JobDescriptor Retention (+8 more)
+Cohesion: 0.11
+Nodes (19): Calling async code, Domain capabilities: `ai: AI` and `tasks: Tasks`, Duplicate command detection, `fingerprint()` is not optional, Function eligibility criteria, How auto-discovery works, Identity and command path, It composes; it does not replace (+11 more)
 
 ### Community 206 - "Community 206"
-Cohesion: 0.08
-Nodes (10): JevConfig, __getattr__(), JevPlugin, _configured_key(), JevDecisionProvider, JevTransport, _response(), UrllibTransport (+2 more)
+Cohesion: 0.10
+Nodes (8): JevConfig, __getattr__(), _configured_key(), JevTransport, _response(), UrllibTransport, WireResponse, _without()
 
 ### Community 207 - "Community 207"
 Cohesion: 0.11
 Nodes (7): _deliver(), _envelope(), LambdaAdapter, handler(), _refuse_non_object_fields(), _response(), _unknown_keys_message()
 
+### Community 208 - "Community 208"
+Cohesion: 0.07
+Nodes (7): filter_phases(), _glob_to_regex(), matches_any(), matches_pattern(), parse_patterns(), PerfReport, Phase
+
 ### Community 209 - "Community 209"
-Cohesion: 0.03
-Nodes (32): explain(), explain_data(), explain_verdicts(), config_for(), verdict_for(), _return_value_note(), explain_exit_code(), model_name() (+24 more)
+Cohesion: 0.09
+Nodes (13): explain(), explain_data(), explain_verdicts(), config_for(), verdict_for(), explain_exit_code(), model_name(), _name_of() (+5 more)
 
 ### Community 210 - "Community 210"
 Cohesion: 0.10
@@ -1255,43 +1280,43 @@ Cohesion: 0.18
 Nodes (10): Composition with the existing adapter × store matrix, Core mechanisms and required guarantees, In-process session and adapter concurrency test matrix, Matrix dimensions, Persistence alignment constraints, Purpose and boundary, Required test cases, Sequencing recommendation and unresolved decisions (+2 more)
 
 ### Community 213 - "Community 213"
-Cohesion: 0.07
-Nodes (4): PydanticAIPlugin, PydanticAIProvider, AIConfig, ToolCallRecord
+Cohesion: 0.06
+Nodes (6): PydanticAIPlugin, PydanticAIProvider, _extract_tool_calls(), _extract_usage(), PydanticAI, ToolCallRecord
+
+### Community 214 - "Community 214"
+Cohesion: 0.21
+Nodes (8): _builtin_structure(), _dedupe(), extract_completion_data(), job_flags(), walk(), _field_choices(), _flag_opts(), _normalize_field()
 
 ### Community 215 - "Community 215"
 Cohesion: 0.10
-Nodes (15): InstallMode, build_report(), Check, _check_boot(), _check_cli_extras(), _check_install(), _check_python(), _check_registry() (+7 more)
+Nodes (15): InstallMode, build_report(), Check, _check_boot(), _check_cli_extras(), _check_install(), _check_python(), _check_terminal() (+7 more)
 
-### Community 216 - "Community 216"
-Cohesion: 0.09
-Nodes (3): DiscoveryConfig, ExecutionConfig, PerfTimeline
-
-### Community 218 - "Community 218"
-Cohesion: 0.11
-Nodes (3): DependencyRunner, run_node(), FreshnessKeys
+### Community 217 - "Community 217"
+Cohesion: 0.15
+Nodes (4): _scan_cwd_directories(), _should_skip_directory(), ClassJobPreFilter, _decorator_last_name()
 
 ### Community 219 - "Community 219"
-Cohesion: 0.08
-Nodes (6): DarkTheme, LightTheme, MinimalTheme, ThemeManager, TransparentTheme, ThemeProvider
+Cohesion: 0.13
+Nodes (4): DarkTheme, LightTheme, MinimalTheme, TransparentTheme
 
 ### Community 220 - "Community 220"
-Cohesion: 0.02
-Nodes (36): own_job_canonicals(), terminal_available(), JobGraph, run_tag_entries(), valued_tags(), first_async_step(), graph_digest(), validate_workflow_declarations() (+28 more)
+Cohesion: 0.11
+Nodes (13): first_async_step(), graph_digest(), validate_workflow_declarations(), _resolve(), _validate_workflow_from_job_refs(), _validate_workflow_from_step_refs(), check_signature(), _workflow_ancestors() (+5 more)
 
 ### Community 221 - "Community 221"
-Cohesion: 0.15
-Nodes (5): `rc.log(message, level="info")`, Log Callback Filters, Logging, Log, validate_log_level()
+Cohesion: 0.07
+Nodes (23): `rc.log(message, level="info")`, Complete Example, Convenience Methods, Custom Event Emission, Error Isolation, Execution Order, Global vs Job-Scoped Hooks, Hook Callable Signatures (+15 more)
 
 ### Community 222 - "Community 222"
-Cohesion: 0.08
-Nodes (16): get_jobs(), JobSearch, _read(), search_jobs(), _tags(), is_unread(), _All, _Not (+8 more)
+Cohesion: 0.10
+Nodes (13): get_jobs(), JobSearch, _read(), search_jobs(), _tags(), is_unread(), _All, _Not (+5 more)
 
 ### Community 223 - "Community 223"
 Cohesion: 0.06
-Nodes (13): _collect_items(), find_bar_renderer(), _render_bar(), render_header_items(), render_status_items(), BarRenderer, HeaderItemProvider, InteractiveContent (+5 more)
+Nodes (15): _collect_items(), find_bar_renderer(), _render_bar(), render_header_items(), render_status_items(), BarRenderer, HeaderItemProvider, InteractiveContent (+7 more)
 
 ### Community 224 - "Community 224"
-Cohesion: 0.16
+Cohesion: 0.15
 Nodes (5): MiddlewareChain, _MiddlewareEntry, _propagate_exception(), _resume_with_exception(), _resume_with_result()
 
 ### Community 226 - "Community 226"
@@ -1318,17 +1343,13 @@ Nodes (20): 1. Use cases → what to reach for, 2. The combination matrix, 3. Th
 Cohesion: 0.10
 Nodes (20): Boolean values, CLI Option Conversion, Complete Example, Defining a JobConfig Model, Enum fields, Enum fields get dropdowns, Field name to option name, JobConfig in the TUI (+12 more)
 
-### Community 232 - "Community 232"
-Cohesion: 0.11
-Nodes (3): TaskProvider, _EventBus, TaskLink
-
 ### Community 233 - "Community 233"
-Cohesion: 0.03
-Nodes (7): ExecutionContext, _injection_annotation(), JobExecutionEngine, _result_failure(), PreparedInputValues, step_records(), RegisteredJob
+Cohesion: 0.02
+Nodes (10): ExecutionContext, _call_recording_escape(), _injection_annotation(), JobExecutionEngine, _execute_job(), _mark_raised_by_job(), _result_failure(), PreparedInputValues (+2 more)
 
 ### Community 234 - "Community 234"
-Cohesion: 0.12
-Nodes (17): Convenience Methods, Core Properties, DI Access, Job Module — RunContext, Job Phases, Logging, Performance Instrumentation, Prompting (+9 more)
+Cohesion: 0.21
+Nodes (5): table_manifest(), _text_digest(), verify_ports(), verify_rows(), VerifyError
 
 ### Community 235 - "Community 235"
 Cohesion: 0.17
@@ -1338,17 +1359,13 @@ Nodes (8): check_deps_available(), declared_job(), _extract_package_name(), mayb
 Cohesion: 0.05
 Nodes (6): ConfigFilesPanel, DrillDownRequested, FileSaved, _format_environment(), _format_status(), NewFileRequested
 
-### Community 239 - "Community 239"
-Cohesion: 0.13
-Nodes (3): get_framework_event_catalog(), EventCatalog, EventMetadata
-
 ### Community 240 - "Community 240"
-Cohesion: 0.18
-Nodes (8): ADR-010: Fingerprint the Discovery Config Into the Cache Header, Consequences, Context, Decision, Negative, Neutral, Notes, Positive
+Cohesion: 0.10
+Nodes (16): ADR-010: Fingerprint the Discovery Config Into the Cache Header, Consequences, Context, Decision, Negative, Neutral, Notes, Positive (+8 more)
 
 ### Community 241 - "Community 241"
 Cohesion: 0.11
-Nodes (4): SingleFlight, _lock_device(), TerminalOwner, _unlock_device()
+Nodes (3): SingleFlight, _lock_device(), _unlock_device()
 
 ### Community 242 - "Community 242"
 Cohesion: 0.11
@@ -1371,16 +1388,28 @@ Cohesion: 0.11
 Nodes (19): All options, Choose what happens to the output, Clean up, Commands that ask questions, Commands that run for a long time, Exit codes, Move from a Makefile or Taskfile, Read a value (+11 more)
 
 ### Community 249 - "Community 249"
-Cohesion: 0.18
-Nodes (9): failure_for(), _MalformedError, _mapping(), _number(), parse_choice(), _parse_choice(), _retry_after(), _tokens() (+1 more)
+Cohesion: 0.17
+Nodes (10): Jobs from installed packages, Pass a tag to the jobs that a job starts, Runs from older versions, Tag a job, Tag a run, Tag a run from its job, Tags, Test a job that adds tags (+2 more)
 
 ### Community 250 - "Community 250"
 Cohesion: 0.11
 Nodes (19): Basic `@job` decorator, Deciding your own freshness, Deps, Exec, Fingerprint, Guards, Inspecting Why a Job Will Run, Parallel Execution (+11 more)
 
+### Community 251 - "Community 251"
+Cohesion: 0.17
+Nodes (3): Preflight, _run_shell_check(), make_record()
+
 ### Community 252 - "Community 252"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (3): _error_response(), MCPTaskToolRegistry, _task_item_to_dict()
+
+### Community 254 - "Community 254"
+Cohesion: 0.24
+Nodes (5): default_database_path(), main(), _parser(), Mode, Outcome
+
+### Community 255 - "Community 255"
+Cohesion: 0.24
+Nodes (4): _mcp_session(), _probe_await(), _probe_send(), _ProbeError
 
 ### Community 256 - "Community 256"
 Cohesion: 0.05
@@ -1389,6 +1418,10 @@ Nodes (4): FormatProvider, RemoteProvider, Source, ProviderRegistry
 ### Community 260 - "Community 260"
 Cohesion: 0.13
 Nodes (5): current_run_id(), pop_run(), push_run(), RunLogSubscriber, _stack()
+
+### Community 261 - "Community 261"
+Cohesion: 0.08
+Nodes (3): AllJobFilters, JobCandidate, JobFilter
 
 ### Community 262 - "Community 262"
 Cohesion: 0.11
@@ -1402,9 +1435,17 @@ Nodes (17): Anti-Patterns, Auditing the suite, Common Patterns, Commutativity / 
 Cohesion: 0.11
 Nodes (17): 1. Why `@job`, 2. Usage, 3. Value Objects Reference, 4. Discovery Integration, 5. Strict Mode, 6. Plugin Extensibility, 7. Relationship with `@workflow`, Bare decorator (+9 more)
 
+### Community 266 - "Community 266"
+Cohesion: 0.21
+Nodes (3): _Node, _Parser, TagQueryError
+
 ### Community 267 - "Community 267"
 Cohesion: 0.27
 Nodes (4): agent_epilog(), epilog_width(), _rendered(), write_agent_epilog()
+
+### Community 268 - "Community 268"
+Cohesion: 0.08
+Nodes (11): _fetch_first(), _reject_legacy_inline(), walk(), vault_sync(), VaultKeyMismatchError, VaultSyncReport, scan_annotations(), _schemes() (+3 more)
 
 ### Community 275 - "Community 275"
 Cohesion: 0.12
@@ -1422,9 +1463,13 @@ Nodes (17): Behavior, Behavior, Behavior, CLI Execution Modes, Group Options: Fl
 Cohesion: 0.12
 Nodes (16): API Reference, Capability, Configuration, Development, Errors, Events, Features, functualize-ai (+8 more)
 
+### Community 283 - "Community 283"
+Cohesion: 0.08
+Nodes (3): data_clear(), _record_history_quietly(), ShellHistoryStore
+
 ### Community 284 - "Community 284"
-Cohesion: 0.02
-Nodes (37): _gate_strategy_list(), _ladder(), LogNotifier, NotifierRegistry, missing_notifier_hint(), NotifierUnavailableError, Notifier, _allowed_values() (+29 more)
+Cohesion: 0.03
+Nodes (34): failure_key(), notify_key(), _Default, _gate_strategy_list(), GateAsk, _ladder(), _key(), _Ledger (+26 more)
 
 ### Community 285 - "Community 285"
 Cohesion: 0.12
@@ -1446,6 +1491,14 @@ Nodes (16): `config.base.toml`, Directory Mode, File Reference, Full Project Mod
 Cohesion: 0.12
 Nodes (15): Architecture, Audience Diagram, Boot Sequence, Composition Root Pattern, Config Resolution, Data Flow, Extension Points Summary, Input channel — the PromptCollector protocol (+7 more)
 
+### Community 290 - "Community 290"
+Cohesion: 0.20
+Nodes (9): Filtering by door, Filtering by state, Filtering by tag, `func builtin run list`, `func builtin run show`, JSON, MCP, Run Commands (+1 more)
+
+### Community 291 - "Community 291"
+Cohesion: 0.04
+Nodes (13): 3. Three-Layer Caching, 4. Hook Event Timeline, 5. Gated Workflow Step Resolution, 8. A Workflow Walk's Writes (the runtime store port), Key Data Flow Paths, Tag queries, create_workflow_scope(), WorkflowScopeFacade (+5 more)
+
 ### Community 292 - "Community 292"
 Cohesion: 0.13
 Nodes (14): 1. The JSON Schema renderer lives in core, 2. Capability exclusion has one source of truth, 3. Subcommands on `builtin info`, not a new `builtin jobs`, 3a. `info schema` walks the command tree, not `app.get_jobs()`, 4. `[cli] output` drives the renderer, 5. `--help` names it — on both entry points, ADR-010: One job-schema renderer, in core, under `builtin info`, Alternatives Considered (+6 more)
@@ -1466,21 +1519,25 @@ Nodes (15): 04 · Request and entry — `RunRequest`, one resolution, and the de
 Cohesion: 0.13
 Nodes (15): Base Config and Environment Overlays, Config Directory Discovery, Config File Pattern, Configuration Presets, Configuration System, Custom Regex Pattern, Environment Variable Convention, Framework settings and job configuration are separate (+7 more)
 
+### Community 297 - "Community 297"
+Cohesion: 0.22
+Nodes (3): compute_deps_hash(), _extract_dependencies_section(), get_functualize_version()
+
 ### Community 298 - "Community 298"
 Cohesion: 0.08
 Nodes (3): EphemeralStateBackend, resolve_ai_state_backend(), StrictStateBackendWrapper
+
+### Community 299 - "Community 299"
+Cohesion: 0.18
+Nodes (3): _InMemoryTaskProvider, TaskItem, TaskStatus
 
 ### Community 300 - "Community 300"
 Cohesion: 0.13
 Nodes (14): Agents and workflows, Built for the agent workspace, Contributing, Core concepts, Documentation, Drive a workflow over CLI, License, Or drive the same workflow over MCP (+6 more)
 
-### Community 302 - "Community 302"
-Cohesion: 0.16
-Nodes (5): LossyReceiptError, names_to_restore(), normalize(), Requirement, _requirement_identity()
-
 ### Community 303 - "Community 303"
-Cohesion: 0.08
-Nodes (9): 1. Boot Sequence (`FunctualizeApp` initialization), IniFormatProvider, _format_array(), _format_basic_string(), _format_inline_table(), _format_key(), _format_value(), _serialize_document() (+1 more)
+Cohesion: 0.15
+Nodes (7): _format_array(), _format_basic_string(), _format_inline_table(), _format_key(), _format_value(), _serialize_document(), _serialize_table()
 
 ### Community 305 - "Community 305"
 Cohesion: 0.14
@@ -1511,20 +1568,20 @@ Cohesion: 0.14
 Nodes (13): Checked before the link is used, Commands, Environments, Failures, Origin, Other options, `redeem`, Selectors (+5 more)
 
 ### Community 313 - "Community 313"
-Cohesion: 0.20
+Cohesion: 0.17
 Nodes (6): AccountMismatchError, _assert_account(), _assume(), _Assumed, _base_session(), _boto3()
 
 ### Community 314 - "Community 314"
-Cohesion: 0.24
+Cohesion: 0.23
 Nodes (6): InvalidReferenceError, UnknownOverrideError, _fail(), parse_reference(), _split_pairs(), _suggest()
 
 ### Community 315 - "Community 315"
 Cohesion: 0.14
 Nodes (13): API Reference, Capability, Development, Errors, Event Constants, Features, functualize-tasks, Installation (+5 more)
 
-### Community 317 - "Community 317"
-Cohesion: 0.19
-Nodes (5): filter_phases(), _glob_to_regex(), matches_any(), matches_pattern(), parse_patterns()
+### Community 318 - "Community 318"
+Cohesion: 0.09
+Nodes (5): _make_stdout(), WiredStdout, redact(), EmissionRecord, Stdout
 
 ### Community 319 - "Community 319"
 Cohesion: 0.15
@@ -1551,20 +1608,20 @@ Cohesion: 0.15
 Nodes (13): A subject class, declared, Axis 1 — Substrate: what it is, hence what "present" means, Axis 2 — Actions: what you can do to the subject, Axis 3 — Target: what it acts on but does not claim to be, Migration signals, Related guides, Rules the declaration must follow, Subjects (+5 more)
 
 ### Community 325 - "Community 325"
-Cohesion: 0.12
-Nodes (16): APP_READY, Application-Level Events, Application-Level Hook Examples, Complete Example, Error Isolation, Handler Callable Signatures, Hooks, Invocation Order (+8 more)
-
-### Community 327 - "Community 327"
-Cohesion: 0.18
-Nodes (3): _scrubbed(), DecisionFailure, DecisionUnavailableError
+Cohesion: 0.22
+Nodes (4): _contract_to_dict(), _field_to_dict(), _serialize_default(), _shape_to_dict()
 
 ### Community 328 - "Community 328"
 Cohesion: 0.22
 Nodes (5): BwsReference, _fail(), parse_reference(), _split_pairs(), _suggest()
 
+### Community 330 - "Community 330"
+Cohesion: 0.28
+Nodes (3): _print_discovery_failures(), discovery_failures(), _typed_collisions()
+
 ### Community 331 - "Community 331"
-Cohesion: 0.11
-Nodes (4): Domain capabilities: `ai: AI` and `tasks: Tasks`, Identity and command path, Which parameters are inputs, FromJob
+Cohesion: 0.07
+Nodes (3): FromJob, _as_tool(), Tool
 
 ### Community 333 - "Community 333"
 Cohesion: 0.17
@@ -1614,6 +1671,10 @@ Nodes (12): At a Glance, Decision Flowchart, Hooks vs Plugins, Sharing With Coll
 Cohesion: 0.17
 Nodes (12): Adaptive jobs, Built-in and plugin surfaces, Custom surfaces, Interactivity, Job-owned UIs — the `TTY` capability, Live output — the `Live` capability, Machine formats and concurrent prompts, Prompting — `rc.prompt_*()` (+4 more)
 
+### Community 345 - "Community 345"
+Cohesion: 0.08
+Nodes (5): _builtin_needs_terminal(), ClickCommandNode, ClickCommandProvider, BuiltinCommand, get_builtin()
+
 ### Community 346 - "Community 346"
 Cohesion: 0.24
 Nodes (5): _register_cached_displays(), _register_cwd_displays(), register_display_providers(), _register_entry_point_displays(), _registered_display_ids()
@@ -1623,8 +1684,8 @@ Cohesion: 0.15
 Nodes (5): Freshness Capability, `FreshnessVerdict`, _bind_from_preflight(), Freshness, FreshnessVerdict
 
 ### Community 350 - "Community 350"
-Cohesion: 0.10
-Nodes (5): HookDecision, PRE_EXECUTE Hook Chain, PRE_EXECUTE Hooks, _accepts_keyword(), HookDecision
+Cohesion: 0.06
+Nodes (20): APP_READY, Application-Level Events, Application-Level Hook Examples, Complete Example, Error Isolation, Handler Callable Signatures, HookDecision, Hooks (+12 more)
 
 ### Community 351 - "Community 351"
 Cohesion: 0.18
@@ -1691,8 +1752,12 @@ Cohesion: 0.18
 Nodes (11): Caching follows the resolved value, Declaring a group's options, Discovering them, Group Options, Input ownership and collisions, Over MCP, Receiving the values, See also (+3 more)
 
 ### Community 368 - "Community 368"
-Cohesion: 0.24
-Nodes (4): _guard_missing(), _not_found(), ParameterStoreProvider, AwsReference
+Cohesion: 0.16
+Nodes (6): BinarySecretError, _guard_missing(), _not_found(), ParameterStoreProvider, SecretsManagerProvider, AwsReference
+
+### Community 370 - "Community 370"
+Cohesion: 0.09
+Nodes (5): Performance Instrumentation, `rc.events.perf_mark(name)` / `rc.events.perf_mark_start(name)` / `rc.events.perf_mark_end(name)`, Perf, Phase, WiredPerf
 
 ### Community 375 - "Community 375"
 Cohesion: 0.20
@@ -1813,6 +1878,10 @@ Nodes (9): ADR-033: A Workflow Walk's Scope Reads and Writes Go Through the Sele
 ### Community 410 - "Community 410"
 Cohesion: 0.22
 Nodes (8): ADR-034: Gate Effects Are Delivered At Least Once, Alternatives Considered, Consequences, Context, Decision, Negative, Neutral, Positive
+
+### Community 411 - "Community 411"
+Cohesion: 0.10
+Nodes (3): quote_for_insertion(), _EmptyOptionList, FunctualizeDropdownItem
 
 ### Community 412 - "Community 412"
 Cohesion: 0.22
@@ -1966,9 +2035,9 @@ Nodes (7): Fat Lambda (internal routing), functualize-lambda, Installation, The 
 Cohesion: 0.15
 Nodes (13): [0.4.0] - 2026-09-24, Added — a measured capability matrix for seven storage backends, Changed — a storage plugin offers its backend, and boot asks for it, Changed — `functualize-state-sqlite` is `functualize-substrate-sqlite`, Changed — hook registration moved to `app.hooks` (0.3.0, undocumented until now), Changed — installing a plugin does something, Changed — the AI SDK reads its own `[ai]` section, Fixed — a plugin that claims a protocol has to satisfy it (+5 more)
 
-### Community 458 - "Community 458"
-Cohesion: 0.15
-Nodes (3): _load_jinja_env(), get_template(), TemplateManifest
+### Community 457 - "Community 457"
+Cohesion: 0.22
+Nodes (3): BackRequested, InsertModeEntered, ValueEdited
 
 ### Community 460 - "Community 460"
 Cohesion: 0.29
@@ -2015,8 +2084,8 @@ Cohesion: 0.29
 Nodes (7): Boot-Time `.env` Loading Rules, Environment Variables and `.env` Files, How `.env` Affects Config File Selection, How `.env` Loading Works, Introspection with `builtin info`, Practical Patterns, Precedence: Shell vs `.env`
 
 ### Community 471 - "Community 471"
-Cohesion: 0.21
-Nodes (3): _execute_job(), _is_error(), JobTool
+Cohesion: 0.67
+Nodes (3): API Reference, Internal Module References, Public Modules
 
 ### Community 472 - "Community 472"
 Cohesion: 0.29
@@ -2031,16 +2100,16 @@ Cohesion: 0.29
 Nodes (6): API Reference, Development, Features, functualize-tasks-local, Installation, Quick Start
 
 ### Community 477 - "Community 477"
-Cohesion: 0.04
-Nodes (31): 2. Job Execution Lifecycle, __getattr__(), _click_type(), declared_flag_settings(), early_setting_flags(), generated_setting_options(), option_name_for(), passed_setting_flags() (+23 more)
+Cohesion: 0.11
+Nodes (12): _assign_option(), _assign_setting(), detect_mode(), invalid_value_message(), is_reserved_pre_boot_token(), missing_value_message(), _names_a_group(), _OptionAccumulator (+4 more)
 
-### Community 481 - "Community 481"
-Cohesion: 0.21
-Nodes (3): ContextType, detect_context(), ScaffoldContext
+### Community 482 - "Community 482"
+Cohesion: 0.02
+Nodes (16): BarReadiness, BreadcrumbHeader, render_footer(), DynamicFooterWidget, FocusMode, FocusState, FocusZone, InsertModeController (+8 more)
 
 ### Community 484 - "Community 484"
-Cohesion: 0.12
-Nodes (8): build_decision_evidence(), DecisionGateResolver, _check_unit_interval(), ChoiceDecision, decision_digest(), decision_shape(), DecisionProvider, DecisionResult
+Cohesion: 0.05
+Nodes (23): _scrubbed(), build_request(), failure_for(), _MalformedError, _mapping(), _number(), parse_choice(), _parse_choice() (+15 more)
 
 ### Community 485 - "Community 485"
 Cohesion: 0.33
@@ -2066,13 +2135,13 @@ Nodes (5): Can I Import X From Y?, How to Check, Layer Rules — Quick Reference
 Cohesion: 0.29
 Nodes (6): Config File Roles and Environment Source, Config (Internal), `ConfigFileRole`, `EnvironmentSource`, Internal Location, Public API
 
-### Community 491 - "Community 491"
-Cohesion: 0.22
-Nodes (3): _quote(), _render(), reveal()
-
 ### Community 492 - "Community 492"
 Cohesion: 0.33
 Nodes (6): Application Setup, Base Config, Complete Example, Environment Overlay, JobConfig Model and Job Function, Runtime Resolution
+
+### Community 496 - "Community 496"
+Cohesion: 0.04
+Nodes (7): What a PRE_EXECUTE hook receives, DiscoveryFacade, _dispatch_to_surfaces(), inject_resource(), RunContext, WiringFacade, iter_fanout_surfaces()
 
 ### Community 500 - "Community 500"
 Cohesion: 0.40
@@ -2085,10 +2154,6 @@ Nodes (5): Before Submitting, Branch Naming, CI Requirements, Pull Request Guide
 ### Community 502 - "Community 502"
 Cohesion: 0.40
 Nodes (5): Code Quality, Formatting, Import Linting, Linting, Type Checking
-
-### Community 503 - "Community 503"
-Cohesion: 0.20
-Nodes (9): Filtering by door, Filtering by state, Filtering by tag, `func builtin run list`, `func builtin run show`, JSON, MCP, Run Commands (+1 more)
 
 ### Community 504 - "Community 504"
 Cohesion: 0.40
@@ -2104,11 +2169,11 @@ Nodes (5): As a library, Extend Functualize, Installation, Standalone — no sys
 
 ### Community 508 - "Community 508"
 Cohesion: 0.08
-Nodes (4): _contains_secret(), _group_options_payload(), _unmask_secrets_for_hash(), Secret
+Nodes (3): _default_shell_program(), _shell_invocation(), Secret
 
 ### Community 509 - "Community 509"
-Cohesion: 0.09
-Nodes (4): _human_size(), JsonFileSubstrate, _revision_of(), Stored
+Cohesion: 0.08
+Nodes (5): _human_size(), JsonFileSubstrate, _revision_of(), SubstrateUnreadableError, Stored
 
 ### Community 511 - "Community 511"
 Cohesion: 0.22
@@ -2130,13 +2195,9 @@ Nodes (4): A secret of your own, In CI, and without a keyring, Only a secret fie
 Cohesion: 0.50
 Nodes (3): Reporting a Vulnerability, Security Policy, Supported Versions
 
-### Community 521 - "Community 521"
-Cohesion: 0.14
-Nodes (6): _app_values(), _read(), settings_layers(), SettingsLayer, xdg_config_dir(), is_root_config()
-
-### Community 524 - "Community 524"
-Cohesion: 0.08
-Nodes (9): init_observability(), install_config_event_sink(), EventBusAdapter, EventBus, instrument_point(), MiddlewareStack, install_run_log(), install_walk_log() (+1 more)
+### Community 525 - "Community 525"
+Cohesion: 0.11
+Nodes (4): __getattr__(), _detect_app_name(), FunctualizeTUI, TuiAdapter
 
 ### Community 530 - "Community 530"
 Cohesion: 0.25
@@ -2150,29 +2211,21 @@ Nodes (3): Commit Message Convention, Examples, Format
 Cohesion: 0.67
 Nodes (3): Credentials, Finding out what a job needs, Where credentials come from
 
-### Community 534 - "Community 534"
-Cohesion: 0.29
-Nodes (6): 3. Three-Layer Caching, 4. Hook Event Timeline, 5. Gated Workflow Step Resolution, 7. TUI SmartBar Data Flow (full-screen TUI), Key Data Flow Paths, Tag queries
-
-### Community 547 - "Community 547"
-Cohesion: 0.29
-Nodes (7): Pass a tag to the jobs that a job starts, Tag a job, Tag a run, Tag a run from its job, Tags, Test a job that adds tags, Write a query
-
 ### Community 557 - "Community 557"
 Cohesion: 0.06
 Nodes (11): append_or_write_python_shortcut(), _collapse_blank_line_runs(), _escape_python_string(), _generate_python_shortcut(), generate_shortcut_content(), ShortcutSpec, _validate_shortcut_name(), _sanitize_name_for_python() (+3 more)
-
-### Community 561 - "Community 561"
-Cohesion: 0.20
-Nodes (4): build_request(), DecisionBelowThresholdError, record(), ChoiceRequest
 
 ### Community 573 - "Community 573"
 Cohesion: 0.40
 Nodes (5): After the basics, Choose your starting point, Getting Started, Recommended path, What you need
 
-### Community 581 - "Community 581"
-Cohesion: 0.12
-Nodes (8): _as_pattern(), _default_shell_program(), _derive_label(), _make_shell(), _pattern_repr(), _shell_invocation(), env_var_for(), collect_secret_values()
+### Community 574 - "Community 574"
+Cohesion: 0.17
+Nodes (3): FlowVizConfig, _enabled(), _renders_for()
+
+### Community 582 - "Community 582"
+Cohesion: 0.13
+Nodes (3): AnyOf, NoneOf, ModulePreFilter
 
 ### Community 588 - "Community 588"
 Cohesion: 0.50
@@ -2183,22 +2236,22 @@ Cohesion: 0.67
 Nodes (3): App Module, Overview, Public API
 
 ## Knowledge Gaps
-- **176 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **125 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `_Any` connect `Community 6` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 12`, `Community 13`, `Community 14`, `Community 15`, `Community 16`, `Community 18`, `Community 19`, `Community 21`, `Community 23`, `Community 24`, `Community 26`, `Community 27`, `Community 29`, `Community 30`, `Community 31`, `Community 32`, `Community 33`, `Community 34`, `Community 35`, `Community 36`, `Community 37`, `Community 39`, `Community 40`, `Community 41`, `Community 42`, `Community 44`, `Community 46`, `Community 47`, `Community 48`, `Community 49`, `Community 50`, `Community 51`, `Community 52`, `Community 54`, `Community 55`, `Community 56`, `Community 57`, `Community 58`, `Community 59`, `Community 61`, `Community 62`, `Community 63`, `Community 64`, `Community 65`, `Community 66`, `Community 67`, `Community 68`, `Community 70`, `Community 71`, `Community 72`, `Community 74`, `Community 77`, `Community 78`, `Community 79`, `Community 80`, `Community 81`, `Community 83`, `Community 84`, `Community 85`, `Community 87`, `Community 88`, `Community 90`, `Community 92`, `Community 93`, `Community 97`, `Community 98`, `Community 99`, `Community 101`, `Community 102`, `Community 104`, `Community 105`, `Community 108`, `Community 109`, `Community 110`, `Community 113`, `Community 114`, `Community 116`, `Community 117`, `Community 119`, `Community 122`, `Community 123`, `Community 125`, `Community 126`, `Community 128`, `Community 130`, `Community 131`, `Community 132`, `Community 133`, `Community 136`, `Community 138`, `Community 139`, `Community 140`, `Community 141`, `Community 143`, `Community 144`, `Community 152`, `Community 154`, `Community 157`, `Community 159`, `Community 160`, `Community 165`, `Community 166`, `Community 167`, `Community 168`, `Community 169`, `Community 170`, `Community 178`, `Community 179`, `Community 181`, `Community 182`, `Community 183`, `Community 184`, `Community 185`, `Community 189`, `Community 190`, `Community 194`, `Community 197`, `Community 202`, `Community 203`, `Community 209`, `Community 213`, `Community 214`, `Community 216`, `Community 217`, `Community 218`, `Community 220`, `Community 222`, `Community 223`, `Community 225`, `Community 232`, `Community 233`, `Community 235`, `Community 249`, `Community 251`, `Community 252`, `Community 253`, `Community 255`, `Community 256`, `Community 258`, `Community 260`, `Community 265`, `Community 266`, `Community 267`, `Community 272`, `Community 273`, `Community 280`, `Community 281`, `Community 282`, `Community 283`, `Community 284`, `Community 290`, `Community 291`, `Community 297`, `Community 298`, `Community 299`, `Community 303`, `Community 313`, `Community 318`, `Community 326`, `Community 330`, `Community 331`, `Community 347`, `Community 368`, `Community 370`, `Community 373`, `Community 395`, `Community 397`, `Community 399`, `Community 411`, `Community 432`, `Community 454`, `Community 477`, `Community 479`, `Community 482`, `Community 483`, `Community 484`, `Community 491`, `Community 496`, `Community 497`, `Community 507`, `Community 508`, `Community 509`, `Community 512`, `Community 517`, `Community 521`, `Community 524`, `Community 525`, `Community 526`, `Community 535`, `Community 543`, `Community 561`, `Community 581`, `Community 582`, `Community 589`, `Community 611`?**
-  _High betweenness centrality (0.243) - this node is a cross-community bridge._
+- **Why does `_Any` connect `Community 6` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 12`, `Community 13`, `Community 14`, `Community 16`, `Community 17`, `Community 18`, `Community 19`, `Community 21`, `Community 23`, `Community 24`, `Community 26`, `Community 27`, `Community 29`, `Community 30`, `Community 31`, `Community 33`, `Community 34`, `Community 35`, `Community 36`, `Community 37`, `Community 38`, `Community 39`, `Community 41`, `Community 42`, `Community 44`, `Community 46`, `Community 47`, `Community 48`, `Community 49`, `Community 50`, `Community 51`, `Community 52`, `Community 54`, `Community 55`, `Community 56`, `Community 57`, `Community 58`, `Community 59`, `Community 62`, `Community 63`, `Community 64`, `Community 65`, `Community 66`, `Community 67`, `Community 68`, `Community 69`, `Community 71`, `Community 72`, `Community 74`, `Community 76`, `Community 77`, `Community 78`, `Community 79`, `Community 80`, `Community 81`, `Community 82`, `Community 83`, `Community 84`, `Community 85`, `Community 87`, `Community 88`, `Community 89`, `Community 94`, `Community 96`, `Community 97`, `Community 98`, `Community 99`, `Community 101`, `Community 102`, `Community 104`, `Community 105`, `Community 107`, `Community 108`, `Community 109`, `Community 113`, `Community 114`, `Community 117`, `Community 119`, `Community 122`, `Community 123`, `Community 125`, `Community 126`, `Community 128`, `Community 130`, `Community 131`, `Community 132`, `Community 133`, `Community 136`, `Community 137`, `Community 138`, `Community 139`, `Community 140`, `Community 141`, `Community 143`, `Community 144`, `Community 152`, `Community 154`, `Community 157`, `Community 159`, `Community 160`, `Community 165`, `Community 166`, `Community 167`, `Community 168`, `Community 169`, `Community 170`, `Community 171`, `Community 178`, `Community 181`, `Community 182`, `Community 183`, `Community 185`, `Community 188`, `Community 189`, `Community 190`, `Community 195`, `Community 197`, `Community 202`, `Community 203`, `Community 204`, `Community 209`, `Community 213`, `Community 214`, `Community 216`, `Community 218`, `Community 220`, `Community 222`, `Community 223`, `Community 225`, `Community 232`, `Community 233`, `Community 234`, `Community 235`, `Community 251`, `Community 252`, `Community 256`, `Community 257`, `Community 258`, `Community 260`, `Community 265`, `Community 266`, `Community 267`, `Community 268`, `Community 273`, `Community 280`, `Community 283`, `Community 284`, `Community 291`, `Community 297`, `Community 298`, `Community 303`, `Community 313`, `Community 318`, `Community 325`, `Community 326`, `Community 330`, `Community 331`, `Community 345`, `Community 347`, `Community 358`, `Community 368`, `Community 370`, `Community 395`, `Community 399`, `Community 411`, `Community 432`, `Community 454`, `Community 482`, `Community 484`, `Community 496`, `Community 508`, `Community 509`, `Community 510`, `Community 517`, `Community 524`, `Community 525`, `Community 574`, `Community 589`?**
+  _High betweenness centrality (0.208) - this node is a cross-community bridge._
 - **Are the 89 inferred relationships involving `FunctualizeApp` (e.g. with `1. Boot Sequence (`FunctualizeApp` initialization)` and `Purpose and boundary`) actually correct?**
   _`FunctualizeApp` has 89 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.017131062951496388 - nodes in this community are weakly interconnected._
-- **Why does `FunctualizeApp` connect `Community 11` to `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 9`, `Community 14`, `Community 15`, `Community 19`, `Community 21`, `Community 24`, `Community 29`, `Community 36`, `Community 37`, `Community 42`, `Community 47`, `Community 49`, `Community 51`, `Community 52`, `Community 53`, `Community 57`, `Community 58`, `Community 69`, `Community 81`, `Community 83`, `Community 85`, `Community 97`, `Community 98`, `Community 102`, `Community 108`, `Community 114`, `Community 116`, `Community 146`, `Community 159`, `Community 167`, `Community 169`, `Community 187`, `Community 196`, `Community 202`, `Community 205`, `Community 212`, `Community 214`, `Community 216`, `Community 217`, `Community 223`, `Community 225`, `Community 233`, `Community 241`, `Community 251`, `Community 256`, `Community 280`, `Community 281`, `Community 283`, `Community 284`, `Community 303`, `Community 331`, `Community 524`, `Community 530`, `Community 589`?**
-  _High betweenness centrality (0.083) - this node is a cross-community bridge._
+  _Cohesion score 0.02248170094109446 - nodes in this community are weakly interconnected._
+- **Why does `FunctualizeApp` connect `Community 11` to `Community 0`, `Community 2`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 12`, `Community 14`, `Community 15`, `Community 19`, `Community 21`, `Community 24`, `Community 29`, `Community 36`, `Community 37`, `Community 41`, `Community 42`, `Community 47`, `Community 50`, `Community 52`, `Community 53`, `Community 57`, `Community 58`, `Community 68`, `Community 69`, `Community 81`, `Community 84`, `Community 89`, `Community 97`, `Community 98`, `Community 99`, `Community 102`, `Community 103`, `Community 108`, `Community 146`, `Community 154`, `Community 166`, `Community 167`, `Community 169`, `Community 187`, `Community 196`, `Community 202`, `Community 205`, `Community 212`, `Community 216`, `Community 223`, `Community 225`, `Community 233`, `Community 256`, `Community 280`, `Community 284`, `Community 291`, `Community 330`, `Community 345`, `Community 482`, `Community 484`, `Community 524`, `Community 525`, `Community 530`, `Community 589`?**
+  _High betweenness centrality (0.058) - this node is a cross-community bridge._
 - **Are the 65 inferred relationships involving `JobDescriptor` (e.g. with `Overview` and `Identity and description parameters`) actually correct?**
   _`JobDescriptor` has 65 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.10582010582010581 - nodes in this community are weakly interconnected._
-- **Why does `FunctualizeInlineTUI` connect `Community 5` to `Community 1`, `Community 4`, `Community 7`, `Community 10`, `Community 11`, `Community 15`, `Community 26`, `Community 27`, `Community 28`, `Community 39`, `Community 40`, `Community 52`, `Community 53`, `Community 64`, `Community 70`, `Community 73`, `Community 87`, `Community 98`, `Community 106`, `Community 122`, `Community 179`, `Community 219`, `Community 237`, `Community 270`, `Community 346`, `Community 493`, `Community 512`, `Community 544`, `Community 557`?**
-  _High betweenness centrality (0.060) - this node is a cross-community bridge._
+- **Why does `Runtime Persistence Data Model Reference` connect `Community 133` to `Community 9`, `Community 30`, `Community 31`, `Community 44`, `Community 51`, `Community 57`, `Community 82`, `Community 380`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
