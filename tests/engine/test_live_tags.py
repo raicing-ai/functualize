@@ -234,8 +234,11 @@ def test_a_run_that_is_not_in_the_log_warns_once(
         assert live.passed_on() == {"a": None}
 
 
-def test_a_log_handler_may_add_a_tag(live: LiveTags, log: FlakyLog) -> None:
-    """The warning leaves after the lock is free, or this would never end."""
+def test_a_log_handler_may_add_a_tag(
+    live: LiveTags, log: FlakyLog, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every message leaves after the lock is free, or this would never end."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
 
     class Tagging(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:

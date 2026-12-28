@@ -79,9 +79,9 @@ class LiveTags:
                     self._unsaved = True
             if children:
                 self._for_children.update(given)
-            warn = self._save()
+            warn, error = self._save()
         if warn:
-            self._warn()
+            self._warn(error)
 
     def passed_on(self) -> dict[str, str | None]:
         """The tags for children that start now."""
@@ -97,9 +97,9 @@ class LiveTags:
         """End the run for tags, and save what is still missing."""
         with self._lock:
             self._ended = True
-            warn = self._save()
+            warn, error = self._save()
         if warn:
-            self._warn()
+            self._warn(error)
 
     def _checked(self, tags: Sequence[str]) -> dict[str, str | None]:
         if not tags:
@@ -123,22 +123,29 @@ class LiveTags:
             raise RunTagError(f"a running job may add at most {MAX_TAGS} tags")
         return given
 
-    def _save(self) -> bool:
-        """Save if something is missing; return whether to log the warning."""
+    def _save(self) -> tuple[bool, Exception | None]:
+        """Save if something is missing; return whether to warn, and the error.
+
+        It logs nothing itself: the lock is held, and a log handler may use
+        this run's tags too.
+        """
         if not self._unsaved:
-            return False
+            return False, None
+        error: Exception | None = None
         try:
             if self._log is not None and self._run_id is not None:
                 entries = list(self._entries.values())
                 self._unsaved = not self._log.set_live_tags(self._run_id, entries)
-        except Exception:  # noqa: BLE001 - an observation is never worth a run
-            self._logger.debug("could not save live tags", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - an observation is never worth a run
+            error = exc
         if not self._unsaved or self._warned:
-            return False
+            return False, None
         self._warned = True
-        return True
+        return True, error
 
-    def _warn(self) -> None:
+    def _warn(self, error: Exception | None) -> None:
+        if error is not None:
+            self._logger.debug("could not save live tags", exc_info=error)
         self._logger.warning(
             "could not save the tags of this run yet; "
             "trying again with the next tag and at its end"
