@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 15900 nodes · 34141 edges · 545 communities (420 shown, 125 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2361 edges (avg confidence: 0.92)
+- 15900 nodes · 34140 edges · 545 communities (420 shown, 125 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 2360 edges (avg confidence: 0.92)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `561079ee`
+- Built from commit: `cf9fb685`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -537,20 +537,20 @@
 10. `PromptRequest` - 68 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `JSON` --references--> `list_runs()`  [INFERRED]
-  docs/cli/run.md → src/functualize/app/_run_view.py
-- `MCP` --references--> `list_runs()`  [INFERRED]
-  docs/cli/run.md → src/functualize/app/_run_view.py
-- `Filtering by tag` --references--> `RunRequest`  [INFERRED]
-  docs/cli/run.md → src/functualize/_types/run_request.py
 - `Signature-Adaptive Dispatch` --references--> `RunContext`  [INFERRED]
   docs/guides/hooks.md → src/functualize/_engine/capabilities/runcontext.py
-- `Pass a tag to the jobs that a job starts` --references--> `Invoke`  [INFERRED]
-  docs/guides/tags.md → src/functualize/_engine/capabilities/invoke.py
+- `How auto-discovery works` --references--> `FunctualizeApp`  [INFERRED]
+  docs/guides/jobs-discovery.md → src/functualize/app/core.py
+- ``FakeShellCall`` --references--> `Shell`  [INFERRED]
+  docs/api/testing.md → src/functualize/_types/shell.py
+- `JobDescriptor Retention` --references--> `JobDescriptor`  [INFERRED]
+  docs/guides/jobs-discovery.md → src/functualize/_types/descriptors.py
+- `Core mechanisms and required guarantees` --references--> `AppState`  [INFERRED]
+  contributor/reference/in-process-session-concurrency-matrix.md → src/functualize/_app/state.py
 
 ## Import Cycles
-- 2-file cycle: `plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_tool_translator.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py`
 - 2-file cycle: `src/functualize/_engine/dependency_runner.py -> src/functualize/_engine/executor.py -> src/functualize/_engine/dependency_runner.py`
+- 2-file cycle: `plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_tool_translator.py -> plugins/domains/functualize-ai-pydantic/src/functualize_ai_pydantic/_pydantic_ai.py`
 - 2-file cycle: `src/functualize/ui/_prompt_modal.py -> src/functualize/ui/textual_app.py -> src/functualize/ui/_prompt_modal.py`
 
 ## Communities (545 total, 125 thin omitted)
@@ -2242,16 +2242,16 @@ Nodes (3): App Module, Overview, Public API
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `_Any` connect `Community 6` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 12`, `Community 13`, `Community 14`, `Community 16`, `Community 17`, `Community 18`, `Community 19`, `Community 21`, `Community 23`, `Community 24`, `Community 26`, `Community 27`, `Community 29`, `Community 30`, `Community 31`, `Community 33`, `Community 34`, `Community 35`, `Community 36`, `Community 37`, `Community 38`, `Community 39`, `Community 41`, `Community 42`, `Community 44`, `Community 46`, `Community 47`, `Community 48`, `Community 49`, `Community 50`, `Community 51`, `Community 52`, `Community 54`, `Community 55`, `Community 56`, `Community 57`, `Community 58`, `Community 59`, `Community 62`, `Community 63`, `Community 64`, `Community 65`, `Community 66`, `Community 67`, `Community 68`, `Community 69`, `Community 71`, `Community 72`, `Community 74`, `Community 76`, `Community 77`, `Community 78`, `Community 79`, `Community 80`, `Community 81`, `Community 82`, `Community 83`, `Community 84`, `Community 85`, `Community 87`, `Community 88`, `Community 89`, `Community 94`, `Community 96`, `Community 97`, `Community 98`, `Community 99`, `Community 101`, `Community 102`, `Community 104`, `Community 105`, `Community 107`, `Community 108`, `Community 109`, `Community 113`, `Community 114`, `Community 117`, `Community 119`, `Community 122`, `Community 123`, `Community 125`, `Community 126`, `Community 128`, `Community 130`, `Community 131`, `Community 132`, `Community 133`, `Community 136`, `Community 137`, `Community 138`, `Community 139`, `Community 140`, `Community 141`, `Community 143`, `Community 144`, `Community 152`, `Community 154`, `Community 157`, `Community 159`, `Community 160`, `Community 165`, `Community 166`, `Community 167`, `Community 168`, `Community 169`, `Community 170`, `Community 171`, `Community 178`, `Community 181`, `Community 182`, `Community 183`, `Community 185`, `Community 188`, `Community 189`, `Community 190`, `Community 195`, `Community 197`, `Community 202`, `Community 203`, `Community 204`, `Community 209`, `Community 213`, `Community 214`, `Community 216`, `Community 218`, `Community 220`, `Community 222`, `Community 223`, `Community 225`, `Community 232`, `Community 233`, `Community 234`, `Community 235`, `Community 251`, `Community 252`, `Community 256`, `Community 257`, `Community 258`, `Community 260`, `Community 265`, `Community 266`, `Community 267`, `Community 268`, `Community 273`, `Community 280`, `Community 283`, `Community 284`, `Community 291`, `Community 297`, `Community 298`, `Community 303`, `Community 313`, `Community 318`, `Community 325`, `Community 326`, `Community 330`, `Community 331`, `Community 345`, `Community 347`, `Community 358`, `Community 368`, `Community 370`, `Community 395`, `Community 399`, `Community 411`, `Community 432`, `Community 454`, `Community 482`, `Community 484`, `Community 496`, `Community 508`, `Community 509`, `Community 510`, `Community 517`, `Community 524`, `Community 525`, `Community 574`, `Community 589`?**
-  _High betweenness centrality (0.208) - this node is a cross-community bridge._
+  _High betweenness centrality (0.229) - this node is a cross-community bridge._
 - **Are the 89 inferred relationships involving `FunctualizeApp` (e.g. with `1. Boot Sequence (`FunctualizeApp` initialization)` and `Purpose and boundary`) actually correct?**
   _`FunctualizeApp` has 89 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.02248170094109446 - nodes in this community are weakly interconnected._
 - **Why does `FunctualizeApp` connect `Community 11` to `Community 0`, `Community 2`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 12`, `Community 14`, `Community 15`, `Community 19`, `Community 21`, `Community 24`, `Community 29`, `Community 36`, `Community 37`, `Community 41`, `Community 42`, `Community 47`, `Community 50`, `Community 52`, `Community 53`, `Community 57`, `Community 58`, `Community 68`, `Community 69`, `Community 81`, `Community 84`, `Community 89`, `Community 97`, `Community 98`, `Community 99`, `Community 102`, `Community 103`, `Community 108`, `Community 146`, `Community 154`, `Community 166`, `Community 167`, `Community 169`, `Community 187`, `Community 196`, `Community 202`, `Community 205`, `Community 212`, `Community 216`, `Community 223`, `Community 225`, `Community 233`, `Community 256`, `Community 280`, `Community 284`, `Community 291`, `Community 330`, `Community 345`, `Community 482`, `Community 484`, `Community 524`, `Community 525`, `Community 530`, `Community 589`?**
-  _High betweenness centrality (0.058) - this node is a cross-community bridge._
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Are the 65 inferred relationships involving `JobDescriptor` (e.g. with `Overview` and `Identity and description parameters`) actually correct?**
   _`JobDescriptor` has 65 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.10582010582010581 - nodes in this community are weakly interconnected._
-- **Why does `Runtime Persistence Data Model Reference` connect `Community 133` to `Community 9`, `Community 30`, `Community 31`, `Community 44`, `Community 51`, `Community 57`, `Community 82`, `Community 380`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+- **Why does `FunctualizeInlineTUI` connect `Community 5` to `Community 1`, `Community 4`, `Community 6`, `Community 10`, `Community 11`, `Community 26`, `Community 27`, `Community 28`, `Community 39`, `Community 40`, `Community 42`, `Community 52`, `Community 53`, `Community 64`, `Community 68`, `Community 83`, `Community 103`, `Community 106`, `Community 122`, `Community 161`, `Community 179`, `Community 184`, `Community 237`, `Community 259`, `Community 270`, `Community 301`, `Community 346`, `Community 482`, `Community 510`, `Community 557`?**
+  _High betweenness centrality (0.032) - this node is a cross-community bridge._
