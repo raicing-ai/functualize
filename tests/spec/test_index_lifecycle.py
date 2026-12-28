@@ -1523,6 +1523,44 @@ class TestTheSessionEntrypointIsTheOnlyPolicy:
         assert any(call[0] == "graphify" for call in _calls(repo))
         assert _preflight().check_graph(repo)["state"] == "fresh"
 
+    def test_report_json_is_one_object_a_caller_can_decide_on(
+        self, stubbed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A post-checkout relay asks for `--mode report --json` and runs
+        `ensure` only when `checks` cannot prove every target fresh, so the flag
+        must parse and the output must be one JSON object and nothing else."""
+        repo = stubbed
+        self._seed_fresh(repo)
+        assert _session().main([str(repo), "--mode", "report", "--json"]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["root"] == str(repo.resolve())
+        assert set(payload["checks"]) == {"graph", "zvec", "serena"}
+        assert payload["checks"]["graph"]["state"] == "fresh"
+        assert "ensured" not in payload
+        assert not _finalize()._lease_dir(repo).exists()
+
+    def test_report_json_names_a_stale_target(
+        self, stubbed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        _write(repo, "src/b.py", "y = 2\n")
+        assert _session().main([str(repo), "--mode", "report", "--json"]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["checks"]["graph"]["state"] != "fresh"
+        assert _calls(repo) == []
+
+    def test_ensure_json_adds_what_each_rebuilt_target_ended_as(
+        self, stubbed: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = stubbed
+        self._seed_fresh(repo)
+        _write(repo, "src/b.py", "y = 2\n")
+        assert _session().main([str(repo), "--mode", "ensure", "--json"]) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["checks"]["graph"]["state"] != "fresh"
+        assert payload["ensured"]["graph"]["state"] == "fresh"
+
     def test_ensure_names_an_unknown_target(
         self, stubbed: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

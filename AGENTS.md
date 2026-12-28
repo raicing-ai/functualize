@@ -116,7 +116,9 @@ rebuilds. One entrypoint answers both questions:
 
 - `python3 scripts/index-session.py . --mode report` prints one line per index
   (graph, zvec, serena) and exits 0. It takes no lease and writes no file, so
-  it is safe beside a running rebuild.
+  it is safe beside a running rebuild. `--json` prints one object instead,
+  with `root` and `checks` (each target's `state` and `detail`), for a caller
+  that decides "all fresh or not", such as a post-checkout hook.
 - `python3 scripts/index-session.py . --mode ensure` reports, then repairs only
   the targets that are not fresh. It takes this checkout's lease, so two
   sessions in one worktree coalesce into one rebuild and the second prints
