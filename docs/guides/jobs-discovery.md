@@ -143,6 +143,32 @@ class DataProcessor:  # (4)!
    ([Job classes](job-classes.md)). A bare class with no `@job` contributes
    nothing, exactly as before.
 
+## Calling async code
+
+A job is a normal `def`. Functualize runs jobs synchronously, so an `async def`
+job is refused with an error when it runs. To use an async library, call it
+with `asyncio.run()` inside the job:
+
+```python
+# jobs/fetching.py
+import asyncio
+
+
+async def _fetch_all(urls: list[str]) -> int:
+    await asyncio.sleep(0)  # your async client goes here
+    return len(urls)
+
+
+def fetch() -> int:
+    """Fetch everything."""
+    return asyncio.run(_fetch_all(["a", "b"]))
+```
+
+The leading underscore keeps `_fetch_all` out of the job list. This works the
+same from the command line, the terminal UI, HTTP and MCP. The rule also covers
+workflow bodies and steps. To run several jobs at once, use
+[`invoke.parallel`](composition.md).
+
 ## Which parameters are inputs
 
 Discovery decides, once per parameter, what kind of input it is, and every

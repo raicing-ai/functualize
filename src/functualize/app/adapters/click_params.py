@@ -28,6 +28,7 @@ from click.types import convert_type
 
 from functualize._primitives.config_class_detection import detect_config_class
 from functualize._types.enums import RunStatus
+from functualize._types.errors import AsyncJobError
 from functualize._types.exit_codes import ExitCode, exit_code_for_status
 from functualize._types.flag_grammar import (
     accepted_spellings as _accepted_spellings,
@@ -453,6 +454,11 @@ def deliver_job_result(result: Any, name: str, app_ref: Any = None) -> Any:
         if isinstance(result.exception, MissingValueError):
             click.echo(f"Error: {result.exception}", err=True)
             raise SystemExit(ExitCode.USAGE) from result.exception
+
+        # The message already says what to change in the job.
+        if isinstance(result.exception, AsyncJobError):
+            click.echo(f"Error: {result.exception}", err=True)
+            raise SystemExit(exit_code_for_status(result.status)) from result.exception
 
         # The job's own exception is the job's answer, not a crash: one line,
         # the "job raised" code. Which exception *is* the job's own is decided

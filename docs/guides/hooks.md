@@ -172,6 +172,10 @@ The expected signature of a hook handler depends on the event:
 | `ON_SCOPE_CREATED` | `hook(scope)` | Receives the WorkflowScope instance |
 | `TUI_STARTED` | `hook(metadata)` | Receives a metadata dict (app_name, command_name) |
 
+Handlers are called synchronously. Registering an `async def` handler raises
+`TypeError`, because its body would never run. The same holds for event
+subscribers and middleware.
+
 ### Signature-Adaptive Dispatch
 
 `BEFORE_JOB` and `AFTER_SUCCESS` hooks use **signature-adaptive dispatch**. The framework introspects your handler's signature at invocation time:

@@ -47,15 +47,21 @@ from functualize._engine.recording.run_recorder import RunRecorder
 from functualize._engine.recording.run_tags import run_tag_entries, valued_tags
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
 from functualize._engine.workflow_orchestrator import WorkflowOrchestrator
+from functualize._engine.workflow_validation import first_async_step
 from functualize._events import EventBus, HookEvent, HookRegistry
 from functualize._events.run_log import pop_run, push_run
 from functualize._primitives import DIRegistry, MissingProviderError
 from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
+from functualize._primitives.async_functions import (
+    is_async_function,
+    is_unstarted_async,
+)
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types import AmbiguousJobError, JobResult, RunStatus
 from functualize._types import run_request as _rr
 from functualize._types.annotations import resolved_hints
+from functualize._types.errors import AsyncJobError
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
@@ -146,6 +152,7 @@ def _result_failure(result: Any) -> BaseException | None:
 
 
 def _call_recording_escape(
+    job_name: str,
     function: Callable[..., Any],
     call_kwargs: dict[str, Any],
     escaped: list[BaseException],
@@ -160,7 +167,15 @@ def _call_recording_escape(
     middleware may call the job more than once.
     """
     try:
-        return function(**call_kwargs)
+        result = function(**call_kwargs)
+        if is_unstarted_async(result):
+            # A decorator that forwards the call hides an async function from
+            # the check before the run. Closing the coroutine keeps Python's
+            # "never awaited" warning from following the real error.
+            if inspect.iscoroutine(result):
+                result.close()
+            raise AsyncJobError(job_name)
+        return result
     except BaseException as exc:
         escaped.append(exc)
         raise
@@ -1503,6 +1518,18 @@ class JobExecutionEngine:
         )
 
         declaration = getattr(function, "__functualize_workflow__", None)
+
+        # Refused at run time rather than at discovery: an async helper beside
+        # the job that calls it must not cost the file its other jobs.
+        async_name = (
+            job_name
+            if is_async_function(function)
+            else first_async_step(declaration, self._registered_jobs)
+        )
+        if async_name is not None:
+            return self._failure_before_execution(
+                context, job_name, AsyncJobError(async_name)
+            )
 
         contracts = self._contracts_for_job(job_name, function)
         if _prepared_values is not None:
@@ -3032,7 +3059,7 @@ class JobExecutionEngine:
         escaped: list[BaseException] = []
 
         def _execute_job() -> Any:
-            return _call_recording_escape(function, call_kwargs, escaped)
+            return _call_recording_escape(job_name, function, call_kwargs, escaped)
 
         try:
             if self._middleware_chain.has_middleware:

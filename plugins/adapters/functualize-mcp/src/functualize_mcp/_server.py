@@ -6,6 +6,7 @@ Supports both stdio and HTTP+SSE transports.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from typing import TYPE_CHECKING, Any
@@ -189,7 +190,10 @@ class JobTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         """Run the job; a refused or failed run is ``isError: true`` with its reason."""
-        outcome = _execute_job(
+        # Off the event loop: the kernel is synchronous, so running it here would
+        # stall every other request and break a job that calls `asyncio.run()`.
+        outcome = await asyncio.to_thread(
+            _execute_job,
             self._app,
             self.name,
             dict(arguments or {}),
