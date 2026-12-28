@@ -107,6 +107,8 @@ def read_tag(text: object, *, where: str) -> tuple[str, str | None]:
     """
     if not isinstance(text, str):
         raise RunTagError(f"{where}: a run tag must be a string.")
+    # A plain string, also from a subclass that prints itself in its own way.
+    text = str.__str__(text)
     return check_tag(*cut_tag(text), text=text, where=where)
 
 

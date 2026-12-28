@@ -49,7 +49,7 @@ from functualize._types.lifecycle import RUN
 from functualize._types.tags import LIVE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     from functualize._types.protocols import StoreSubstrate
 
@@ -269,11 +269,14 @@ class RunStore:
 
         self._mutate(_apply)
 
-    def set_live_tags(self, run_id: str, entries: Sequence[dict[str, Any]]) -> bool:
-        """Make ``entries`` the live tags of a run; the other tags stay.
+    def set_live_tags(
+        self, run_id: str, entries: Callable[[], Sequence[dict[str, Any]]]
+    ) -> bool:
+        """Make ``entries()`` the live tags of a run; the other tags stay.
 
         All of them, every time. So the call can be repeated, and a later one also
-        saves what an earlier one could not.
+        saves what an earlier one could not. ``entries`` is called inside the lock:
+        a save that waited for it still writes the newest list.
 
         Returns:
             Whether the run is in the log. A long run can be gone: the log keeps
@@ -288,7 +291,7 @@ class RunStore:
             if not isinstance(entry, dict):
                 return
             kept = [tag for tag in entry.get("tags") or () if tag.get("from") != LIVE]
-            entry["tags"] = [*kept, *(dict(tag) for tag in entries)]
+            entry["tags"] = [*kept, *(dict(tag) for tag in entries())]
             found = True
 
         self._mutate(_apply)

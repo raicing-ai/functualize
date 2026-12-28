@@ -268,8 +268,8 @@ def list_runs(
         tags: Only runs carrying **every** one of these ``(key, value)`` run
             tags, matched exactly and case-sensitively. A run with no tags
             matches no tag filter.
-        where: A query over the tags of the job and of the start, and over what
-            Functualize knows about a run, such as
+        where: A query over the tags of the job, of the start and those added
+            while it ran, and over what Functualize knows about a run, such as
             ``"team=data and func.status=failure"``. Combined with the other
             filters.
         limit: How many rows at most. Applied **after** filtering, so a narrow

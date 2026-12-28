@@ -203,7 +203,9 @@ def test_every_surface_shows_the_same_tags(project, cli_run) -> None:
         ["builtin", "run", "show", row["run_id"], "--format", "json"], cwd=project
     )
     served = asyncio.run(provider._get_run(row["run_id"]))
+    (listed,) = asyncio.run(provider._list_runs(where="live/quality"))["runs"]
     assert row["tags"] == json.loads(shown.stdout)["tags"] == served["tags"]
+    assert listed["tags"] == row["tags"]
     assert [(t["from"], t["name"], t["value"], "at" in t) for t in row["tags"]] == [
         ("job", "area", "ingest", False),
         ("job", "owner", "platform", False),

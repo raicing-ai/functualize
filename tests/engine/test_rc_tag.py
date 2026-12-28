@@ -14,6 +14,7 @@ import pytest
 from functualize import FunctualizeApp
 from functualize._app.state import AppState
 from functualize._engine.recording.live_tags import LiveTags
+from functualize._events import HookDecision
 from functualize._primitives.run_store import RunStore
 from functualize._types.enums import RunStatus
 from functualize._types.run_request import RunRequest
@@ -148,6 +149,28 @@ def test_hooks_and_middleware_mark_the_run_of_a_job_without_a_context() -> None:
     assert sorted(_live(app, "plain")) == ["after", "before", "by=hook", "teardown"]
 
 
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_pre_execute_hook_marks_the_run_also_when_it_blocks_it(
+    blocked: bool,
+) -> None:
+    def plain() -> None: ...
+
+    app = _app(plain=plain)
+
+    @app.hooks.pre_execute
+    def gate(context: Any, kwargs: dict[str, Any]) -> HookDecision:
+        context.tag("by=gate")
+        return HookDecision.BLOCK("no") if blocked else HookDecision.PROCEED()
+
+    @app.hooks.on_job_teardown
+    def teardown(context: Any) -> None:
+        context.tag("teardown")
+
+    result = _run(app, "plain")
+    assert result.status is (RunStatus.FAILURE if blocked else RunStatus.SUCCESS)
+    assert _live(app, "plain") == ["by=gate", "teardown"]
+
+
 def test_a_tag_of_a_failed_attempt_stays_and_can_be_added_again() -> None:
     attempts: list[int] = []
 
@@ -179,6 +202,7 @@ def test_a_skipped_run_has_no_live_tags_and_the_cache_does_not_notice(
     first, second = _run(app, "build"), _run(app, "build")
 
     assert (first.status, second.status) == (RunStatus.SUCCESS, RunStatus.SKIPPED)
+    assert first.return_value == "built"
     by_run = [
         [t["name"] for t in r["tags"] if t["from"] == "live"]
         for r in _records(app, "build")
@@ -215,10 +239,16 @@ def test_a_run_that_ends_by_raising_keeps_its_tags(
 ) -> None:
     """The record is closed on another path when the lifecycle itself raises."""
     contexts: list[RunContext] = []
+    save = RunStore.set_live_tags
+
+    def broken(*args: Any) -> bool:
+        raise OSError("disk full")
 
     def check(rc: RunContext) -> None:
         contexts.append(rc)
+        monkeypatch.setattr(RunStore, "set_live_tags", broken)
         rc.tag("a")
+        monkeypatch.setattr(RunStore, "set_live_tags", save)
 
     app = _app(check=check)
     engine = app.execution_engine
@@ -288,7 +318,9 @@ def test_a_log_that_recovers_gets_the_tag_at_the_end(
     ]
 
 
-def test_a_run_without_a_record_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_without_a_record_works_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     def refuse(*args: Any, **kwargs: Any) -> str:
         raise OSError("read-only")
 
@@ -300,6 +332,8 @@ def test_a_run_without_a_record_still_works(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(RunStore, "open_run", refuse)
     result = _run(app, "check")
     assert (result.status, result.return_value) == (RunStatus.SUCCESS, "done")
+    warnings = [r for r in caplog.records if "save the tags" in r.getMessage()]
+    assert len(warnings) == 1
 
 
 def test_a_context_built_by_hand_says_so() -> None:

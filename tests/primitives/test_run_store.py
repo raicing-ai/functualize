@@ -15,6 +15,7 @@ other, so a future refactor that merges the files fails here with the reason.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -213,24 +214,26 @@ class TestLiveTags:
         ]
         run_id = store.open_run({"job": "build", "tags": opened})
 
-        assert store.set_live_tags(run_id, [_live("a")]) is True
-        assert store.set_live_tags(run_id, [_live("a"), _live("b", "1")]) is True
+        assert store.set_live_tags(run_id, lambda: [_live("a")]) is True
+        assert (
+            store.set_live_tags(run_id, lambda: [_live("a"), _live("b", "1")]) is True
+        )
 
         tags = store.get_run(run_id)["tags"]
         assert tags == [*opened, _live("a"), _live("b", "1")]
 
     def test_the_same_entries_twice_change_nothing(self, store: RunStore) -> None:
         run_id = store.open_run({"job": "build", "tags": []})
-        store.set_live_tags(run_id, [_live("a")])
+        store.set_live_tags(run_id, lambda: [_live("a")])
         before = store.substrate.read(RUNS_KEY).data
-        store.set_live_tags(run_id, [_live("a")])
+        store.set_live_tags(run_id, lambda: [_live("a")])
         assert store.substrate.read(RUNS_KEY).data == before
 
     def test_a_run_that_is_not_there_is_reported_and_not_made(
         self, store: RunStore
     ) -> None:
         store.open_run({"job": "build"})
-        assert store.set_live_tags("run-gone", [_live("a")]) is False
+        assert store.set_live_tags("run-gone", lambda: [_live("a")]) is False
         assert store.get_run("run-gone") is None
         assert len(store.run_ids()) == 1
 
@@ -238,8 +241,18 @@ class TestLiveTags:
         one = RunStore(JsonFileSubstrate(tmp_path))
         two = RunStore(JsonFileSubstrate(tmp_path))
         first, second = one.open_run({"job": "a"}), two.open_run({"job": "b"})
-        one.set_live_tags(first, [_live("x")])
-        two.set_live_tags(second, [_live("y")])
+        other = threading.Thread(
+            target=two.set_live_tags, args=(second, lambda: [_live("y")])
+        )
+
+        def while_the_other_waits() -> list[dict[str, str | None]]:
+            other.start()
+            other.join(0.3)
+            assert other.is_alive(), "the lock is held while the tags are read"
+            return [_live("x")]
+
+        one.set_live_tags(first, while_the_other_waits)
+        other.join(5)
         assert one.get_run(first)["tags"] == [_live("x")]
         assert one.get_run(second)["tags"] == [_live("y")]
 

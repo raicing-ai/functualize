@@ -88,8 +88,8 @@ this process.
 A **run tag** describes one run and is given when it starts — which harness
 launched it, which session, which bug it reproduces. It is a name with an
 optional value: `repro=bug-412`, or only `nightly`. `--where` finds runs with a
-query over these tags, the tags of the job, and what Functualize knows about the
-run:
+query over these tags, the tags of the job, those that the job added while it ran,
+and what Functualize knows about the run:
 
 ```bash
 func builtin run list --where 'team=data and func.status=failure and not nightly'
@@ -220,8 +220,9 @@ func builtin run list --format json | jq '.runs[] | select(.duration_ms > 1000)'
 
 Every row carries `run_tags`, the start tags that have a value, as an object —
 `{}` for a run with none, including runs recorded before tags existed. `tags` is
-the list of all tags, each with `name`, `value` and `from` (`job` or `start`),
-and for a job tag also `text`, as it was written. `group` is the group of the
+the list of all tags, each with `name`, `value` and `from` (`job`,
+`start` or `live`). A job tag also has `text`, as it was written, and a live tag has
+`at`, the time when the job added it. `group` is the group of the
 job, or `null`:
 
 ```bash

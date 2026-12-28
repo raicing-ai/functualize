@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from functualize._types.tags import LIVE, MAX_TAGS, RunTagError, read_tag
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 __all__ = ["LiveTagLog", "LiveTags"]
 
@@ -18,8 +19,14 @@ __all__ = ["LiveTagLog", "LiveTags"]
 class LiveTagLog(Protocol):
     """Where the tags are saved. `RunStore` is the one that ships."""
 
-    def set_live_tags(self, run_id: str, entries: Sequence[dict[str, Any]]) -> bool:
-        """Save all live tags of a run; say whether the run is in the log."""
+    def set_live_tags(
+        self, run_id: str, entries: Callable[[], Sequence[dict[str, Any]]]
+    ) -> bool:
+        """Save all live tags of a run; say whether the run is in the log.
+
+        ``entries`` is called when the log is ready to write, so that a save that
+        had to wait still writes the newest list.
+        """
         ...
 
 
@@ -32,6 +39,9 @@ class LiveTags:
     A value never changes once it is added. Saving is best effort, like every
     part of a run's record: each save writes all tags, so a later one also saves
     what an earlier one could not.
+
+    The lock guards only what is in memory. It is never held while a store or a
+    logger works: both can call a log handler, and a handler may add a tag.
     """
 
     def __init__(
@@ -49,12 +59,13 @@ class LiveTags:
         self._logger = logger
         self._entries: dict[str, dict[str, Any]] = {}
         self._for_children: dict[str, str | None] = {}
-        self._unsaved = False
+        #: How many of the entries are saved. They are only ever added.
+        self._saved = 0
         self._warned = False
         self._ended = False
-        #: Also held while saving. Otherwise a thread could save an older list
-        #: over a newer one.
         self._lock = threading.Lock()
+        #: Whether this thread is saving right now.
+        self._here = threading.local()
 
     def add(self, *tags: str, children: bool = False) -> None:
         """Add all of ``tags`` and save them, or refuse all of them.
@@ -63,10 +74,11 @@ class LiveTags:
             RunTagError: A tag is not valid, gives another value to a name that
                 is there, is one too many, or the run has ended.
         """
+        given = _read(tags)
         with self._lock:
             if self._ended:
                 raise RunTagError("this run has ended; a tag cannot be added any more")
-            given = self._checked(tags)
+            self._check(given)
             now = datetime.now(UTC).isoformat()
             for name, value in given.items():
                 if name not in self._entries:
@@ -76,12 +88,9 @@ class LiveTags:
                         "from": LIVE,
                         "at": now,
                     }
-                    self._unsaved = True
             if children:
                 self._for_children.update(given)
-            warn, error = self._save()
-        if warn:
-            self._warn(error)
+        self._save()
 
     def passed_on(self) -> dict[str, str | None]:
         """The tags for children that start now."""
@@ -94,24 +103,17 @@ class LiveTags:
             return [_text(e["name"], e["value"]) for e in self._entries.values()]
 
     def finish(self) -> None:
-        """End the run for tags, and save what is still missing."""
+        """End the run for tags, and save all of them once more.
+
+        Also those that were saved: a writer that did not wait for the lock of
+        the log can have put back an older copy since.
+        """
         with self._lock:
             self._ended = True
-            warn, error = self._save()
-        if warn:
-            self._warn(error)
+            self._saved = 0
+        self._save()
 
-    def _checked(self, tags: Sequence[str]) -> dict[str, str | None]:
-        if not tags:
-            raise RunTagError("rc.tag needs at least one tag")
-        given: dict[str, str | None] = {}
-        for text in tags:
-            name, value = read_tag(text, where="rc.tag")
-            if given.setdefault(name, value) != value:
-                raise RunTagError(
-                    f"rc.tag gives '{name}' two values: "
-                    f"{given[name] or 'none'} and {value or 'none'}"
-                )
+    def _check(self, given: dict[str, str | None]) -> None:
         for name, value in given.items():
             entry = self._entries.get(name)
             if entry is not None and entry["value"] != value:
@@ -121,35 +123,77 @@ class LiveTags:
                 )
         if len(self._entries.keys() | given.keys()) > MAX_TAGS:
             raise RunTagError(f"a running job may add at most {MAX_TAGS} tags")
-        return given
 
-    def _save(self) -> tuple[bool, Exception | None]:
-        """Save if something is missing; return whether to warn, and the error.
+    def _save(self) -> None:
+        """Save until nothing is missing, or warn once.
 
-        It logs nothing itself: the lock is held, and a log handler may use
-        this run's tags too.
+        A log handler can add a tag from inside a save. That tag is not saved
+        there, but by the next round of the save that is going on.
         """
-        if not self._unsaved:
-            return False, None
+        if getattr(self._here, "saving", False):
+            return
+        self._here.saving = True
         error: Exception | None = None
         try:
-            if self._log is not None and self._run_id is not None:
-                entries = list(self._entries.values())
-                self._unsaved = not self._log.set_live_tags(self._run_id, entries)
-        except Exception as exc:  # noqa: BLE001 - an observation is never worth a run
-            error = exc
-        if not self._unsaved or self._warned:
-            return False, None
-        self._warned = True
-        return True, error
+            while self._is_missing():
+                try:
+                    if not self._save_once():
+                        break
+                except Exception as exc:  # noqa: BLE001 - never worth a run
+                    error = exc
+                    break
+        finally:
+            self._here.saving = False
+        with self._lock:
+            warn = self._saved < len(self._entries) and not self._warned
+            self._warned = self._warned or warn
+        if warn:
+            self._warn(error)
+
+    def _is_missing(self) -> bool:
+        with self._lock:
+            return self._saved < len(self._entries)
+
+    def _save_once(self) -> bool:
+        """Save the tags of this moment; return whether the run is in the log."""
+        if self._log is None or self._run_id is None:
+            return False
+        written: list[dict[str, Any]] = []
+
+        def newest() -> list[dict[str, Any]]:
+            with self._lock:
+                written[:] = self._entries.values()
+            return written
+
+        if not self._log.set_live_tags(self._run_id, newest):
+            return False
+        with self._lock:
+            self._saved = max(self._saved, len(written))
+        return True
 
     def _warn(self, error: Exception | None) -> None:
-        if error is not None:
-            self._logger.debug("could not save live tags", exc_info=error)
-        self._logger.warning(
-            "could not save the tags of this run yet; "
-            "trying again with the next tag and at its end"
-        )
+        # A handler that cannot write either must not fail the job.
+        with suppress(Exception):
+            if error is not None:
+                self._logger.debug("could not save live tags", exc_info=error)
+            self._logger.warning(
+                "could not save the tags of this run yet; "
+                "trying again with the next tag and at its end"
+            )
+
+
+def _read(tags: Sequence[str]) -> dict[str, str | None]:
+    if not tags:
+        raise RunTagError("rc.tag needs at least one tag")
+    given: dict[str, str | None] = {}
+    for text in tags:
+        name, value = read_tag(text, where="rc.tag")
+        if given.setdefault(name, value) != value:
+            raise RunTagError(
+                f"rc.tag gives '{name}' two values: "
+                f"{given[name] or 'none'} and {value or 'none'}"
+            )
+    return given
 
 
 def _text(name: str, value: str | None) -> str:

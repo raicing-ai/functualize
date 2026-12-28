@@ -5942,7 +5942,13 @@ schema and 0.5.1's reading of the log are unchanged. Decision: ADR-040, amendmen
 
 Known remainder:
 
-- One call takes about 74 ms on files and 43 ms on SQLite when the run log is full.
+- One call takes about 74 ms on files and 43 ms on SQLite when the run log is full. The
+  end of a run that added tags saves them once more, which costs the same: a writer that
+  gave up on the lock of the log can have erased them.
+- A `PRE_EXECUTE` hook, and the teardown of a run that it blocked, still get the
+  `ExecutionContext` and not a `RunContext`. It has `tag` now. Giving them a `RunContext`
+  would make a hook that reads `job_name` fail, and a failing `PRE_EXECUTE` hook lets the
+  job run.
 - `JobExecutionEngine` is still far over the 500-line rule. This feature adds about 20
   lines to it.
 - Plugins that watch or stop runs by a tag are not part of this.

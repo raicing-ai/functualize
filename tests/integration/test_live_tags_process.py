@@ -123,4 +123,6 @@ def test_eight_threads_lose_no_tag(func) -> None:
     _, err = done.communicate(timeout=60)
     assert done.returncode == 0, err
     (row,) = func.rows("func.job=many")
-    assert len(row["tags"]) == 32
+    assert sorted(tag["name"] for tag in row["tags"]) == sorted(
+        f"w{worker}.{n}" for worker in range(8) for n in range(4)
+    )

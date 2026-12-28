@@ -132,8 +132,9 @@ def register_run(builtin_app: click.Group) -> None:
         answers "what is waiting on me", where order is incidental; a run list
         answers "what just happened", where it is the whole question.
 
-        --where searches the tags of the job and of the start, and func.job,
-        func.group, func.surface and func.status. It also prints each run's tags.
+        --where searches the tags of the job, of the start, and those that the job
+        added while it ran, and func.job, func.group, func.surface and func.status.
+        It also prints each run's tags.
         """
         from functualize._cli.info import with_tags
         from functualize.app.config import RunTagError, parse_tag

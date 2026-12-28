@@ -222,6 +222,7 @@ class TestRunContext:
                 State: effective_state,
                 JobContext: effective_job_context,
                 LiveTags: _temp_live_tags(effective_job_context.name),
+                TestRunContext: TestRunContext,
             },
         )
 
@@ -244,10 +245,11 @@ class TestRunContext:
         """
         from functualize._engine.recording.live_tags import LiveTags
 
-        live = (getattr(rc, "_caps", None) or {}).get(LiveTags)
-        if live is None:
+        caps = getattr(rc, "_caps", None) or {}
+        # The context of a real run has live tags too, and a job may not read them.
+        if TestRunContext not in caps:
             raise TypeError("tags() needs a RunContext from TestRunContext.create()")
-        texts: list[str] = live.texts()
+        texts: list[str] = caps[LiveTags].texts()
         return texts
 
     @staticmethod

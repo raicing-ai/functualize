@@ -108,6 +108,8 @@ and quotes in it are ordinary text.
   a tenth of a second when the log is full.
 - If a tag cannot be saved, the job goes on and logs one warning. The next tag and
   the end of the run try again.
+- **Hooks can add tags too**, with `rc.tag`, or `context.tag` in a
+  [`PRE_EXECUTE` hook](hooks.md#what-a-pre_execute-hook-receives).
 - A job that is skipped does not run, so it adds nothing. In a workflow, a step
   marks its own run and the body marks the run of the workflow.
 
