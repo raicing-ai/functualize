@@ -96,7 +96,8 @@ func builtin run list --where 'team=data and func.status=failure and not nightly
 ```
 
 With `--where`, each row ends with **all** of the run's tags: the job's as they
-were written, then those of the start as `name=value`. The query language is in
+were written, then those of the start, then those that the job
+added while it ran, as `name=value`. The query language is in
 [Tags](../guides/tags.md#write-a-query).
 
 `--tag` is the older and simpler filter. It takes one `key:value` pair of the
@@ -120,8 +121,8 @@ run-01M6316CWX94YJYNZZ5E0MG3WQ  nightly-build  success  func.job  16ms  attempt:
 - In the table, a run's tags come **last**, sorted by key and separated by
   spaces. An untagged run's line is exactly what it was before tags existed.
   `run show` prints the start tags that have a value on a `run_tags:` line. Below
-  it, `tags:` lists every tag with where it came from, `job` or `start`, and
-  `provided:` lists the `func.*` tags.
+  it, `tags:` lists every tag with where it came from, `job`, `start` or
+  `live`, and `provided:` lists the `func.*` tags.
 
 A run gets its tags from these places, merged per key, a later source winning:
 
@@ -170,9 +171,11 @@ Editing a settings file or the environment afterwards changes the tags of the
 next application, not of one already running.
 
 A run started from inside a job — a workflow step, a dependency, an
-`rc.invoke` child — carries an exact copy of its parent's tags. Tags never
-reach the job itself: they are not arguments, not part of the cache key, and
-not visible on `RunContext`.
+`rc.invoke` child — carries its parent's start tags, and an `rc.invoke` child also
+those that the parent passed on with
+[`rc.tag(..., children=True)`](../guides/tags.md#tag-a-run-from-its-job). A job can
+add tags to its own run, but it cannot read any: they are not arguments and not
+part of the cache key.
 
 > **Tags are stored in plain text — never put a secret in one.** They are
 > written to the run log and shown by `run list`, `run show`, `--format json`

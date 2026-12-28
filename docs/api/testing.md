@@ -32,6 +32,8 @@ from functualize.testing import (
 
 `TestRunContext`, `CapturingLog`, `MockInvoke`, `AutoPrompt`, `NoopPerf`, and `FakeShell` are covered in the [Composing Capabilities](../guides/composition.md) and [Shell Capability](../guides/shell.md) guides. `FakeShellCall`, `FakeStdout` and `FakeKeyring` are documented here.
 
+`TestRunContext.tags(rc)` returns the tags that a job added with [`rc.tag`](../guides/tags.md#test-a-job-that-adds-tags), in order, as `name` or `name=value`.
+
 ---
 
 ## `FakeShellCall`

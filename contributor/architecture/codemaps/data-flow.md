@@ -104,6 +104,9 @@ The `_cli/main.py` fast path additionally reads **routing names** (job/group nam
 job tags:  @job / class / file JOB_TAGS ─▶ discovery cache ─▶ transforms (_app/job_tags.py) ─▶ registry
 start tags: settings files, environment, --run-tag, RunRequest ─▶ _config/run_tags.py ─▶ RunRequest.run_tags
 both ─▶ run record: `tags` with origins, `group` (_engine/recording/run_tags.py)
+live tags: rc.tag ─▶ LiveTags, one per run in its capability map (_engine/recording/live_tags.py)
+           ├▶ RunStore.set_live_tags ─▶ run record, at once
+           └▶ children=True: laid over RunRequest.run_tags of later children (capabilities/invoke.py)
 
 query text ─▶ _primitives/tag_query.py ─┬▶ _app/job_search.py   info jobs · get_jobs · discover_jobs
                                         └▶ app/_run_view.py     run list · list_runs (Python and MCP)

@@ -114,6 +114,10 @@ def my_job(rc: RunContext) -> None:
     print(rc.metadata["start_time"]) # datetime object (UTC)
 ```
 
+Metadata lives as long as the run. To mark a run so that a search finds it later,
+use `rc.tag("quality=suspect")`: see
+[Tag a run from its job](tags.md#tag-a-run-from-its-job).
+
 ### Run Status State Machine
 
 The `RunStatus` enum defines the possible execution states:

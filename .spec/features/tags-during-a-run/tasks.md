@@ -98,12 +98,13 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 6
 
-- [ ] **T9 Documentation.** Files: `docs/guides/tags.md`, `docs/guides/run-context.md`,
+- [x] **T9 Documentation.** Files: `docs/guides/tags.md`, `docs/guides/run-context.md`,
   `docs/api/context.md`, `docs/api/types.md`, `docs/api/testing.md`, `docs/cli/run.md`,
   `contributor/reference/runtime-persistence-data-model.md`,
   `contributor/architecture/codemaps/data-flow.md`,
   `contributor/adr/040-run-tags-are-an-observation-fixed-when-the-run-opens.md` (a
-  dated amendment with the table of the spec), `changelog.d/+live-tags.added.md` (new).
+  dated amendment with the table of the spec), `examples/standalone/tags_lab/README.md`,
+  `changelog.d/+live-tags.added.md` (new).
   - `docs/cli/run.md:173` says that a child has an exact copy. That changes.
   - The guide says: one call for several tags, no secrets, and what a retry may do.
   - Gate: run each documented command in `examples/standalone/tags_lab/` and compare.

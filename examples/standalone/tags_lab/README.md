@@ -72,6 +72,9 @@ func invoices
 | 15 | `func builtin run list --where 'live/quality=suspect'` | `invoices`, which added the tag itself |
 | 16 | `func builtin run list --where 'start/quality=suspect'` | `load`, which was started with it |
 
+A second value, such as `rc.tag("quality=good")` in the same run, would raise
+`RunTagError`: what a query found once, it finds always.
+
 ## Tests
 
 ```bash
