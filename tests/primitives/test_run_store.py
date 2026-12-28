@@ -201,6 +201,49 @@ class TestRunRecords:
         assert [r["run_id"] for r in recent] == list(reversed(ids[-3:]))
 
 
+def _live(name: str, value: str | None = None) -> dict[str, str | None]:
+    return {"name": name, "value": value, "from": "live", "at": "2026-12-28T00:00:00"}
+
+
+class TestLiveTags:
+    def test_they_follow_the_tags_the_run_opened_with(self, store: RunStore) -> None:
+        opened = [
+            {"name": "team", "value": "data", "from": "job", "text": "team=data"},
+            {"name": "env", "value": "prod", "from": "start"},
+        ]
+        run_id = store.open_run({"job": "build", "tags": opened})
+
+        assert store.set_live_tags(run_id, [_live("a")]) is True
+        assert store.set_live_tags(run_id, [_live("a"), _live("b", "1")]) is True
+
+        tags = store.get_run(run_id)["tags"]
+        assert tags == [*opened, _live("a"), _live("b", "1")]
+
+    def test_the_same_entries_twice_change_nothing(self, store: RunStore) -> None:
+        run_id = store.open_run({"job": "build", "tags": []})
+        store.set_live_tags(run_id, [_live("a")])
+        before = store.substrate.read(RUNS_KEY).data
+        store.set_live_tags(run_id, [_live("a")])
+        assert store.substrate.read(RUNS_KEY).data == before
+
+    def test_a_run_that_is_not_there_is_reported_and_not_made(
+        self, store: RunStore
+    ) -> None:
+        store.open_run({"job": "build"})
+        assert store.set_live_tags("run-gone", [_live("a")]) is False
+        assert store.get_run("run-gone") is None
+        assert len(store.run_ids()) == 1
+
+    def test_two_stores_keep_each_others_tags(self, tmp_path: Path) -> None:
+        one = RunStore(JsonFileSubstrate(tmp_path))
+        two = RunStore(JsonFileSubstrate(tmp_path))
+        first, second = one.open_run({"job": "a"}), two.open_run({"job": "b"})
+        one.set_live_tags(first, [_live("x")])
+        two.set_live_tags(second, [_live("y")])
+        assert one.get_run(first)["tags"] == [_live("x")]
+        assert one.get_run(second)["tags"] == [_live("y")]
+
+
 class TestRunIds:
     def test_they_sort_in_the_order_they_were_minted(self) -> None:
         """A **monotonic** ULID, which a plain one is not.

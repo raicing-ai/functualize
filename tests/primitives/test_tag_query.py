@@ -112,7 +112,7 @@ def test_a_group_holds_its_subgroups_and_nothing_else(
         ('a="b\\n"', 2, "the quote is not closed, or has a wrong backslash"),
         ('a=x"y', 2, "a value with a double quote in it needs quotes"),
         ("a@b", 0, "this is not a tag name; other text needs quotes"),
-        ("live/a=1", 0, "unknown origin 'live'; use 'job/' or 'start/'"),
+        ("step/a=1", 0, "unknown origin 'step'; use 'job/', 'start/' or 'live/'"),
         ("start/func.job=x", 0, "func.job has no origin; write it without 'start/'"),
     ],
 )
@@ -123,6 +123,35 @@ def test_a_mistake_is_refused_at_its_place(
         parse_query(query, scope="run")
     assert (caught.value.reason, caught.value.position) == (reason, position)
     assert str(caught.value) == f"{reason}\n  {query}\n  {' ' * position}^"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("live/quality=suspect", True),
+        ("live/quality", True),
+        ("quality=suspect", True),
+        ("live/quality=good", False),
+        ("start/quality=suspect", False),
+        ("live/env=prod", False),
+        ("live/quality=suspect and start/env=prod", True),
+        ("not live/env", True),
+    ],
+)
+def test_live_tags_have_their_own_origin(query: str, expected: bool) -> None:
+    run = [
+        ("job", split_tag("quality=good")),
+        ("start", split_tag("env=prod")),
+        ("live", split_tag("quality=suspect")),
+    ]
+    assert parse_query(query, scope="run").matches(run) is expected
+
+
+def test_a_job_search_refuses_live_tags_at_their_place() -> None:
+    with pytest.raises(TagQueryError) as caught:
+        parse_query("team=data and live/quality", scope="job")
+    assert caught.value.reason == "jobs have no live tags; only runs do"
+    assert caught.value.position == 14
 
 
 def test_an_unknown_provided_name_lists_the_known_ones() -> None:

@@ -19,6 +19,7 @@ from functualize._types.enums import RUN_STATES
 from functualize._types.run_request import RUN_SURFACES
 from functualize._types.tags import (
     JOB,
+    LIVE,
     PROVIDED,
     START,
     TAG_NAME_RE,
@@ -32,7 +33,7 @@ __all__ = ["OriginTag", "TagQuery", "TagQueryError", "parse_query"]
 OriginTag: TypeAlias = tuple[str | None, Tag]
 
 _WORDS: Final = ("and", "or", "not", "in")
-_ORIGINS: Final = (JOB, START)
+_ORIGINS: Final = (JOB, START, LIVE)
 _QUOTED: Final = re.compile(r'"((?:[^"\\]|\\["\\])*)"')
 _BARE_VALUE: Final = re.compile(r'[^\s(),"=][^\s(),"]*')
 _WORD_END: Final = r"(?![a-z0-9._/-])"
@@ -233,7 +234,7 @@ class _Parser:
         if match is None:
             return None
         if match[1] not in _ORIGINS:
-            self._fail(f"unknown origin '{match[1]}'; use 'job/' or 'start/'")
+            self._fail(f"unknown origin '{match[1]}'; use 'job/', 'start/' or 'live/'")
         self.at = match.end()
         return match[1]
 
@@ -293,6 +294,8 @@ class _Parser:
                 self._fail(f"jobs have no {name}; only runs do", start)
             if origin == START:
                 self._fail("jobs have no start tags; only runs do", start)
+            if origin == LIVE:
+                self._fail("jobs have no live tags; only runs do", start)
 
     def _check_values(
         self, name: str, values: list[tuple[str, int]], start: int

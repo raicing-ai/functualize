@@ -21,13 +21,13 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 1
 
-- [ ] **T2 `live/` in a query.** Files: `src/functualize/_primitives/tag_query.py`,
+- [x] **T2 `live/` in a query.** Files: `src/functualize/_primitives/tag_query.py`,
   `tests/primitives/test_tag_query.py`.
   - Line 115 of the test uses `live` as its example of an unknown origin. It needs
     another word, and the new message.
   - Covers B6 (query).
   - Gate: `pytest tests/primitives/test_tag_query.py tests/app/test_job_search.py`
-- [ ] **T3 The run log keeps live tags.** Files:
+- [x] **T3 The run log keeps live tags.** Files:
   `src/functualize/_primitives/run_store.py`, `tests/primitives/test_run_store.py`.
   - `set_live_tags`: the same call twice changes nothing; job and start entries stay;
     a run that is not there gives `False` and creates nothing; two stores that write
@@ -37,7 +37,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 2
 
-- [ ] **T4 The rules.** Files: `src/functualize/_engine/recording/live_tags.py` (new),
+- [x] **T4 The rules.** Files: `src/functualize/_engine/recording/live_tags.py` (new),
   `tests/engine/test_live_tags.py` (new).
   - Covers B1, B2, B3 and B7; the object's half of AC-3, AC-5 and AC-9.
   - Tests, over a real `RunStore`: every message in `contracts.md`; a refused call
