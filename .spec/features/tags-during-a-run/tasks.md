@@ -65,7 +65,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 4
 
-- [ ] **T6 Children.** Files: `src/functualize/_engine/capabilities/invoke.py`,
+- [x] **T6 Children.** Files: `src/functualize/_engine/capabilities/invoke.py`,
   `src/functualize/_engine/capabilities/runcontext.py` (`_get_invoke`),
   `tests/engine/test_live_tags_children.py` (new).
   - Covers B4 and the second half of B7; AC-6, AC-7, AC-14.
@@ -75,7 +75,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
     moment of the call.
   - Gate: `pytest tests/engine/test_live_tags_children.py tests/test_invoke_expanded.py
     tests/engine/test_nested_delivery_inputs.py tests/engine/test_invoke_capture.py`
-- [ ] **T7 Testing a job.** Files: `src/functualize/testing/builder.py`,
+- [x] **T7 Testing a job.** Files: `src/functualize/testing/builder.py`,
   `tests/test_testing_doubles.py`.
   - Covers B10. Also: a wrong tag raises in a test as it does in a run.
   - Gate: `pytest tests/test_testing_doubles.py tests/test_testing_properties.py

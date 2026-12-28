@@ -342,6 +342,8 @@ class RunContext:
                 workflow_scope=self._workflow_scope,
                 cwd=self._cwd,
                 run_context=self,
+                # Holds the tags that this run passes on to its children.
+                caps=self._caps,
                 # Without this the gate registry is None, and every gate
                 # parameter `invoke()` accepts — `awaits_input`, `force_gate`,
                 # `gate_strategy` — is silently inert: the dispatch is guarded

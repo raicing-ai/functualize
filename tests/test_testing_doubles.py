@@ -10,6 +10,7 @@ import pytest
 
 from functualize.testing import TestRunContext
 from functualize.testing.doubles import AutoPrompt, CapturingLog, MockInvoke, NoopPerf
+from functualize.types import RunTagError
 
 
 class TestCapturingLog:
@@ -254,3 +255,39 @@ class TestRunContextLogRouting:
         rc.on_log(lambda level, msg: "rewritten")
         rc.log("original")
         assert TestRunContext.captured_logs(rc) == [("info", "rewritten")]
+
+
+class TestRunContextTags:
+    """rc.tag() keeps its real rules in a test, and tags() shows the result."""
+
+    def test_the_tags_are_returned_in_order(self):
+        rc = TestRunContext.create()
+        assert TestRunContext.tags(rc) == []
+        rc.tag("quality:suspect", "degraded")
+        rc.tag("source=backup", children=True)
+        rc.tag("degraded")
+        assert TestRunContext.tags(rc) == [
+            "quality=suspect",
+            "degraded",
+            "source=backup",
+        ]
+
+    def test_a_wrong_tag_is_refused_as_in_a_run(self):
+        rc = TestRunContext.create()
+        rc.tag("quality=suspect")
+        with pytest.raises(RunTagError, match="a tag's value cannot change"):
+            rc.tag("quality=good")
+        assert TestRunContext.tags(rc) == ["quality=suspect"]
+
+    def test_saving_works_so_nothing_is_logged(self, caplog):
+        TestRunContext.create().tag("a")
+        assert caplog.records == []
+
+    def test_two_contexts_do_not_share_tags(self):
+        one, two = TestRunContext.create(), TestRunContext.create()
+        one.tag("a")
+        assert TestRunContext.tags(two) == []
+
+    def test_a_context_from_elsewhere_is_refused(self):
+        with pytest.raises(TypeError, match="TestRunContext.create"):
+            TestRunContext.tags(object())
