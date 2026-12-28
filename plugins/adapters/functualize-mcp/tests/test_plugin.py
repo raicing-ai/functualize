@@ -46,14 +46,16 @@ class TestMCPToolExecution:
         assert result["error"]["code"] == "job_not_found"
 
     def test_run_job_with_execution_error(self):
+        """An exception escaping the engine is a failed run: isError true."""
         app = FakeApp(
             descriptors=[FakeDescriptor(name="broken", docstring="Broken job.")],
             execute_error=RuntimeError("kaboom"),
         )
         registry = MCPToolRegistry(app, config=MCPConfig())
         result = asyncio.run(registry._run_job("broken"))
-        assert "error" in result
-        assert "kaboom" in result["error"]["message"]
+        assert result.is_error is True
+        assert "kaboom" in result.content[0].text
+        assert result.structured_content["error"]["code"] == "execution_error"
 
 
 class TestGroupMetadataShape:

@@ -46,6 +46,16 @@ graph LR
 | `run_job_async(name, config?)` | Start a job and return an execution ID |
 | `get_execution_status(id)` | Poll async execution state |
 
+**Failed runs are errors, on every door.** A run that ends `failure`,
+`invalid` (a refused argument) or `timeout` is `isError: true` on `run_job`
+and on `get_execution_status` once the run has ended, with the reason as
+the tool's text content and in the structured reply's `error` field. The
+reason is the exception's message, never a traceback. A successful run
+answers `isError: false`, and so do the doors' own refusals
+(`job_not_found`, `job_not_accessible`, `job_not_runnable`), a waiting
+gate's `tool_not_permitted`, a cancelled scope and a blocked workflow —
+those are answers, not errors.
+
 ### Workflow Tools
 
 | Tool | Description |
