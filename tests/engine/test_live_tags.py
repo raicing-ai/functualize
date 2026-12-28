@@ -316,21 +316,34 @@ def test_a_store_that_always_warns_does_not_go_round_forever(
 
 
 def test_a_log_handler_that_fails_does_not_fail_the_job(
-    live: LiveTags, log: FlakyLog
+    live: LiveTags, log: FlakyLog, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Nor does it cost the warning, if it fails only on the details."""
+
     class Failing(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
             raise OSError("disk full")
 
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
     handler = Failing()
     logger = logging.getLogger(LOGGER)
     logger.addHandler(handler)
+    log.broken = True
     try:
-        log.broken = True
         live.add("a")
     finally:
         logger.removeHandler(handler)
     assert live.texts() == ["a"]
+    # The root's handler comes after the failing one, so it saw neither message.
+    refuses_details = Failing()
+    refuses_details.addFilter(lambda record: record.levelno == logging.DEBUG)
+    again = LiveTags(log, "run-gone", logger=logger)
+    logger.addHandler(refuses_details)
+    try:
+        again.add("a")
+    finally:
+        logger.removeHandler(refuses_details)
+    assert [r.getMessage() for r in caplog.records] == [WARNING]
 
 
 def test_a_string_that_prints_itself_is_read_as_plain_text(live: LiveTags) -> None:

@@ -172,10 +172,12 @@ class LiveTags:
         return True
 
     def _warn(self, error: Exception | None) -> None:
-        # A handler that cannot write either must not fail the job.
-        with suppress(Exception):
-            if error is not None:
+        # A handler that cannot write either must not fail the job, and one that
+        # refuses the details must not cost the warning.
+        if error is not None:
+            with suppress(Exception):
                 self._logger.debug("could not save live tags", exc_info=error)
+        with suppress(Exception):
             self._logger.warning(
                 "could not save the tags of this run yet; "
                 "trying again with the next tag and at its end"

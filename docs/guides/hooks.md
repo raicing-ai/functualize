@@ -202,7 +202,7 @@ app.hook_registry.register_global(HookEvent.BEFORE_JOB, new_before_hook)
 
 !!! note "AFTER_FAILURE is the exception"
 
-    Only `AFTER_FAILURE` handlers receive a second argument — the exception that caused the job to fail. All other standard lifecycle handlers receive only the `RunContext` (plus optional keyword parameters for `BEFORE_JOB` and `AFTER_SUCCESS`).
+    Only `AFTER_FAILURE` handlers receive a second argument — the exception that caused the job to fail. All other standard lifecycle handlers receive only the `RunContext` (plus optional keyword parameters for `BEFORE_JOB` and `AFTER_SUCCESS`). If a `PRE_EXECUTE` hook blocked the run, `ON_TEARDOWN` receives the [execution context](#what-a-pre_execute-hook-receives) instead.
 
 ## PRE_EXECUTE Hooks
 
