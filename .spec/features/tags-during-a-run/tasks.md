@@ -111,7 +111,7 @@ Write each new test first and see it fail. Commit before breaking code on purpos
 
 ## Wave 7
 
-- [ ] **T10 Verify.** No product files.
+- [x] **T10 Verify.** No product files.
   - `uv run ruff check src/ tests/ plugins/`, `uv run ruff format --check`,
     `uv run mypy src/`, `uv run lint-imports`, then the test tier that `test-tiers`
     selects.
@@ -126,6 +126,16 @@ Write each new test first and see it fail. Commit before breaking code on purpos
     lock; `live/` refused for jobs.
   - Walk `contracts.md` line by line. Rebuild the code graph with
     `python3 scripts/index-finalize.py . --targets graph --commit`.
+
+## Results of T10 (2026-12-28)
+
+- 6,075 of the selected tests pass, with the SQLite and MCP plugin suites. 12 fail,
+  and the same 12 fail on `master` on this machine: they need another version of
+  `textual`, or a user that is not root.
+- 0.5.1 from PyPI lists, shows and filters runs with live tags, on files and on SQLite.
+- One call with a full log (500 runs, 20 events each): 74 ms on files, 43 ms on SQLite.
+- Each of the eight breaks makes a test fail. The save under the lock had no test at
+  first; `test_a_slow_save_cannot_undo_a_later_one` was added for it.
 
 ## Known before starting
 

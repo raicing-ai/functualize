@@ -161,6 +161,32 @@ def test_threads_never_lose_each_others_tags(
     )
 
 
+def test_a_slow_save_cannot_undo_a_later_one(
+    log: FlakyLog, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second thread has to wait, or the first would write its old list last."""
+    first_is_saving, second_saved = threading.Event(), threading.Event()
+    save = log.set_live_tags
+
+    def slow(run_id: str, entries: Any) -> bool:
+        if len(entries) == 1:
+            first_is_saving.set()
+            second_saved.wait(0.3)
+            return save(run_id, entries)
+        found = save(run_id, entries)
+        second_saved.set()
+        return found
+
+    monkeypatch.setattr(log, "set_live_tags", slow)
+    live = LiveTags(log, run_id, logger=logging.getLogger(LOGGER))
+    first = threading.Thread(target=live.add, args=("a",))
+    first.start()
+    assert first_is_saving.wait(5)
+    live.add("b")
+    first.join(5)
+    assert _saved(log, run_id) == [("a", None), ("b", None)]
+
+
 def test_the_next_tag_also_saves_one_that_failed(
     live: LiveTags, log: FlakyLog, run_id: str, caplog: pytest.LogCaptureFixture
 ) -> None:

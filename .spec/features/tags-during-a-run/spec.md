@@ -4,7 +4,8 @@ A running job can add tags to its own run, and can pass a tag on to the jobs it
 starts. The run is then found by what the job learned while it worked.
 
 **Status:** confirmed by the maintainer, 2026-12-28, with all five choices as
-recommended. The plan is in `plan.md`. No code is written.
+recommended. The plan is in `plan.md`, and building
+it was approved the same day. Built.
 
 This is the second of two features. The first, `tags-define-and-query`, is merged
 (#185): one kind of tag for jobs and runs, saved with its origin, and `--where`.
@@ -35,7 +36,7 @@ run-01MA...EJ6V  check  running  func.job  -  team=data quality=suspect
 | P1 | A run's tags are saved once, when it opens. Closing it changes only its status, its end and extra fields | `_engine/executor.py:_open_run_record`, `_close_run_record`; `_primitives/run_store.py:close_run` |
 | P2 | Every command reads tags from the run log. This is also true on a SQLite project, where the `run_tags` table is a second copy that no command reads | `app/_run_view.py`; trial: a live tag written only to the log is listed on a SQLite project |
 | P3 | A tag saved at once survives the end of the process | trial with a prototype: `os._exit` right after the write; found on a file project and on a SQLite project |
-| P4 | Saving once costs 0.6 ms with a small log, and about 95 ms with a full one: 500 runs with 10 tags and 20 events each, 3.4 MB in a file | trial, 20 writes each. A full log on SQLite was not measured |
+| P4 | Saving once costs 0.6 ms with a small log, and about 95 ms with a full one: 500 runs with 10 tags and 20 events each, 3.4 MB in a file | trial, 20 writes each. With a full log on SQLite: 43 ms (measured with the finished code) |
 | P5 | With `Retry`, both attempts get the same context object | trial |
 | P6 | Dependencies, and the steps of a `@workflow`, run before the body of their job | `_engine/executor.py:_execute_lifecycle`; `workflow_orchestrator.py:prelude` |
 | P7 | A job that is skipped does not run its body | same function: the pre-flight decision returns first |
