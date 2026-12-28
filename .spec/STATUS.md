@@ -5929,3 +5929,20 @@ a job use a worker thread.
 Known remainder: a step named by string whose module is not imported yet is
 refused when the walk reaches it, not before the first step. Agent step
 executors, gate resolvers, notifiers and effect receivers are not checked.
+
+## tags-during-a-run — 2026-12-28
+
+A running job adds tags to its own run with `rc.tag(...)`, saved before the call
+returns, and passes them to jobs it invokes later with `children=True`. `live/` in a
+query looks only at these tags. A value never changes, also not in a retry, and a run
+holds at most 32 of them. `RunTagError` is exported from `functualize.types`, and
+`TestRunContext.tags(rc)` returns the tags in a test. The file format, the database
+schema and 0.5.1's reading of the log are unchanged. Decision: ADR-040, amendment
+2026-12-28. User guide: `docs/guides/tags.md`.
+
+Known remainder:
+
+- One call takes about 74 ms on files and 43 ms on SQLite when the run log is full.
+- `JobExecutionEngine` is still far over the 500-line rule. This feature adds about 20
+  lines to it.
+- Plugins that watch or stop runs by a tag are not part of this.
