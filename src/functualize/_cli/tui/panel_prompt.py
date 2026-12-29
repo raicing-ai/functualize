@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 from typing import TYPE_CHECKING, Any
 
 from textual.widget import Widget
@@ -58,16 +59,27 @@ class _PausingCollector:
     def __init__(self, dock: PromptDock, zone: PanelLiveZone | None) -> None:
         self._dock = dock
         self._zone = zone
+        # Two job threads can ask at once. The dock refuses the second as busy,
+        # and that refusal must not resume the zone under the first question:
+        # only the last one out does.
+        self._lock = threading.Lock()
+        self._asking = 0
 
     def collect(self, request: PromptRequest) -> PromptResponse:
         zone = self._zone
-        if zone is not None:
-            zone.pause()
+        if zone is None:
+            return self._dock.collect(request)
+        with self._lock:
+            self._asking += 1
+            if self._asking == 1:
+                zone.pause()
         try:
             return self._dock.collect(request)
         finally:
-            if zone is not None:
-                zone.resume()
+            with self._lock:
+                self._asking -= 1
+                if self._asking == 0:
+                    zone.resume()
 
 
 def _on_loop(app: FunctualizeInlineTUI, fn: Any) -> None:

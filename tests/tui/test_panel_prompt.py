@@ -298,3 +298,44 @@ async def test_a_second_concurrent_prompt_is_busy(
     assert isinstance(outcome["second"], InputNotAvailable)
     text = str(outcome["second"])
     assert "twin" in text and "Second?" in text and "busy" in text
+
+
+async def test_a_refused_second_prompt_leaves_the_live_output_paused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_input: None
+) -> None:
+    counter = _Counter()
+    first_open = threading.Event()
+    outcome: dict[str, str] = {}
+
+    def twin(rc: RunContext, live: Live) -> None:
+        handle = live.add(counter)
+        counter.value = 1
+        handle.update()
+
+        def second() -> None:
+            first_open.wait(10)
+            outcome["second"] = rc.prompts.text("Second?", default="d")
+            counter.value = 2
+            handle.update()
+            outcome["updated"] = "yes"
+
+        t = threading.Thread(target=second)
+        t.start()
+        outcome["first"] = rc.prompts.text("First?")
+        t.join(timeout=5)
+
+    tui = _tui(tmp_path, monkeypatch, twin=twin)
+    async with tui.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        await _run(tui, pilot, "twin")
+        await _wait_for(lambda: _prompt_focused(tui))
+        first_open.set()
+        await _wait_for(lambda: "updated" in outcome)
+        await pilot.pause()
+        held = 2 not in counter.rendered
+        await pilot.press("a", "enter")
+        await tui.workers.wait_for_complete()
+        await pilot.pause()
+    assert held, "the refused prompt resumed the live output under the open one"
+    assert outcome["first"] == "a"
+    assert outcome["second"] == "d"
