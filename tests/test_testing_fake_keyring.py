@@ -82,8 +82,25 @@ def _child(code: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+#: Run before a probe, in a child or in-process. A state probe gives up after a
+#: fraction of a second and answers `unknown`, by design; on a busy machine the
+#: probe's first imports alone can take longer. These tests are about which
+#: state is read, not how fast, so they let it finish. Wrapping (instead of
+#: editing defaults) makes a renamed parameter fail here loudly.
+_PATIENT = """
+from functools import partialmethod
+from functualize._config.vault_key_resolver import VaultKeyResolver
+from functualize._config.vault_keyring_secretservice import SecretServiceAdapter
+VaultKeyResolver.key_state = partialmethod(VaultKeyResolver.key_state, cap=30.0)
+SecretServiceAdapter.__init__ = partialmethod(
+    SecretServiceAdapter.__init__, state_bound=30.0
+)
+"""
+
+
 def _probe(cwd: Path) -> str:
     return (
+        f"{_PATIENT}"
         "from functualize.app.vault import vault_key_state\n"
         f"s = vault_key_state(cwd={str(cwd)!r})\n"
         "print(s.status.value, s.key_stored)\n"
@@ -107,12 +124,19 @@ def test_a_child_process_reads_the_state_it_was_given(
 
 @pytest.mark.parametrize("state", list(_EXPECTED))
 def test_activate_puts_the_current_process_on_the_fake_and_restores_it(
-    state: Any, tmp_path: Path, project: Path
+    state: Any, tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import keyring.core as keyring_core
     from keyring.backends import SecretService
 
+    from functualize._config.vault_key_resolver import VaultKeyResolver
+    from functualize._config.vault_keyring_secretservice import SecretServiceAdapter
     from functualize.app.vault import vault_key_state
+
+    # Registered first, so what `_PATIENT` replaces is put back after the test.
+    monkeypatch.setattr(VaultKeyResolver, "key_state", VaultKeyResolver.key_state)
+    monkeypatch.setattr(SecretServiceAdapter, "__init__", SecretServiceAdapter.__init__)
+    exec(_PATIENT, {})
 
     # The cached backend is read, never `get_keyring()`: that would select one,
     # and selecting one on a workstation probes the real keyring.
