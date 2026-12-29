@@ -292,7 +292,9 @@ def _format_context(data: dict[str, Any]) -> str:
     lines = []
     for key, value in data.items():
         shown = (
-            json.dumps(value, default=str) if isinstance(value, (dict, list)) else value
+            json.dumps(value, default=str, ensure_ascii=False)
+            if isinstance(value, (dict, list))
+            else value
         )
         lines.append(f"{key}: {shown}")
     return "\n".join(lines)

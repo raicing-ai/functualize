@@ -412,6 +412,14 @@ def auth_job(rc: RunContext) -> None:
 
 Returns the user's text input as a string.
 
+#### Secrets in a question
+
+A question, its message, its `context_data` and its choice labels show `•••`
+in place of any value that the run's configuration marks as secret. So it is safe
+to pass `context_data=options.model_dump()`. Two things are not masked: a
+`default`, because it is an answer that your job receives (use `secret=True` to
+ask for a secret), and a value that your job read or computed itself.
+
 ## Custom Event Emission
 
 ### `rc.events.emit(event_name, resource="", **payload)`
