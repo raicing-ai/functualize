@@ -242,7 +242,12 @@ class PromptView(Widget):
     @on(OptionList.OptionSelected, "#prompt-options")
     def _on_option(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        self.resolve(prompt_answers.answer(self.request, event.option.id))
+        picked = event.option.id
+        if picked == self.request.default:
+            # The highlighted default, accepted: the table's empty answer.
+            self.resolve(prompt_answers.empty(self.request))
+        else:
+            self.resolve(prompt_answers.answer(self.request, picked))
 
     @on(Button.Pressed, "#prompt-confirm")
     def _on_confirm(self, event: Button.Pressed) -> None:
@@ -250,13 +255,13 @@ class PromptView(Widget):
         selection = self.query_one("#prompt-selection", SelectionList)
         picked = list(selection.selected)
         default = self.request.default
-        if not picked:
+        if isinstance(default, list) and set(picked) == set(default):
+            # The drawn default, accepted unchanged: the table's empty answer.
+            self.resolve(prompt_answers.empty(self.request))
+        elif not picked:
             # This view's select-none: Confirm with nothing ticked. ADR-048
             # leaves the select-none action to each presentation.
             self.resolve(PromptResponse(value=[], source="user"))
-        elif isinstance(default, list) and set(picked) == set(default):
-            # The drawn default, accepted unchanged: the table's empty answer.
-            self.resolve(prompt_answers.empty(self.request))
         else:
             self.resolve(prompt_answers.answer(self.request, picked))
 

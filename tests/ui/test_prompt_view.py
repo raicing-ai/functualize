@@ -76,7 +76,12 @@ async def drive(request: PromptRequest, *keys: str) -> list[PromptResponse]:
         (req(PI.CONFIRM_NEUTRAL), ["enter"], (True, "user")),
         (req(PI.CONFIRM_PROCEED, default=False), ["enter"], (False, "default")),
         (req(PI.SELECT, choices=CHOICES), ["down", "enter"], ("ap", "user")),
-        (req(PI.SELECT, default="ap", choices=CHOICES), ["enter"], ("ap", "user")),
+        (req(PI.SELECT, default="ap", choices=CHOICES), ["enter"], ("ap", "default")),
+        (
+            req(PI.MULTI_SELECT, default=[], choices=CHOICES),
+            ["tab", "enter"],
+            ([], "default"),
+        ),
         (
             req(PI.MULTI_SELECT, choices=CHOICES),
             ["space", "down", "space", "tab", "enter"],

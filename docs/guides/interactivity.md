@@ -96,6 +96,8 @@ returns that response unchanged:
 | text / secret | the text | the declared default; `""` with none |
 | acknowledge | `True` | `True` |
 
+- A widget that highlights or ticks the declared default reports `"default"` when
+  you accept it unchanged, exactly like Enter in the plain prompt.
 - An unknown or disabled number is asked again under the same deadline; it never
   picks the default for you.
 - Ctrl-C or end of input is `value=None, source="cancelled"`, even with a default.
