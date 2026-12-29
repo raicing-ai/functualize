@@ -275,6 +275,7 @@ _NOT_A_CHAIN = {
     "_engine/notify.py:self.resolve",
     "_engine/workflow_validation.py:resolve",
     "_gate/_registry.py:resolver.resolve",
+    "ui/_prompt_widgets.py:self.resolve",
 }
 """Calls that share the method's name and look up something else."""
 

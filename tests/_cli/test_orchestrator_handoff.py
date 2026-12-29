@@ -150,3 +150,81 @@ def test_run_handoff_opens_the_surface_from_the_request_it_runs(monkeypatch) -> 
     assert request.interaction is not None
     assert request.interaction.terminal is True
     assert request.output_format == "auto"
+
+
+# ─── optional TTY and the handoff door (spec B3, B2 H5; AC-6) ────────────────
+
+
+def test_run_job_hands_off_an_optional_tty_job_and_never_reaches_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`tty: TTY | None` started from the TUI is handed the real terminal; it
+    never runs on the TUI worker thread, where its handle would point at
+    Textual's pretend terminal."""
+    from functualize._cli.tui import job_execution
+
+    def _worker_path(*_a: object, **_k: object) -> int:
+        pytest.fail("an optional-TTY job reached the TUI worker path")
+
+    monkeypatch.setattr(job_execution, "execute_job_sync", _worker_path)
+    descriptor = JobDescriptor(name="report", group=None, optional_tty=True)
+    app = _fake_tui(descriptor)
+    run_job(app, ["report"])
+
+    app.request_handoff.assert_called_once_with(["report"])
+    app.run_worker.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("declared", "host"),
+    [
+        ({}, "InlinePromptCollector"),
+        ({"surface_hint": "stdout"}, "StdoutSurface"),
+        ({"uses_live": True}, "StdoutSurface"),
+        ({"requires_tty": True, "uses_live": True}, "InlinePromptCollector"),
+    ],
+    ids=["plain", "stdout-hint", "live", "tty-and-live"],
+)
+def test_the_handoff_picks_the_host_the_job_declares(
+    monkeypatch: pytest.MonkeyPatch, declared: dict[str, object], host: str
+) -> None:
+    """R6: the handoff door makes the same decision as `func <job>`. A job that
+    owns the terminal never gets a live zone drawn beside its own screen."""
+    import functualize.app.adapters.surface_gate as gate
+
+    monkeypatch.setattr(gate, "_is_tty", lambda _s: True)
+    pushed: list[tuple[object, object]] = []
+    seen: list[tuple[list[tuple[object, object]], object]] = []
+
+    app = MagicMock()
+    app._surfaces = []
+    app.push_surface.side_effect = lambda s, *, lineage=None: pushed.append(
+        (s, lineage)
+    )
+    app.pop_surface.side_effect = lambda s=None: pushed.remove(
+        next(entry for entry in pushed if entry[0] is s)
+    )
+    app.settings.get.return_value = None
+    app.get_job.return_value = SimpleNamespace(
+        **{
+            "config_fields": [],
+            "requires_tty": False,
+            "uses_live": False,
+            "surface_hint": None,
+            **declared,
+        }
+    )
+    app.execute.side_effect = lambda request: seen.append(
+        (list(pushed), request.interaction.lineage)
+    )
+
+    _run_handoff(app, ["notify"])
+
+    assert len(seen) == 1
+    stack, lineage = seen[0]
+    assert len(stack) == 1
+    collector, bound = stack[0]
+    assert type(collector).__name__ == host
+    # Bound to the handed-off run, so it answers that run and no other.
+    assert bound is lineage
+    assert pushed == []

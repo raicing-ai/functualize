@@ -1132,7 +1132,9 @@ def test_marked_omission_reaches_the_terminal_collector(
         timeout=20,
     ) as child:
         child.expect_exact("Enter value for target")
-        child.sendline("eu-test")
+        # The run owns a terminal, so the inline prompt collects the value; it
+        # reads keys in raw mode, where Enter is a carriage return.
+        child.send("eu-test\r")
         child.expect_exact("COLLECTED=eu-test")
         child.expect(pexpect.EOF)
     assert child.exitstatus == 0

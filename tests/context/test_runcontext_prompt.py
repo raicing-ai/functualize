@@ -195,6 +195,18 @@ class TestNoRunMeansHeadlessOnly:
     The terminal path itself is ``TestPromptAsksWithTheRunsRequest`` below.
     """
 
+    def test_the_refusal_names_job_question_reason_and_remedy_in_order(self):
+        rc = _make_rc(name="deploy", input_provider=None)
+
+        with pytest.raises(InputNotAvailable) as exc:
+            rc.prompts.ask(PromptRequest(question="Which region?", required=True))
+
+        text = str(exc.value)
+        for part in ("deploy", "Which region?", "no terminal owner", "default="):
+            assert part in text
+        assert text.index("deploy") < text.index("Which region?")
+        assert text.index("Which region?") < text.index("no terminal owner")
+
     def test_bare_context_without_a_request_raises(self):
         rc = _make_rc(input_provider=None)
 

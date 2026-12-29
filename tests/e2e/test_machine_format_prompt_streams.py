@@ -45,12 +45,16 @@ def test_the_prompt_is_on_stderr_and_stdout_is_only_the_document(
     project: Path, tmp_path: Path, job: str, boot: str, fmt: str, redirect: str
 ) -> None:
     set_boot(project, boot)
+    # A non-live job at a terminal is answered by core's inline prompt, which
+    # presents on stderr; TERM=dumb selects its plain presentation, the one this
+    # matrix types into. The widget under json is the routing suite's.
     code, stdout, terminal = run_on_terminal(
         project,
         ["--emit-format", fmt, job],
         answer=b"2\n",
         wait_for=b"Select (number)",
         stdout_to=tmp_path / "out.json" if redirect == "file" else None,
+        extra_env={"TERM": "dumb"} if job == "emit_plain" else None,
         case="select",
     )
     assert code == 0, terminal.decode(errors="replace")

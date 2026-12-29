@@ -35,7 +35,7 @@ Domain/UI extension protocols: `discover_domains`, `scan_domain_providers`, `Bar
 
 ### `ui/` — Job-Owned / Display UI Building Blocks (`[cli]` extra)
 
-`TextualApp` (base class for `tty: TTY` jobs), `StdoutSurface` + `stdout_live_session` (rich STDOUT rendering for direct runs), `Display` (optional display-provider base; nests the `Display.DrillDown` message), `PromptModal`/`MODAL_CSS`, `FuncEvent`.
+`TextualApp` (base class for `tty: TTY` jobs), `StdoutSurface` + `stdout_live_session` (rich STDOUT rendering for direct runs), `PromptDock` + `inline_prompt_session` (host-owned prompts), `Display` (optional display-provider base; nests the `Display.DrillDown` message), `PromptModal`/`MODAL_CSS`, `FuncEvent`.
 
 ### `types/` — Shared Types
 
@@ -150,7 +150,7 @@ See `contributor/guides/tui-panels.md` for the hard rule every panel widget must
 |---|---|---|
 | `functualize-ai` | Domain SDK (protocols) | AI interaction capabilities |
 | `functualize-ai-pydantic` | Implementation | PydanticAI-backed AI plugin |
-| `functualize-inline` | Implementation | Textual inline interactivity (prompts within terminal flow) |
+| `functualize-inline` | Inactive tombstone | Compatibility distribution; no module or entry point |
 | `functualize-flow-viz` | Implementation | Inline flow visualization during job execution |
 | `functualize-substrate-sqlite` | Implementation | SQLite runtime store, selected by configuration |
 | `functualize-tasks` | Domain SDK (protocols) | Task management capabilities |
@@ -159,4 +159,6 @@ See `contributor/guides/tui-panels.md` for the hard rule every panel widget must
 | `functualize-lambda` | Delivery adapter | AWS Lambda adapter (fat/thin patterns) |
 | `functualize-mcp` | Delivery adapter | Exposes jobs as MCP tools via FastMCP |
 
-All 13 are `uv` workspace members (`plugins/*/*`), pinned via `[tool.uv.sources]` in the root `pyproject.toml`.
+All 13 are `uv` workspace members (`plugins/*/*`); active packages are pinned
+via `[tool.uv.sources]` in the root `pyproject.toml`. The inactive inline
+distribution remains a workspace member until its release transition.

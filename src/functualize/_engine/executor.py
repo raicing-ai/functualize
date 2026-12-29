@@ -2328,20 +2328,24 @@ class JobExecutionEngine:
         return frozenset(collect_secret_values(values) | plain)
 
     def _arm_output_redaction(self, context: ExecutionContext, model: Any) -> None:
-        """Tell this run's ``Stdout`` which strings to mask.
+        """Tell this run's ``Stdout`` and ``Prompt`` which strings to mask.
 
         Called once the config model the job will receive exists. DI wiring runs
         first — a capability has to be built before the job's arguments are
         resolved — so the capability starts with an empty set and is armed here
         rather than at construction.
         """
+        from functualize._engine.capabilities.prompt import Prompt
         from functualize._engine.capabilities.stdout import WiredStdout
 
         secrets = self._secrets_of(model)
-        if not secrets:
+        if not secrets or context.capabilities is None:
             return
-        for cap in (context.capabilities or {}).values():
-            if isinstance(cap, WiredStdout):
+        # `rc.prompts` is built on first use, which is after this. Put it in the
+        # map now, where `rc.prompts` looks first, so it cannot start unarmed.
+        context.capabilities.setdefault(Prompt, Prompt(_caps=context.capabilities))
+        for cap in context.capabilities.values():
+            if isinstance(cap, (WiredStdout, Prompt)):
                 cap.add_secrets(secrets)
 
     def _resolve_shell_setting(self, key: str, *, secret: bool = False) -> str | None:
@@ -2779,6 +2783,7 @@ class JobExecutionEngine:
             instance = self._build_group_options(options_class, scoped_values)
             context.call_kwargs[param_name] = instance
             context.injected.add(param_name)
+            self._arm_output_redaction(context, instance)
 
     def _fallback_field_resolver(
         self,

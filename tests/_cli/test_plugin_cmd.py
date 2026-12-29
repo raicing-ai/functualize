@@ -1,7 +1,7 @@
 """`builtin plugin list / install / uninstall`.
 
 The listing is read-only and runs against the real installed metadata, which is
-what makes AC15 meaningful here: `functualize-inline` is genuinely installed in
+what makes AC15 meaningful here: `functualize-flow-viz` is genuinely installed in
 this checkout and genuinely registers in only one group.
 
 The mutating pair reuses `package_ops`, so the safety story is the one
@@ -59,8 +59,9 @@ class TestDiscovery:
         installed by the development dependency group in both CI and local
         checkouts, regardless of whether AWS was also installed.
 
-        Until `plugin-taxonomy`/T5 this test used `functualize-inline` and
-        `functualize.interactivity_providers` -- a group **nothing** read. That
+        Until `plugin-taxonomy`/T5 this test used the terminal-prompt plugin
+        (since retired into core) and `functualize.interactivity_providers` --
+        a group **nothing** read. That
         made it look like a statement about discovery when it was really a
         symptom: installing that plugin did nothing at all. The assertion is
         the same; the example is now one that is genuinely read by a different
@@ -78,8 +79,8 @@ class TestDiscovery:
     def test_both_names_are_carried_and_they_differ(self) -> None:
         """The whole reason the entry holds two fields.
 
-        The framework calls it `inline`; a package manager calls it
-        `functualize-inline`. `uninstall` needs the second and a reader needs
+        The framework calls it `flow-viz`; a package manager calls it
+        `functualize-flow-viz`. `uninstall` needs the second and a reader needs
         the first, so collapsing them into one loses a command.
         """
         entries = discover_extensions()
@@ -113,15 +114,15 @@ class TestRendering:
         lines = render_extensions(
             [
                 ExtensionEntry(
-                    "inline",
-                    "functualize-inline",
+                    "flow-viz",
+                    "functualize-flow-viz",
                     "functualize.plugins",
                 )
             ]
         )
         body = "\n".join(lines)
-        assert "inline" in body
-        assert "functualize-inline" in body
+        assert "flow-viz" in body
+        assert "functualize-flow-viz" in body
 
     def test_the_group_heads_its_section(self) -> None:
         lines = render_extensions(
