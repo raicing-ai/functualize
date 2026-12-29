@@ -43,6 +43,7 @@ from functualize._engine.input_preparation import (
     PreparedTokenError,
 )
 from functualize._engine.missing_value import MissingValueError
+from functualize._engine.recording.live_tags import LiveTags
 from functualize._engine.recording.run_recorder import RunRecorder
 from functualize._engine.recording.run_tags import run_tag_entries, valued_tags
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
@@ -1026,6 +1027,7 @@ class JobExecutionEngine:
             else self._request_kwargs(request, job)
         )
         run_id = self._open_run_record(request, kwargs)
+        live_tags = self._live_tags(request.job_name, run_id)
         push_run(run_id)
         closed = False
         outcome = "failed"
@@ -1054,7 +1056,9 @@ class JobExecutionEngine:
                     ),
                     _prepared_values=prepared_values,
                     _use_prepared_steps=prepared_values is not None,
+                    _live_tags=live_tags,
                 )
+            live_tags.finish()
             self._close_run_record(run_id, result)
             closed = True
             outcome = "completed" if result.status is RunStatus.SUCCESS else "failed"
@@ -1064,6 +1068,7 @@ class JobExecutionEngine:
             # buffering is what keeps a file lock off the emit path.
             self._flush_run_log(run_id)
             if not closed:
+                live_tags.finish()
                 self._close_run_record_failed(run_id)
             if owns_scope:
                 self._close_scope(request, outcome)
@@ -1239,6 +1244,17 @@ class JobExecutionEngine:
             except Exception:  # noqa: BLE001 - observations remain best-effort
                 logger.debug("could not mirror a run record", exc_info=True)
         return run_id
+
+    def _live_tags(self, job_name: str, run_id: str | None) -> LiveTags:
+        """An empty set of live tags for a run. Without a run log it only warns."""
+        from functualize._primitives.run_store import RunStore
+
+        try:
+            log = RunStore(self.substrate)
+        except Exception:  # noqa: BLE001 - an observation is never worth a run
+            log = None
+        job_logger = logging.getLogger(f"functualize.job.{job_name}")
+        return LiveTags(log, run_id, logger=job_logger)
 
     def _close_scope(self, request: RunRequest, outcome: str) -> None:
         """Mark a scope this run minted as finished, and seal its store.
@@ -1441,6 +1457,7 @@ class JobExecutionEngine:
         run_id: str | None = None,
         _prepared_values: PreparedInputValues | None = None,
         _use_prepared_steps: bool = False,
+        _live_tags: LiveTags | None = None,
     ) -> JobResult:
         """Execute a job with full lifecycle.
 
@@ -1515,6 +1532,7 @@ class JobExecutionEngine:
             request=request,
             run_id=run_id,
             method_name=method_name,
+            capabilities={LiveTags: _live_tags} if _live_tags is not None else {},
         )
 
         declaration = getattr(function, "__functualize_workflow__", None)
@@ -2002,7 +2020,9 @@ class JobExecutionEngine:
         """
         plan = self._get_resolution_plan(function, contracts)
         resolved: dict[str, Any] = {}
-        per_invocation_caps: dict[type, Any] = {}
+        # Starts from what the run already has (its live tags), and is the one map
+        # that its `RunContext` and its capabilities share.
+        per_invocation_caps: dict[type, Any] = dict(context.capabilities or {})
         hints = resolved_hints(function)
         signature = inspect.signature(function)
 

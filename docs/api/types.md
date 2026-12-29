@@ -145,13 +145,15 @@ Returns `None` for every status that owes nothing, so a caller can write `if (li
 !!! note "Why this exists"
     Nine call sites used to translate a `RunStatus` into something a caller could act on, each with its own copy of the rules, and two of them disagreed about whether a paused (`BLOCKED`) run counts as a failure. `functualize.types` is now the single authority: a delivery surface asks, it does not decide. See `report_line`'s sibling `is_failure(status, *, family=...)` for the family-scoped failure question (not part of this page's public surface).
 
-## `TagQueryError` and `quote_tag`
+## `TagQueryError`, `quote_tag` and `RunTagError`
 
 For [tag queries](../guides/tags.md).
 
 `TagQueryError` is a `ValueError` for a query with a mistake. `reason` says what is wrong in one line, `query` is the text, and `position` counts from 0 to the place. `str(error)` shows all three, with a mark under the place.
 
 `quote_tag(text: str) -> str` returns `text` in double quotes, as a value or a label for a query. Use it for text that you did not write yourself.
+
+`RunTagError` is a `ValueError` for a tag that a run cannot have, given at its start or with [`rc.tag`](../guides/tags.md#tag-a-run-from-its-job).
 
 `RunRequest.run_tags` is a `Mapping[str, str | None]`. A name with `None` is a tag without a value.
 

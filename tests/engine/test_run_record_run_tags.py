@@ -247,12 +247,16 @@ class TestTagsAreNotAnInput:
     def test_no_tag_reaches_the_job(
         self, engine: JobExecutionEngine, runs: RunStore
     ) -> None:
-        """AC28: not the kwargs, not `RunContext`, not the return value."""
+        """AC28: not the kwargs, not `RunContext`, not the return value.
+
+        ``rc.tag`` writes. It returns nothing, and nothing public reads.
+        """
         seen: dict[str, Any] = {}
 
         def build(rc: RunContext, n: int = 7) -> str:
             seen["n"] = n
             seen["public"] = [name for name in dir(rc) if not name.startswith("_")]
+            seen["returned"] = rc.tag("late")
             return "built"
 
         register(engine, "build", build)
@@ -267,7 +271,8 @@ class TestTagsAreNotAnInput:
         assert result.status is RunStatus.SUCCESS
         assert result.return_value == "built"
         assert seen["n"] == 7
-        assert not [name for name in seen["public"] if "tag" in name], seen["public"]
+        assert [name for name in seen["public"] if "tag" in name] == ["tag"]
+        assert seen["returned"] is None
         assert "run_tags" not in (result.metadata or {})
         assert _only_record(runs)["run_tags"] == THREE_TAGS
 

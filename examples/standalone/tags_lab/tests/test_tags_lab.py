@@ -114,3 +114,17 @@ def test_a_run_shows_where_each_tag_came_from(func) -> None:
         "  start  env=prod\n"
         "  start  nightly\n"
     ) in shown.stdout
+
+
+def test_a_job_tags_its_own_run_and_the_job_it_starts(func) -> None:
+    assert "\nfunc invoices\n" in _README
+    done = func("func invoices")
+    assert done.returncode == 0, done.stderr
+    for step, jobs in (
+        (14, ["load", "invoices"]),
+        (15, ["invoices"]),
+        (16, ["load"]),
+    ):
+        result = func(_command(step))
+        assert result.returncode == 0, result.stderr
+        assert [line.split()[1] for line in result.stdout.splitlines()] == jobs

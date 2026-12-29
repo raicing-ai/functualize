@@ -391,6 +391,20 @@ class WiredInvoke(Invoke):
 
         return self._caps.get(RunContext)
 
+    def _child_run_tags(self) -> dict[str, str | None]:
+        """The start tags of a child that begins now.
+
+        This run's own start tags, with the tags laid over them that the job
+        passed on with ``rc.tag(..., children=True)``.
+        """
+        from functualize._engine.recording.live_tags import LiveTags
+
+        tags = dict(getattr(self._parent_request, "run_tags", None) or {})
+        live = self._caps.get(LiveTags) if self._caps is not None else None
+        if live is not None:
+            tags.update(live.passed_on())
+        return tags
+
     def __call__(
         self,
         job_or_fn: str | Callable[..., Any],
@@ -521,6 +535,7 @@ class WiredInvoke(Invoke):
         # The child's `Stdout` appends here instead of writing (`_make_stdout`);
         # `nested_request` resets it a hop further down, so it is not transitive.
         record = EmissionRecord() if capture else None
+        child_tags = self._child_run_tags()
         # What the parent receives. Filled at the deadline when the child times
         # out — the thread cannot be stopped, and what it records afterwards
         # is discarded — otherwise once the child has returned.
@@ -553,6 +568,7 @@ class WiredInvoke(Invoke):
                     # `group_option_values`.
                     group_option_values=group_option_values,
                     parent_scope=parent_scope,
+                    run_tags=child_tags,
                     invoke_depth=child_depth,
                     parent_run_id=self._parent_run_id,
                     cwd=self._cwd,
@@ -937,6 +953,8 @@ class _ParallelBatch:
 
         child_depth = self._invoke._invoke_depth + 1
         budget = DEFAULT_PARALLEL_TIMEOUT if timeout is None else timeout
+        # Once for the batch, so that every job of it gets the same tags.
+        child_tags = self._invoke._child_run_tags()
 
         def _execute_single(
             index: int, job_or_fn: str | Callable[..., Any], kwargs: dict[str, Any]
@@ -1062,6 +1080,7 @@ class _ParallelBatch:
                         surface=self._invoke._parallel_item_surface,
                         kwargs=kwargs,
                         parent_scope=self._invoke._workflow_scope,
+                        run_tags=child_tags,
                         # Independent *scopes*, one parent *run*: the batch
                         # items are the children the run log most needs to
                         # place, and they run on worker threads where a

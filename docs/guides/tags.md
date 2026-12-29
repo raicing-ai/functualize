@@ -15,7 +15,8 @@ start of the run.
 
 !!! warning "Tags are plain text"
     They are saved with every run and shown by `run list`, `run show`, JSON and
-    MCP. Never put a secret in a tag. A tag is also never a permission.
+    MCP. Never put a secret or personal data in a tag, and watch what the code of
+    a job writes into one. A tag is also never a permission.
 
 `examples/standalone/tags_lab` is a small project with every query below.
 
@@ -73,6 +74,70 @@ does not change old runs. A run that a job starts has the start tags of its
 parent and the tags of its own job. A job cannot read tags, and they do not
 change its result or what the cache reuses.
 
+## Tag a run from its job
+
+The most useful facts about a run are often known only while it works. The job
+adds them itself:
+
+```python
+from functualize.job import RunContext
+
+
+def check(rc: RunContext) -> None:
+    if looks_wrong():
+        rc.tag("quality=suspect", "source=backup")
+```
+
+```bash
+func builtin run list --where 'live/quality=suspect'
+```
+
+The tags are saved before `rc.tag` returns. So the run is found while it still
+works, and also if its process dies. Each argument is one tag, and commas, spaces
+and quotes in it are ordinary text.
+
+- **A value never changes.** The same tag again does nothing. Another value for a
+  name that this run added raises `RunTagError` from `functualize.types`, and the
+  job fails if it does not catch it.
+- **The job's tags and start tags stay.** A run that was started with `env=prod`
+  can add `env=test` and then has both. `start/env` and `live/env` tell them apart.
+- **A retry keeps the tags** of the attempt that failed. It can add the same tag
+  again, but not another value for it.
+- **At most 32 tags** can be added to a run, with values of up to 256 characters.
+- **Add several tags in one call.** Each call writes to the run log, which can take
+  a tenth of a second when the log is full.
+- If a tag cannot be saved, the job goes on and logs one warning. The next tag and
+  the end of the run try again.
+- **Hooks can add tags too**, with `rc.tag`, or `context.tag` in a
+  [`PRE_EXECUTE` hook](hooks.md#what-a-pre_execute-hook-receives).
+- A job that is skipped does not run, so it adds nothing. In a workflow, a step
+  marks its own run and the body marks the run of the workflow.
+
+### Pass a tag to the jobs that a job starts
+
+```python
+rc.tag("harness=codex", children=True)
+rc.invoke("summarize")  # starts with harness=codex
+```
+
+`children=True` also gives the tag to every job that this run starts **later**
+with `rc.invoke`, `rc.invoke_parallel` or the `Invoke` capability. There it is a
+start tag, replaces one with the same name, and goes on to their children. The
+job's dependencies and the other steps of a workflow do not get it, and neither
+does another `func` process.
+
+### Test a job that adds tags
+
+```python
+from functualize.testing import TestRunContext
+
+
+def test_a_wrong_amount_marks_the_run() -> None:
+    rc = TestRunContext.create()
+    check(rc)
+    assert TestRunContext.tags(rc) == ["quality=suspect", "source=backup"]
+```
+
 ## Write a query
 
 | Query | Finds |
@@ -89,7 +154,7 @@ change its result or what the cache reuses.
 | `(team=data or team=web) and slow` | parentheses group |
 | `note="two words"` | a value with a space, a comma, a parenthesis or a quote |
 | `"Data Team"` | a label, by its exact text |
-| `start/env=prod` | a tag given at the start. `job/` looks only at the job's tags |
+| `start/env=prod` | a tag given at the start. `job/` looks only at the job's tags, and `live/` at those that the job added while it ran |
 
 `not` binds first, then `and`, then `or`. Values compare exactly, so `Prod` is
 not `prod`. `and`, `or`, `not` and `in` are lowercase, and a tag with one of these
