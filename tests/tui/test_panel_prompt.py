@@ -27,6 +27,8 @@ from functualize._cli.tui.app import FunctualizeInlineTUI  # noqa: E402, TC001
 from functualize._engine.surface_routing import active_collector  # noqa: E402
 from functualize._gate._context import GateContext  # noqa: E402
 from functualize._gate.prompt_strategy import PromptGateResolver  # noqa: E402
+from functualize._types.interactivity import PromptRequest  # noqa: E402
+from functualize._types.run_request import RunRequest  # noqa: E402
 
 # Runtime imports: the jobs below are resolved by DI from these annotations.
 from functualize.job import Live, RunContext  # noqa: E402, TC001
@@ -339,3 +341,82 @@ async def test_a_refused_second_prompt_leaves_the_live_output_paused(
     assert held, "the refused prompt resumed the live output under the open one"
     assert outcome["first"] == "a"
     assert outcome["second"] == "d"
+
+
+async def test_a_question_left_open_by_a_finished_run_is_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_input: None
+) -> None:
+    """The run's window closes with its own thread still asking: the question
+    disappears, so that thread must not wait for an answer nobody can give."""
+    asked: list[threading.Thread] = []
+    sources: list[str] = []
+    finish = threading.Event()
+
+    def leaves(rc: RunContext) -> None:
+        def ask() -> None:
+            sources.append(rc.prompts.ask(PromptRequest("Still here?")).source)
+
+        asked.append(threading.Thread(target=ask, daemon=True))
+        asked[0].start()
+        finish.wait(10)
+
+    tui = _tui(tmp_path, monkeypatch, leaves=leaves)
+    async with tui.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        await _run(tui, pilot, "leaves")
+        await _wait_for(lambda: _prompt_focused(tui))
+        finish.set()
+        await tui.workers.wait_for_complete()
+        await _wait_for(lambda: not asked[0].is_alive(), timeout=3)
+        assert not tui.query(PromptView)
+    assert sources == ["cancelled"]
+
+
+async def test_a_new_run_replaces_the_question_of_an_abandoned_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_input: None
+) -> None:
+    sources: list[str] = []
+
+    def ask(rc: RunContext) -> None:
+        sources.append(rc.prompts.ask(PromptRequest("Which one?")).source)
+
+    tui = _tui(tmp_path, monkeypatch, ask=ask)
+    async with tui.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        await _run(tui, pilot, "ask")
+        await _wait_for(lambda: _prompt_focused(tui))
+        for worker in tui.workers:
+            if worker.name == "cmd-exec":
+                worker.cancel()
+        tui._smart_bar.focus()
+        await _run(tui, pilot, "ask")
+        await _wait_for(lambda: sources == ["cancelled"])
+        await _wait_for(lambda: _prompt_focused(tui))
+        assert len(tui.query(PromptView)) == 1
+        await pilot.press("a", "enter")
+        await _wait_for(lambda: len(sources) == 2)
+        await pilot.pause()
+    assert sources == ["cancelled", "user"]
+
+
+async def test_a_headless_run_made_from_a_panel_job_does_not_ask_in_the_panel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_input: None
+) -> None:
+    """An HTTP or MCP call from inside a job shares the job's lineage, but its
+    caller is a program: the question takes its default."""
+    answers: list[Any] = []
+
+    def inner(rc: RunContext) -> None:
+        answers.append(rc.prompts.ask(PromptRequest("Inner?", default="d")))
+
+    def outer(rc: RunContext) -> None:
+        tui._func_app.execute(RunRequest(job_name="inner", surface="http"))
+
+    tui = _tui(tmp_path, monkeypatch, inner=inner, outer=outer)
+    async with tui.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        await _run(tui, pilot, "outer")
+        await _wait_for(lambda: answers or tui.query(PromptView))
+        assert not tui.query(PromptView)
+        await tui.workers.wait_for_complete()
+    assert [(a.value, a.source) for a in answers] == [("d", "default")]

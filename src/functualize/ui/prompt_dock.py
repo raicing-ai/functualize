@@ -72,6 +72,12 @@ class PromptDock(Widget):
     def on_mount(self) -> None:
         self._bridge = ThreadedPrompt(self.app, self)
 
+    def on_unmount(self) -> None:
+        """Release a job thread still waiting here: its question is gone."""
+        answer, self._answer = self._answer, None
+        if answer is not None:
+            answer(prompt_answers.cancelled())
+
     # ── PromptCollector ──────────────────────────────────────────────────
 
     def collect(self, request: PromptRequest) -> PromptResponse:
@@ -91,6 +97,9 @@ class PromptDock(Widget):
         self, request: PromptRequest, answer: Callable[[PromptResponse], None]
     ) -> None:
         """Mount a view for ``request`` and focus it."""
+        if not self.is_attached:  # removed after ``collect`` checked
+            answer(prompt_answers.cancelled())
+            return
         self._answer = answer
         self._return_focus = self.app.focused
         self.add_class("-open")

@@ -111,6 +111,9 @@ def panel_prompt_window(
         parent = log.parent
         if not isinstance(parent, Widget):
             raise LookupError("#output-log has no widget parent to mount the dock in")
+        # A run that was given up on can still have a question open. Its dock goes,
+        # which cancels that question, so only this run's can be on screen.
+        app.query(".panel-prompt").remove()
         return parent.mount(dock, before=log)
 
     try:
