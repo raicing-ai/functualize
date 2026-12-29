@@ -16,8 +16,8 @@ a job that owns the screen is not fighting the TUI panel or flow-viz for the
 cursor. Fan-out is app-wide: events carry no run identity.
 
 Prompts route to exactly one *eligible* collector for the asking run (contracts
-C7): pushed surfaces of the run's own lineage, top first; then registered
-collectors; then the kernel fallback built on the run's terminal pair. A
+C7): pushed surfaces of the run's own lineage, top first, when its grant is
+terminal-eligible; then registered collectors; then the kernel fallback built on the run's terminal pair. A
 terminal-dependent collector is eligible only when the run's interaction grant is
 terminal-eligible, both streams of the run's pair are TTYs (stdin + stdout, or
 stdin + **stderr** under ``json``/``ndjson``), and — under a machine format — it
@@ -208,9 +208,13 @@ def active_collector(app: Any, request: RunRequest | None) -> PromptCollector | 
             return surface
         return _Arbitrated(surface, owner, stdin)
 
-    for surface in _pushed(app, request):
-        if eligible(surface):
-            return selected(surface)
+    # A pushed surface belongs to whoever sits at the run's screen. A run that may
+    # never ask a person (an HTTP or MCP call made from inside a job) shares its
+    # caller's lineage, so the grant decides here, for in-app surfaces too.
+    if grant is not None and grant.terminal:
+        for surface in _pushed(app, request):
+            if eligible(surface):
+                return selected(surface)
     for surface in getattr(app, "_surfaces", []):
         if eligible(surface):
             return selected(surface)

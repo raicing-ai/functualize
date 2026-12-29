@@ -12,7 +12,8 @@ installing a plugin did nothing:
 
 - ``functualize.state_providers`` — ``functualize-substrate-sqlite`` and the
   documented substrate tutorial;
-- ``functualize.interactivity_providers`` — ``functualize-inline``;
+- ``functualize.interactivity_providers`` — the terminal-prompt plugin, since
+  retired into ``functualize[cli]``;
 - ``functualize.vault_key_providers`` — declared by core's own
   ``pyproject.toml``.
 

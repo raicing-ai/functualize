@@ -456,13 +456,10 @@ _DEFAULT_CHANGING_DISTRIBUTIONS = frozenset(
         # Installs a `StoreSubstrate` at APP_READY, so it decides where every
         # document in the run lives.
         "functualize-substrate-sqlite",
-        # Registers a `PromptCollector`, so it decides whether there is any
-        # surface able to answer a question. A large part of this suite asserts
-        # the *absence* of one -- "fails rather than waiting for an answer",
-        # "raises rather than defaulting", "the job body never runs" -- and all
-        # of it passes trivially, in the wrong direction, when an inline prompt
-        # surface is ambient.
-        "functualize-inline",
+        # The retired terminal-prompt plugin used to be listed here, because it
+        # registered a `PromptCollector` and so decided whether any surface could
+        # answer a question. Core's plugin loader now refuses that distribution
+        # itself (`_plugins/loader.RETIRED_DISTRIBUTIONS`), installed or not.
     }
 )
 

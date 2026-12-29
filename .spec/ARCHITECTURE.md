@@ -366,7 +366,7 @@ functualize/
 │   ├── functualize-http/     # Published as "functualize-http"
 │   ├── functualize-lambda/   # Published as "functualize-lambda"
 │   ├── functualize-substrate-sqlite/
-│   ├── functualize-inline/
+│   ├── functualize-inline/   # inactive compatibility tombstone
 │   ├── functualize-flow-viz/
 │   └── functualize-fullscreen-tui/
 ├── pyproject.toml            # [tool.uv.workspace] members = ["plugins/*"]
@@ -374,8 +374,10 @@ functualize/
 ```
 
 Mechanics:
-- Each plugin has its own `pyproject.toml` with `[project.entry-points."functualize.plugins"]`
-- Entry-point auto-discovery: `pip install functualize-inline` just works — no user configuration
+- Active plugins declare their entry points in their own `pyproject.toml`;
+  the inactive `functualize-inline` tombstone has no module or entry point.
+- Terminal prompts are hosted by core `functualize.ui` through
+  `app.adapters.surface_gate.terminal_host` on direct and handoff runs.
 - `functualize[all]` meta-extra installs everything
 - Single lockfile (`uv.lock`) via `[tool.uv.workspace]`
 - Plugins depend on `functualize>=0.1.0` — version coupling is explicit

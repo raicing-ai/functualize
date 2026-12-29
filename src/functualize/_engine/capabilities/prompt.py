@@ -33,11 +33,61 @@ from functualize._types.interactivity import (
     PromptResponse,
     severity_for_intent,
 )
+from functualize._types.redaction import redact
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from functualize._types.interactivity import PromptCollector
 
 __all__ = ["Prompt"]
+
+
+def _masked(value: Any, secrets: set[str]) -> Any:
+    """``value`` with every known secret masked, its shape kept.
+
+    A leaf that is not text (a config model, say) is left alone unless the text
+    a surface would show for it holds a secret; then that masked text replaces it.
+    """
+    if isinstance(value, dict):
+        return {key: _masked(item, secrets) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_masked(item, secrets) for item in value]
+    if value is None or isinstance(value, bool):
+        return value
+    text = str(value)
+    shown = redact(text, secrets)
+    return value if shown == text else shown
+
+
+def _without_secrets(request: PromptRequest, secrets: set[str]) -> PromptRequest:
+    """``request`` with the run's secrets masked in everything it displays.
+
+    ``default``, the choice values and the validator are answers, not text:
+    masking one would hand the job ``•••`` as if the person had typed it.
+    """
+    if not secrets:
+        return request
+    choices = request.choices
+    if choices:
+        choices = [
+            dataclasses.replace(
+                choice,
+                label=_masked(choice.label or choice.value, secrets),
+                description=_masked(choice.description, secrets),
+            )
+            for choice in choices
+        ]
+    return dataclasses.replace(
+        request,
+        question=redact(request.question, secrets),
+        context_message=_masked(request.context_message, secrets),
+        context_data=_masked(request.context_data, secrets),
+        placeholder=_masked(request.placeholder, secrets),
+        help_text=_masked(request.help_text, secrets),
+        validation_message=_masked(request.validation_message, secrets),
+        choices=choices,
+    )
 
 
 class Prompt:
@@ -57,7 +107,7 @@ class Prompt:
             `capability-duality`/T1 fixed for `Invoke`).
     """
 
-    __slots__ = ("_caps", "_explicit_rc", "_provider")
+    __slots__ = ("_caps", "_explicit_rc", "_provider", "_secrets")
 
     def __init__(
         self,
@@ -69,6 +119,15 @@ class Prompt:
         self._provider = _provider
         self._explicit_rc = _rc
         self._caps = _caps
+        self._secrets: set[str] = set()
+
+    def add_secrets(self, values: Iterable[str]) -> None:
+        """Add strings to mask in the text of every later prompt.
+
+        The engine calls it once the run's config is resolved, as it does for
+        ``Stdout``: this object exists before the job's secrets are known.
+        """
+        self._secrets.update(v for v in values if v)
 
     @property
     def _rc(self) -> Any | None:
@@ -132,7 +191,9 @@ class Prompt:
                 with no default — the case where returning a default would
                 fabricate an answer nobody gave.
         """
-        filled = dataclasses.replace(request, source_job=self._job_name)
+        filled = dataclasses.replace(
+            _without_secrets(request, self._secrets), source_job=self._job_name
+        )
         prompt_answers.validate_request(filled)
         provider = self._get_input_provider()
         if provider is None:

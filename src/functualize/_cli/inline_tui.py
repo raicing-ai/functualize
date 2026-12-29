@@ -214,15 +214,19 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     requires_tty = bool(getattr(descriptor, "requires_tty", False))
     uses_live = bool(getattr(descriptor, "uses_live", False))
 
-    # A STDOUT-resolved `live: Live` job needs a StdoutSurface pushed so its
-    # live constructs bind to a live zone (mirrors the direct `func <job>`
-    # path). A `tty: TTY` (EXCLUSIVE) job owns the terminal via tty.run and
-    # must not get a competing surface, so gate on "live and not tty".
+    # The shell has stepped aside, so this run is a direct run: the same door
+    # decision as `func <job>` (`surface_gate.terminal_host`) — a StdoutSurface
+    # zone for a live/ambient/STDOUT job, the inline prompt otherwise, so a
+    # STDOUT handoff without `live` is answered too. A `tty: TTY` job gets the
+    # inline prompt for anything it asks before `tty.run`, which pushes the
+    # job's own app on top for its window.
     # The bare-`func` TTY path strips stdout/stderr log handlers so log lines
     # don't corrupt the inline TUI's line tracking (main._run). During a STDOUT
     # handoff the shell has stepped aside and we *want* the job's logs on the
     # terminal, so restore a stdout handler for the run. Not for EXCLUSIVE
-    # (`tty: TTY`) jobs — they own the screen via tty.run.
+    # (`tty: TTY`) jobs — they own the screen via tty.run. An optional
+    # `tty: TTY | None` job is handed off like STDOUT and logs like it: until it
+    # calls `tty.run`, its output belongs in the scrollback.
     log_handler: logging.Handler | None = None
     if not requires_tty:
         log_handler = logging.StreamHandler(sys.stdout)
@@ -242,10 +246,8 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
     # and the run owns the terminal, so the request names the tui.shell surface
     # (run-request-entry T9). The in-panel worker (tui.job_execution
     # execute_job_sync) is the tui.inline door.
-    from functualize.app.adapters._request_builder import (
-        request_stdout_session,
-        resolve_host_collector,
-    )
+    from functualize.app.adapters._request_builder import resolve_host_collector
+    from functualize.app.adapters.surface_gate import terminal_host
     from functualize.app.utils import RunRequest, with_interaction
 
     request = with_interaction(
@@ -264,9 +266,7 @@ def _run_handoff(app: FunctualizeApp, tokens: list[str]) -> None:
             )
         )
     try:
-        with request_stdout_session(
-            app, None, request, enabled=uses_live and not requires_tty
-        ):
+        with terminal_host(app, descriptor, request, uses_live=uses_live):
             app.execute(request)
     except Exception as exc:  # pragma: no cover - defensive; job errors surface
         print(f"Error running '{job_name}': {exc}", file=sys.stderr)

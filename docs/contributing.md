@@ -85,7 +85,7 @@ functualize/                          ← Root workspace
 │   ├── functualize-mcp/              ← Delivery: MCP adapter (FastMCP)
 │   ├── functualize-http/             ← Delivery: HTTP adapter
 │   ├── functualize-lambda/           ← Delivery: AWS Lambda adapter
-│   ├── functualize-inline/           ← Interactivity: CLI inline prompts (PromptCollector)
+│   ├── functualize-inline/           ← Inactive compatibility tombstone; prompts live in core
 │   └── functualize-flow-viz/         ← Visualization utility
 ├── examples/                         ← Working examples (quickstart, standalone, project, plugins)
 ├── tests/                            ← Core framework tests
