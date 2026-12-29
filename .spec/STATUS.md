@@ -721,7 +721,7 @@ share these value and source semantics:
 
 | Intent or event | Answer contract |
 |---|---|
-| Destructive confirm | Only an explicit `yes`, ignoring case and surrounding space, gives `True`; anything else, including empty input, gives `False`. One keypress cannot confirm it. |
+| Destructive confirm | Only an explicit `yes`, in any case or spacing, gives `True`; anything else, including empty input, gives `False`. One keypress cannot confirm it. |
 | Neutral or proceed confirm | `y` or `yes` gives `True`, anything else `False`; empty input uses an explicit default with `source="default"`, or `True` without one. |
 | Select | Returns the value of exactly one enabled choice; empty input uses an explicit default with `source="default"`. A disabled choice is never returned. |
 | Multi-select | Returns enabled choice values in choice order; empty input uses an explicit default with `source="default"`, or `[]` without one; an explicit select-none gives `[]`. |
