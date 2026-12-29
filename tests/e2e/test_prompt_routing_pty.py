@@ -158,6 +158,20 @@ def test_interrupt_mid_prompt_cancels_without_guessing_default(
             child.terminate(force=True)
 
 
+@pytest.mark.parametrize("key", ["c", "d"], ids=["ctrl-c", "eof"])
+def test_an_interrupt_is_reported_as_cancelled_not_as_the_default(
+    tmp_path: Path, key: str
+) -> None:
+    child = _spawn(tmp_path, "interrupted", **({"TERM": "dumb"} if key == "d" else {}))
+    try:
+        child.expect("Keep the data?")
+        child.sendcontrol(key)
+        assert "value=None source=cancelled" in _finish(child)
+    finally:
+        if child.isalive():
+            child.terminate(force=True)
+
+
 @pytest.mark.parametrize("stream", ["stdin", "stdout", "ci"])
 def test_headless_child_returns_with_stdin_left_open(
     tmp_path: Path, stream: str

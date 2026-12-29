@@ -1,7 +1,7 @@
 """Jobs driven through bare `func` by the real-terminal TUI acceptance tests."""
 
 from pathlib import Path
-from threading import Thread
+from threading import Thread, Timer
 from time import sleep
 from typing import Any
 
@@ -72,11 +72,22 @@ class _Phase:
         return f"phase={self.value}"
 
 
+def _update_during_the_prompt(phase: _Phase, handle: Any) -> None:
+    """Change the live output while the question is open; it must stay hidden."""
+
+    def update() -> None:
+        phase.value = "during"
+        handle.update()
+
+    Timer(0.5, update).start()
+
+
 def live_panel(rc: RunContext, live: Live) -> None:
     phase = _Phase()
     handle = live.panel(phase)
     handle.update()
     sleep(0.3)
+    _update_during_the_prompt(phase, handle)
     answer = rc.prompts.text("Panel live name?")
     phase.value = "after"
     handle.update()
@@ -90,6 +101,7 @@ def live_stdout(rc: RunContext, live: Live) -> None:
     handle = live.add(phase)
     handle.update()
     sleep(0.3)
+    _update_during_the_prompt(phase, handle)
     answer = rc.prompts.text("Stdout live name?")
     phase.value = "after"
     handle.update()

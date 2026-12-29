@@ -91,6 +91,18 @@ def _expect_phase(child: pexpect.spawn, phase: str) -> None:
     child.expect(rf"phase{sgr}={sgr}{phase}")
 
 
+def _read_for(child: pexpect.spawn, seconds: float) -> str:
+    """Everything the program draws in the next ``seconds``."""
+    output = ""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            output += child.read_nonblocking(size=8192, timeout=0.1)
+        except pexpect.TIMEOUT:
+            continue
+    return output
+
+
 def _quit(child: pexpect.spawn) -> None:
     child.sendcontrol("q")
     child.expect(pexpect.EOF)
@@ -264,6 +276,8 @@ def test_live_updates_resume_after_text_prompt(
         _start_job(child, job)
         _expect_phase(child, "before")
         child.expect(re.escape(f"{question}: " if returns_to_tui else question))
+        while_open = _read_for(child, 1.2)
+        assert "during" not in while_open, "live output was drawn under the question"
         child.send("Ada\r")
         _expect_phase(child, "after")
         assert (

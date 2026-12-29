@@ -1,6 +1,7 @@
 """A single-file prompt job for the real terminal routing contract."""
 
 from functualize.job import Invoke, RunContext, Stdout
+from functualize.plugin import PromptIntent, PromptRequest
 
 
 def run(rc: RunContext) -> str:
@@ -18,6 +19,17 @@ def defaulted(rc: RunContext) -> str:
     )
     print(f"region={region}")
     return f"region={region}"
+
+
+def interrupted(rc: RunContext) -> str:
+    """Report the raw response: a guessed default must not pass for a cancel."""
+    response = rc.prompts.ask(
+        PromptRequest(
+            "Keep the data?", intent=PromptIntent.CONFIRM_NEUTRAL, default=False
+        )
+    )
+    print(f"value={response.value} source={response.source}")
+    return response.source
 
 
 def json_run(rc: RunContext, out: Stdout) -> None:

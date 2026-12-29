@@ -42,11 +42,17 @@ class _StaleInlinePlugin:
         return PromptResponse(value=sys.stdin.readline().strip(), source="user")
 
 
+def _load_stale_inline() -> type[_StaleInlinePlugin]:
+    """Record the import itself: skipping a plugin *after* importing it is too late."""
+    _StaleInlinePlugin.loads.append("imported")
+    return _StaleInlinePlugin
+
+
 def _entry_point(dist_name: str, ep_name: str = "inline") -> Any:
     return types.SimpleNamespace(
         name=ep_name,
         dist=types.SimpleNamespace(name=dist_name),
-        load=lambda: _StaleInlinePlugin,
+        load=_load_stale_inline,
     )
 
 
@@ -96,6 +102,7 @@ def test_retirement_is_logged_once_for_two_entry_points(
             _entry_point("functualize-inline", "inline-extra"),
         ),
     )
+    _StaleInlinePlugin.loads = []
     loader = PluginLoader()
     with caplog.at_level(logging.WARNING, logger="functualize._plugins.loader"):
         loader.load_all(types.SimpleNamespace())
@@ -103,6 +110,7 @@ def test_retirement_is_logged_once_for_two_entry_points(
         r.getMessage() for r in caplog.records if r.getMessage() == RETIREMENT_LINE
     ]
     assert lines == [RETIREMENT_LINE]
+    assert _StaleInlinePlugin.loads == []
     assert "pip uninstall functualize-inline" in RETIREMENT_LINE
 
 
@@ -118,7 +126,7 @@ def test_other_distributions_still_load(monkeypatch: pytest.MonkeyPatch) -> None
             extensions=types.SimpleNamespace(register_surface=lambda s: None)
         )
     )
-    assert _StaleInlinePlugin.loads == ["loaded"]
+    assert _StaleInlinePlugin.loads == ["imported", "loaded"]
 
 
 def test_piped_func_job_with_stale_plugin_installed_does_not_block(
