@@ -36,6 +36,8 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
+from functualize._types.naming import normalize_group_path
+
 
 class GroupOptions(BaseModel):
     """Base class for per-group option declarations.
@@ -45,12 +47,13 @@ class GroupOptions(BaseModel):
     parameters and are introspectable via ``model_fields``.
     """
 
-    #: The dotted group path this options class binds to. Empty on the base;
-    #: set by ``__init_subclass__`` for every subclass that passes ``group=``.
+    #: The canonical dotted group path this options class binds to
+    #: (``cloud_dev.d1`` is held as ``cloud-dev.d1``, like a job's group). Empty
+    #: on the base; set by ``__init_subclass__`` when ``group=`` is passed.
     #: A ``ClassVar`` so pydantic never treats it as a model field.
     __group_path__: ClassVar[str] = ""
 
     def __init_subclass__(cls, *, group: str | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if group is not None:
-            cls.__group_path__ = group
+            cls.__group_path__ = normalize_group_path(group)

@@ -94,8 +94,13 @@ def _put(
     scope: str = "group",
     origin: VaultOrigin = VaultOrigin.DIRECT,
 ) -> None:
+    identity = (
+        VaultIdentity.for_group(target, _FIELD, environment)
+        if scope == "group"
+        else VaultIdentity(scope, target, _FIELD, environment)  # type: ignore[arg-type]
+    )
     SecretsVault(path).put(
-        VaultIdentity(scope, target, _FIELD, environment).encode(),  # type: ignore[arg-type]
+        identity.encode(),
         value,
         encryption_key=_KEY,
         origin=origin,
@@ -146,6 +151,16 @@ class TestCandidateOrder:
 
         assert isinstance(secret, Secret)
         assert secret.get_secret_value() == "active-exact"
+
+    @pytest.mark.parametrize("group", [_GROUP, "cloudflare-dev.d1.main"])
+    @pytest.mark.parametrize("field", [_FIELD, "api-token"])
+    def test_either_spelling_reads_the_same_entry(
+        self, tmp_path: Path, group: str, field: str
+    ) -> None:
+        path = tmp_path / "vault.db"
+        _put(path, _GROUP, "stored", environment="prod")
+
+        assert _read(_app(path), group, field).get_secret_value() == "stored"
 
     def test_an_active_ancestor_beats_a_shared_exact_entry(
         self, tmp_path: Path
@@ -348,7 +363,7 @@ class TestSourceSelection:
         monkeypatch.setattr(source, "get", _spy)
         _read(app)
 
-        assert calls == [(_FIELD, _GROUP, "group")]
+        assert calls == [(_FIELD, "cloudflare-dev.d1.main", "group")]
 
 
 class TestSecrecyAndInput:

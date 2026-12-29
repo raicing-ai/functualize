@@ -280,9 +280,8 @@ trades real functionality for tidiness.
   `info`/`why`, `--format json` on the newer commands). This feature adopts
   `--format` for new commands and rides `--json` where it extends an existing
   one, so it adds no new inconsistency and normalizes none. Normalizing is a
-  separate breaking change — see the `output-flag-normalization` shape intent
-  (Confluence, *Software Development* → *Functualize & FuncCloud — Product Design
-  Workspace* → *10 — Shape Intents*), specified but not yet decided.
+  separate breaking change — see the `output-flag-normalization` shape intent,
+  specified but not yet decided.
 
 ## Alternatives Considered
 

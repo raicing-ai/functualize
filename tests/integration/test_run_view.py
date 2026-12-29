@@ -12,6 +12,7 @@ precise run order. The live-path tests still check what the engine writes.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,9 +30,12 @@ from functualize.app.utils import (
     RUN_STATES,
     describe_run,
     list_runs,
+    provided_run_tags,
     run_events,
     run_tree,
 )
+from functualize.job import job
+from functualize.types import TagQueryError
 
 
 def _store() -> RunStore:
@@ -223,14 +227,15 @@ class TestTheProjectionCarriesRunTags:
         }
         assert _store().get_run(legacy_id) == before, "the read rewrote the record"
 
-    def test_an_untagged_row_differs_from_today_only_by_the_new_key(
+    def test_an_untagged_row_differs_from_today_only_by_the_new_keys(
         self, app: FunctualizeApp
     ) -> None:
         _run(app, "child")
         [row] = list_runs(_store())
 
         expected = list(_PRE_TAG_KEYS)
-        expected.insert(expected.index("force") + 1, "run_tags")
+        expected.insert(expected.index("job") + 1, "group")
+        expected[expected.index("force") + 1 : 0] = ["run_tags", "tags"]
         assert list(row) == expected
         assert row["run_tags"] == {}
 
@@ -496,3 +501,180 @@ class TestTheMcpToolsReturnTheSameRows:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+# -- Searching runs by tags --------------------------------------------------
+
+_OLD_LOG = Path(__file__).parents[1] / "fixtures" / "runs_written_by_0_5_1.json"
+
+
+def _jobs(where: str, **filters: Any) -> list[str]:
+    rows = list_runs(_store(), where=where, limit=100, **filters)
+    return sorted(row["job"] for row in rows)
+
+
+class TestWhere:
+    @pytest.fixture(autouse=True)
+    def _runs(self) -> None:
+        @job(tags=["team=data", "Data Team"], group="infra")
+        def plan() -> None: ...
+
+        @job(tags=["team=web"], group="infra.db")
+        def dump() -> None:
+            raise RuntimeError("no")
+
+        @job(group="infrared")
+        def scan() -> None: ...
+
+        app = FunctualizeApp(name="searched")
+        app.register_dynamic_job("infra.plan", plan, group="infra")
+        app.register_dynamic_job("infra.db.dump", dump, group="infra.db")
+        app.register_dynamic_job("infrared.scan", scan, group="infrared")
+        for name, tags in (
+            ("infra.plan", {"env": "prod", "nightly": None}),
+            ("infra.db.dump", {"env": "prod", "team": "ops"}),
+            ("infrared.scan", {}),
+        ):
+            app.execute(RunRequest(job_name=name, surface="app.execute", run_tags=tags))
+
+    @pytest.mark.parametrize(
+        ("where", "expected"),
+        [
+            ("team=data and env=prod", ["infra.plan"]),
+            ("team", ["infra.db.dump", "infra.plan"]),
+            ("not team", ["infrared.scan"]),
+            ("team!=web", ["infra.plan", "infrared.scan"]),
+            ("job/team=web and start/team=ops", ["infra.db.dump"]),
+            ("start/team=web", []),
+            ("nightly", ["infra.plan"]),
+            ('"Data Team"', ["infra.plan"]),
+            ("func.group=infra", ["infra.db.dump", "infra.plan"]),
+            ("func.status=failure", ["infra.db.dump"]),
+            ("func.status in (failure, success)", None),
+            ("func.surface=app.execute", None),
+            ("func.job=infra.plan", ["infra.plan"]),
+        ],
+    )
+    def test_answers(self, where: str, expected: list[str] | None) -> None:
+        every = ["infra.db.dump", "infra.plan", "infrared.scan"]
+        assert _jobs(where) == (every if expected is None else expected)
+
+    def test_other_filters_must_match_too(self) -> None:
+        assert _jobs("env=prod", tags=[("team", "ops")]) == ["infra.db.dump"]
+        assert _jobs("env=prod", state="success") == ["infra.plan"]
+        assert _jobs("env=prod", job="infrared.scan") == []
+
+    def test_the_limit_counts_matches(self) -> None:
+        rows = list_runs(_store(), where="env=prod", limit=1)
+        assert [row["job"] for row in rows] == ["infra.db.dump"]
+
+    def test_a_mistake_is_raised(self) -> None:
+        with pytest.raises(TagQueryError):
+            list_runs(_store(), where="team=data env=prod")
+
+    def test_a_row_shows_group_tags_and_provided_tags(self) -> None:
+        (row,) = list_runs(_store(), where="nightly")
+        assert row["group"] == "infra"
+        assert row["run_tags"] == {"env": "prod"}
+        assert row["tags"] == [
+            {"name": "team", "value": "data", "from": "job", "text": "team=data"},
+            {"name": None, "value": None, "from": "job", "text": "Data Team"},
+            {"name": "env", "value": "prod", "from": "start"},
+            {"name": "nightly", "value": None, "from": "start"},
+        ]
+        assert provided_run_tags(row) == [
+            "func.job=infra.plan",
+            "func.group=infra",
+            "func.surface=app.execute",
+            "func.status=success",
+        ]
+
+
+def test_a_row_shows_live_tags_last_and_run_tags_without_them() -> None:
+    def check(rc: RunContext) -> None:
+        rc.tag("env=x", "degraded")
+
+    app = FunctualizeApp(name="searched")
+    app.register_dynamic_job("check", check)
+    app.execute(
+        RunRequest(job_name="check", surface="app.execute", run_tags={"env": "prod"})
+    )
+
+    (row,) = list_runs(_store(), where="live/env=x and start/env=prod")
+    assert [(t["from"], t["name"], t["value"]) for t in row["tags"]] == [
+        ("start", "env", "prod"),
+        ("live", "env", "x"),
+        ("live", "degraded", None),
+    ]
+    assert datetime.fromisoformat(row["tags"][1]["at"]).tzinfo is not None
+    assert row["run_tags"] == {"env": "prod"}
+    assert list_runs(_store(), tags=[("env", "x")]) == []
+
+
+def test_the_python_spelling_of_a_job_is_found_by_its_name() -> None:
+    app = FunctualizeApp(name="spelled")
+    app.register_dynamic_job("load-it", lambda: None)
+    app.execute(RunRequest(job_name="load_it", surface="app.execute"))
+    assert len(_jobs("func.job=load-it")) == 1
+
+
+class _WithoutStatus:
+    """A store whose runs have neither an end nor a status."""
+
+    def run_ids(self) -> list[str]:
+        return ["r1"]
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        return {"job": "lost", "surface": "app.execute", "runner": "elsewhere"}
+
+    def events_for(self, run_id: str) -> list[dict[str, Any]]:
+        return []
+
+    def children_of(self, run_id: str) -> list[str]:
+        return []
+
+
+def test_the_state_that_is_shown_is_the_one_that_is_searched() -> None:
+    (row,) = list_runs(_WithoutStatus(), where="func.status=abandoned")
+    assert row["state"] == "abandoned"
+    assert list_runs(_WithoutStatus(), where="func.status=running") == []
+
+
+class TestALogWrittenBy051:
+    """The file was written by the released 0.5.1, with ``@job(tags=["team=data"])``."""
+
+    @pytest.fixture(autouse=True)
+    def _old_log(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        (Path.cwd() / ".functualize").mkdir()
+        path = Path.cwd() / ".functualize" / "runs.json"
+        path.write_text(_OLD_LOG.read_text())
+
+    def test_start_tags_and_the_tag_filter_still_work(self) -> None:
+        tagged = ["crash", "infra.db.dump", "infra.plan"]
+        assert _jobs("env=prod") == tagged
+        assert _jobs("start/env=prod") == tagged
+        rows = list_runs(_store(), tags=[("env", "prod")])
+        assert sorted(row["job"] for row in rows) == tagged
+
+    def test_job_tags_are_not_borrowed_from_todays_code(self) -> None:
+        assert _jobs("team=data") == []
+        assert len(_jobs("not team=data")) == 5
+
+    def test_the_group_comes_from_the_name(self) -> None:
+        assert _jobs("func.group=infra") == ["infra.db.dump", "infra.plan"]
+        assert {row["job"]: row["group"] for row in list_runs(_store())} == {
+            "infra.plan": "infra",
+            "infra.db.dump": "infra.db",
+            "infrared.scan": "infrared",
+            "load": None,
+            "crash": None,
+        }
+
+    def test_the_state_is_the_one_that_a_row_shows(self) -> None:
+        for row in list_runs(_store()):
+            assert row["job"] in _jobs(f"func.status={row['state']}")
+
+    def test_a_row_has_its_start_tags(self) -> None:
+        (row,) = list_runs(_store(), job="load")
+        assert row["tags"] == [{"name": "env", "value": "dev", "from": "start"}]

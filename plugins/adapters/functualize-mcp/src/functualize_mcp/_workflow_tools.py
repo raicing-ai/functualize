@@ -30,6 +30,7 @@ job from a shell, which an agent over MCP cannot do.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 from datetime import UTC, datetime
@@ -63,6 +64,7 @@ from functualize.app.utils import (
 from functualize.app.utils import (
     pending_gates as _pending_gates,
 )
+from functualize.types import TagQueryError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -381,7 +383,9 @@ class WorkflowToolProvider:
         resolved = resolve_advanceable(self.operator_store, workflow_id)
         if isinstance(resolved, dict):
             return resolved
-        return resume_scope(
+        # Off the event loop, as in `JobTool.run`: resuming runs the workflow.
+        return await asyncio.to_thread(
+            resume_scope,
             self._app,
             self.operator_store,
             resolved,
@@ -426,7 +430,10 @@ class WorkflowToolProvider:
         self, workflow_id: str, tool: str, args: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Run one of a blocked gate's tools, inside that gate's scope."""
-        return call_gate_tool(self._app, self.store, workflow_id, tool, args)
+        # Off the event loop, as in `JobTool.run`.
+        return await asyncio.to_thread(
+            call_gate_tool, self._app, self.store, workflow_id, tool, args
+        )
 
     _call_gate_tool.__name__ = "call_gate_tool"
     _call_gate_tool.__qualname__ = "call_gate_tool"
@@ -504,17 +511,21 @@ class WorkflowToolProvider:
         state: str | None = None,
         scope_id: str | None = None,
         limit: int = 20,
+        where: str | None = None,
     ) -> dict[str, Any]:
-        return {
-            "runs": list_runs(
+        try:
+            runs = list_runs(
                 self.run_store,
                 job=job,
                 surface=surface,
                 state=state,
                 scope_id=scope_id,
                 limit=limit,
+                where=where,
             )
-        }
+        except TagQueryError as exc:
+            return _error("invalid_where", str(exc))
+        return {"runs": runs}
 
     _list_runs.__name__ = "list_runs"
     _list_runs.__qualname__ = "list_runs"
@@ -526,7 +537,8 @@ class WorkflowToolProvider:
         + ", ".join(RUN_STATES)
         + "; scope_id — only runs that executed in that workflow scope, which "
         "is how a blocked-and-resumed workflow's several runs are found; "
-        "limit — how many rows at most, applied after filtering. "
+        "limit — how many rows at most, applied after filtering; "
+        "where — a tag query, such as team=data and func.state=failed. "
         "A run is one execution and is read afterwards; a workflow scope is a "
         "position and is resumed. Use list_workflows for the latter."
     )

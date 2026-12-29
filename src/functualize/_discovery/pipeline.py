@@ -12,12 +12,13 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from functualize._discovery.collisions import involves_class_job, strict_collision
 from functualize._types import JobDescriptor, JobProvider, JobTransform
 from functualize._types.discovery_report import DiscoveryFailure, job_name_collision
+from functualize._types.tags import RESERVED_PREFIX, is_reserved
 
 if TYPE_CHECKING:
     from functualize._events import EventBus
@@ -77,6 +78,9 @@ class ResolutionPipeline:
         # plugin's own) has no `discovery_failures` of its own to report
         # through, so the pipeline is the only place these can surface.
         self._collisions: list[DiscoveryFailure] = []
+        # `(job name, tag)` pairs already warned about: one job is resolved many
+        # times in a session, and the mistake is one.
+        self._dropped_tags: set[tuple[str, str]] = set()
 
     def add_provider(
         self,
@@ -253,7 +257,7 @@ class ResolutionPipeline:
                 len(self._providers),
             )
 
-        result = list(current_list)
+        result = [self._without_reserved_tags(job) for job in current_list]
 
         # Emit discovery completed event if bus is available
         if self._event_bus is not None:
@@ -266,7 +270,7 @@ class ResolutionPipeline:
 
         return result
 
-    def resolve_one(self, name: str) -> JobDescriptor | None:
+    def resolve_one(self, name: str, *, strict: bool = False) -> JobDescriptor | None:
         """Execute get_job resolution for a single name.
 
         Queries providers in registration order, stops at first non-None.
@@ -274,6 +278,8 @@ class ResolutionPipeline:
 
         Args:
             name: The job name to look up.
+            strict: Raise when a provider that can tell (``load_job``) cannot read
+                the job, instead of taking the bare listing it falls back to.
 
         Returns:
             The resolved JobDescriptor or None if not found.
@@ -281,7 +287,8 @@ class ResolutionPipeline:
         result: JobDescriptor | None = None
 
         for entry in self._providers:
-            raw = entry.provider.get_job(name)
+            load = getattr(entry.provider, "load_job", None) if strict else None
+            raw = (load or entry.provider.get_job)(name)
             if raw is not None:
                 # Apply provider-level transform_get chain
                 current: JobDescriptor | None = raw
@@ -301,7 +308,61 @@ class ResolutionPipeline:
             if result is None:
                 return None
 
-        return result
+        return self._without_reserved_tags(result)
+
+    def transform_tags(
+        self,
+        descriptor: JobDescriptor,
+        transforms: Sequence[JobTransform] | None = None,
+    ) -> tuple[str, ...]:
+        """The tags of ``descriptor`` after the app-level transforms.
+
+        For a job that is registered without passing through `resolve_all`. A
+        transform that hides the job, or fails on it, is passed over: neither says
+        anything about its tags.
+
+        Args:
+            descriptor: The job as its provider described it.
+            transforms: Ask only these. All app-level transforms by default.
+        """
+        current = descriptor
+        for transform in self._app_transforms if transforms is None else transforms:
+            try:
+                changed = transform.transform_get(current.name, current)
+            except Exception as exc:  # noqa: BLE001 - a plugin may raise anything
+                logger.warning(
+                    "%s failed on job '%s', so its tags for that job are missing: %s",
+                    type(transform).__name__,
+                    descriptor.name,
+                    exc,
+                )
+                continue
+            if changed is not None:
+                current = changed
+        declaration = self._without_reserved_tags(current).declaration
+        return declaration.tags if declaration is not None else ()
+
+    def _without_reserved_tags(self, descriptor: JobDescriptor) -> JobDescriptor:
+        """Drop tags with a name that nobody can write, and say so once.
+
+        `@job` and `JOB_TAGS` refuse such a tag, so one that is seen here comes
+        from a plugin. The job stays: a plugin's mistake must not remove it.
+        """
+        declaration = descriptor.declaration
+        if declaration is None or not any(map(is_reserved, declaration.tags)):
+            return descriptor
+        for tag in filter(is_reserved, declaration.tags):
+            if (descriptor.name, tag) not in self._dropped_tags:
+                self._dropped_tags.add((descriptor.name, tag))
+                logger.warning(
+                    "Dropped the tag '%s' that a plugin gave to job '%s': names that "
+                    "start with '%s' belong to Functualize.",
+                    tag,
+                    descriptor.name,
+                    RESERVED_PREFIX,
+                )
+        kept = tuple(tag for tag in declaration.tags if not is_reserved(tag))
+        return replace(descriptor, declaration=replace(declaration, tags=kept))
 
     @property
     def provider_count(self) -> int:

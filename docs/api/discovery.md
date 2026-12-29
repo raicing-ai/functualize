@@ -19,6 +19,8 @@ from functualize.app import JobSources
 
 A frozen dataclass representing a registered job's full metadata. Accessible via `app.get_jobs()`, `app.get_job(name)`, or `rc.discovery.get_job_schema(name)`.
 
+`app.get_jobs(where="team=data and not slow")` returns the jobs that match a [tag query](../guides/tags.md), and raises `TagQueryError` for a mistake in it. `declaration.tags` holds the tags of the job, its class, its file and plugins, as they were written.
+
 ### Primary fields
 
 | Field | Type | Description |
@@ -102,7 +104,7 @@ def deploy(rc):
 
 ## Grouping and canonical command paths
 
-The following grouping rules describe default filesystem discovery. The file-scoped hierarchical command examples are the 0.5.0 target tracked by MCH-343 (not claimed shipped until its combined verification is complete). Ordinary project commands and grouping semantics already exist.
+The following grouping rules describe default filesystem discovery. The file-scoped hierarchical command examples are the 0.5.0 target (not claimed shipped until its combined verification is complete). Ordinary project commands and grouping semantics already exist.
 
 
 `JOB_GROUP` (singular, uppercase) is the module default namespace. A function with no decorator, bare `@job`, or `@job(group=None)` inherits it. A non-None decorator group replaces the complete module group, not a relative subgroup. No module group means a root function. An empty group string is invalid; there is no root-escape decorator. Group segments are Python identifiers before normalization, dots separate segments, and CLI uses normalized hyphenated tokens.

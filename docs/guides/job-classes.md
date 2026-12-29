@@ -176,6 +176,10 @@ is deterministic and mergeable.
 instead and contributes no tags — silently, since the annotation is legal Python
 and a valid pydantic field.
 
+A `JOB_TAGS` at the top of the file is something else: a default for
+[every job in the file](tags.md#tag-a-job). Its tags come last, and one is left
+out when the method already has a tag with that name.
+
 ```console
 $ func builtin info --json | jq '.jobs[] | {name, tags}'
 ```

@@ -294,33 +294,14 @@ parser, while ordinary config values are no longer scanned as declarations.
 - A stale vault is now a visible warning rather than a confusing downstream
   auth failure.
 - `functualize.remote_providers`, empty since it was created, finally has
-  entries — and the seam FuncCloud is designed to plug into is exercised by two
-  real implementations before any commercial work depends on it.
+  entries — and the seam any hosted provider would plug into is exercised by two
+  real implementations.
 
-### The commercial boundary is not settled here
+### Where a hosted provider ships is not settled here
 
-The FuncCloud proposal states: *"a closed-source plugin (`functualize-cloud`)
-plus a hosted control plane. Nothing in this proposal changes the license of the
-core repo; the commercial boundary is the existing entry-point plugin seam."*
-
-The maintainer's direction is that **FuncCloud will later be integrated into
-core by default**, which places that boundary inside the open-source repository
-instead. That is a licensing decision, not a packaging one, and the two
-positions are currently in conflict.
-
-Recorded, deliberately unresolved. Nothing in this ADR depends on the answer:
-every seam it adds is registrable from outside core, so either outcome stays
-reachable. It is called out so the next person to read both documents does not
-have to discover the disagreement themselves.
-
-### A dangling reference, now resolved
-
-The FuncCloud proposal declares a hard dependency on
-`oss-remote-source-activation.md`. No such file existed in git or in the wiki.
-`.spec/features/remote-source-activation/` is that document; its durable half
-should be migrated under that name at merge so the dependency resolves rather
-than dangling — the same failure the `func watch` deferral hit when
-`persistent-process.md` disappeared (STATUS, *Deferred*).
+Whether a hosted provider would ship inside core or as a separate plugin is a
+different decision. Nothing in this ADR depends on the answer: every seam it
+adds is registrable from outside core.
 
 ## Alternatives rejected
 

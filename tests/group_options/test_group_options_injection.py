@@ -40,16 +40,21 @@ _JOB_MODULE = """
 
 from typing import Annotated
 
+from pydantic import Field
+
 from functualize.job import GroupOptions, Option
+
+# The vault fills only fields marked secret; the marker keeps the value a `str`.
+SECRET = {{"secret": True}}
 
 
 class DeployOptions(GroupOptions, group="deploy"):
-    env: Annotated[str, Option("-e")] = "staging"
+    env: Annotated[str, Option("-e")] = Field("staging", json_schema_extra=SECRET)
     dry_run: bool = False
 
 
 class WebOptions(GroupOptions, group="deploy.web"):
-    env: str = "staging"
+    env: str = Field("staging", json_schema_extra=SECRET)
     replicas: int = 1
 
 

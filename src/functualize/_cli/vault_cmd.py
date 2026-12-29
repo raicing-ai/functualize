@@ -25,6 +25,17 @@ import click
 
 from functualize.app.utils import ExitCode
 
+_MISMATCH = {
+    "no_declared_field": "no declared field matches this entry; code may still read it",
+    "plain_field": "the declared field is not marked secret; code may still read it",
+    "group_field": (
+        "a class job reads its fields at its group address; code may still read "
+        "this entry"
+    ),
+    "other_environment": "this entry belongs to another environment",
+}
+"""What `inspect` says for each `VaultInspectionReport.mismatch`."""
+
 if TYPE_CHECKING:
     from functualize.app.vault_handoff import ImportRow
 
@@ -822,6 +833,12 @@ def vault_unlock_command(ctx: click.Context, json_out: bool) -> None:
 @click.option("--stdin", "use_stdin", is_flag=True, default=False, help="Read stdin.")
 @click.option("--file", default=None, help="Read the value from a file.")
 @click.option("--replace", is_flag=True, default=False, help="Overwrite an entry.")
+@click.option(
+    "--undeclared",
+    is_flag=True,
+    default=False,
+    help="Accept a --group address nothing declares, for a job that reads it.",
+)
 @click.option("--json", "json_out", is_flag=True, default=False, help="Emit JSON.")
 @click.pass_context
 def vault_put_command(
@@ -832,6 +849,7 @@ def vault_put_command(
     use_stdin: bool,
     file: str | None,
     replace: bool,
+    undeclared: bool,
     json_out: bool,
 ) -> None:
     """Store one secret group option or job config field.
@@ -839,9 +857,12 @@ def vault_put_command(
     \b
       func builtin vault put --group deploy --field token
       func builtin vault put --group deploy --job service --field iam_key --stdin
+      func builtin vault put --group cloud_dev.d1.main --field token --undeclared
 
     The target and field are validated against the live schema **before** the
-    value is read, so a typo costs you nothing you have already typed.
+    value is read, so a typo costs you nothing you have already typed. A job
+    that reads an address it decides while it runs (`Vault.read`) has nothing
+    to validate against; --undeclared stores a secret there anyway.
     """
     from functualize.app.utils import vault_entries
     from functualize.app.vault import (
@@ -858,9 +879,19 @@ def vault_put_command(
     app = _vault_app(ctx, "vault put")
 
     try:
-        identity = resolve_vault_identity(app, group=group, job=job, field=field)
+        identity = resolve_vault_identity(
+            app, group=group, job=job, field=field, undeclared=undeclared
+        )
     except VaultPathError as exc:
-        _fail(exc.reason, str(exc), json_out=json_out, code=ExitCode.USAGE)
+        hint = (
+            " If a job reads this address with `Vault.read`, pass --undeclared."
+            if job is None
+            and not undeclared
+            and field.strip()
+            and exc.reason in ("unknown_group", "unknown_field")
+            else ""
+        )
+        _fail(exc.reason, f"{exc}{hint}", json_out=json_out, code=ExitCode.USAGE)
     identity = VaultIdentity(
         identity.scope,
         identity.target,
@@ -880,7 +911,7 @@ def vault_put_command(
     )
 
     try:
-        report = vault_put(app, identity, value, replace=replace)
+        report = vault_put(app, identity, value, replace=replace, undeclared=undeclared)
     except VaultEntryExistsError as exc:
         _fail(
             "entry_exists",
@@ -975,6 +1006,7 @@ def vault_inspect_command(
                 "readability": str(report.readability),
                 "stale": report.stale,
                 "winning_source": str(report.winning_source),
+                "mismatch": report.mismatch,
             }
         )
         return
@@ -996,7 +1028,10 @@ def vault_inspect_command(
         if report.reference:
             click.echo(f"Reference:  {report.reference}")
         click.echo(f"Readable:   {report.readability}")
-        click.echo(f"Would win:  {report.winning_source}")
+        if report.mismatch:
+            click.echo(f"Note:       {_MISMATCH[report.mismatch]}")
+        else:
+            click.echo(f"Would win:  {report.winning_source}")
 
 
 @vault_app.command("remove")
@@ -1018,12 +1053,17 @@ def vault_remove_command(
       func builtin vault remove --group deploy --job service --field iam_key --yes
 
     Works on a store this machine cannot open, and on an entry whose job or
-    group no longer exists, which are the situations it exists for. A direct
-    value has no upstream copy, so removing one warns.
+    group no longer exists, which are the situations it exists for. A grouped
+    job needs its group: --job service alone never removes the entry of
+    deploy.service. A direct value has no upstream copy, so removing one warns.
     """
     import sys
 
-    from functualize.app.vault import VaultFormatError, vault_remove
+    from functualize.app.vault import (
+        VaultFormatError,
+        VaultPathError,
+        vault_remove,
+    )
 
     app = _vault_app(ctx, "vault remove")
     typed = _identity(group, job, field, json_out=json_out)
@@ -1053,6 +1093,14 @@ def vault_remove_command(
 
     try:
         report = vault_remove(app, identity)
+    except VaultPathError as exc:
+        _fail(
+            exc.reason,
+            str(exc),
+            json_out=json_out,
+            code=ExitCode.USAGE,
+            identity=identity,
+        )
     except VaultFormatError as exc:
         _refuse_legacy(exc, json_out=json_out)
 
@@ -1070,7 +1118,10 @@ def vault_remove_command(
         return
 
     if not report.removed:
-        click.echo(f"Nothing stored at {_describe(report.identity)}.")
+        click.echo(
+            f"Nothing stored at {_describe(report.identity)} "
+            f"in environment {report.identity.environment!r}."
+        )
         return
     click.echo(f"Removed {_describe(report.identity)} ({report.origin}).")
     if report.warning:

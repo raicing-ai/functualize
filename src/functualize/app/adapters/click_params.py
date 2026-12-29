@@ -28,6 +28,7 @@ from click.types import convert_type
 
 from functualize._primitives.config_class_detection import detect_config_class
 from functualize._types.enums import RunStatus
+from functualize._types.errors import AsyncJobError
 from functualize._types.exit_codes import ExitCode, exit_code_for_status
 from functualize._types.flag_grammar import (
     accepted_spellings as _accepted_spellings,
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 
     from functualize._types.descriptors import JobDescriptor
     from functualize._types.run_request import RunSurface
+    from functualize._types.tags import RunTags
     from functualize.app.core import FunctualizeApp
 
 logger = logging.getLogger(__name__)
@@ -219,7 +221,7 @@ def build_job_engine_callback(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
 ) -> Callable[..., Any]:
     """Build the DI/config/lifecycle callback a click command invokes.
 
@@ -447,6 +449,11 @@ def deliver_job_result(result: Any, name: str, app_ref: Any = None) -> Any:
         if isinstance(result.exception, MissingValueError):
             click.echo(f"Error: {result.exception}", err=True)
             raise SystemExit(ExitCode.USAGE) from result.exception
+
+        # The message already says what to change in the job.
+        if isinstance(result.exception, AsyncJobError):
+            click.echo(f"Error: {result.exception}", err=True)
+            raise SystemExit(exit_code_for_status(result.status)) from result.exception
 
         # The job's own exception is the job's answer, not a crash: one line,
         # the "job raised" code. Which exception *is* the job's own is decided
@@ -727,7 +734,7 @@ class _GrammarTarget:
     prompt_gates: bool | None = None
     output_format: str | None = None
     force: bool | None = None
-    run_tags: Mapping[str, str] | None = None
+    run_tags: RunTags | None = None
 
 
 def _split_wf_flags(
@@ -1153,7 +1160,7 @@ def create_job_click_command(
     prompt_gates: bool | None = None,
     output_format: str | None = None,
     force: bool | None = None,
-    run_tags: Mapping[str, str] | None = None,
+    run_tags: RunTags | None = None,
     _grammar_context: _GrammarContext | None = None,
     _grammar_start: tuple[str, ...] | None = None,
 ) -> click.Command:

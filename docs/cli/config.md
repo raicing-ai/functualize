@@ -223,7 +223,7 @@ not a setting. `[aliases]` accepts free-form names.
 | `import_libs` | Import paths for job modules |
 | `jobs_directories` | Job directories |
 | `plugins_directories` | Plugin directories |
-| `run.tags` | Observation tags merged per key onto every run |
+| `run.tags` | Tags for every run, merged by name. See [Tags](../guides/tags.md) |
 
 ## List Merge Behavior
 

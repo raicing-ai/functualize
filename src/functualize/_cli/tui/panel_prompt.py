@@ -91,7 +91,8 @@ def panel_prompt_window(
         lineage: The run's interaction lineage. The dock answers only that
             run's prompts (ADR-048), never a concurrent run's.
     """
-    dock = PromptDock(id="panel-prompt")
+    # A class, not an id: a run that was given up on can still have its dock here.
+    dock = PromptDock(classes="panel-prompt")
 
     def _mount() -> Any:
         log = app.query_one("#output-log")

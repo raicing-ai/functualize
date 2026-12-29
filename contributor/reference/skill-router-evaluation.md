@@ -252,8 +252,7 @@ comparator at the declared point:
 
 The verdict is a recommendation; the disposition is the maintainer's. The
 corpus `v1` result, with its provenance block, ledgers, selections and
-downstream results attached, is the maintainers' wiki page
-*Skill Router — Corpus v1 Results*.
+downstream results, is kept outside the repository.
 
 ## What it does not measure
 

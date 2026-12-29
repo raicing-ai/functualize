@@ -156,8 +156,13 @@ def _put(
     if not _vault_path().exists():
         _init()
     provider = None if origin is VaultOrigin.DIRECT else "fake-sm"
+    identity = (
+        VaultIdentity.for_group(target, _FIELD, environment)
+        if scope == "group"
+        else VaultIdentity(scope, target, _FIELD, environment)  # type: ignore[arg-type]
+    )
     SecretsVault(_vault_path()).put(
-        VaultIdentity(scope, target, _FIELD, environment).encode(),  # type: ignore[arg-type]
+        identity.encode(),
         value,
         encryption_key=_key(),
         origin=origin,
@@ -478,7 +483,7 @@ class TestNoPlaintextAnywhere:
         )
 
         assert listed.exit_code == 0, listed.output
-        assert _GROUP in listed.output
+        assert "cloudflare-dev.d1.main" in listed.output
         self._assert_clean(listed.output, inspected.output)
 
     def test_the_returned_wrapper_never_renders_the_value(self, project: Path) -> None:

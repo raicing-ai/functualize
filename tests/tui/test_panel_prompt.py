@@ -105,7 +105,7 @@ async def test_panel_prompt_is_answered_inside_the_tui(
         await pilot.pause()
         assert tui.is_running
         assert not tui.query(PromptView)
-        assert not tui.query("#panel-prompt")
+        assert not tui.query(".panel-prompt")
         assert len(apps_constructed) == before  # no second App for the run
     assert got == ["ap"]
 
@@ -221,6 +221,47 @@ async def test_live_update_during_the_prompt_shows_after_it_closes(
     assert 1 in counter.rendered
     assert 3 in counter.rendered
     assert counter.rendered.index(1) < counter.rendered.index(3)
+
+
+async def test_a_job_that_prints_and_asks_shows_both_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_input: None
+) -> None:
+    """Printed lines reach the panel before, during and after the question."""
+
+    def lines(tui: FunctualizeInlineTUI) -> list[str]:
+        return [strip.text.strip() for strip in tui.query_one("#output-log").lines]
+
+    asked = threading.Event()
+
+    def chatty(rc: RunContext) -> None:
+        def meanwhile() -> None:
+            asked.wait(5)
+            print("while asking")
+
+        other = threading.Thread(target=meanwhile)
+        other.start()
+        print("before asking")
+        region = rc.prompts.text("Region?")
+        other.join(5)
+        print(f"got {region}")
+
+    tui = _tui(tmp_path, monkeypatch, chatty=chatty)
+    async with tui.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        await _run(tui, pilot, "chatty")
+        await _wait_for(lambda: _prompt_focused(tui))
+        await _wait_for(lambda: "before asking" in lines(tui))
+        asked.set()
+        await _wait_for(lambda: "while asking" in lines(tui))
+        await pilot.press("e", "u", "enter")
+        await tui.workers.wait_for_complete()
+        await _wait_for(lambda: "got eu" in lines(tui))
+        shown = [
+            line
+            for line in lines(tui)
+            if line in {"before asking", "while asking", "got eu"}
+        ]
+    assert shown == ["before asking", "while asking", "got eu"]
 
 
 async def test_a_second_concurrent_prompt_is_busy(

@@ -47,7 +47,7 @@ blocks at a gate:
 Commands available through the `func builtin run` sub-command. Read the **run
 log** — every execution this project has performed, through any door:
 
-- **`func builtin run list`** — Survey runs, newest first, with filters
+- **`func builtin run list`** — Survey runs, newest first, with filters and [tag queries](../guides/tags.md)
 - **`func builtin run show`** — One run: its origin, outcome, tree and events
 
 [Run Commands Reference →](run.md)

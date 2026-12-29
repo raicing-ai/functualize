@@ -40,11 +40,24 @@ graph LR
 
 | Tool | Description |
 |------|-------------|
-| `discover_jobs` | List all visible jobs with name, description, and tags |
+| `discover_jobs(where?)` | List the visible jobs with name, description, and tags, or those that match a [tag query](tags.md#write-a-query) |
 | `get_job_schema(name)` | Get full JSON Schema of a job's config model |
 | `run_job(name, config?)` | Execute a job synchronously and return results |
 | `run_job_async(name, config?)` | Start a job and return an execution ID |
 | `get_execution_status(id)` | Poll async execution state |
+
+**Failed runs are errors, on every door.** A run that ends `failure`,
+`invalid` (a refused argument) or `timeout` is `isError: true` on `run_job`
+and on `get_execution_status` once the run has ended, with the reason as
+the tool's text content and in the structured reply's `error` field. The
+reason is the exception's message, never a traceback. A successful run
+answers `isError: false`, and so do the doors' own refusals
+(`job_not_found`, `job_not_accessible`, `job_not_runnable`), a waiting
+gate's `tool_not_permitted`, a cancelled scope and a blocked workflow —
+those are answers, not errors.
+
+A job runs on a worker thread, so the server keeps answering other requests
+while it works. Two calls can therefore run at the same time.
 
 ### Workflow Tools
 
@@ -124,6 +137,13 @@ include_tags = ["ai", "safe"]       # only expose jobs with one of these tags
 exclude_jobs = ["internal-job"]     # hide specific jobs
 enable_management = true            # expose the multi-server management tools
 ```
+
+These settings compare the exact text of a tag. The tags of a job include those
+of its file (`JOB_TAGS`) and those that plugins add, so either can show or hide a
+job here. The settings apply before a query: `where` never shows a hidden job.
+A mistake in `where` is an `invalid_where` error that marks the place. If an
+installed job could not be read to answer the query, its name is in
+`unreadable`.
 
 ---
 

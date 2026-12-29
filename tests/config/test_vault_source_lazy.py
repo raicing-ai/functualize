@@ -259,7 +259,7 @@ class TestAStoredEntryThatCannotBeOpenedRefuses:
         )
         chain = ResolutionChain([source, _StaticSource({})])  # type: ignore[list-item]
         with pytest.raises(VaultEntryUnreadableError):
-            chain.resolve_section("database")
+            chain.resolve_section("database", fields={"password": True})
 
     def test_one_wait_for_many_stored_reads(self, vault: Path) -> None:
         provider = _CountingProvider(locked=True)
@@ -313,9 +313,9 @@ class TestTheNoKeyWarningMoved:
         )
         chain = ResolutionChain([source, below])  # type: ignore[list-item]
         with caplog.at_level(logging.WARNING):
-            chain.resolve("password", "database")
-            chain.resolve("password", "database")
-            chain.resolve("user", "database")
+            chain.resolve("password", "database", secret=True)
+            chain.resolve("password", "database", secret=True)
+            chain.resolve("user", "database", secret=True)
         assert len(caplog.records) == 1
         message = caplog.records[0].getMessage()
         assert "[[vault_secret]]" in message

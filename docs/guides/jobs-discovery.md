@@ -143,6 +143,32 @@ class DataProcessor:  # (4)!
    ([Job classes](job-classes.md)). A bare class with no `@job` contributes
    nothing, exactly as before.
 
+## Calling async code
+
+A job is a normal `def`. Functualize runs jobs synchronously, so an `async def`
+job is refused with an error when it runs. To use an async library, call it
+with `asyncio.run()` inside the job:
+
+```python
+# jobs/fetching.py
+import asyncio
+
+
+async def _fetch_all(urls: list[str]) -> int:
+    await asyncio.sleep(0)  # your async client goes here
+    return len(urls)
+
+
+def fetch() -> int:
+    """Fetch everything."""
+    return asyncio.run(_fetch_all(["a", "b"]))
+```
+
+The leading underscore keeps `_fetch_all` out of the job list. This works the
+same from the command line, the terminal UI, HTTP and MCP. The rule also covers
+workflow bodies and steps. To run several jobs at once, use
+[`invoke.parallel`](composition.md).
+
 ## Which parameters are inputs
 
 Discovery decides, once per parameter, what kind of input it is, and every
@@ -509,7 +535,7 @@ def run(rc: RunContext) -> None:
 | `extra_description` | `str \| None` | Description beyond the docstring summary, for AI/LLM consumption |
 | `category` | `str \| None` | Grouping category for job organization |
 | `examples` | `tuple[str, ...] \| list[str]` | Usage examples |
-| `tags` | `tuple[str, ...] \| list[str]` | Searchable tags; also drives `func mcp serve --include-tags` |
+| `tags` | `tuple[str, ...] \| list[str]` | [Tags](tags.md) to find the job and its runs by, on top of the file's `JOB_TAGS`; also drives `func mcp serve --include-tags` |
 | `visibility` | `"external" \| "internal"` | `"internal"` hides the job from MCP. Defaults to `"external"` |
 | `config_section` | `str \| None` | Config section this job reads |
 

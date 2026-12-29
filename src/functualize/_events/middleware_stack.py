@@ -11,6 +11,8 @@ import logging
 from collections.abc import Callable, Generator
 from typing import Any
 
+from functualize._primitives.async_functions import refuse_async_callback
+
 logger = logging.getLogger(__name__)
 
 
@@ -127,7 +129,11 @@ class MiddlewareStack:
 
         Returns:
             An opaque handle for later removal via ``remove()``.
+
+        Raises:
+            TypeError: If the middleware is an async function.
         """
+        refuse_async_callback(middleware, "Middleware")
         self._counter += 1
         entry = OperationMiddlewareEntry(
             middleware=middleware,

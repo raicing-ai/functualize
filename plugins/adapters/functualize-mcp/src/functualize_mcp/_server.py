@@ -6,6 +6,7 @@ Supports both stdio and HTTP+SSE transports.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from typing import TYPE_CHECKING, Any
@@ -19,8 +20,10 @@ from functualize._types.errors import ScopeCancelledError
 from functualize.types import RunRequest
 from functualize_mcp._history_tools import MCPHistoryToolRegistry
 from functualize_mcp._management_tools import MCPManagementToolRegistry
+from functualize_mcp._run_outcome import ERROR_STATUSES as _ERROR_STATUSES
+from functualize_mcp._run_outcome import outcome_envelope
 from functualize_mcp._task_tools import MCPTaskToolRegistry
-from functualize_mcp._tools import MCPToolRegistry, wire_metadata, wire_status
+from functualize_mcp._tools import MCPToolRegistry
 from functualize_mcp._translator import (
     JobToolTranslator,
     MCPToolDef,
@@ -187,7 +190,10 @@ class JobTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         """Run the job; a refused or failed run is ``isError: true`` with its reason."""
-        outcome = _execute_job(
+        # Off the event loop: the kernel is synchronous, so running it here would
+        # stall every other request and break a job that calls `asyncio.run()`.
+        outcome = await asyncio.to_thread(
+            _execute_job,
             self._app,
             self.name,
             dict(arguments or {}),
@@ -201,11 +207,6 @@ class JobTool(Tool):
                 is_error=True,
             )
         return self.convert_result(outcome)
-
-
-#: Run statuses a tool call reports as an error (contracts.md §6): the call was
-#: refused at the binding door (``invalid``), or the run failed after starting.
-_ERROR_STATUSES = frozenset({"invalid", "failure", "timeout"})
 
 
 def _is_error(outcome: dict[str, Any]) -> bool:
@@ -273,18 +274,11 @@ def _execute_job(
                 group_option_values=group_values or None,
             )
         )
-        envelope: dict[str, Any] = {
-            "status": wire_status(result.status),
-            "return_value": result.return_value,
-            "duration_ms": result.duration_ms,
-            "metadata": wire_metadata(result),
-        }
-        # A refused or failed run carries its reason (F-31): the binding
-        # door's refusal names the argument, a failure carries the error.
-        exception = getattr(result, "exception", None)
-        if envelope["status"] in _ERROR_STATUSES and exception is not None:
-            envelope["error"] = str(exception)
-        return envelope
+        # The shared envelope (F-31, adapter-result-fidelity R2): the four
+        # fields every door sends, plus the reason when the run ended in an
+        # error status. Same construction as `run_job` and the async pair —
+        # one rule, one module.
+        return outcome_envelope(result)
     except ScopeCancelledError as e:
         # Same refusal, same code, as `run_job` — one error table, both doors.
         return {"error": "scope_cancelled", "message": str(e), "job_name": job_name}

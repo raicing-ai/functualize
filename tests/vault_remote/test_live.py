@@ -3,8 +3,7 @@
 Skipped silently unless ``FUNC_VAULT_LIVE=1`` and ``FUNC_VAULT_ORIGIN`` (or
 the default public vault) are deliberately set, per A7: functualize's own
 suite stays cloud-free; the product-level claim ("any user, accountlessly,
-through the live vault") is witnessed by the funccloud-side eval that pins
-this submodule. This tier exists for the one recorded manual run (C1) and
+through the live vault") is witnessed by the vault service's own checks. This tier exists for the one recorded manual run (C1) and
 for a self-hoster pointing ``FUNC_VAULT_ORIGIN`` at their own vault.
 """
 

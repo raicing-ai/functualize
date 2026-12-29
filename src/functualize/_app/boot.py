@@ -28,7 +28,7 @@ import re
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 from functualize._app.environment import detect_environment
 from functualize._app.impl import build_resource_locator
+from functualize._app.job_tags import with_transform_tags
 from functualize._app.state import AppState
 from functualize._config.chain import ResolutionChain
 from functualize._config.project_dirs import (
@@ -64,6 +65,7 @@ from functualize._types.functualize_settings import (
     PLUGINS_STRICT,
     SHELL_SUDO_PASSWORD,
 )
+from functualize._types.job_declaration import JobDeclaration
 
 logger = logging.getLogger(__name__)
 
@@ -2291,7 +2293,7 @@ def _register_jobs_eager(app: Any) -> None:
     # zero there; the pipeline's own later `list_jobs` reuses the memo this
     # call fills, which is what keeps one boot to one import per module.
     provider.invalidate()
-    register_descriptors(app, list(provider.list_jobs()))
+    register_descriptors(app, with_transform_tags(app, provider.list_jobs()))
 
 
 def admitted_module_names(app: Any) -> set[str] | None:
@@ -2363,6 +2365,10 @@ def adopt_descriptor_declaration(descriptor: Any, live_fn: Any) -> None:
     if declaration is None:
         return
     if getattr(live_fn, "__functualize_job__", None) is not None:
+        return
+    if replace(declaration, tags=()) == JobDeclaration():
+        # Only tags, which the executor does not read. A tag may come from a
+        # plugin of this app, and the function outlives the app.
         return
     try:
         live_fn.__functualize_job__ = declaration
@@ -2742,8 +2748,7 @@ def _register_jobs_lazy(app: Any) -> None:
         _sync_registry_to_engine(app)
         return
 
-    descriptors = list(provider.list_jobs())
-    register_descriptors(app, descriptors)
+    register_descriptors(app, with_transform_tags(app, provider.list_jobs()))
 
 
 # Re-exported: the implementation moved to `_engine` so the executor can run

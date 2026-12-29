@@ -46,9 +46,10 @@ from functualize._primitives.substrate import substrate_for_project
 from functualize._primitives.transitions import require_transition
 from functualize._types.errors import SubstrateUnreadableError
 from functualize._types.lifecycle import RUN
+from functualize._types.tags import LIVE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
     from functualize._types.protocols import StoreSubstrate
 
@@ -267,6 +268,34 @@ class RunStore:
             entry.update(extra)
 
         self._mutate(_apply)
+
+    def set_live_tags(
+        self, run_id: str, entries: Callable[[], Sequence[dict[str, Any]]]
+    ) -> bool:
+        """Make ``entries()`` the live tags of a run; the other tags stay.
+
+        All of them, every time. So the call can be repeated, and a later one also
+        saves what an earlier one could not. ``entries`` is called inside the lock:
+        a save that waited for it still writes the newest list.
+
+        Returns:
+            Whether the run is in the log. A long run can be gone: the log keeps
+            only the newest runs.
+        """
+        found = False
+
+        def _apply(envelope: dict[str, Any]) -> None:
+            nonlocal found
+            runs = envelope.get("runs")
+            entry = runs.get(run_id) if isinstance(runs, dict) else None
+            if not isinstance(entry, dict):
+                return
+            kept = [tag for tag in entry.get("tags") or () if tag.get("from") != LIVE]
+            entry["tags"] = [*kept, *(dict(tag) for tag in entries())]
+            found = True
+
+        self._mutate(_apply)
+        return found
 
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         """One run record, or None."""

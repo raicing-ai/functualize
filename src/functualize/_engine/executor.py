@@ -43,18 +43,26 @@ from functualize._engine.input_preparation import (
     PreparedTokenError,
 )
 from functualize._engine.missing_value import MissingValueError
+from functualize._engine.recording.live_tags import LiveTags
 from functualize._engine.recording.run_recorder import RunRecorder
+from functualize._engine.recording.run_tags import run_tag_entries, valued_tags
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
 from functualize._engine.workflow_orchestrator import WorkflowOrchestrator
+from functualize._engine.workflow_validation import first_async_step
 from functualize._events import EventBus, HookEvent, HookRegistry
 from functualize._events.run_log import pop_run, push_run
 from functualize._primitives import DIRegistry, MissingProviderError
 from functualize._primitives.argument_binding import ArgumentBinder, BindRefusal
+from functualize._primitives.async_functions import (
+    is_async_function,
+    is_unstarted_async,
+)
 from functualize._primitives.capability_names import INJECTED_PARAM_TYPE_NAMES
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types import AmbiguousJobError, JobResult, RunStatus
 from functualize._types import run_request as _rr
 from functualize._types.annotations import resolved_hints
+from functualize._types.errors import AsyncJobError
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
@@ -65,6 +73,7 @@ NoneType = type(None)
 if TYPE_CHECKING:
     from functualize._engine.middleware import ExecutionMiddlewareChain
     from functualize._engine.result import RegisteredJob
+    from functualize._types.descriptors import JobDescriptor
     from functualize._types.group_options import GroupOptions
     from functualize._types.interactivity import PromptCollector
     from functualize._types.persistence import RuntimeStore
@@ -144,6 +153,7 @@ def _result_failure(result: Any) -> BaseException | None:
 
 
 def _call_recording_escape(
+    job_name: str,
     function: Callable[..., Any],
     call_kwargs: dict[str, Any],
     escaped: list[BaseException],
@@ -158,7 +168,15 @@ def _call_recording_escape(
     middleware may call the job more than once.
     """
     try:
-        return function(**call_kwargs)
+        result = function(**call_kwargs)
+        if is_unstarted_async(result):
+            # A decorator that forwards the call hides an async function from
+            # the check before the run. Closing the coroutine keeps Python's
+            # "never awaited" warning from following the real error.
+            if inspect.iscoroutine(result):
+                result.close()
+            raise AsyncJobError(job_name)
+        return result
     except BaseException as exc:
         escaped.append(exc)
         raise
@@ -1009,6 +1027,7 @@ class JobExecutionEngine:
             else self._request_kwargs(request, job)
         )
         run_id = self._open_run_record(request, kwargs)
+        live_tags = self._live_tags(request.job_name, run_id)
         push_run(run_id)
         closed = False
         outcome = "failed"
@@ -1037,7 +1056,9 @@ class JobExecutionEngine:
                     ),
                     _prepared_values=prepared_values,
                     _use_prepared_steps=prepared_values is not None,
+                    _live_tags=live_tags,
                 )
+            live_tags.finish()
             self._close_run_record(run_id, result)
             closed = True
             outcome = "completed" if result.status is RunStatus.SUCCESS else "failed"
@@ -1047,6 +1068,7 @@ class JobExecutionEngine:
             # buffering is what keeps a file lock off the emit path.
             self._flush_run_log(run_id)
             if not closed:
+                live_tags.finish()
                 self._close_run_record_failed(run_id)
             if owns_scope:
                 self._close_scope(request, outcome)
@@ -1112,6 +1134,14 @@ class JobExecutionEngine:
         self._scopes[scope_id] = scope
         return scope
 
+    def _admitted_job(self, name: str) -> JobDescriptor | None:
+        """The host's description of a job, or None: a run never fails over it."""
+        try:
+            return self._host.admitted_job(name) if self._host is not None else None
+        except Exception:  # noqa: BLE001 - an observation is never worth a run
+            logger.debug("could not read the tags of %s", name, exc_info=True)
+            return None
+
     def _open_run_record(
         self, request: RunRequest, kwargs: dict[str, Any]
     ) -> str | None:
@@ -1137,9 +1167,11 @@ class JobExecutionEngine:
             scope_id = request.workflow_scope_id or getattr(
                 request.parent_scope, "scope_id", None
             )
+            job = self._admitted_job(request.job_name)
             run_id = store.open_run(
                 {
                     "job": request.job_name,
+                    "group": job.group if job is not None else None,
                     # AC-2: which surface started this run, answerable from the
                     # record rather than inferred from what else is in it.
                     "surface": request.surface,
@@ -1178,7 +1210,9 @@ class JobExecutionEngine:
                         else {}
                     ),
                     "force": request.force,
-                    "run_tags": dict(request.run_tags),
+                    # `run_tags` is what 0.5.1 reads; `tags` holds all of them.
+                    "run_tags": valued_tags(request.run_tags),
+                    "tags": run_tag_entries(job, request.run_tags),
                     "runner": runner_identity(),
                 }
             )
@@ -1200,7 +1234,7 @@ class JobExecutionEngine:
                             surface=request.surface,
                             now=datetime.now(UTC),
                             run_id=run_id,
-                            run_tags=request.run_tags,
+                            run_tags=valued_tags(request.run_tags),
                             scope_id=scope_id,
                             parent_run_id=request.parent_run_id,
                             invoke_depth=request.invoke_depth,
@@ -1210,6 +1244,17 @@ class JobExecutionEngine:
             except Exception:  # noqa: BLE001 - observations remain best-effort
                 logger.debug("could not mirror a run record", exc_info=True)
         return run_id
+
+    def _live_tags(self, job_name: str, run_id: str | None) -> LiveTags:
+        """An empty set of live tags for a run. Without a run log it only warns."""
+        from functualize._primitives.run_store import RunStore
+
+        try:
+            log = RunStore(self.substrate)
+        except Exception:  # noqa: BLE001 - an observation is never worth a run
+            log = None
+        job_logger = logging.getLogger(f"functualize.job.{job_name}")
+        return LiveTags(log, run_id, logger=job_logger)
 
     def _close_scope(self, request: RunRequest, outcome: str) -> None:
         """Mark a scope this run minted as finished, and seal its store.
@@ -1412,6 +1457,7 @@ class JobExecutionEngine:
         run_id: str | None = None,
         _prepared_values: PreparedInputValues | None = None,
         _use_prepared_steps: bool = False,
+        _live_tags: LiveTags | None = None,
     ) -> JobResult:
         """Execute a job with full lifecycle.
 
@@ -1486,9 +1532,22 @@ class JobExecutionEngine:
             request=request,
             run_id=run_id,
             method_name=method_name,
+            capabilities={LiveTags: _live_tags} if _live_tags is not None else {},
         )
 
         declaration = getattr(function, "__functualize_workflow__", None)
+
+        # Refused at run time rather than at discovery: an async helper beside
+        # the job that calls it must not cost the file its other jobs.
+        async_name = (
+            job_name
+            if is_async_function(function)
+            else first_async_step(declaration, self._registered_jobs)
+        )
+        if async_name is not None:
+            return self._failure_before_execution(
+                context, job_name, AsyncJobError(async_name)
+            )
 
         contracts = self._contracts_for_job(job_name, function)
         if _prepared_values is not None:
@@ -1961,7 +2020,9 @@ class JobExecutionEngine:
         """
         plan = self._get_resolution_plan(function, contracts)
         resolved: dict[str, Any] = {}
-        per_invocation_caps: dict[type, Any] = {}
+        # Starts from what the run already has (its live tags), and is the one map
+        # that its `RunContext` and its capabilities share.
+        per_invocation_caps: dict[type, Any] = dict(context.capabilities or {})
         hints = resolved_hints(function)
         signature = inspect.signature(function)
 
@@ -2213,7 +2274,7 @@ class JobExecutionEngine:
         Wrapped so it masks in any echo and is redacted from command displays;
         None when unset (``sh.sudo`` then requires an explicit ``password=``).
         """
-        value = self._resolve_shell_setting(SHELL_SUDO_PASSWORD.key)
+        value = self._resolve_shell_setting(SHELL_SUDO_PASSWORD.key, secret=True)
         if value is None:
             return None
         from functualize._types.redaction import Secret
@@ -2283,7 +2344,7 @@ class JobExecutionEngine:
             if isinstance(cap, WiredStdout):
                 cap.add_secrets(secrets)
 
-    def _resolve_shell_setting(self, key: str) -> str | None:
+    def _resolve_shell_setting(self, key: str, *, secret: bool = False) -> str | None:
         """Resolve a non-empty string from the ``[shell]`` config section."""
         resolver = getattr(self, "_settings_resolver", None)
         if resolver is not None:
@@ -2293,7 +2354,7 @@ class JobExecutionEngine:
         if chain is None:
             return None
         try:
-            resolved = chain.resolve(key, SHELL_PROGRAM.section)
+            resolved = chain.resolve(key, SHELL_PROGRAM.section, secret=secret)
         except Exception:
             return None
         value = getattr(resolved, "value", None)
@@ -3018,7 +3079,7 @@ class JobExecutionEngine:
         escaped: list[BaseException] = []
 
         def _execute_job() -> Any:
-            return _call_recording_escape(function, call_kwargs, escaped)
+            return _call_recording_escape(job_name, function, call_kwargs, escaped)
 
         try:
             if self._middleware_chain.has_middleware:

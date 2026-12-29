@@ -4,7 +4,7 @@
 # deletes this directory (see README.md).
 [project]
 name = "functualize-inline"
-version = "0.5.0"
+version = "0.5.1"
 description = "Retired: terminal prompts are built into functualize[cli]. Uninstall this package."
 readme = "README.md"
 license = "Apache-2.0"

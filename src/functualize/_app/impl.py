@@ -850,6 +850,8 @@ def register_dynamic_job(
     )
     import contextlib
 
+    from functualize._app.job_tags import with_transform_tags
+    from functualize._discovery.module_tags import with_module_tags
     from functualize._discovery.providers import (
         extract_capability_markers,
         extract_ext_metadata,
@@ -896,11 +898,14 @@ def register_dynamic_job(
         source_file="<dynamic>",
         source_mtime=0.0,
         content_hash="",
-        declaration=getattr(function, "__functualize_job__", None),
+        declaration=with_module_tags(
+            getattr(function, "__functualize_job__", None), function
+        ),
         workflow=workflow_shape_of(function),
         from_job_deps=from_job_names(function),
         **extract_capability_markers(function),
     )
+    (descriptor,) = with_transform_tags(app, [descriptor])
     from functualize._app.boot import admit_job_descriptor
 
     admit_job_descriptor(app, descriptor)
@@ -975,11 +980,15 @@ def resolve_model(app: Any, section: str, model_class: type[object]) -> object:
         Instantiated model with resolved configuration values.
     """
     from functualize._events.hooks import ConfigHookEvent
+    from functualize._types.redaction import is_secret_field
 
     app.hook_registry.invoke_config_event(
         ConfigHookEvent.BEFORE_CONFIG_RESOLVE, section, model_class
     )
-    resolved_data = app._resolution_chain.resolve_section(section)
+    fields = getattr(model_class, "model_fields", {})
+    resolved_data = app._resolution_chain.resolve_section(
+        section, fields={name: is_secret_field(info) for name, info in fields.items()}
+    )
     resolved_dict = {key: rv.value for key, rv in resolved_data.items()}
     model_instance = model_class(**resolved_dict)
     app.hook_registry.invoke_config_event(
@@ -1492,8 +1501,13 @@ def prepare_run_request(app: Any, request: RunRequest) -> RunRequest:
     It lives here rather than in ``execute`` because the facade has a line
     budget (``tests/test_facade_loc_limits.py``).
     """
-    from functualize._config.run_tags import merge_layers, resolve_run_tags
+    from functualize._config.run_tags import (
+        merge_layers,
+        refuse_reserved,
+        resolve_run_tags,
+    )
 
+    refuse_reserved(request.run_tags, where="RunRequest.run_tags")
     if app._run_tag_defaults is None:
         app._run_tag_defaults = resolve_run_tags(app.settings.layers)
     return request.replace(
@@ -1752,9 +1766,9 @@ def get_group_options_spec(app: Any, group_path: str) -> Any | None:
     from functualize._primitives.group_options_detection import is_group_options_class
     from functualize._types.annotations import resolved_hints
     from functualize._types.descriptors import GroupOptionsSpec
-    from functualize._types.naming import normalize_name
+    from functualize._types.naming import normalize_group_path
 
-    wanted = ".".join(normalize_name(part) or part for part in group_path.split("."))
+    wanted = normalize_group_path(group_path)
     spec = app._resolution_pipeline.get_group_options_spec(wanted)
     if spec is not None:
         return spec

@@ -143,6 +143,21 @@ class ExecutionContext:
         """Whether execution has been blocked by middleware."""
         return self.status == RunStatus.FAILURE
 
+    def tag(self, *tags: str, children: bool = False) -> None:
+        """Add tags to this run, exactly as ``rc.tag`` does.
+
+        For the hooks that run around the job rather than in it: a pre-execute
+        hook, and the teardown of a run that such a hook blocked, get this object.
+        """
+        from functualize._engine.recording.live_tags import LiveTags
+
+        live = self.capabilities.get(LiveTags)
+        if live is None:
+            raise RuntimeError(
+                "Cannot add tags: this context was not created by JobExecutionEngine"
+            )
+        live.add(*tags, children=children)
+
     def set_result_metadata(self, key: str, value: Any) -> None:
         """Store a key-value pair in the execution metadata dict.
 

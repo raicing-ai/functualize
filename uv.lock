@@ -1221,7 +1221,7 @@ wheels = [
 
 [[package]]
 name = "functualize"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -1274,6 +1274,7 @@ dev = [
     { name = "pytest-textual-snapshot" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "towncrier" },
     { name = "vulture" },
 ]
 docs = [
@@ -1281,6 +1282,7 @@ docs = [
     { name = "mkdocs-material" },
     { name = "mkdocs-panzoom-plugin" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "towncrier" },
 ]
 
 [package.metadata]
@@ -1326,6 +1328,7 @@ dev = [
     { name = "pytest-textual-snapshot", specifier = ">=1.0.0" },
     { name = "pytest-xdist", specifier = ">=3.5.0" },
     { name = "ruff", specifier = ">=0.8.0" },
+    { name = "towncrier", specifier = ">=25.8.0" },
     { name = "vulture", specifier = ">=2.14" },
 ]
 docs = [
@@ -1333,11 +1336,12 @@ docs = [
     { name = "mkdocs-material", specifier = ">=9.5.0" },
     { name = "mkdocs-panzoom-plugin", specifier = ">=0.5.2" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=0.25.0" },
+    { name = "towncrier", specifier = ">=25.8.0" },
 ]
 
 [[package]]
 name = "functualize-ai"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/domains/functualize-ai" }
 dependencies = [
     { name = "pydantic" },
@@ -1359,7 +1363,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-ai-pydantic"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/domains/functualize-ai-pydantic" }
 dependencies = [
     { name = "functualize-ai" },
@@ -1385,7 +1389,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-decision-jev"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/domains/functualize-decision-jev" }
 dependencies = [
     { name = "functualize" },
@@ -1409,7 +1413,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-flow-viz"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/adapters/functualize-flow-viz" }
 dependencies = [
     { name = "functualize" },
@@ -1433,7 +1437,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-http"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/adapters/functualize-http" }
 dependencies = [
     { name = "functualize" },
@@ -1455,7 +1459,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-inline"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/adapters/functualize-inline" }
 dependencies = [
     { name = "functualize", extra = ["cli"] },
@@ -1466,7 +1470,7 @@ requires-dist = [{ name = "functualize", extras = ["cli"], editable = "." }]
 
 [[package]]
 name = "functualize-lambda"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/adapters/functualize-lambda" }
 dependencies = [
     { name = "functualize" },
@@ -1488,7 +1492,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-mcp"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/adapters/functualize-mcp" }
 dependencies = [
     { name = "fastmcp" },
@@ -1514,7 +1518,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-secrets-aws"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/credentials/functualize-secrets-aws" }
 dependencies = [
     { name = "boto3" },
@@ -1538,7 +1542,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-secrets-bitwarden"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/credentials/functualize-secrets-bitwarden" }
 dependencies = [
     { name = "bitwarden-sdk" },
@@ -1562,7 +1566,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-substrate-sqlite"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/substrates/functualize-substrate-sqlite" }
 dependencies = [
     { name = "functualize" },
@@ -1586,7 +1590,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-tasks"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/domains/functualize-tasks" }
 dependencies = [
     { name = "pydantic" },
@@ -1608,7 +1612,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "functualize-tasks-local"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/domains/functualize-tasks-local" }
 dependencies = [
     { name = "functualize-tasks" },
@@ -4596,6 +4600,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/12/64/da524626d3b9cc40c168a13da8335fe1c51be12c0a63685cc6db7308daae/tomli-2.4.1-cp314-cp314t-win_amd64.whl", hash = "sha256:2c1c351919aca02858f740c6d33adea0c5deea37f9ecca1cc1ef9e884a619d26", size = 121196, upload-time = "2026-03-25T20:22:01.169Z" },
     { url = "https://files.pythonhosted.org/packages/5a/cd/e80b62269fc78fc36c9af5a6b89c835baa8af28ff5ad28c7028d60860320/tomli-2.4.1-cp314-cp314t-win_arm64.whl", hash = "sha256:eab21f45c7f66c13f2a9e0e1535309cee140182a9cdae1e041d02e47291e8396", size = 100393, upload-time = "2026-03-25T20:22:02.137Z" },
     { url = "https://files.pythonhosted.org/packages/7b/61/cceae43728b7de99d9b847560c262873a1f6c98202171fd5ed62640b494b/tomli-2.4.1-py3-none-any.whl", hash = "sha256:0d85819802132122da43cb86656f8d1f8c6587d54ae7dcaf30e90533028b49fe", size = 14583, upload-time = "2026-03-25T20:22:03.012Z" },
+]
+
+[[package]]
+name = "towncrier"
+version = "26.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "jinja2" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/92/d4/e85ce614bf45b1a7fe13b82cc687819c2eaac5a1dd94b84834322095fd98/towncrier-26.9.0.tar.gz", hash = "sha256:ace9031631c718cc0709107b8755e6e31350eb8acdc877af43df3177addb9a55", size = 79338, upload-time = "2026-09-04T12:57:25.341Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/88/f9340b545dafa64de053798e760515a2736fbb60092cf9aa6b146ccf3ede/towncrier-26.9.0-py3-none-any.whl", hash = "sha256:ae4d223e6aadaff98d29b7f09e58d9c9ccf4cd3b455a2d2e0486d432cd8bf660", size = 67030, upload-time = "2026-09-04T12:57:23.986Z" },
 ]
 
 [[package]]

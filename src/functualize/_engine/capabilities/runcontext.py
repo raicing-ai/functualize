@@ -342,6 +342,8 @@ class RunContext:
                 workflow_scope=self._workflow_scope,
                 cwd=self._cwd,
                 run_context=self,
+                # Holds the tags that this run passes on to its children.
+                caps=self._caps,
                 # Without this the gate registry is None, and every gate
                 # parameter `invoke()` accepts — `awaits_input`, `force_gate`,
                 # `gate_strategy` — is silently inert: the dispatch is guarded
@@ -522,6 +524,34 @@ class RunContext:
     ) -> list[JobResult]:
         """Invoke multiple jobs concurrently. Delegates to Invoke.parallel()."""
         return self._get_invoke().parallel(jobs)
+
+    # --- Tags ---
+
+    def tag(self, *tags: str, children: bool = False) -> None:
+        """Add tags to this run, so that a search finds it.
+
+        ``rc.tag("quality=suspect")`` is saved before this returns. Each argument
+        is one tag: a name, or a name and a value. Several tags in one call are
+        saved together, which is faster. A value never changes once it is added.
+
+        Tags are plain text and are kept with the run. Never put a secret in one.
+
+        Args:
+            tags: The tags, such as ``degraded`` or ``quality=suspect``.
+            children: Also give them to the jobs that this run invokes later.
+
+        Raises:
+            RunTagError: A tag is not valid, gives another value to a name that
+                this run added, is one too many, or the run has ended.
+        """
+        from functualize._engine.recording.live_tags import LiveTags
+
+        live = self._cap_or_none(LiveTags)
+        if live is None:
+            raise RuntimeError(
+                "Cannot add tags: RunContext was not created by JobExecutionEngine"
+            )
+        live.add(*tags, children=children)
 
     # --- Delegation: Phase Tracking ---
 

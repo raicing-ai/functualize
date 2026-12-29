@@ -12,13 +12,16 @@ from __future__ import annotations
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 from functualize._primitives.di import DIRegistry
 from functualize.job.capabilities import Invoke, JobContext, Log, Perf, Prompt, State
 from functualize.job.context import RunContext
 from functualize.testing.doubles import AutoPrompt, CapturingLog, MockInvoke, NoopPerf
+
+if TYPE_CHECKING:
+    from functualize._engine.recording.live_tags import LiveTags
 
 
 def _temp_state() -> State:
@@ -53,6 +56,26 @@ def _temp_state() -> State:
     # Keep the directory alive exactly as long as the store that needs it.
     backend._tmp = tmp  # type: ignore[attr-defined]
     return State(backend)
+
+
+def _temp_live_tags(job_name: str) -> LiveTags:
+    """Real live tags, over a real run log in a temporary directory.
+
+    The same reason as `_temp_state`: a wrong tag has to fail in a test as it
+    does in a run.
+    """
+    from functualize._engine.recording.live_tags import LiveTags
+    from functualize._primitives.run_store import RunStore
+    from functualize._primitives.substrate import JsonFileSubstrate
+
+    tmp = tempfile.TemporaryDirectory(prefix="functualize-test-tags-")
+    log = RunStore(JsonFileSubstrate(Path(tmp.name)))
+    log._tmp = tmp  # type: ignore[attr-defined]
+    return LiveTags(
+        log,
+        log.open_run({"job": job_name, "tags": []}),
+        logger=logging.getLogger("functualize.test"),
+    )
 
 
 def _walk_state(scope_id: str = "test-scope") -> State:
@@ -179,6 +202,8 @@ class TestRunContext:
         # Create a silent logger for tests
         test_logger = logging.getLogger("functualize.test")
 
+        from functualize._engine.recording.live_tags import LiveTags
+
         # Construct the RunContext with the DI registry
         rc = RunContext(
             name=effective_job_context.name,
@@ -196,10 +221,36 @@ class TestRunContext:
                 Perf: effective_perf,
                 State: effective_state,
                 JobContext: effective_job_context,
+                LiveTags: _temp_live_tags(effective_job_context.name),
+                TestRunContext: TestRunContext,
             },
         )
 
         return rc
+
+    @staticmethod
+    def tags(rc: RunContext) -> list[str]:
+        """The tags that the job added with ``rc.tag``, in order.
+
+        A job cannot read tags, so this is how its test sees them.
+
+        Args:
+            rc: A RunContext created by TestRunContext.create().
+
+        Returns:
+            Each tag as ``name`` or ``name=value``.
+
+        Raises:
+            TypeError: ``rc`` was not created by TestRunContext.create().
+        """
+        from functualize._engine.recording.live_tags import LiveTags
+
+        caps = getattr(rc, "_caps", None) or {}
+        # The context of a real run has live tags too, and a job may not read them.
+        if TestRunContext not in caps:
+            raise TypeError("tags() needs a RunContext from TestRunContext.create()")
+        texts: list[str] = caps[LiveTags].texts()
+        return texts
 
     @staticmethod
     def captured_logs(rc: RunContext) -> list[tuple[str, object]]:

@@ -16,6 +16,7 @@ from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 
 from functualize._engine.resolution import ResolutionPlan, build_resolution_plan
+from functualize._primitives.async_functions import refuse_async_callback
 from functualize._primitives.parameter_contract import build_contracts
 from functualize._types.annotations import resolved_hints
 
@@ -82,7 +83,11 @@ class ExecutionMiddlewareChain:
             middleware: A yield-based generator callable. Receives resolved
                 DI parameters or the ExecutionContext.
             priority: Execution priority (default 0).
+
+        Raises:
+            TypeError: If the middleware is an async function.
         """
+        refuse_async_callback(middleware, "Middleware")
         entry = MiddlewareEntry(middleware, priority)
         entry._registration_order = self._counter
         self._counter += 1

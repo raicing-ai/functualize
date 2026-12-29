@@ -13,6 +13,7 @@ Usage::
 # import `_engine` (surface-request-parity/T4), and an error nobody outside the
 # engine can name is an error nobody outside the engine can handle.
 from functualize._engine.missing_value import MissingValueError
+from functualize._primitives.tag_query import TagQueryError
 from functualize._types import (
     CacheInfo,
     ConfigFileInfo,
@@ -51,12 +52,14 @@ from functualize._types.outcome import (
     status_from_wire,
     wire_value,
 )
+from functualize._types.return_wire import json_safe
 from functualize._types.run_request import (
     RUN_SURFACES,
     RunRequest,
     RunSurface,
     request_from_envelope,
 )
+from functualize._types.tags import RunTagError, quote_tag
 
 __all__ = [
     "ExitCode",
@@ -70,6 +73,11 @@ __all__ = [
     # child a parent invoked; public beside the result it carries.
     "JobFailedError",
     "MissingValueError",
+    # The error of a `where` query, and the helper that puts any text into one.
+    "TagQueryError",
+    "quote_tag",
+    # Raised by `rc.tag`, and for a start tag that is not valid.
+    "RunTagError",
     "RUN_SURFACES",
     "RunRequest",
     "request_from_envelope",
@@ -91,6 +99,10 @@ __all__ = [
     # to a status code. Exported here, beside RunStatus itself, so a trigger
     # plugin consumes the one table instead of writing a second opinion.
     "http_status_for_status",
+    # The one JSON-safe form of a job's return value, shared by every wire
+    # surface: models and dataclasses as fields, dates as ISO strings,
+    # enums as values, recursing through containers.
+    "json_safe",
     "GLOBAL_OPTIONS_ALWAYS_VALUE",
     "OPTIONAL_VALUE_VALID_SET",
     "GLOBAL_OPTIONS_WITH_VALUE",

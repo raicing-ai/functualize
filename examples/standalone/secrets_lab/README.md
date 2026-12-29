@@ -263,6 +263,14 @@ injects nothing, because a job that declares the group's options has them
 resolved and injected before its body runs — which is exactly what an explicit
 read must not depend on.
 
+One target can also have a credential of its own. Nothing declares
+`cloudflare.d1.main`, so storing there needs `--undeclared`; `publish` then
+reads that entry for `main` and the group's for every other target:
+
+```console
+$ func builtin vault put --group cloudflare.d1.main --field api_token --undeclared --stdin
+```
+
 `tests/test_group_vault_read.py` drives all of it through a plain
 `FunctualizeApp` — including the wrong-key and damaged-store runs — and never
 asserts a plaintext. The stored identity, the candidate order and the three

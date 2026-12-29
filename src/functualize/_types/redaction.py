@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import enum
 import types
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -275,14 +275,22 @@ def redacted_snapshot(value: Any, *, _depth: int = 0) -> Any:
 
 
 def is_secret_annotation(annotation: Any) -> bool:
-    """True when ``annotation`` is :class:`Secret` or ``Secret[T]``.
+    """True when ``annotation`` is ``Secret``, ``Secret[T]``, or optional either.
 
     Split out of :func:`is_secret_field` so the two callers that hold a bare
     annotation rather than a Pydantic ``FieldInfo`` — the signature-scanning
     discovery path, and anything unwrapping ``Annotated`` — ask the same
     question in the same words. A second hand-rolled ``is X or origin is X``
     check elsewhere is how the answers start to differ.
+
+    ``Secret[str] | None`` counts: every value it can hold is masked. A union
+    with any other type does not, because it can also hold a printable one.
     """
+    if get_origin(annotation) is Annotated:
+        return is_secret_annotation(get_args(annotation)[0])
+    if get_origin(annotation) in (Union, types.UnionType):
+        members = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return bool(members) and all(is_secret_annotation(arg) for arg in members)
     return annotation is Secret or getattr(annotation, "__origin__", None) is Secret
 
 
@@ -294,7 +302,41 @@ def is_secret_field(field_info: Any) -> bool:
     masked (T45). Two independent answers to "is this a secret" is how a field
     gets redacted in fresh.json and then echoed to the screen while being typed.
     """
-    if is_secret_annotation(getattr(field_info, "annotation", None)):
+    annotation = getattr(field_info, "annotation", None)
+    if is_secret_annotation(annotation):
         return True
     extra = getattr(field_info, "json_schema_extra", None)
-    return bool(isinstance(extra, dict) and extra.get("secret"))
+    if isinstance(extra, dict) and extra.get("secret"):
+        return True
+    # Code may write the marker instead: a callable `json_schema_extra`, or an
+    # annotation such as `WithJsonSchema`. The discovery cache reads the schema
+    # they produce, so a running job has to read the same one.
+    metadata = getattr(field_info, "metadata", None) or ()
+    if callable(extra) or any(map(_writes_schema, (annotation, *metadata))):
+        return _schema_says_secret(field_info)
+    return False
+
+
+def _writes_schema(item: Any) -> bool:
+    """Whether a type or annotation supplies JSON schema of its own."""
+    return not hasattr(item, "model_fields") and (
+        hasattr(item, "__get_pydantic_json_schema__")
+        or hasattr(item, "__get_pydantic_core_schema__")
+    )
+
+
+def _schema_says_secret(field_info: Any) -> bool:
+    """The marker in the schema pydantic generates for this one field."""
+    from pydantic import ConfigDict, create_model
+
+    try:
+        probe = create_model(
+            "Probe",
+            __config__=ConfigDict(arbitrary_types_allowed=True),
+            field=(field_info.annotation, field_info),
+        )
+        [schema] = probe.model_json_schema()["properties"].values()
+    except Exception:
+        # Discovery generates the same schema and reports why it fails.
+        return False
+    return bool(schema.get("secret"))

@@ -1,7 +1,6 @@
 """A contracts-v1 vault origin, in-process, for tests.
 
-Implements exactly the frozen wire API (funccloud
-``.spec/features/vault-redeem-journey/contracts.md``, v1): create / meta /
+Implements exactly the frozen FuncCloud Vault wire API, v1: create / meta /
 redeem / ciphertext / health, the error-body shape, the caps, the
 client-generated 32-hex share ids, atomic redemption, and 410 semantics.
 Every CLI and client test in this tree runs against this server rather than

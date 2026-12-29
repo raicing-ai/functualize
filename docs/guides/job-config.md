@@ -179,9 +179,10 @@ flowchart TD
 |----------|--------|------------|
 | 1 (highest) | Runtime override | `rc.config.set("field_name", value)` |
 | 2 | CLI argument | `--field-name value` |
-| 3 | Environment variable | `JOBNAME_FIELDNAME` (uppercased) |
-| 4 | Config file section | Section name matches `job_name` |
-| 5 (lowest) | Model default | Default value in the field definition |
+| 3 | Vault, only for a secret field | `func builtin vault put --job NAME --field FIELD` |
+| 4 | Environment variable | `JOBNAME_FIELDNAME` (uppercased) |
+| 5 | Config file section | Section name matches `job_name` |
+| 6 (lowest) | Model default | Default value in the field definition |
 
 `config.set()` deposits an **override**: a value written during the run, which is where that run will then find it — above everything a source supplied, the command line included.
 

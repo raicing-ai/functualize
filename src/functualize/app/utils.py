@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from functualize._app.job_search import JobSearch, search_jobs
 from functualize._config.job_config import _unwrap_optional as unwrap_optional_type
 from functualize._config.merge import merge_config_layers
 from functualize._config.project_dirs import (
@@ -169,6 +170,7 @@ from functualize.app._run_view import (
     describe_run,
     job_history,
     list_runs,
+    provided_run_tags,
     run_events,
     run_tree,
 )
@@ -294,6 +296,9 @@ __all__ = [
     "walk_is_live",
     "watch_scope",
     "list_runs",
+    "provided_run_tags",
+    "JobSearch",
+    "search_jobs",
     "list_scopes",
     "LIVE_STATUSES",
     "DiscoveryOverrides",
@@ -2200,11 +2205,20 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
                 app,
                 **target,
                 field=identity.field,
+                undeclared=declaration.undeclared,
             )
         except ValueError as exc:
             from functualize._config.vault_declarations import VaultDeclarationError
 
-            raise VaultDeclarationError(f"{declaration.location}: {exc}") from exc
+            hint = (
+                " If a job reads this address with `Vault.read`, add "
+                "`undeclared = true` to the block."
+                if identity.scope == "group"
+                and not declaration.undeclared
+                and getattr(exc, "reason", None) in ("unknown_group", "unknown_field")
+                else ""
+            )
+            raise VaultDeclarationError(f"{declaration.location}: {exc}{hint}") from exc
         encoded = VaultIdentity(
             validated.scope,
             validated.target,
@@ -2340,9 +2354,14 @@ def _reject_legacy_inline(
                 and isinstance(value, str)
                 and scan_annotations({key: value}, registered)
             ):
-                for scope in ("group", "job"):
+                for target in ({"group": section}, {"job": section}):
                     try:
-                        resolve_vault_identity(app, **{scope: section}, field=key)
+                        resolve_vault_identity(
+                            app,
+                            group=target.get("group"),
+                            job=target.get("job"),
+                            field=key,
+                        )
                     except VaultPathError:
                         continue
                     raise VaultDeclarationError(
@@ -2408,6 +2427,7 @@ def load_single_file_jobs(
 
     from functualize._app import register_descriptors
     from functualize._app.boot import admit_job_descriptor
+    from functualize._app.job_tags import with_transform_tags
     from functualize._discovery.sync import extract_module
     from functualize._primitives.job_identity import real_source_path
 
@@ -2455,6 +2475,7 @@ def load_single_file_jobs(
             else desc.name
         )
         reg_desc = replace(desc, name=run_name) if run_name != desc.name else desc
+        (reg_desc,) = with_transform_tags(app, [reg_desc])
         if app.get_job(reg_desc.name) is None:
             to_register.append(reg_desc)
         entries.append((orig_segments, reg_desc))

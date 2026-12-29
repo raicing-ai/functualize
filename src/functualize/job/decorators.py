@@ -29,6 +29,7 @@ from functualize._types.job_declaration import (
     Guards,
     JobDeclaration,
 )
+from functualize._types.tags import RESERVED_PREFIX, is_reserved
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -133,6 +134,13 @@ def job(
                 f"@job is already applied to {func.__qualname__}; combine the "
                 f"arguments into one @job(...)"
             )
+
+        for tag in tags or ():
+            if isinstance(tag, str) and is_reserved(tag):
+                raise ValueError(
+                    f"@job on {func.__qualname__}: tag '{tag}': names that start "
+                    f"with '{RESERVED_PREFIX}' belong to Functualize"
+                )
 
         declaration = JobDeclaration(
             group=group,

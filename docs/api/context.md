@@ -67,6 +67,25 @@ def either_way(rc: RunContext, log: Log) -> None:
 
 ---
 
+### Tags
+
+#### `rc.tag(*tags, children=False)`
+
+Add tags to this run. They are saved before the call returns, and
+`func builtin run list --where` finds the run by them. `children=True` also gives
+them to the jobs that this run invokes later.
+
+```python
+rc.tag("quality=suspect", "degraded")
+rc.tag("harness=codex", children=True)
+```
+
+**Raises:** `RunTagError` from `functualize.types` for a tag that is not valid, for
+another value of a name that this run added, for a 33rd tag, and after the run has
+ended. See [Tags](../guides/tags.md#tag-a-run-from-its-job).
+
+---
+
 ### Status Tracking
 
 #### `rc.events.set_run_status(status, message="")`

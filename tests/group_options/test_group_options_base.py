@@ -113,3 +113,13 @@ def test_validation_still_works() -> None:
     assert DeployOptions(replicas="3").replicas == 3  # coercion
     with pytest.raises(ValueError):
         DeployOptions(replicas="not-an-int")
+
+
+def test_the_group_path_is_canonical() -> None:
+    """Job groups are, and every lookup asks for that spelling."""
+    from functualize.job import GroupOptions
+
+    class CloudOptions(GroupOptions, group="cloud_dev.d1"):
+        region: str = "eu"
+
+    assert CloudOptions.__group_path__ == "cloud-dev.d1"

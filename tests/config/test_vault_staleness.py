@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from functualize._app.state import AppState
 from functualize._config.registry import ProviderRegistry
@@ -645,7 +645,7 @@ class _FakeRemoteProvider:
 
 
 class Credentials(BaseModel):
-    password: str
+    password: str = Field(json_schema_extra={"secret": True})
 
 
 @pytest.fixture

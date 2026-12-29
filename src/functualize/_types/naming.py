@@ -128,6 +128,15 @@ def normalize_name(name: str | None) -> str | None:
     return ".".join(normalize_segment(part) for part in _nfkc(name).split("."))
 
 
+def normalize_group_path(path: str) -> str:
+    """Canonical form of a group path that keeps a segment with no letters.
+
+    ``cloud_dev.d1`` -> ``cloud-dev.d1``. A segment such as ``___`` has no
+    canonical form, so it stays as written instead of disappearing.
+    """
+    return ".".join(normalize_name(part) or part for part in path.split("."))
+
+
 def resolve_name(candidate: str, known: Iterable[str]) -> str:
     """Resolve a reference to exactly one known name.
 

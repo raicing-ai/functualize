@@ -186,7 +186,13 @@ from functualize._primitives.project_root import (
 # injection point persists its declaration's `module.qualname`. A v28 entry
 # decodes every default as required and drops the marker, so a warm boot
 # would disagree with the cold one.
-CACHE_VERSION = 29
+# v30: `Secret[str] | None` is recorded as secret. A v29 entry says it is plain,
+# so the terminal UI would neither mask it nor fill it from the vault.
+# v31: a group declaration's path is canonical (`cloud-dev`, never `cloud_dev`).
+# A v30 entry keeps the written spelling, which no lookup asks for.
+# v32: a descriptor's tags include the file's `JOB_TAGS`. A v31 entry was built by
+# a scan that ignored the name, so an unchanged file would keep hiding its tags.
+CACHE_VERSION = 32
 
 # Cache file name within the resolved cache directory.
 CACHE_FILENAME = "cache.json"

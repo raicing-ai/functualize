@@ -160,7 +160,7 @@ The expected signature of a hook handler depends on the event:
 
 | Event | Signature | Description |
 |-------|-----------|-------------|
-| `PRE_EXECUTE` | `hook(rc, kwargs) -> HookDecision \| None` | Receives run context and resolved kwargs; returns decision |
+| `PRE_EXECUTE` | `hook(context, kwargs) -> HookDecision \| None` | Receives the [execution context](#what-a-pre_execute-hook-receives) and resolved kwargs; returns decision |
 | `BEFORE_JOB` | `hook(rc)` or `hook(rc, *, kwargs=...)` | Receives run context; optionally receives original kwargs |
 | `AFTER_SUCCESS` | `hook(rc)` or `hook(rc, *, result=...)` | Receives run context; optionally receives return value |
 | `AFTER_FAILURE` | `hook(rc, exception)` | Receives run context **and** the raised exception |
@@ -171,6 +171,10 @@ The expected signature of a hook handler depends on the event:
 | `INVOKE_END` | `hook(rc, child_job_name, depth, result)` | Receives parent context + child result |
 | `ON_SCOPE_CREATED` | `hook(scope)` | Receives the WorkflowScope instance |
 | `TUI_STARTED` | `hook(metadata)` | Receives a metadata dict (app_name, command_name) |
+
+Handlers are called synchronously. Registering an `async def` handler raises
+`TypeError`, because its body would never run. The same holds for event
+subscribers and middleware.
 
 ### Signature-Adaptive Dispatch
 
@@ -198,7 +202,7 @@ app.hook_registry.register_global(HookEvent.BEFORE_JOB, new_before_hook)
 
 !!! note "AFTER_FAILURE is the exception"
 
-    Only `AFTER_FAILURE` handlers receive a second argument — the exception that caused the job to fail. All other standard lifecycle handlers receive only the `RunContext` (plus optional keyword parameters for `BEFORE_JOB` and `AFTER_SUCCESS`).
+    Only `AFTER_FAILURE` handlers receive a second argument — the exception that caused the job to fail. All other standard lifecycle handlers receive only the `RunContext` (plus optional keyword parameters for `BEFORE_JOB` and `AFTER_SUCCESS`). If a `PRE_EXECUTE` hook blocked the run, `ON_TEARDOWN` receives the [execution context](#what-a-pre_execute-hook-receives) instead.
 
 ## PRE_EXECUTE Hooks
 
@@ -224,7 +228,7 @@ from functualize._events import HookDecision  # internal API
 
 When multiple PRE_EXECUTE hooks are registered, they execute as a chain:
 
-1. Each hook receives `(rc, kwargs_copy)` — a copy of the current kwargs
+1. Each hook receives `(context, kwargs_copy)` — a copy of the current kwargs
 2. `PROCEED` or `None` → continue to next hook
 3. `MODIFY` → update kwargs for subsequent hooks and final execution
 4. `BLOCK` → stop immediately, job is not executed
@@ -232,17 +236,16 @@ When multiple PRE_EXECUTE hooks are registered, they execute as a chain:
 
 ```python
 from functualize.plugin import HookEvent
-from functualize.job import RunContext
 
 
-def rate_limiter(rc: RunContext, kwargs: dict) -> HookDecision | None:
+def rate_limiter(context, kwargs: dict) -> HookDecision | None:
     """Block execution if rate limit exceeded."""
-    if is_rate_limited(rc.name):
+    if is_rate_limited(context.job_name):
         return HookDecision.BLOCK("Rate limit exceeded for this job")
     return HookDecision.PROCEED()
 
 
-def inject_defaults(rc: RunContext, kwargs: dict) -> HookDecision | None:
+def inject_defaults(context, kwargs: dict) -> HookDecision | None:
     """Inject default values into kwargs before execution."""
     if "timeout" not in kwargs:
         kwargs["timeout"] = 30
@@ -253,6 +256,13 @@ def inject_defaults(rc: RunContext, kwargs: dict) -> HookDecision | None:
 app.hook_registry.register_global(HookEvent.PRE_EXECUTE, rate_limiter)
 app.hook_registry.register_global(HookEvent.PRE_EXECUTE, inject_defaults)
 ```
+
+### What a PRE_EXECUTE hook receives
+
+The job has not started yet, so this is not a `RunContext`. It is the execution
+context, which has `job_name`, `call_kwargs`, `cwd` and `metadata`, and
+`tag(...)`, which works like [`rc.tag`](tags.md#tag-a-run-from-its-job). The
+teardown hook of a run that was blocked receives the same object.
 
 ## Application-Level Hook Examples
 

@@ -1,6 +1,6 @@
 [project]
 name = "functualize-decision-jev"
-version = "0.5.0"
+version = "0.5.1"
 description = "Jev decision provider for functualize workflow gates"
 readme = "README.md"
 license = "Apache-2.0"

@@ -17,7 +17,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
+
+from functualize._primitives.async_functions import is_async_function
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +301,31 @@ def validate_workflow_declarations(app: Any = None, *, registry: Any = None) -> 
             if cycle
             else "Workflow nesting cycle detected."
         ) from exc
+
+
+def first_async_step(declaration: Any, registered: Mapping[str, Any]) -> str | None:
+    """The first `Step` whose loaded job function is async, or None.
+
+    Lets the engine refuse the workflow before any step has had an effect. A
+    step named by string whose module is not imported yet is skipped, not
+    imported: a branch may never reach it, and it is refused if one does.
+    """
+    from functualize._types.naming import resolve_name
+
+    if declaration is None:
+        return None
+    for ref in declaration.step_refs():
+        if callable(ref):
+            function, name = ref, getattr(ref, "__name__", repr(ref))
+        else:
+            try:
+                name = resolve_name(str(ref), registered)
+            except LookupError:
+                continue  # an unknown step is the declaration check's to report
+            function = getattr(registered[name], "function", None)
+        if is_async_function(function):
+            return str(name)
+    return None
 
 
 # ----------------------------------------------------------------------

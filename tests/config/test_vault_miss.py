@@ -134,7 +134,7 @@ class TestTheFallThroughStillHappens:
         )
         chain = _chain(_source(synced_vault), below)
         with caplog.at_level(logging.WARNING):
-            resolved = chain.resolve("password", "database")
+            resolved = chain.resolve("password", "database", secret=True)
         assert resolved.value == _FILE_FALLBACK
         assert resolved.source_type == "file"
 
@@ -145,7 +145,9 @@ class TestTheFallThroughStillHappens:
             "file", "config.dev.toml", {"database.password": _FILE_FALLBACK}
         )
         with caplog.at_level(logging.WARNING):
-            _chain(_source(synced_vault), below).resolve("password", "database")
+            _chain(_source(synced_vault), below).resolve(
+                "password", "database", secret=True
+            )
         assert len(caplog.records) == 1
         message = caplog.records[0].getMessage()
         assert "[[vault_secret]]" in message
@@ -159,7 +161,9 @@ class TestTheFallThroughStillHappens:
             "file", "config.dev.toml", {"database.password": _FILE_FALLBACK}
         )
         with caplog.at_level(logging.WARNING):
-            _chain(_source(synced_vault), below).resolve("password", "database")
+            _chain(_source(synced_vault), below).resolve(
+                "password", "database", secret=True
+            )
         assert "config.dev.toml" in caplog.records[0].getMessage()
 
     def test_the_warning_names_the_fix(
@@ -169,7 +173,9 @@ class TestTheFallThroughStillHappens:
             "file", "config.dev.toml", {"database.password": _FILE_FALLBACK}
         )
         with caplog.at_level(logging.WARNING):
-            _chain(_source(synced_vault), below).resolve("password", "database")
+            _chain(_source(synced_vault), below).resolve(
+                "password", "database", secret=True
+            )
         assert "vault sync" in caplog.records[0].getMessage()
 
     def test_it_says_the_job_gets_the_file_value_not_the_secret(
@@ -180,7 +186,9 @@ class TestTheFallThroughStillHappens:
             "file", "config.dev.toml", {"database.password": _FILE_FALLBACK}
         )
         with caplog.at_level(logging.WARNING):
-            _chain(_source(synced_vault), below).resolve("password", "database")
+            _chain(_source(synced_vault), below).resolve(
+                "password", "database", secret=True
+            )
         assert "resolved from file" in caplog.records[0].getMessage()
 
 
@@ -194,7 +202,7 @@ class TestOncePerKeyPerRun:
         chain = _chain(_source(synced_vault), below)
         with caplog.at_level(logging.WARNING):
             for _ in range(10):
-                chain.resolve("password", "database")
+                chain.resolve("password", "database", secret=True)
         assert len(caplog.records) == 1
 
     def test_two_different_keys_warn_twice(
@@ -211,8 +219,8 @@ class TestOncePerKeyPerRun:
         )
         chain = _chain(_source(synced_vault), below)
         with caplog.at_level(logging.WARNING):
-            chain.resolve("password", "database")
-            chain.resolve("token", "api")
+            chain.resolve("password", "database", secret=True)
+            chain.resolve("token", "api", secret=True)
         assert len(caplog.records) == 2
 
     def test_introspect_shares_the_same_ledger(
@@ -224,8 +232,8 @@ class TestOncePerKeyPerRun:
         )
         chain = _chain(_source(synced_vault), below)
         with caplog.at_level(logging.WARNING):
-            chain.resolve("password", "database")
-            chain.introspect("password", "database")
+            chain.resolve("password", "database", secret=True)
+            chain.introspect("password", "database", secret=True)
         assert len(caplog.records) == 1
 
     def test_introspect_alone_warns(
@@ -241,7 +249,7 @@ class TestOncePerKeyPerRun:
         )
         chain = _chain(_source(synced_vault), below)
         with caplog.at_level(logging.WARNING):
-            chain.introspect("password", "database")
+            chain.introspect("password", "database", secret=True)
         assert len(caplog.records) == 1
         assert "[[vault_secret]]" in caplog.records[0].getMessage()
 
@@ -262,7 +270,7 @@ class TestNothingSecretIsRendered:
         )
         chain = ResolutionChain([_source(synced_vault), env, below])  # type: ignore[list-item]
         with caplog.at_level(logging.WARNING):
-            resolved = chain.resolve("password", "database")
+            resolved = chain.resolve("password", "database", secret=True)
         assert resolved.value == _CONSPICUOUS
         assert len(caplog.records) == 1
         message = caplog.records[0].getMessage()
@@ -285,7 +293,7 @@ class TestNothingSecretIsRendered:
         )
         chain = ResolutionChain([_source(synced_vault), env, below])  # type: ignore[list-item]
         with caplog.at_level(logging.WARNING):
-            chain.resolve("password", "database")
+            chain.resolve("password", "database", secret=True)
         record = caplog.records[0]
         assert _CONSPICUOUS not in repr(record.args)
         assert _CONSPICUOUS not in record.msg
@@ -321,7 +329,7 @@ class TestOnlyDeclaredKeysWarn:
         below = _StaticSource("file", "config.dev.toml", {"database.username": "wrong"})
         with caplog.at_level(logging.WARNING):
             resolved = _chain(_source(synced_vault), below).resolve(
-                "username", "database"
+                "username", "database", secret=True
             )
         assert resolved.value == "app"
         assert resolved.source_type == "remote"
@@ -341,8 +349,8 @@ class TestOnlyDeclaredKeysWarn:
         )
         chain = _chain(_source(synced_vault, key=None), below)
         with caplog.at_level(logging.WARNING):
-            resolved = chain.resolve("password", "database")
-            second = chain.resolve("token", "api")
+            resolved = chain.resolve("password", "database", secret=True)
+            second = chain.resolve("token", "api", secret=True)
         assert resolved.value == _FILE_FALLBACK
         assert second.value == "api-value"
         assert len(caplog.records) == 1
@@ -358,7 +366,9 @@ class TestOnlyDeclaredKeysWarn:
 
         below = _StaticSource("file", "config.dev.toml", {})
         with caplog.at_level(logging.WARNING), pytest.raises(MissingKeyError):
-            _chain(_source(synced_vault), below).resolve("password", "database")
+            _chain(_source(synced_vault), below).resolve(
+                "password", "database", secret=True
+            )
         assert caplog.records == []
 
 
@@ -385,7 +395,7 @@ class TestTheFirstRunIsTheLoudestCase:
         )
         chain = _chain(_source(tmp_path / "never-synced.db"), below)
         with caplog.at_level(logging.WARNING):
-            resolved = chain.resolve("password", "database")
+            resolved = chain.resolve("password", "database", secret=True)
 
         assert resolved.value == _FILE_FALLBACK
         assert len(caplog.records) == 1
@@ -401,7 +411,7 @@ class TestTheFirstRunIsTheLoudestCase:
         )
         with caplog.at_level(logging.WARNING):
             _chain(_source(tmp_path / "never-synced.db"), below).resolve(
-                "password", "database"
+                "password", "database", secret=True
             )
         assert "vault sync" in caplog.records[0].getMessage()
 
@@ -416,8 +426,8 @@ class TestTheFirstRunIsTheLoudestCase:
         )
         chain = _chain(_source(tmp_path / "never-synced.db", key=None), below)
         with caplog.at_level(logging.WARNING):
-            chain.resolve("password", "database")
-            chain.resolve("password", "database")
+            chain.resolve("password", "database", secret=True)
+            chain.resolve("password", "database", secret=True)
         assert len(caplog.records) == 1
         assert "vault key is not available" in caplog.records[0].getMessage()
 
@@ -479,18 +489,24 @@ class TestFallthroughRecordsStillFeedDiagnostics:
         self, synced_vault: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """`misses` and the warning answer different questions; 4.1 renders
-        the former, an operator reads the latter."""
+        the former, an operator reads the latter. A plain field is neither:
+        the vault is not asked for it."""
         source = _source(synced_vault)
         below = _StaticSource(
             "file",
             "config.dev.toml",
-            {"database.port": 5432, "database.password": _FILE_FALLBACK},
+            {
+                "database.port": 5432,
+                "database.user": "app",
+                "database.password": _FILE_FALLBACK,
+            },
         )
         chain = _chain(source, below)
         with caplog.at_level(logging.WARNING):
             chain.resolve("port", "database")
-            chain.resolve("password", "database")
-        assert source.misses == ["database.port", "database.password"]
+            chain.resolve("user", "database", secret=True)
+            chain.resolve("password", "database", secret=True)
+        assert source.misses == ["database.user", "database.password"]
         assert len(caplog.records) == 1
 
 
@@ -508,7 +524,7 @@ class TestPresenceDecides:
         below = _StaticSource("env", "env", {"database.password": "from-env"})
         chain = _chain(_source(synced_vault, key=None), below)
 
-        assert chain.resolve("password", "database").value == "from-env"
+        assert chain.resolve("password", "database", secret=True).value == "from-env"
 
     def test_a_stored_entry_with_no_key_refuses(self, synced_vault: Path) -> None:
         """The substitution being closed.
@@ -521,7 +537,7 @@ class TestPresenceDecides:
         chain = _chain(_source(synced_vault, key=None), below)
 
         with pytest.raises(VaultEntryUnreadableError):
-            chain.resolve("username", "database")
+            chain.resolve("username", "database", secret=True)
 
     def test_a_stored_entry_with_the_wrong_key_refuses(
         self, synced_vault: Path
@@ -531,7 +547,7 @@ class TestPresenceDecides:
         chain = _chain(_source(synced_vault, key=other), below)
 
         with pytest.raises(VaultEntryUnreadableError):
-            chain.resolve("username", "database")
+            chain.resolve("username", "database", secret=True)
 
     def test_it_refuses_for_a_provider_entry_too(self, synced_vault: Path) -> None:
         """Origin does not enter into it.
@@ -551,7 +567,7 @@ class TestPresenceDecides:
         below = _StaticSource("env", "env", {"database.username": "from-env"})
         chain = _chain(_source(tmp_path / "absent.db", key=None), below)
 
-        assert chain.resolve("username", "database").value == "from-env"
+        assert chain.resolve("username", "database", secret=True).value == "from-env"
 
     def test_the_refusal_names_the_keyless_recoveries(self, synced_vault: Path) -> None:
         """A refusal that does not say how to proceed is a dead end.
@@ -634,9 +650,9 @@ class TestScopedIdentity:
         source = VaultSource(path, key=_resolver(_KEY), environment="PROD")
 
         chain = _chain(source, _StaticSource("file", "config.toml", {}))
-        assert chain.resolve("token", "deploy.web", scope="group").value == (
-            "active-ancestor"
-        )
+        assert chain.resolve(
+            "token", "deploy.web", scope="group", secret=True
+        ).value == ("active-ancestor")
         assert source.has("token", "deploy.web", scope="group")
         assert source.keys("deploy.web", scope="group") == {"token"}
 

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from functualize._events.tracing import current_context
+from functualize._primitives.async_functions import refuse_async_callback
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +166,11 @@ class TrieRouter:
 
         Returns:
             SubscriptionHandle for later unsubscription via unsubscribe().
+
+        Raises:
+            TypeError: If the callback is an async function.
         """
+        refuse_async_callback(callback, "Event subscriber")
         self._counter += 1
         handle = SubscriptionHandle(pattern, callback, self._counter)
 

@@ -98,3 +98,35 @@ Three things in the codebase decide how that can be built:
 - **`RunContext.vault` as well** — a second door to the same read (Middle Man)
   that ADR-021 would then oblige to share one object; the approved contract has
   one call surface.
+
+## Amendment — storing at an address nothing declares (2026-12-23)
+
+**Status**: the `--undeclared` flag was decided by the maintainer on 2026-12-23;
+the rest of this amendment is accepted when its pull request merges.
+
+`read` takes an address the job decides while it runs, but `vault put` and
+`vault sync` stored only at a declared group. A single resource could therefore
+never have its own entry.
+
+1. **An explicit opt-in.** `--undeclared` on `vault put`, `undeclared = true` in
+   a `[[vault_secret]]` block and `undeclared=True` in Python accept a group
+   address or field nothing declares. Without it the refusal stands, before the
+   value is read, so a typo is still caught.
+2. **A declared plain field is refused.** At the address, or in a group below it
+   that has a job, such a field would never receive the value, so storing it is
+   most likely a mistake. This is help, not protection. A stored value cannot
+   reach a plain field at all, because the vault answers only for a field marked
+   secret, decided when it is read (ADR-023, amendment 2026-12-24). Nothing is
+   imported to check, and a job that does not load does not block the store.
+3. **One spelling.** `VaultIdentity.for_group` gives the stored spelling of an
+   address, and `GroupOptions` holds its group in canonical form. Storage format,
+   environment rule and candidate order are unchanged. An entry written straight
+   into the store under another spelling is not found by `read` or `inspect`, nor
+   by `remove` where the group is declared; no released command writes one.
+
+Not chosen: accept any address and print a notice (a typo is stored, and shows
+up only as a missing secret in a later run); list allowed address roots in the
+project config (each new environment needs a config edit first).
+
+`vault share` and `redeem` still refuse undeclared entries: the receiver has no
+way to confirm an address its project does not declare.
