@@ -70,6 +70,26 @@ observation, exact-copy and fixed-at-open decisions stand. What changes:
   change, so an older version can still open both. The importer still copies no
   tags.
 
+**Amended 2026-12-28 — a running job can add tags to its own run.** Tags stay an
+observation: they do not change a result, an exit code or a cache key.
+
+| Before | Now |
+|---|---|
+| A run's tags are fixed when it opens | Start tags and job tags are. The running job can add new names with `rc.tag` until the run ends. No value ever changes |
+| A child carries an exact copy, and cannot add an entry | It has the parent's start tags, and those that the parent chose to pass on with `children=True` |
+| Tags never reach the `RunContext` | `rc.tag` writes. Nothing reads |
+
+- *Why a value never changes.* A run that was found once by `quality=suspect` is
+  found by it always, also after a retry.
+- *Why an origin of their own.* `live/` says that the job found something out,
+  `start/` that somebody said it before. A second value for a start tag is no error,
+  so the error cannot tell a job what it was started with.
+- *Why passing on is a choice.* Most of what a job learns is about itself.
+- *Why every tag is saved at once.* A run that is still working, or that died, is
+  the one that people look for. The cost is one write to the run log for each call.
+- *What stays out.* The relational `run_tags` table holds only start tags: every
+  command reads the run log, and a new schema would shut older versions out.
+
 ## Context
 
 People and tools want to find and group runs by facts the job knows nothing

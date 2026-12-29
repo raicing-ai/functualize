@@ -117,7 +117,7 @@ def test_no_match_is_not_an_error(cli_run, project) -> None:
         ("func.color=x", 0, "Functualize has no tag func.color; it has "),
         ("start/func.job=x", 0, "func.job has no origin"),
         ("func.status=failed", 12, "unknown status 'failed'; use one of: abandoned"),
-        ("live/a", 0, "unknown origin 'live'"),
+        ("step/a", 0, "unknown origin 'step'"),
     ],
 )
 def test_a_mistake_exits_2_with_a_mark(
@@ -147,3 +147,45 @@ def test_run_show_prints_origins_and_provided_tags(cli_run, project) -> None:
         "  func.surface=func.job\n"
         "  func.status=success\n"
     )
+
+
+@pytest.fixture
+def tagging(project_tree, cli_run):
+    root = project_tree(
+        jobs={
+            "pipe.py": (
+                "from functualize.job import RunContext, job\n"
+                '@job(tags=["team=data"])\n'
+                "def check(rc: RunContext) -> None:\n"
+                """    rc.tag("quality=suspect", 'note=see "it", then ask')\n"""
+            )
+        }
+    )
+    (root / ".functualize").mkdir(exist_ok=True)
+    cli_run(["--run-tag", "env=prod", "check"], cwd=root)
+    return root
+
+
+def test_live_tags_are_shown_last_and_only_where_all_tags_are(cli_run, tagging) -> None:
+    where = _list(cli_run, tagging, "--where", "live/quality=suspect")
+    assert _rows(where)[0][-1] == (
+        'team=data env=prod quality=suspect note="see \\"it\\", then ask"'
+    )
+    for args in ([], ["--tag", "env:prod"]):
+        assert _rows(_list(cli_run, tagging, *args)) == [
+            ["check", "success", "func.job", "env:prod"]
+        ]
+    none = _list(cli_run, tagging, "--tag", "quality:suspect")
+    assert none.stdout == "No matching runs.\n"
+
+    run_id = where.stdout.split()[0]
+    shown = cli_run(["builtin", "run", "show", run_id], cwd=tagging).stdout
+    assert (
+        " env:prod\n"
+        "tags:\n"
+        "  job    team=data\n"
+        "  start  env=prod\n"
+        "  live   quality=suspect\n"
+        '  live   note="see \\"it\\", then ask"\n'
+        "provided:\n"
+    ) in shown

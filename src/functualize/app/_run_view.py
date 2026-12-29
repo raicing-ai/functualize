@@ -204,7 +204,8 @@ def _describe(
         # Stored, not derived: the start tags that have a value. A record
         # written before run tags existed has no key and reads as `{}`.
         "run_tags": dict(record.get("run_tags") or {}),
-        # All of them, with their origins: the job's own, and those of the start.
+        # All of them, with their origins: the job's own, those of the start, and
+        # those that the job added while it ran.
         "tags": _tags(record),
         "group_option_values": record.get("group_option_values") or {},
         "children": [child.get("run_id") for child in store.children_of(run_id)],
@@ -267,8 +268,8 @@ def list_runs(
         tags: Only runs carrying **every** one of these ``(key, value)`` run
             tags, matched exactly and case-sensitively. A run with no tags
             matches no tag filter.
-        where: A query over the tags of the job and of the start, and over what
-            Functualize knows about a run, such as
+        where: A query over the tags of the job, of the start and those added
+            while it ran, and over what Functualize knows about a run, such as
             ``"team=data and func.status=failure"``. Combined with the other
             filters.
         limit: How many rows at most. Applied **after** filtering, so a narrow

@@ -291,7 +291,9 @@ group.
 
 **Tags.** A record in the run log also holds `group`, the job's group, and `tags`, a list of
 `{name, value, from, text}` with every tag of the job (`from: "job"`) and of the start
-(`from: "start"`). `run_tags` stays the start tags that have a value, and the relational `run_tags`
+(`from: "start"`). While the run works, `RunStore.set_live_tags` appends the tags that the job adds
+with `rc.tag` (`from: "live"`, with `at`, the time in UTC); nothing else in `tags` changes after the
+run opens. `run_tags` stays the start tags that have a value, and the relational `run_tags`
 table (revision 5) holds the same. A tag query reads the run log on both stores, so neither the
 schema nor `RunQuery` knows about it. A record without `tags` is from an older version: its job tags
 are unknown, and its group is the part of the job name before the last dot.

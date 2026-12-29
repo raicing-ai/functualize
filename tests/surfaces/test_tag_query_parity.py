@@ -20,13 +20,14 @@ from functualize import FunctualizeApp
 from functualize._app.state import AppState
 from functualize.app.config import JobSources
 from functualize.app.utils import RunStore, list_runs
+from functualize.types import TagQueryError
 from tests.conftest import surfaces
 from tests.discovery.test_entry_point_jobs import _FakeEntryPoint, _with_entry_points
 
 pytestmark = surfaces("func")
 
 _JOBS = """\
-from functualize.job import job
+from functualize.job import RunContext, job
 
 JOB_TAGS = ["area=ingest"]
 
@@ -40,7 +41,10 @@ def plan() -> None:
     raise RuntimeError("no")
 
 
-def bare() -> None: ...
+def bare(rc: RunContext) -> None:
+    rc.tag("quality=suspect", children=True)
+    rc.tag("team=night")
+    rc.invoke("load")
 """
 
 _INSTALLED = """\
@@ -135,6 +139,11 @@ JOB_QUERIES = {
 
 RUN_QUERIES = {
     "team=data and env=prod": {"load"},
+    "quality=suspect": {"bare", "load"},
+    "live/quality=suspect": {"bare"},
+    "start/quality=suspect": {"load"},
+    "live/team": {"bare"},
+    "team=night and not job/team": {"bare"},
     "nightly": {"load"},
     "env": {"load", "infra.plan"},
     "func.status=failure": {"infra.plan"},
@@ -180,6 +189,44 @@ def test_every_surface_finds_the_same_runs(project, cli_run) -> None:
         }
         found = {surface: {row["job"] for row in rows[surface]} for surface in rows}
         assert found == dict.fromkeys(found, expected), where
+
+
+def test_every_surface_shows_the_same_tags(project, cli_run) -> None:
+    app = _app(project)
+    provider = WorkflowToolProvider(app)
+    printed = cli_run(
+        ["builtin", "run", "list", "--format", "json", "--where", "live/quality"],
+        cwd=project,
+    )
+    (row,) = json.loads(printed.stdout)["runs"]
+    shown = cli_run(
+        ["builtin", "run", "show", row["run_id"], "--format", "json"], cwd=project
+    )
+    served = asyncio.run(provider._get_run(row["run_id"]))
+    (listed,) = asyncio.run(provider._list_runs(where="live/quality"))["runs"]
+    assert row["tags"] == json.loads(shown.stdout)["tags"] == served["tags"]
+    assert listed["tags"] == row["tags"]
+    assert [(t["from"], t["name"], t["value"], "at" in t) for t in row["tags"]] == [
+        ("job", "area", "ingest", False),
+        ("job", "owner", "platform", False),
+        ("live", "quality", "suspect", True),
+        ("live", "team", "night", True),
+    ]
+
+
+def test_no_surface_looks_for_live_tags_on_a_job(project, cli_run) -> None:
+    app = _app(project)
+    where = "team and live/quality"
+    mark = "jobs have no live tags; only runs do\n  team and live/quality\n           ^"
+    result = cli_run(["builtin", "info", "jobs", "--where", where], cwd=project)
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert mark in result.stderr
+    with pytest.raises(TagQueryError) as caught:
+        app.get_jobs(where=where)
+    assert mark in str(caught.value)
+    registry = MCPToolRegistry(app, config=MCPConfig())
+    served = asyncio.run(registry._discover_jobs(where=where))
+    assert mark in served["error"]["message"]
 
 
 def test_every_surface_marks_the_same_mistake(project, cli_run) -> None:

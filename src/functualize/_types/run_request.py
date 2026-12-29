@@ -331,8 +331,9 @@ class RunRequest:
     to reconstruct which door a run came from by reading code, and the run record
     (F5) cannot record what the request never carried.
 
-    ``run_tags`` is fixed for a run; a child receives the exact map and cannot
-    add, change or remove an entry. A value of ``None`` is a name alone, such as
+    ``run_tags`` are the tags a run starts with, and they are fixed. A child gets
+    the same map, with the tags laid over it that its parent passed on with
+    ``rc.tag(..., children=True)``. A value of ``None`` is a name alone, such as
     ``nightly``. Names that start with ``func.`` are refused.
     """
 

@@ -12,6 +12,7 @@ precise run order. The live-path tests still check what the engine writes.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -587,6 +588,27 @@ class TestWhere:
             "func.surface=app.execute",
             "func.status=success",
         ]
+
+
+def test_a_row_shows_live_tags_last_and_run_tags_without_them() -> None:
+    def check(rc: RunContext) -> None:
+        rc.tag("env=x", "degraded")
+
+    app = FunctualizeApp(name="searched")
+    app.register_dynamic_job("check", check)
+    app.execute(
+        RunRequest(job_name="check", surface="app.execute", run_tags={"env": "prod"})
+    )
+
+    (row,) = list_runs(_store(), where="live/env=x and start/env=prod")
+    assert [(t["from"], t["name"], t["value"]) for t in row["tags"]] == [
+        ("start", "env", "prod"),
+        ("live", "env", "x"),
+        ("live", "degraded", None),
+    ]
+    assert datetime.fromisoformat(row["tags"][1]["at"]).tzinfo is not None
+    assert row["run_tags"] == {"env": "prod"}
+    assert list_runs(_store(), tags=[("env", "x")]) == []
 
 
 def test_the_python_spelling_of_a_job_is_found_by_its_name() -> None:

@@ -59,7 +59,7 @@ from functualize._types.run_request import (
     RunSurface,
     request_from_envelope,
 )
-from functualize._types.tags import quote_tag
+from functualize._types.tags import RunTagError, quote_tag
 
 __all__ = [
     "ExitCode",
@@ -76,6 +76,8 @@ __all__ = [
     # The error of a `where` query, and the helper that puts any text into one.
     "TagQueryError",
     "quote_tag",
+    # Raised by `rc.tag`, and for a start tag that is not valid.
+    "RunTagError",
     "RUN_SURFACES",
     "RunRequest",
     "request_from_envelope",
