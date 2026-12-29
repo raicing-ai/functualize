@@ -175,13 +175,22 @@ def test_run_job_hands_off_an_optional_tty_job_and_never_reaches_the_worker(
     app.run_worker.assert_not_called()
 
 
-def test_stdout_handoff_without_live_is_answered_by_the_inline_collector(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("declared", "host"),
+    [
+        ({}, "InlinePromptCollector"),
+        ({"surface_hint": "stdout"}, "StdoutSurface"),
+        ({"uses_live": True}, "StdoutSurface"),
+        ({"requires_tty": True, "uses_live": True}, "InlinePromptCollector"),
+    ],
+    ids=["plain", "stdout-hint", "live", "tty-and-live"],
+)
+def test_the_handoff_picks_the_host_the_job_declares(
+    monkeypatch: pytest.MonkeyPatch, declared: dict[str, object], host: str
 ) -> None:
-    """R6: the handoff door makes the same decision as `func <job>`; a
-    STDOUT-hinted job without `live` used to get no host collector at all."""
+    """R6: the handoff door makes the same decision as `func <job>`. A job that
+    owns the terminal never gets a live zone drawn beside its own screen."""
     import functualize.app.adapters.surface_gate as gate
-    from functualize.ui._inline_prompt import InlinePromptCollector
 
     monkeypatch.setattr(gate, "_is_tty", lambda _s: True)
     pushed: list[tuple[object, object]] = []
@@ -197,7 +206,13 @@ def test_stdout_handoff_without_live_is_answered_by_the_inline_collector(
     )
     app.settings.get.return_value = None
     app.get_job.return_value = SimpleNamespace(
-        config_fields=[], requires_tty=False, uses_live=False, surface_hint=None
+        **{
+            "config_fields": [],
+            "requires_tty": False,
+            "uses_live": False,
+            "surface_hint": None,
+            **declared,
+        }
     )
     app.execute.side_effect = lambda request: seen.append(
         (list(pushed), request.interaction.lineage)
@@ -209,7 +224,7 @@ def test_stdout_handoff_without_live_is_answered_by_the_inline_collector(
     stack, lineage = seen[0]
     assert len(stack) == 1
     collector, bound = stack[0]
-    assert isinstance(collector, InlinePromptCollector)
+    assert type(collector).__name__ == host
     # Bound to the handed-off run, so it answers that run and no other.
     assert bound is lineage
     assert pushed == []

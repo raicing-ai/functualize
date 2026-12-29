@@ -124,6 +124,11 @@ class TestWantsStdoutSurface:
             uses_live=False,
         )
 
+    def test_requires_tty_outranks_live(self) -> None:
+        assert not wants_stdout_surface(
+            _app_with_surface(), _descriptor(requires_tty=True), uses_live=True
+        )
+
     def test_hint_beats_absent_setting_and_never_raises(self) -> None:
         class _ExplodingSettings:
             def get(self, name: str, default: Any = None) -> Any:

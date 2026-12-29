@@ -117,13 +117,13 @@ def wants_stdout_surface(app: Any, descriptor: Any, *, uses_live: bool) -> bool:
     Returns:
         True when a surface should wrap the execution.
     """
-    if uses_live or wants_ambient(app, descriptor):
-        return True
-    # The ladder's HARD rung outranks preferences: a `tty: TTY` job resolves
-    # EXCLUSIVE, so a stdout hint/setting must not wrap it in a surface that
-    # would fight the job for the terminal.
+    # The ladder's HARD rung comes first: a `tty: TTY` job resolves EXCLUSIVE, so
+    # neither `live: Live`, an ambient construct nor a stdout preference may wrap
+    # it in a surface that would fight the job for the terminal.
     if getattr(descriptor, "requires_tty", False):
         return False
+    if uses_live or wants_ambient(app, descriptor):
+        return True
     return _explicit_stdout_preference(app, descriptor)
 
 
