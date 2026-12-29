@@ -28,6 +28,13 @@ spawns it detached and never waits for it.
 Usage::
 
     index-session.py [ROOT] --mode report|ensure [--targets graph,zvec,serena]
+                     [--json]
+
+``--json`` prints one JSON object instead of the lines: ``root`` and
+``checks`` (each target's ``state`` and ``detail``, the shape
+``index-preflight.py --json`` uses), plus ``ensured`` with what each rebuilt
+target ended as when ``--mode ensure`` rebuilt anything. A caller that has to
+decide "all fresh or not" reads ``checks`` instead of parsing the lines.
 
 Exit status: 0 when the report ran or every ensured target ended fresh (or
 queued); 1 when a rebuild, or the check after it, failed; 2 when ROOT is not a
@@ -38,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -86,11 +94,20 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_TARGETS,
         help=f"comma-separated subset of {DEFAULT_TARGETS} (default: all)",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object instead of one line per target",
+    )
     return parser
 
 
 def _line(name: str, result: dict[str, object]) -> str:
     return f"{name:<7} {result['state']:<9} {result['detail']}"
+
+
+def _print_json(payload: dict[str, object]) -> None:
+    print(json.dumps(payload, indent=2, sort_keys=True))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -109,17 +126,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     finalize = _load_finalize()
     checks = finalize.pf.run_checks(root, names)
-    for name in names:
-        print(_line(name, checks[name]))
-    if args.mode == "report":
-        return 0
+    out: dict[str, object] = {"root": str(root), "checks": checks}
+    if not args.json:
+        for name in names:
+            print(_line(name, checks[name]))
     needed = [name for name in names if checks[name]["state"] != "fresh"]
-    if not needed:
+    if args.mode == "report" or not needed:
+        if args.json:
+            _print_json(out)
         return 0
     payload = finalize.finalize(root, needed)
     reported: dict[str, dict[str, object]] = payload["targets"]
-    for name in needed:
-        print(_line(name, reported[name]))
+    if args.json:
+        out["ensured"] = {name: reported[name] for name in needed}
+        _print_json(out)
+    else:
+        for name in needed:
+            print(_line(name, reported[name]))
     return (
         0
         if all(
