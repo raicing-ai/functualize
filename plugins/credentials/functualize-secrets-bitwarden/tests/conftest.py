@@ -144,6 +144,36 @@ class _Identifiers:
     data: list[FakeIdentifier]
 
 
+@dataclass
+class FakeProject:
+    id: str
+    name: str
+    organization_id: str = ORG
+
+
+@dataclass
+class _Projects:
+    data: list[FakeProject]
+
+
+class FakeProjectsClient:
+    def __init__(
+        self,
+        *,
+        projects: list[FakeProject] | None = None,
+        list_failure: str | None = None,
+    ) -> None:
+        self.projects = projects or []
+        self.list_failure = list_failure
+        self.list_calls: list[str] = []
+
+    def list(self, organization_id: str) -> FakeResponse:
+        self.list_calls.append(organization_id)
+        if self.list_failure is not None:
+            return FakeResponse(success=False, error_message=self.list_failure)
+        return FakeResponse(data=_Projects(self.projects))
+
+
 class FakeAuthClient:
     def __init__(self, *, failure: str | None = None) -> None:
         self.failure = failure
@@ -163,16 +193,21 @@ class FakeBitwardenClient:
         *,
         secrets: FakeSecretsClient | None = None,
         auth: FakeAuthClient | None = None,
+        projects: FakeProjectsClient | None = None,
     ) -> None:
         self.settings = settings
         self._secrets = secrets or FakeSecretsClient()
         self._auth = auth or FakeAuthClient()
+        self._projects = projects or FakeProjectsClient()
 
     def secrets(self) -> FakeSecretsClient:
         return self._secrets
 
     def auth(self) -> FakeAuthClient:
         return self._auth
+
+    def projects(self) -> FakeProjectsClient:
+        return self._projects
 
 
 @pytest.fixture
@@ -188,6 +223,7 @@ def bitwarden(monkeypatch: Any) -> Any:
         *,
         secrets: FakeSecretsClient | None = None,
         auth: FakeAuthClient | None = None,
+        projects: FakeProjectsClient | None = None,
         token: str | None = "0.abc.def:ghi",
         organization: str | None = None,
     ) -> FakeBitwardenClient:
@@ -195,7 +231,7 @@ def bitwarden(monkeypatch: Any) -> Any:
             monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
         if organization is not None:
             monkeypatch.setenv("BWS_ORGANIZATION_ID", organization)
-        client = FakeBitwardenClient(secrets=secrets, auth=auth)
+        client = FakeBitwardenClient(secrets=secrets, auth=auth, projects=projects)
         monkeypatch.setattr(
             "bitwarden_sdk.BitwardenClient", lambda settings: client, raising=True
         )

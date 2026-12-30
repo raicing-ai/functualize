@@ -33,6 +33,12 @@ class Secret:
     project_ids: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Project:
+    id: str
+    name: str
+
+
 @dataclass
 class FakeBws:
     """A Secrets Manager the test seeds, shared by every process of one test."""
@@ -41,6 +47,7 @@ class FakeBws:
     accounts: dict[str, dict[str, Any]] = field(default_factory=dict)
     get_failure: str | None = None
     list_failure: str | None = None
+    projects_list_failure: str | None = None
     #: Fail by raising a bare ``Exception``, as ``bitwarden-sdk`` 2.x does;
     #: ``False`` reports ``success=False`` in the return value instead.
     raises: bool = True
@@ -59,7 +66,11 @@ class FakeBws:
         return self.root / "bws-calls.jsonl"
 
     def add_account(
-        self, token: str, organization: str, secrets: list[Secret]
+        self,
+        token: str,
+        organization: str,
+        secrets: list[Secret],
+        projects: list[Project] | None = None,
     ) -> FakeBws:
         self.accounts[token] = {
             "organization": organization,
@@ -72,6 +83,7 @@ class FakeBws:
                 }
                 for s in secrets
             ],
+            "projects": [{"id": p.id, "name": p.name} for p in (projects or [])],
         }
         self.save()
         return self
@@ -83,6 +95,7 @@ class FakeBws:
                     "accounts": self.accounts,
                     "get_failure": self.get_failure,
                     "list_failure": self.list_failure,
+                    "projects_list_failure": self.projects_list_failure,
                     "raises": self.raises,
                 }
             ),

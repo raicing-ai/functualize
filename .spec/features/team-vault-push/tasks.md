@@ -41,7 +41,7 @@ commit before sabotaging, and disclose any transitional state with
     (proving AND vs OR filtering).
   - Depends on: —
 
-- [ ] **T1.4 `bws://` grammar revision 2 (read-only).**
+- [x] **T1.4 `bws://` grammar revision 2 (read-only).**
   - Scope: `?project=` accepts project name or ID; duplicate project name is an
     error; percent-decoding (`%25`). Remains read-only (C7).
   - Files:

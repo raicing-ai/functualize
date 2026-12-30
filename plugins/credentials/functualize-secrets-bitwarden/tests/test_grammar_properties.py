@@ -53,14 +53,25 @@ def _is_uuid_shaped(value: str) -> bool:
 
 
 def _render_bws(ref: BwsReference, order: list[str]) -> str:
-    target = ref.secret_id or ref.key or ""
-    pairs = [(k, getattr(ref, k)) for k in order if getattr(ref, k) is not None]
+    target = ref.secret_id or quote(ref.key or "", safe="")
+    pairs = [
+        (k, quote(getattr(ref, k), safe=""))
+        for k in order
+        if getattr(ref, k) is not None
+    ]
     return target + ("?" + "&".join(f"{k}={v}" for k, v in pairs) if pairs else "")
+
+
+_project_names = (
+    st.text(st.characters(blacklist_categories=("Cs",)), min_size=1, max_size=30)
+    .map(str.strip)
+    .filter(bool)
+)
 
 
 @given(
     key=_names,
-    project=st.none() | _uuids,
+    project=st.none() | _uuids | _project_names,
     organization=st.none() | _uuids,
     order=st.permutations(list(HONOURED_KEYS)),
 )
@@ -74,6 +85,17 @@ def test_a_key_reference_round_trips(
 
     assert parsed == built
     assert parse_reference(_render_bws(parsed, list(HONOURED_KEYS))) == parsed
+
+
+@given(prefix=_names, suffix=_names)
+def test_bws_literal_percent_round_trips_as_percent_25(
+    prefix: str, suffix: str
+) -> None:
+    key = f"{prefix}%{suffix}"
+    built = BwsReference(key=key, project=f"p%{suffix}")
+    rendered = _render_bws(built, list(HONOURED_KEYS))
+    assert "%25" in rendered
+    assert parse_reference(rendered) == built
 
 
 @given(secret_id=_uuids)
@@ -106,12 +128,12 @@ def test_a_repeated_override_is_refused(key: str, name: str, a: str, b: str) -> 
         parse_reference(f"{key}?{name}={a}&{name}={b}")
 
 
-@given(key=_names, name=st.sampled_from(HONOURED_KEYS), value=_names)
-def test_an_override_that_is_not_a_uuid_is_refused(
-    key: str, name: str, value: str
+@given(key=_names, value=_names)
+def test_an_organization_override_that_is_not_a_uuid_is_refused(
+    key: str, value: str
 ) -> None:
     with pytest.raises(InvalidReferenceError, match="must be a uuid"):
-        parse_reference(f"{key}?{name}={value}")
+        parse_reference(f"{key}?organization={quote(value, safe='')}")
 
 
 @given(query=st.text(max_size=30))
