@@ -11,6 +11,7 @@ failure by exception class and an ``AttributeError`` would name nothing.
 from __future__ import annotations
 
 import string
+from urllib.parse import quote
 
 import pytest
 from functualize_secrets_bitwarden import (
@@ -131,27 +132,56 @@ def test_bws_parses_or_refuses_by_name_and_nothing_else(text: str) -> None:
 
 # --- bwpm:// -----------------------------------------------------------------
 
-_items = _uuids | _names.filter(lambda s: "/" not in s)
+_pm_names = st.text(
+    st.characters(blacklist_categories=("Cs",)),
+    min_size=1,
+    max_size=30,
+).filter(lambda s: bool(s) and not _is_uuid_shaped(s))
+_items = _uuids | _pm_names
 _custom_names = st.text(
-    st.characters(blacklist_characters="?", blacklist_categories=("Cs",)),
+    st.characters(blacklist_categories=("Cs",)),
     min_size=1,
     max_size=30,
 )
+_scope_values = (
+    st.text(
+        st.characters(blacklist_categories=("Cs",)),
+        min_size=1,
+        max_size=20,
+    )
+    .map(str.strip)
+    .filter(bool)
+)
+
+
+def _enc(value: str) -> str:
+    return quote(value, safe="")
 
 
 def _render_pm(ref: PmReference) -> str:
-    item = ref.item_id or ref.item_name or ""
+    item = ref.item_id or _enc(ref.item_name or "")
     slot = (
-        f"{CUSTOM_FIELD_PREFIX}{ref.custom_field}"
+        f"{CUSTOM_FIELD_PREFIX}{_enc(ref.custom_field)}"
         if ref.custom_field is not None
         else ref.field
     )
-    return f"{item}/{slot}"
+    pairs = [
+        f"{k}={_enc(v)}"
+        for k, v in (
+            ("collection", ref.collection),
+            ("organization", ref.organization),
+            ("vault", ref.vault),
+        )
+        if v is not None
+    ]
+    suffix = f"?{'&'.join(pairs)}" if pairs else ""
+    return f"{item}/{slot}{suffix}"
 
 
 @given(item=_items, field=st.sampled_from(PM_FIELDS))
 def test_a_builtin_field_reference_round_trips(item: str, field: str) -> None:
-    parsed = parse_pm_reference(f"{item}/{field}")
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
+    parsed = parse_pm_reference(f"{encoded_item}/{field}")
 
     assert parsed.field == field
     assert parsed.custom_field is None
@@ -160,21 +190,64 @@ def test_a_builtin_field_reference_round_trips(item: str, field: str) -> None:
 
 
 @given(item=_items, name=_custom_names)
-def test_a_custom_field_reference_round_trips_even_with_a_slash(
+def test_a_custom_field_reference_round_trips_even_with_special_chars(
     item: str, name: str
 ) -> None:
-    """The split is on the first '/', so a custom field name may hold one."""
-    parsed = parse_pm_reference(f"{item}/{CUSTOM_FIELD_PREFIX}{name}")
+    """Path components are percent-decoded, so `/`, `?`, and `%` round-trip."""
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
+    parsed = parse_pm_reference(f"{encoded_item}/{CUSTOM_FIELD_PREFIX}{_enc(name)}")
 
     assert parsed.custom_field == name
     assert parsed.field is None
     assert parse_pm_reference(_render_pm(parsed)) == parsed
 
 
-@given(item=_items, field=st.sampled_from(PM_FIELDS), query=st.text(max_size=20))
-def test_any_query_is_refused(item: str, field: str, query: str) -> None:
-    with pytest.raises(InvalidReferenceError, match="takes no query"):
-        parse_pm_reference(f"{item}/{field}?{query}")
+@given(
+    item=_pm_names,
+    field=st.sampled_from(PM_FIELDS),
+    collection=st.none() | _scope_values,
+    organization=st.none() | _scope_values,
+)
+def test_a_scoped_name_reference_round_trips(
+    item: str,
+    field: str,
+    collection: str | None,
+    organization: str | None,
+) -> None:
+    built = PmReference(
+        item_name=item,
+        field=field,
+        collection=collection,
+        organization=organization,
+    )
+    text = _render_pm(built)
+    parsed = parse_pm_reference(text)
+    assert parsed == built
+    assert parse_pm_reference(_render_pm(parsed)) == parsed
+
+
+@given(item=_pm_names, field=st.sampled_from(PM_FIELDS))
+def test_a_personal_vault_reference_round_trips(item: str, field: str) -> None:
+    built = PmReference(item_name=item, field=field, vault="personal")
+    parsed = parse_pm_reference(_render_pm(built))
+    assert parsed == built
+
+
+@given(prefix=_names, suffix=_names, field=st.sampled_from(PM_FIELDS))
+def test_a_literal_percent_round_trips_as_percent_25(
+    prefix: str, suffix: str, field: str
+) -> None:
+    raw_name = f"{prefix}%{suffix}"
+    parsed = parse_pm_reference(f"{_enc(prefix)}%25{_enc(suffix)}/{field}")
+    assert parsed.item_name == raw_name
+    assert "%25" in _render_pm(parsed)
+    assert parse_pm_reference(_render_pm(parsed)) == parsed
+
+
+@given(item_id=_uuids, field=st.sampled_from(PM_FIELDS), query=st.text(max_size=20))
+def test_any_query_on_a_uuid_is_refused(item_id: str, field: str, query: str) -> None:
+    with pytest.raises(InvalidReferenceError):
+        parse_pm_reference(f"{item_id}/{field}?{query}")
 
 
 @given(
@@ -184,16 +257,18 @@ def test_any_query_is_refused(item: str, field: str, query: str) -> None:
     ),
 )
 def test_an_unknown_field_is_refused(item: str, field: str) -> None:
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
     with pytest.raises(InvalidReferenceError, match="Unknown field"):
-        parse_pm_reference(f"{item}/{field}")
+        parse_pm_reference(f"{encoded_item}/{field}")
 
 
 @given(item=_items)
 def test_a_missing_field_is_refused_never_defaulted(item: str) -> None:
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
     with pytest.raises(InvalidReferenceError, match="never defaulted"):
-        parse_pm_reference(f"{item}/")
+        parse_pm_reference(f"{encoded_item}/")
     with pytest.raises(InvalidReferenceError):
-        parse_pm_reference(item)
+        parse_pm_reference(encoded_item)
 
 
 @given(field=st.sampled_from(PM_FIELDS))

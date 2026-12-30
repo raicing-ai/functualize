@@ -77,6 +77,7 @@ HONOURED_KEYS: tuple[str, ...] = ("organization", "project")
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
+_BAD_PERCENT_RE = re.compile(r"%(?![0-9a-fA-F]{2})")
 
 
 class InvalidReferenceError(ValueError):
@@ -125,12 +126,32 @@ def _suggest(key: str) -> str:
     return f" Did you mean '{close[0]}'?" if close else ""
 
 
+def _decode_component(raw: str, reference: str) -> str:
+    """Percent-decode one grammar component strictly without decoding ``+``.
+
+    Rejects bare or truncated ``%`` sequences and invalid UTF-8 bytes so a
+    literal ``%`` must be written as ``%25`` instead of silently surviving or
+    turning into replacement characters.
+    """
+    if _BAD_PERCENT_RE.search(raw):
+        raise _fail(
+            reference,
+            "Invalid percent-encoding; write a literal '%' as '%25'.",
+        )
+    try:
+        return unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        raise _fail(
+            reference,
+            "Invalid UTF-8 percent-encoding; write a literal '%' as '%25'.",
+        ) from None
+
+
 def _split_pairs(query: str, reference: str) -> list[tuple[str, str]]:
-    """Split the override block into key/value pairs.
+    """Split the override block into percent-decoded key/value pairs.
 
     Hand-rolled rather than :func:`urllib.parse.parse_qsl`, which decodes ``+``
-    as a space. Neither a uuid nor a project id may contain a space, so that
-    decoding could only ever corrupt one identifier into another.
+    as a space. Literal ``%`` must be written ``%25``; ``+`` stays literal.
     """
     pairs: list[tuple[str, str]] = []
     for chunk in query.split("&"):
@@ -139,7 +160,12 @@ def _split_pairs(query: str, reference: str) -> list[tuple[str, str]]:
         key, sep, value = chunk.partition("=")
         if not sep:
             raise _fail(reference, f"Override {chunk!r} is missing a '=' and a value.")
-        pairs.append((unquote(key).strip(), unquote(value).strip()))
+        pairs.append(
+            (
+                _decode_component(key, reference).strip(),
+                _decode_component(value, reference).strip(),
+            )
+        )
     return pairs
 
 

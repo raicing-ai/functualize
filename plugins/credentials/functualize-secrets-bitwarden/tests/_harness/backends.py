@@ -117,6 +117,22 @@ elif argv[:3] == ["--nointeraction", "list", "items"] and argv[-1] == "--raw":
         print(status["list_stdout"])
         sys.exit(0)
     print(json.dumps(items["list"]))
+elif argv[:3] == ["--nointeraction", "list", "collections"] and argv[-1] == "--raw":
+    collections_path = os.path.join(state_dir, "collections.json")
+    collections = (
+        json.load(open(collections_path, encoding="utf-8"))
+        if os.path.exists(collections_path)
+        else []
+    )
+    print(json.dumps(collections))
+elif argv[:3] == ["--nointeraction", "list", "organizations"] and argv[-1] == "--raw":
+    organizations_path = os.path.join(state_dir, "organizations.json")
+    organizations = (
+        json.load(open(organizations_path, encoding="utf-8"))
+        if os.path.exists(organizations_path)
+        else []
+    )
+    print(json.dumps(organizations))
 else:
     fail("shim: unexpected invocation " + repr(argv))
 """
@@ -182,6 +198,8 @@ def install_bw_shim(
     *,
     state: str = "unlocked",
     items: list[dict[str, Any]] | None = None,
+    collections: list[dict[str, Any]] | None = None,
+    organizations: list[dict[str, Any]] | None = None,
     session: str | None = None,
     status_stderr: str | None = None,
     status_stdout: str | None = None,
@@ -228,6 +246,12 @@ def install_bw_shim(
     )
     (state_dir / "items.json").write_text(
         json.dumps({"by_id": by_id, "list": entries}), encoding="utf-8"
+    )
+    (state_dir / "collections.json").write_text(
+        json.dumps(list(collections or [])), encoding="utf-8"
+    )
+    (state_dir / "organizations.json").write_text(
+        json.dumps(list(organizations or [])), encoding="utf-8"
     )
     return BwShim(bin_dir, state_dir, session)
 

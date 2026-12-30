@@ -51,6 +51,8 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any
 
+from functualize_secrets_bitwarden._reference import _is_uuid
+
 if TYPE_CHECKING:
     from functualize_secrets_bitwarden._pm_reference import PmReference
 
@@ -191,7 +193,7 @@ def fetch_item(ref: PmReference) -> dict[str, Any]:
     _unlocked_or_raise()
     if ref.item_id is not None:
         return _get_item(ref.item_id)
-    return _get_item(_match_name(ref.item_name or ""))
+    return _get_item(_match_name(ref))
 
 
 def _get_item(item_id: str) -> dict[str, Any]:
@@ -212,29 +214,133 @@ def _get_item(item_id: str) -> dict[str, Any]:
     return item
 
 
-def _match_name(item_name: str) -> str:
-    completed = _run("list", "items", "--raw")
+def _uuid_eq(left: Any, right: str) -> bool:
+    return isinstance(left, str) and left.casefold() == right.casefold()
+
+
+def _list_json(kind: str) -> list[dict[str, Any]]:
+    completed = _run("list", kind, "--raw")
     if completed.returncode != 0:
-        raise BwCommandError("`bw list items` failed; CLI output was withheld.")
+        raise BwCommandError(f"`bw list {kind}` failed; CLI output was withheld.")
     try:
-        items = json.loads(completed.stdout)
+        entries = json.loads(completed.stdout)
     except json.JSONDecodeError:
-        raise BwCommandError("`bw list items` did not return JSON.") from None
+        raise BwCommandError(f"`bw list {kind}` did not return JSON.") from None
+    if not isinstance(entries, list):
+        raise BwCommandError(f"`bw list {kind}` did not return a JSON list.")
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _resolve_organization_id(organization: str) -> str:
+    if _is_uuid(organization):
+        return organization
+    organizations = _list_json("organizations")
+    matches = [o for o in organizations if o.get("name") == organization]
+    if not matches:
+        raise ItemNotFoundError(f"No Bitwarden organization named {organization!r}.")
+    if len(matches) > 1:
+        ids = ", ".join(sorted(str(o.get("id")) for o in matches))
+        raise AmbiguousItemError(
+            f"Organization name {organization!r} matches {len(matches)} "
+            f"organizations: {ids}. Address the one you mean by its uuid."
+        )
+    return str(matches[0].get("id"))
+
+
+def _resolve_collection_id(collection: str, org_id: str | None) -> str:
+    if _is_uuid(collection):
+        return collection
+    collections = _list_json("collections")
+    if org_id is not None:
+        collections = [
+            c for c in collections if _uuid_eq(c.get("organizationId"), org_id)
+        ]
+    matches = [c for c in collections if c.get("name") == collection]
+    if not matches:
+        scope = f" in organization {org_id!r}" if org_id is not None else ""
+        raise ItemNotFoundError(f"No Bitwarden collection named {collection!r}{scope}.")
+    if len(matches) > 1:
+        ids = ", ".join(sorted(str(c.get("id")) for c in matches))
+        raise AmbiguousItemError(
+            f"Collection name {collection!r} matches {len(matches)} "
+            f"collections: {ids}. Narrow with '?organization=' or address "
+            f"the collection by its uuid."
+        )
+    return str(matches[0].get("id"))
+
+
+def _matches_scope(
+    item: dict[str, Any],
+    *,
+    vault: str | None,
+    org_id: str | None,
+    collection_id: str | None,
+) -> bool:
+    """Apply ``vault``, ``organization``, and ``collection`` as logical AND.
+
+    ``bw list items`` combines its own organization and collection flags with
+    logical OR, so this plugin filters the returned items locally instead.
+    """
+    if vault == "personal" and item.get("organizationId"):
+        return False
+    if org_id is not None and not _uuid_eq(item.get("organizationId"), org_id):
+        return False
+    if collection_id is not None:
+        collection_ids = item.get("collectionIds")
+        if not isinstance(collection_ids, list) or not any(
+            _uuid_eq(cid, collection_id) for cid in collection_ids
+        ):
+            return False
+    return True
+
+
+def _match_name(ref: PmReference) -> str:
+    item_name = ref.item_name or ""
+    org_id = (
+        _resolve_organization_id(ref.organization)
+        if ref.organization is not None
+        else None
+    )
+    collection_id = (
+        _resolve_collection_id(ref.collection, org_id)
+        if ref.collection is not None
+        else None
+    )
+    items = _list_json("items")
     # Exact match on purpose. `bw list items --search` fuzzes, and a fuzzy
     # hit that is not the item the config file named is a *working* run with
     # the wrong credential.
-    matches = [i for i in items if isinstance(i, dict) and i.get("name") == item_name]
+    scoped = [
+        i
+        for i in items
+        if _matches_scope(
+            i, vault=ref.vault, org_id=org_id, collection_id=collection_id
+        )
+    ]
+    matches = [i for i in scoped if i.get("name") == item_name]
     if not matches:
+        hint = ""
+        if (
+            ref.raw_item_name is not None
+            and ref.raw_item_name != item_name
+            and any(i.get("name") == ref.raw_item_name for i in scoped)
+        ):
+            hint = (
+                " Note: '%' is now percent-decoded; if the item name contains "
+                "a literal '%', write '%25'."
+            )
         raise ItemNotFoundError(
             f"No Password Manager item named {item_name!r} in the vault this "
-            f"session can see."
+            f"session can see.{hint}"
         )
     if len(matches) > 1:
         ids = ", ".join(sorted(str(i.get("id")) for i in matches))
         raise AmbiguousItemError(
             f"Item name {item_name!r} matches {len(matches)} items: {ids}.\n"
             f"Bitwarden does not require item names to be unique across "
-            f"folders and organizations. Address the one you mean by its uuid."
+            f"folders and organizations. Address the one you mean by its uuid, "
+            f"or narrow with '?collection=', '?organization=', or "
+            f"'?vault=personal'."
         )
     return str(matches[0].get("id"))
 

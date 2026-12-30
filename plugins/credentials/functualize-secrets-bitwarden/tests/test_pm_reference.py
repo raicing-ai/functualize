@@ -99,14 +99,91 @@ class TestTheFieldSlot:
             parse_pm_reference(f"deploy-token/{UUID}")
 
 
-class TestTheQueryRefusal:
-    def test_any_query_is_refused(self) -> None:
-        with pytest.raises(InvalidReferenceError, match="takes no query"):
+class TestQueryOptions:
+    def test_collection_and_organization_parse(self) -> None:
+        ref = parse_pm_reference(
+            "deploy-token/password?collection=Team%2FDev&organization=Acme%20Corp"
+        )
+        assert ref.item_name == "deploy-token"
+        assert ref.field == "password"
+        assert ref.collection == "Team/Dev"
+        assert ref.organization == "Acme Corp"
+        assert ref.vault is None
+
+    def test_vault_personal_parses(self) -> None:
+        ref = parse_pm_reference("deploy-token/password?vault=personal")
+        assert ref.item_name == "deploy-token"
+        assert ref.vault == "personal"
+        assert ref.collection is None
+        assert ref.organization is None
+
+    def test_unknown_query_key_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="Unknown override 'profile'"):
             parse_pm_reference("deploy-token/password?profile=prod")
 
     def test_a_bare_question_mark_is_refused(self) -> None:
-        with pytest.raises(InvalidReferenceError, match="takes no query"):
+        with pytest.raises(InvalidReferenceError, match="Empty query string"):
             parse_pm_reference("deploy-token/password?")
+
+    def test_duplicate_query_key_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="more than once"):
+            parse_pm_reference("deploy-token/password?collection=a&collection=b")
+
+    def test_empty_query_value_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="empty value"):
+            parse_pm_reference("deploy-token/password?collection=")
+
+    def test_unsupported_vault_value_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="Only 'vault=personal'"):
+            parse_pm_reference("deploy-token/password?vault=team")
+
+    @pytest.mark.parametrize("other", ["collection=ops", "organization=acme"])
+    def test_vault_personal_excludes_collection_and_organization(
+        self, other: str
+    ) -> None:
+        with pytest.raises(InvalidReferenceError, match="cannot be combined"):
+            parse_pm_reference(f"deploy-token/password?vault=personal&{other}")
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "collection=ops",
+            "organization=acme",
+            "vault=personal",
+            "collection=ops&organization=acme",
+        ],
+    )
+    def test_a_uuid_refuses_any_query(self, query: str) -> None:
+        with pytest.raises(InvalidReferenceError, match="cannot apply"):
+            parse_pm_reference(f"{UUID}/password?{query}")
+
+
+class TestPercentDecoding:
+    def test_item_name_with_slash_and_percent_decodes(self) -> None:
+        ref = parse_pm_reference("Team%2FDev%20100%25/password")
+        assert ref.item_name == "Team/Dev 100%"
+
+    def test_custom_field_decodes(self) -> None:
+        ref = parse_pm_reference("deploy-token/field:ops%2Fapi%20key%25")
+        assert ref.custom_field == "ops/api key%"
+
+    def test_plus_is_preserved_literally(self) -> None:
+        ref = parse_pm_reference("a+b/password?collection=c+d")
+        assert ref.item_name == "a+b"
+        assert ref.collection == "c+d"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "100%/password",
+            "item/field:bad%2",
+            "item/password?collection=bad%ZZ",
+            "item/password?collection=%FF",
+        ],
+    )
+    def test_malformed_percent_encoding_is_refused(self, bad: str) -> None:
+        with pytest.raises(InvalidReferenceError, match="%25"):
+            parse_pm_reference(bad)
 
 
 class TestTheLabel:
@@ -115,6 +192,12 @@ class TestTheLabel:
         assert ref.label == "deploy-token/field:api-key"
         by_id = parse_pm_reference(f"{UUID}/totp")
         assert by_id.label == f"{UUID}/totp"
+        scoped = parse_pm_reference(
+            "deploy-token/password?collection=ops&organization=acme"
+        )
+        assert scoped.label == "deploy-token/password?collection=ops&organization=acme"
+        personal = parse_pm_reference("deploy-token/password?vault=personal")
+        assert personal.label == "deploy-token/password?vault=personal"
 
 
 class TestNothingLeaksIntoErrors:

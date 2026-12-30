@@ -25,7 +25,7 @@ commit before sabotaging, and disclose any transitional state with
   - Gate: existing vault sync tests green and unchanged.
   - Depends on: —
 
-- [ ] **T1.3 `bwpm://` grammar revision 2 for reads.**
+- [x] **T1.3 `bwpm://` grammar revision 2 for reads.**
   - Scope: `collection`, `organization`, and `vault=personal` query options; an
     item UUID refuses any query; percent-decoding (`%25` for literal `%`);
     extract shared `_split_pairs` with decoding; plugin-side AND filtering over
