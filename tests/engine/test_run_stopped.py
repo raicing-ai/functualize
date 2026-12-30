@@ -116,6 +116,8 @@ class TestResults:
         assert isinstance(result.exception, RunStopped)
         assert int(exit_code_for_status(result.status)) == 1
         assert saved() == {"work": "cancelled"}
+        assert control.saved == "cancelled"
+        assert control.run_id
         assert cleaned == [1]
 
     def test_a_job_that_catches_it_has_its_own_result(self, run, control, saved):
@@ -266,6 +268,7 @@ class TestFrozen:
 
         run(work)
         assert saved() == {"work": "running"}
+        assert control.saved is None
 
     def test_nor_for_a_child(self, engine, run, control, saved):
         register(engine, "child", control.tree.freeze)

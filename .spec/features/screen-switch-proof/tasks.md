@@ -72,8 +72,8 @@ in the tests' start script. `plan.md` says why.
 
 ## Wave 2
 
-- [ ] **T8 Forced stop.** Files: `src/functualize/ui/_session/forced_stop.py` (new),
-  `tests/ui/session/test_forced_stop_pty.py` (new).
+- [x] **T8 Forced stop.** Files: `src/functualize/ui/_session/forced_stop.py` (new),
+  `tests/ui/session/test_forced_stop_pty.py`, `tests/ui/session/_forced_stop.py` (new).
   - Section 4. Each step is made to hang once, and the others still happen.
   - Gate: `pytest tests/ui/session/test_forced_stop_pty.py`
 - [ ] **T9 Full screen and plain output.** Files:

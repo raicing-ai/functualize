@@ -1053,6 +1053,9 @@ class JobExecutionEngine:
             else self._request_kwargs(request, job)
         )
         run_id = self._open_run_record(request, kwargs)
+        control = request.control
+        if control is not None:
+            control.run_id = run_id
         live_tags = self._live_tags(request.job_name, run_id)
         push_run(run_id)
         closed = False
@@ -1086,7 +1089,9 @@ class JobExecutionEngine:
                 )
             if _may_save(request):
                 live_tags.finish()
-                self._close_run_record(run_id, result)
+                saved = self._close_run_record(run_id, result)
+                if control is not None and saved:
+                    control.saved = result.status.value.lower()
             closed = True
             outcome = "completed" if result.status is RunStatus.SUCCESS else "failed"
         finally:
@@ -1364,10 +1369,13 @@ class JobExecutionEngine:
         except Exception:  # noqa: BLE001 - an observation is never worth a run
             logger.debug("could not close a run record", exc_info=True)
 
-    def _close_run_record(self, run_id: str | None, result: JobResult) -> None:
-        """Mark the run finished. Silent for the same reason as opening it."""
+    def _close_run_record(self, run_id: str | None, result: JobResult) -> bool:
+        """Mark the run finished, and say whether that worked.
+
+        Silent for the same reason as opening it.
+        """
         if run_id is None:
-            return
+            return False
         try:
             from functualize._primitives.run_store import RunStore
 
@@ -1377,6 +1385,8 @@ class JobExecutionEngine:
             self._finish_runtime_attempt(run_id, status)
         except Exception:  # noqa: BLE001 - an observation is never worth a run
             logger.debug("could not close run record %s", run_id, exc_info=True)
+            return False
+        return True
 
     def _finish_runtime_attempt(self, run_id: str, status: str) -> None:
         """Mirror the terminal attempt when the runtime store is relational."""

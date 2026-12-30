@@ -17,13 +17,16 @@ __all__ = ["TerminalState"]
 
 _LEAVE_SCREEN: Final = (
     "\x1b[<u"  # the newer keyboard protocol
-    "\x1b[?1047l"  # the full-screen page; unlike 1049 it leaves the cursor
     "\x1b[?25h"  # show the cursor
     "\x1b[?1000l\x1b[?1003l\x1b[?1015l\x1b[?1006l"  # the mouse
     "\x1b[?1004l"  # focus reports
     "\x1b[?2048l"  # size reports
     "\x1b[?7h"  # wrap long lines
 )
+# The full-screen page. The first also puts the cursor back to where it was
+# before that page, which is wrong if the page was not open.
+_LEAVE_PAGE: Final = "\x1b[?1049l"
+_LEAVE_PAGE_IF_OPEN: Final = "\x1b[?1047l"
 _MARK_PASTES: Final = "\x1b[?2004h"
 _DO_NOT_MARK_PASTES: Final = "\x1b[?2004l"
 
@@ -40,6 +43,19 @@ class TerminalState:
         self._output = output
         self._before: list[Any] | None = None
         self._session: list[Any] | None = None
+        #: Whether the current screen uses the full-screen page.
+        self.full_page = False
+
+    @property
+    def before(self) -> list[Any] | None:
+        """The settings from before the session."""
+        return self._before
+
+    @property
+    def leaving(self) -> str:
+        """The codes that end whatever a screen may have begun."""
+        page = _LEAVE_PAGE if self.full_page else _LEAVE_PAGE_IF_OPEN
+        return page + _LEAVE_SCREEN
 
     def enter(self) -> bool:
         """Begin the session; say whether the terminal took the settings."""
@@ -59,12 +75,13 @@ class TerminalState:
 
     def after_screen(self) -> bool:
         """A screen has closed. Say whether the terminal is in order."""
-        self._send(_LEAVE_SCREEN + _MARK_PASTES)
+        self._send(self.leaving + _MARK_PASTES)
+        self.full_page = False
         return self._session is not None and self._bring_back(self._session)
 
     def leave(self) -> bool:
         """End the session with the settings from before it."""
-        self._send(_LEAVE_SCREEN + _DO_NOT_MARK_PASTES)
+        self._send(self.leaving + _DO_NOT_MARK_PASTES)
         return self._before is None or self._bring_back(self._before)
 
     def _bring_back(self, wanted: list[Any]) -> bool:

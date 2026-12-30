@@ -32,6 +32,9 @@ class InputCollectorPort(Protocol):
 class RunControlPort(Protocol):
     """How a host stops the run it started; the engine only obeys it."""
 
+    run_id: str | None
+    saved: str | None
+
     @property
     def reason(self) -> Literal["cancelled", "not_answered"] | None: ...
 

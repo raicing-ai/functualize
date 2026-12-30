@@ -121,6 +121,10 @@ class RunControl:
         # Reentrant: the exception can arrive in the job's thread right after it
         # took the lock, and that thread must then be able to take it again.
         self._lock = threading.RLock()
+        #: The run's id, once it is recorded.
+        self.run_id: str | None = None
+        #: The result, once it is saved.
+        self.saved: str | None = None
         self._reason: StopReason | None = None
         self._unanswered = False
         self._raised = False
