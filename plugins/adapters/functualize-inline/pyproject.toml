@@ -4,7 +4,7 @@
 # deletes this directory (see README.md).
 [project]
 name = "functualize-inline"
-version = "0.5.1"
+version = "0.6.0"
 description = "Retired: terminal prompts are built into functualize[cli]. Uninstall this package."
 readme = "README.md"
 license = "Apache-2.0"
@@ -23,7 +23,7 @@ classifiers = [
 # core version it publishes; the workspace still resolves core at its current
 # version, which a higher floor would not satisfy.
 dependencies = [
-    "functualize[cli]>=0.5.0",
+    "functualize[cli]>=0.6.0rc1",
 ]
 
 [build-system]
