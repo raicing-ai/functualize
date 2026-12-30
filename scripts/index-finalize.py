@@ -142,8 +142,10 @@ LEASE_LOCK = "lease.lock"
 LEASE_GUARD = "lease.guard"
 LEASE_STATE = "lease.json"
 #: One pass serves the caller's own targets; up to two more serve requests that
-#: arrived while the lock was held. A third request is left for the next run
-#: rather than extending one process indefinitely.
+#: arrived while the lock was held. A request that arrives beyond that budget is
+#: put back in ``lease.json`` before the lease is released, and the next holder
+#: serves it on its first pass — left for the next run rather than extending
+#: one process indefinitely.
 LEASE_EXTRA_PASSES = 2
 
 #: The rebuild child currently running, for the interruption handler.
@@ -267,6 +269,10 @@ def _lease_dir(root: Path) -> Path:
 
 def _lease_stale(state: dict[str, object]) -> bool:
     """Was the lease this file describes left behind by a dead process?"""
+    if state.get("released") is True:
+        # Handed over on purpose with an unserved request still in the file,
+        # not lost by a dead holder.
+        return False
     pid = state.get("pid")
     started = state.get("start_epoch")
     if not isinstance(pid, int) or pid <= 0:
@@ -302,6 +308,9 @@ class Lease:
         self.held = held
         self.recovered = recovered
         self._handle = handle
+        #: Targets an earlier holder could not serve, filled by ``begin`` so
+        #: the first pass of this run includes them.
+        self.carried: list[str] = []
 
     def _read(self) -> dict[str, object]:
         try:
@@ -311,6 +320,14 @@ class Lease:
         except (OSError, json.JSONDecodeError):
             return {}
         return data if isinstance(data, dict) else {}
+
+    def _store(self, state: dict[str, object]) -> None:
+        tmp = self.directory / f"{LEASE_STATE}.{os.getpid()}.tmp"
+        tmp.write_text(
+            json.dumps(state, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp, self.directory / LEASE_STATE)
 
     def _update(self, mutate: Callable[[dict[str, object]], None]) -> dict[str, object]:
         """Merge a change into ``lease.json`` under the guard, then rename.
@@ -325,18 +342,25 @@ class Lease:
             try:
                 state = self._read()
                 mutate(state)
-                tmp = self.directory / f"{LEASE_STATE}.{os.getpid()}.tmp"
-                tmp.write_text(
-                    json.dumps(state, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8",
-                )
-                os.replace(tmp, self.directory / LEASE_STATE)
+                self._store(state)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
         return state
 
-    def begin(self, targets: list[str]) -> None:
+    def begin(self, targets: list[str]) -> list[str]:
+        """Claim the lease for ``targets``; return a request left for this run.
+
+        A holder that spends its pass budget puts the unserved request back in
+        ``lease.json`` before releasing (see ``release``). Taking the lease
+        returns it, so this run's first pass serves it instead of the request
+        dying with the previous holder's file.
+        """
+        inherited: list[str] = []
+
         def mutate(state: dict[str, object]) -> None:
+            wanted = state.get("requested_targets")
+            if state.get("requested") and isinstance(wanted, list):
+                inherited.extend(str(name) for name in wanted)
             state.clear()
             state.update(
                 {
@@ -351,6 +375,7 @@ class Lease:
             )
 
         self._update(mutate)
+        return inherited
 
     def phase(self, phase: str) -> None:
         def mutate(state: dict[str, object]) -> None:
@@ -385,10 +410,37 @@ class Lease:
         return taken
 
     def release(self) -> None:
+        """Give up the lease, keeping a request the pass budget could not serve.
+
+        Deleting ``lease.json`` unconditionally would drop a request that
+        arrived during the final allowed pass. With one still pending the file
+        is rewritten without holder identity and marked ``released`` — an
+        orderly hand-over, not a crash — and the next holder serves it on its
+        first pass.
+        """
         global _ACTIVE_LEASE
         if not self.held:
             return
-        (self.directory / LEASE_STATE).unlink(missing_ok=True)
+        guard = self.directory / LEASE_GUARD
+        with open(guard, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                state = self._read()
+                wanted = state.get("requested_targets")
+                if state.get("requested") and isinstance(wanted, list) and wanted:
+                    state.update(
+                        {
+                            "pid": 0,
+                            "start_epoch": None,
+                            "phase": "released",
+                            "released": True,
+                        }
+                    )
+                    self._store(state)
+                else:
+                    (self.directory / LEASE_STATE).unlink(missing_ok=True)
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
         if self._handle is not None:
             self._handle.close()  # type: ignore[attr-defined]
             self._handle = None
@@ -416,7 +468,7 @@ def _lease_acquire(root: Path, targets: list[str]) -> Lease:
         return lease
     recovered = _lease_stale(Lease(root, directory, held=True)._read())
     lease = Lease(root, directory, held=True, handle=handle, recovered=recovered)
-    lease.begin(targets)
+    lease.carried = lease.begin(targets)
     _ACTIVE_LEASE = lease
     return lease
 
@@ -770,6 +822,12 @@ def finalize(
         else:
             passes = 0
             pending = list(names)
+            pending.extend(
+                name
+                for name in lease.carried
+                if name in TARGETS and name not in pending
+            )
+            requeued: list[str] = []
             try:
                 with _InterruptGuard():
                     while pending and passes <= LEASE_EXTRA_PASSES:
@@ -791,6 +849,12 @@ def finalize(
                         ]
                         if pending:
                             lease.phase("extra pass")
+                    if pending:
+                        # The pass budget is spent with a request still queued:
+                        # put it back so ``release`` hands it over and the next
+                        # holder serves it, instead of dropping it with the file.
+                        lease.request(pending)
+                        requeued = list(pending)
             finally:
                 lease.release()
             lease_report = {
@@ -798,6 +862,8 @@ def finalize(
                 "recovered": lease.recovered,
                 "passes": passes,
             }
+            if requeued:
+                lease_report["requeued"] = requeued
     commit_report: dict[str, object] | None = None
     if commit:
         if read_only:
