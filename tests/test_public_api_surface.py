@@ -295,6 +295,8 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         "quote_tag",
         # Raised by `rc.tag`, and for a start tag that is not valid.
         "RunTagError",
+        # Raised in a job whose run was stopped from the terminal.
+        "RunStopped",
         "RUN_SURFACES",
         "JobResult",
         # The shell spelling of a job, beside its dotted identity: one value

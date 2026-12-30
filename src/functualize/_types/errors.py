@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from enum import StrEnum
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from functualize._types.descriptors import JobResult
@@ -45,6 +45,28 @@ class AsyncJobError(TypeError):
             f"Job '{job_name}' is an async function, and functualize runs jobs "
             f"synchronously, so its body would never run. Make the job a normal "
             f"`def` and call the async code inside it with `asyncio.run(...)`."
+        )
+
+
+class RunStopped(BaseException):  # noqa: N818 - a signal like KeyboardInterrupt
+    """Raised in a job whose run was stopped from the terminal.
+
+    Not an ``Exception``, so ``except Exception`` lets it through. Catch it only
+    to clean up, then raise it again.
+
+    Attributes:
+        reason: ``cancelled`` when a person cancelled the run, ``not_answered``
+            when the run needed an answer and nobody could be asked.
+    """
+
+    def __init__(
+        self, reason: Literal["cancelled", "not_answered"] = "cancelled"
+    ) -> None:
+        self.reason = reason
+        super().__init__(
+            "the run was cancelled"
+            if reason == "cancelled"
+            else "the run needed an answer, and nobody could be asked"
         )
 
 

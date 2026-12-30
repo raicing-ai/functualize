@@ -1,6 +1,6 @@
 # Tasks: screen-switch-proof
 
-Building is not approved yet.
+Building approved by the maintainer, 2026-12-30.
 
 Write each new test first and see it fail. Commit before breaking code on purpose.
 `pytest` below means `uv run pytest -q`.
@@ -13,7 +13,7 @@ in the tests' start script. `plan.md` says why.
 
 ## Wave 0
 
-- [ ] **T1 A run can be stopped.** Files: `src/functualize/_types/errors.py`,
+- [x] **T1 A run can be stopped.** Files: `src/functualize/_types/errors.py`,
   `src/functualize/types/__init__.py`, `src/functualize/_primitives/run_control.py`
   (new), `tests/primitives/test_run_control.py` (new),
   `tests/test_public_api_surface.py`.
@@ -23,20 +23,20 @@ in the tests' start script. `plan.md` says why.
     that always calls a save, a body that ends at the same moment (200 times); raised
     once; the first reason stays.
   - Gate: `pytest tests/primitives/test_run_control.py tests/test_public_api_surface.py`
-- [ ] **T2 Old input.** Files: `src/functualize/ui/_session/__init__.py` (new),
+- [x] **T2 Old input.** Files: `src/functualize/ui/_session/__init__.py` (new),
   `src/functualize/ui/_session/input_gate.py` (new),
   `tests/ui/session/test_input_gate.py` (new).
   - Spec section 2, every rule. Every case is also fed one byte at a time.
   - A Hypothesis test: whatever arrives before the screen is ready, no byte of it comes
     out, and after F2 or the end of the paste a new key does.
   - Gate: `pytest tests/ui/session/test_input_gate.py`
-- [ ] **T3 Questions.** Files: `src/functualize/ui/_session/question_desk.py` (new),
+- [x] **T3 Questions.** Files: `src/functualize/ui/_session/question_desk.py` (new),
   `tests/ui/session/test_question_desk.py` (new).
   - Spec section 1, rules 4 and 5; section 5, rules 2 and 3. A clock is passed in.
   - Tests: an old token; an answer at the deadline with the timer held back; answer,
     deadline and cancel from three threads, one outcome; a second question is busy.
   - Gate: `pytest tests/ui/session/test_question_desk.py`
-- [ ] **T4 What Ctrl+C means.** Files: `src/functualize/ui/_session/stop_policy.py` (new),
+- [x] **T4 What Ctrl+C means.** Files: `src/functualize/ui/_session/stop_policy.py` (new),
   `tests/ui/session/test_stop_policy.py` (new).
   - The table of section 3, with a clock passed in. A held key is many presses.
   - Gate: `pytest tests/ui/session/test_stop_policy.py`

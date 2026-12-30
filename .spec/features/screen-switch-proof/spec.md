@@ -6,7 +6,7 @@ either screen. Ctrl+C cancels the job, and a second Ctrl+C ends `func` when the
 job does not stop.
 
 **Status:** confirmed by the maintainer, 2026-12-30, with all choices as written.
-The plan is in `plan.md`. Building it is not approved yet.
+The plan is in `plan.md`. Building it was approved on the same day.
 
 **This is a proof.** It builds the part that could turn out to be impossible, in
 the real `func`, and tests it. It is not released, and it is not merged on its

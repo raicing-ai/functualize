@@ -30,7 +30,7 @@ from functualize._types.enums import (
     RunStatus,
     RunType,
 )
-from functualize._types.errors import JobFailedError
+from functualize._types.errors import JobFailedError, RunStopped
 from functualize._types.exit_codes import ExitCode, exit_code_for_status
 from functualize._types.flag_grammar import (
     GLOBAL_BOOL_FLAGS,
@@ -77,6 +77,7 @@ __all__ = [
     "TagQueryError",
     "quote_tag",
     # Raised by `rc.tag`, and for a start tag that is not valid.
+    "RunStopped",
     "RunTagError",
     "RUN_SURFACES",
     "RunRequest",
