@@ -172,6 +172,48 @@ class TestPercentDecoding:
         assert ref.item_name == "a+b"
         assert ref.collection == "c+d"
 
+    def test_encoded_edge_whitespace_is_preserved_in_query_values(self) -> None:
+        ref = parse_pm_reference(
+            "deploy-token/password?collection=%20Team%20&organization=%20Acme%20"
+        )
+        assert ref.collection == " Team "
+        assert ref.organization == " Acme "
+        padded = parse_pm_reference("deploy-token/password? collection = %20Team%20 ")
+        assert padded.collection == " Team "
+
+    def test_unencoded_whitespace_only_query_value_is_empty(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="empty value"):
+            parse_pm_reference("deploy-token/password?collection=   ")
+
+    def test_percent_encoded_builtin_field_decodes_once(self) -> None:
+        ref = parse_pm_reference("demo/%70assword?vault=personal")
+        assert ref.field == "password"
+        assert ref.custom_field is None
+        assert ref.vault == "personal"
+
+        for field in PM_FIELDS:
+            encoded = "".join(f"%{ord(ch):02X}" for ch in field)
+            parsed = parse_pm_reference(f"demo/{encoded}")
+            assert parsed.field == field
+            assert parsed.custom_field is None
+
+    def test_double_encoded_builtin_field_stays_literal_and_refuses(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="Unknown field '%70assword'"):
+            parse_pm_reference("demo/%2570assword?vault=personal")
+
+    def test_encoded_field_prefix_delimiter_is_not_treated_as_custom_field(
+        self,
+    ) -> None:
+        with pytest.raises(
+            InvalidReferenceError, match="Unknown field 'field:api-key'"
+        ):
+            parse_pm_reference("demo/field%3Aapi-key")
+
+    def test_encoded_name_after_literal_field_prefix_is_custom_field(self) -> None:
+        ref = parse_pm_reference("demo/field:%70assword")
+        assert ref.custom_field == "password"
+        assert ref.field is None
+
     @pytest.mark.parametrize(
         "bad",
         [

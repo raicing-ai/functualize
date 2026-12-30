@@ -498,3 +498,35 @@ class TestProjectNamesAndDecoding:
             assert SecretsManagerProvider().fetch("API%2F100%25") == _SECRET
             with pytest.raises(SecretNotFoundError, match="%25"):
                 SecretsManagerProvider().fetch("RAW%5FKEY")
+
+    def test_padded_project_name_matches_exact_not_trimmed(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.padded-project.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(
+                    SECRET_ID, "DB_PASSWORD", "unpadded-val", project_ids=(PROJECT_A,)
+                ),
+                Secret(OTHER_ID, "DB_PASSWORD", "padded-val", project_ids=(PROJECT_B,)),
+            ],
+            projects=[
+                Project(PROJECT_A, "Ops"),
+                Project(PROJECT_B, " Ops "),
+            ],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate():
+            assert SecretsManagerProvider().fetch("DB_PASSWORD?project=%20Ops%20") == (
+                "padded-val"
+            )
+            assert SecretsManagerProvider().fetch("DB_PASSWORD?project=Ops") == (
+                "unpadded-val"
+            )

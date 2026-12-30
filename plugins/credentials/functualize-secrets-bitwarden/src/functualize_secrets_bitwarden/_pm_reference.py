@@ -213,9 +213,7 @@ def parse_pm_reference(reference: str) -> PmReference:
 
     builtin_field: str | None = None
     custom_name: str | None = None
-    if raw_field in PM_FIELDS:
-        builtin_field = raw_field
-    elif raw_field.startswith(CUSTOM_FIELD_PREFIX):
+    if raw_field.startswith(CUSTOM_FIELD_PREFIX):
         raw_custom = raw_field[len(CUSTOM_FIELD_PREFIX) :]
         custom_name = _decode_component(raw_custom, reference)
         if not custom_name:
@@ -226,12 +224,15 @@ def parse_pm_reference(reference: str) -> PmReference:
             )
     else:
         decoded_field = _decode_component(raw_field, reference)
-        raise _fail(
-            reference,
-            f"Unknown field '{decoded_field}'.{_suggest(decoded_field)} Honoured fields: "
-            f"{', '.join(PM_FIELDS)}, or a custom field as "
-            f"'{CUSTOM_FIELD_PREFIX}<name>'.",
-        )
+        if decoded_field in PM_FIELDS:
+            builtin_field = decoded_field
+        else:
+            raise _fail(
+                reference,
+                f"Unknown field '{decoded_field}'.{_suggest(decoded_field)} "
+                f"Honoured fields: {', '.join(PM_FIELDS)}, or a custom field "
+                f"as '{CUSTOM_FIELD_PREFIX}<name>'.",
+            )
 
     values = _parse_query(query, reference) if has_query else {}
     by_id = _is_uuid(item)

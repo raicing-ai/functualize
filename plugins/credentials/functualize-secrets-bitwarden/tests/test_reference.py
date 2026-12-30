@@ -152,6 +152,14 @@ class TestProjectAndOrganizationOverrides:
         ref = parse_reference("K?project=Team%2FProd%20100%25")
         assert ref.project == "Team/Prod 100%"
 
+    def test_project_preserves_encoded_edge_whitespace(self) -> None:
+        assert parse_reference("K?project=%20Ops%20").project == " Ops "
+        assert parse_reference("K? project = %20Ops%20 ").project == " Ops "
+
+    def test_unencoded_whitespace_only_value_is_empty(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="empty value"):
+            parse_reference("K?project=   ")
+
 
 class TestPercentEncoding:
     """Percent-decoding applies to both secret key and query components.

@@ -62,10 +62,8 @@ def _render_bws(ref: BwsReference, order: list[str]) -> str:
     return target + ("?" + "&".join(f"{k}={v}" for k, v in pairs) if pairs else "")
 
 
-_project_names = (
-    st.text(st.characters(blacklist_categories=("Cs",)), min_size=1, max_size=30)
-    .map(str.strip)
-    .filter(bool)
+_project_names = st.text(
+    st.characters(blacklist_categories=("Cs",)), min_size=1, max_size=30
 )
 
 
@@ -165,14 +163,10 @@ _custom_names = st.text(
     min_size=1,
     max_size=30,
 )
-_scope_values = (
-    st.text(
-        st.characters(blacklist_categories=("Cs",)),
-        min_size=1,
-        max_size=20,
-    )
-    .map(str.strip)
-    .filter(bool)
+_scope_values = st.text(
+    st.characters(blacklist_categories=("Cs",)),
+    min_size=1,
+    max_size=20,
 )
 
 
@@ -209,6 +203,34 @@ def test_a_builtin_field_reference_round_trips(item: str, field: str) -> None:
     assert parsed.custom_field is None
     assert (parsed.item_id or parsed.item_name) == item
     assert parse_pm_reference(_render_pm(parsed)) == parsed
+
+
+@given(
+    item=_items,
+    field=st.sampled_from(PM_FIELDS),
+    encode_mask=st.lists(st.booleans(), min_size=8, max_size=8),
+)
+def test_an_encoded_builtin_field_round_trips(
+    item: str, field: str, encode_mask: list[bool]
+) -> None:
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
+    encoded_field = "".join(
+        f"%{ord(ch):02X}" if encode_mask[idx] else ch for idx, ch in enumerate(field)
+    )
+    parsed = parse_pm_reference(f"{encoded_item}/{encoded_field}")
+
+    assert parsed.field == field
+    assert parsed.custom_field is None
+    assert (parsed.item_id or parsed.item_name) == item
+    assert parse_pm_reference(_render_pm(parsed)) == parsed
+
+
+@given(item=_items, field=st.sampled_from(PM_FIELDS))
+def test_a_double_encoded_builtin_field_is_refused(item: str, field: str) -> None:
+    encoded_item = item if _is_uuid_shaped(item) else _enc(item)
+    double_encoded = f"%25{ord(field[0]):02X}{field[1:]}"
+    with pytest.raises(InvalidReferenceError, match="Unknown field"):
+        parse_pm_reference(f"{encoded_item}/{double_encoded}")
 
 
 @given(item=_items, name=_custom_names)

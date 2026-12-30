@@ -28,7 +28,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from functualize.testing import FakeKeyring
-from tests._harness.fake_bws import FakeBws, Secret
+from tests._harness.backends import install_bw_shim
+from tests._harness.fake_bws import FakeBws, Project, Secret
 from tests._harness.project import VAULT_KEY, JourneyProject, Run, digest
 
 if TYPE_CHECKING:
@@ -311,3 +312,291 @@ def test_bws_surfaces_never_show_the_value_or_the_token(tmp_path: Path) -> None:
             {"BWS_ACCESS_TOKEN": _BWS_TOKEN, "BWS_ORGANIZATION_ID": _BWS_ORG}
         )
         _assert_surfaces(project, secret, {"token": _BWS_TOKEN})
+
+
+# --- grammar revision 2 public-entry witnesses -------------------------------
+
+
+def _assert_sync_refused(
+    project: JourneyProject, expected_error: str, sentinels: dict[str, str]
+) -> None:
+    refused = project.func("builtin", "vault", "sync")
+    assert refused.returncode != 0, (
+        f"expected refusal: {refused.stdout} {refused.stderr}"
+    )
+    combined = refused.stdout + refused.stderr
+    assert expected_error in combined, f"missing {expected_error!r} in: {combined}"
+    assert project.leaks(sentinels, refused) == []
+
+
+def test_bwpm_scoped_name_and_and_filtering_journey(tmp_path: Path) -> None:
+    org_a, org_b = str(uuid.uuid4()), str(uuid.uuid4())
+    col_a, col_b = str(uuid.uuid4()), str(uuid.uuid4())
+    secret_a, secret_b, secret_personal = _secret(), _secret(), _secret()
+    shim = install_bw_shim(
+        tmp_path / "bw",
+        session=f"BWPM-JOURNEY-{uuid.uuid4().hex}",
+        items=[
+            {
+                **_login_item(secret_a),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": org_a,
+                "collectionIds": [col_a],
+            },
+            {
+                **_login_item(secret_b),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": org_b,
+                "collectionIds": [col_b],
+            },
+            {
+                **_login_item(secret_personal),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": None,
+                "collectionIds": [],
+            },
+        ],
+        organizations=[
+            {"id": org_a, "name": "Acme"},
+            {"id": org_b, "name": "Beta"},
+        ],
+        collections=[
+            {"id": col_a, "name": "Team/Dev", "organizationId": org_a},
+            {"id": col_b, "name": "Team/Dev", "organizationId": org_b},
+        ],
+    )
+    matched = (
+        JourneyProject.create(
+            tmp_path / "matched",
+            source="bwpm://shared-token/password?collection=Team%2FDev&organization=Acme",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    runs = _through_func(matched, "cold")
+    _assert_journey(
+        matched,
+        runs,
+        secret_a,
+        {"other": secret_b, "personal": secret_personal, "session": shim.session or ""},
+    )
+
+    mismatched = (
+        JourneyProject.create(
+            tmp_path / "mismatched",
+            source=f"bwpm://shared-token/password?collection={col_b}&organization={org_a}",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    _assert_sync_refused(
+        mismatched,
+        "ItemNotFoundError",
+        {"secret_a": secret_a, "secret_b": secret_b, "session": shim.session or ""},
+    )
+
+
+def test_bwpm_vault_personal_and_encoded_field_journey(tmp_path: Path) -> None:
+    org_id, col_id = str(uuid.uuid4()), str(uuid.uuid4())
+    secret_org, secret_personal = _secret(), _secret()
+    shim = install_bw_shim(
+        tmp_path / "bw",
+        session=f"BWPM-JOURNEY-{uuid.uuid4().hex}",
+        items=[
+            {
+                **_login_item(secret_org),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": org_id,
+                "collectionIds": [col_id],
+            },
+            {
+                **_login_item(secret_personal),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": None,
+                "collectionIds": [],
+            },
+        ],
+    )
+    personal = (
+        JourneyProject.create(
+            tmp_path / "personal",
+            source="bwpm://shared-token/password?vault=personal",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    _assert_journey(
+        personal,
+        _through_func(personal, "cold"),
+        secret_personal,
+        {"org": secret_org, "session": shim.session or ""},
+    )
+
+    encoded_field = (
+        JourneyProject.create(
+            tmp_path / "encoded-field",
+            source="bwpm://shared-token/%70assword?vault=personal",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    _assert_journey(
+        encoded_field,
+        _through_func(encoded_field, "cold"),
+        secret_personal,
+        {"org": secret_org, "session": shim.session or ""},
+    )
+
+    double_encoded = (
+        JourneyProject.create(
+            tmp_path / "double-encoded",
+            source="bwpm://shared-token/%2570assword?vault=personal",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    _assert_sync_refused(
+        double_encoded,
+        "InvalidReferenceError",
+        {"secret": secret_personal, "session": shim.session or ""},
+    )
+
+
+def test_bwpm_padded_collection_name_journey(tmp_path: Path) -> None:
+    org_id = str(uuid.uuid4())
+    unpadded_col, padded_col = str(uuid.uuid4()), str(uuid.uuid4())
+    secret_unpadded, secret_padded = _secret(), _secret()
+    shim = install_bw_shim(
+        tmp_path / "bw",
+        session=f"BWPM-JOURNEY-{uuid.uuid4().hex}",
+        items=[
+            {
+                **_login_item(secret_unpadded),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": org_id,
+                "collectionIds": [unpadded_col],
+            },
+            {
+                **_login_item(secret_padded),
+                "id": str(uuid.uuid4()),
+                "name": "shared-token",
+                "organizationId": org_id,
+                "collectionIds": [padded_col],
+            },
+        ],
+        organizations=[{"id": org_id, "name": "Acme"}],
+        collections=[
+            {"id": unpadded_col, "name": "Team", "organizationId": org_id},
+            {"id": padded_col, "name": " Team ", "organizationId": org_id},
+        ],
+    )
+    project = (
+        JourneyProject.create(
+            tmp_path / "padded-col",
+            source="bwpm://shared-token/password?collection=%20Team%20",
+        )
+        .use(shim.env())
+        .with_env_key()
+    )
+    _assert_journey(
+        project,
+        _through_func(project, "cold"),
+        secret_padded,
+        {"unpadded": secret_unpadded, "session": shim.session or ""},
+    )
+
+
+def test_bws_named_padded_and_duplicate_project_journey(tmp_path: Path) -> None:
+    proj_named, proj_ops, proj_ops_padded = (
+        str(uuid.uuid4()),
+        str(uuid.uuid4()),
+        str(uuid.uuid4()),
+    )
+    proj_dup_a, proj_dup_b = str(uuid.uuid4()), str(uuid.uuid4())
+    secret_named, secret_unpadded, secret_padded = _secret(), _secret(), _secret()
+    bws = FakeBws(tmp_path / "bws").add_account(
+        _BWS_TOKEN,
+        _BWS_ORG,
+        secrets=[
+            Secret(
+                id=str(uuid.uuid4()),
+                key=KEY_SENTINEL,
+                value=secret_named,
+                project_ids=(proj_named,),
+            ),
+            Secret(
+                id=str(uuid.uuid4()),
+                key=KEY_SENTINEL,
+                value=secret_unpadded,
+                project_ids=(proj_ops,),
+            ),
+            Secret(
+                id=str(uuid.uuid4()),
+                key=KEY_SENTINEL,
+                value=secret_padded,
+                project_ids=(proj_ops_padded,),
+            ),
+        ],
+        projects=[
+            Project(id=proj_named, name="Team/Prod"),
+            Project(id=proj_ops, name="Ops"),
+            Project(id=proj_ops_padded, name=" Ops "),
+            Project(id=proj_dup_a, name="Shared"),
+            Project(id=proj_dup_b, name="Shared"),
+        ],
+    )
+    env = {
+        **bws.env(),
+        "BWS_ACCESS_TOKEN": _BWS_TOKEN,
+        "BWS_ORGANIZATION_ID": _BWS_ORG,
+    }
+
+    named = (
+        JourneyProject.create(
+            tmp_path / "named",
+            source=f"bws://{KEY_SENTINEL}?project=Team%2FProd",
+        )
+        .use(env)
+        .with_env_key()
+    )
+    _assert_journey(
+        named,
+        _through_func(named, "cold"),
+        secret_named,
+        {"unpadded": secret_unpadded, "padded": secret_padded, "token": _BWS_TOKEN},
+    )
+
+    padded = (
+        JourneyProject.create(
+            tmp_path / "padded-proj",
+            source=f"bws://{KEY_SENTINEL}?project=%20Ops%20",
+        )
+        .use(env)
+        .with_env_key()
+    )
+    _assert_journey(
+        padded,
+        _through_func(padded, "cold"),
+        secret_padded,
+        {"unpadded": secret_unpadded, "named": secret_named, "token": _BWS_TOKEN},
+    )
+
+    duplicate = (
+        JourneyProject.create(
+            tmp_path / "duplicate-proj",
+            source=f"bws://{KEY_SENTINEL}?project=Shared",
+        )
+        .use(env)
+        .with_env_key()
+    )
+    _assert_sync_refused(
+        duplicate,
+        "AmbiguousKeyError",
+        {"named": secret_named, "padded": secret_padded, "token": _BWS_TOKEN},
+    )

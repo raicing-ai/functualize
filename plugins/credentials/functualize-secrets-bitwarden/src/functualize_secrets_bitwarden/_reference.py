@@ -171,8 +171,8 @@ def _split_pairs(query: str, reference: str) -> list[tuple[str, str]]:
             raise _fail(reference, f"Override {chunk!r} is missing a '=' and a value.")
         pairs.append(
             (
-                _decode_component(key, reference).strip(),
-                _decode_component(value, reference).strip(),
+                _decode_component(key.strip(), reference),
+                _decode_component(value.strip(), reference),
             )
         )
     return pairs

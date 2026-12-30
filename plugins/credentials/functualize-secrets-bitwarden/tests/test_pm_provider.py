@@ -475,3 +475,70 @@ class TestScopeFilteringAndDecoding:
         bw_shim(items=[item])
         with pytest.raises(ItemNotFoundError, match="%25"):
             _provider().fetch("my%2Fitem/password")
+
+    def test_padded_collection_name_matches_exact_not_trimmed(
+        self, bw_shim: Any
+    ) -> None:
+        unpadded_col = "66666666-2222-4333-8444-555555555555"
+        padded_col = "77777777-2222-4333-8444-666666666666"
+        unpadded_item = pm_item(
+            id=ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[unpadded_col],
+            login={**pm_item()["login"], "password": "val-unpadded"},
+        )
+        padded_item = pm_item(
+            id=OTHER_ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[padded_col],
+            login={**pm_item()["login"], "password": "val-padded"},
+        )
+        bw_shim(
+            items=[unpadded_item, padded_item],
+            organizations=[{"id": self._ORG_A, "name": "Acme"}],
+            collections=[
+                {
+                    "id": unpadded_col,
+                    "name": "Team",
+                    "organizationId": self._ORG_A,
+                },
+                {
+                    "id": padded_col,
+                    "name": " Team ",
+                    "organizationId": self._ORG_A,
+                },
+            ],
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=%20Team%20")
+            == "val-padded"
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=Team") == "val-unpadded"
+        )
+
+    def test_padded_collection_only_still_resolves(self, bw_shim: Any) -> None:
+        padded_col = "77777777-2222-4333-8444-666666666666"
+        padded_item = pm_item(
+            id=OTHER_ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[padded_col],
+            login={**pm_item()["login"], "password": "val-padded-only"},
+        )
+        bw_shim(
+            items=[padded_item],
+            collections=[
+                {
+                    "id": padded_col,
+                    "name": " Team ",
+                    "organizationId": self._ORG_A,
+                },
+            ],
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=%20Team%20")
+            == "val-padded-only"
+        )
