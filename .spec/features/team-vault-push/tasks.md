@@ -12,7 +12,7 @@ commit before sabotaging, and disclose any transitional state with
 
 ## Wave 1
 
-- [ ] **T1.1 Remove the `RemoteProvider` duplicate.**
+- [x] **T1.1 Remove the `RemoteProvider` duplicate.**
   - Files: `src/functualize/_config/sources.py`,
     `src/functualize/_config/protocols.py`.
   - Gate: existing vault and remote-first tests, plugin `isinstance` tests, and
