@@ -50,7 +50,6 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 
 from functualize_secrets_bitwarden._reference import (
-    InvalidReferenceError,
     _decode_component,
     _fail,
     _is_uuid,

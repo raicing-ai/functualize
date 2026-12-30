@@ -29,7 +29,6 @@ from functualize._config.errors import (
     UnregisteredProviderError,
 )
 from functualize._config.merge import deep_merge
-from functualize._config.protocols import RemoteProvider
 from functualize._config.roles import classify, parse_slot
 from functualize._types.descriptors import ConfigFileInfo
 from functualize._types.discovery_report import (
@@ -42,6 +41,7 @@ from functualize._types.functualize_settings import FUNCTUALIZE_SETTINGS
 from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
+    from functualize._config.protocols import RemoteProvider
     from functualize._config.settings_layers import SettingsLayer
     from functualize._events import EventBus
     from functualize._types import FormatProvider

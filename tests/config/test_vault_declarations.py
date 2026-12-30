@@ -10,8 +10,8 @@ from functualize._config.vault_declarations import (
     declarations_for,
     parse_vault_declarations,
 )
-from functualize._types.enums import ConfigFileRole
 from functualize._primitives.vault_identity import VaultIdentity
+from functualize._types.enums import ConfigFileRole
 
 
 def test_two_scopes_with_the_same_text_are_distinct() -> None:
