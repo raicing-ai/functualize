@@ -236,7 +236,7 @@ class TestHalfKeys:
 
 
 class TestInterrupt:
-    @pytest.mark.parametrize("press", [b"\x03", b"\x1b[99;5u"])
+    @pytest.mark.parametrize("press", [b"\x03", b"\x1b[99;5u", b"\x1b[99;69u"])
     def test_counts_everywhere(self, typist, press):
         typist.send(press).gap(press).ready().send(press)
         assert typist.kinds == [Kind.INTERRUPT] * 3
@@ -260,10 +260,11 @@ class TestInterrupt:
         assert typist.kinds == [Kind.INTERRUPT]
 
 
-@pytest.mark.parametrize("press", [b"\x14", b"\x1b[116;5u"])
+@pytest.mark.parametrize("press", [b"\x14", b"\x1b[116;5u", b"\x1b[116;133u"])
 def test_the_screen_key(typist, press):
     assert typist.send(b"a" + press + b"b").kinds == [Kind.SWITCH]
-    assert typist.out == b"ab"
+    assert typist.out == b"a"
+    assert typist.ready().gate.locked
 
 
 PIECES = st.sampled_from(

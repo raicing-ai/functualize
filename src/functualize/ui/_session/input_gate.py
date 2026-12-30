@@ -28,9 +28,14 @@ _PASTE_END: Final = b"\x1b[201~"
 _ESC: Final = b"\x1b"
 
 # Each key twice: as it was always sent, and in the newer keyboard protocol.
-_INTERRUPT: Final = re.compile(rb"\x03|\x1b\[99;5(?::[12])?u")
-_SWITCH: Final = re.compile(rb"\x14|\x1b\[116;5(?::1)?u")
-_UNLOCK: Final = re.compile(rb"\x1bOQ|\x1b\[12~|\x1b\[\[B|\x1b\[(?:1(?:;1(?::1)?)?)?Q")
+# There, 64 and 128 say that Caps Lock and Num Lock are on.
+_CTRL: Final = rb"(?:5|69|133|197)(?::[12])?"
+_INTERRUPT: Final = re.compile(rb"\x03|\x1b\[99;" + _CTRL + rb"u")
+_SWITCH: Final = re.compile(rb"\x14|\x1b\[116;" + _CTRL + rb"u")
+_UNLOCK: Final = re.compile(
+    rb"\x1bOQ|\x1b\[\[B|\x1b\[12(?:;(?:1|65|129|193))?~"
+    rb"|\x1b\[(?:1(?:;(?:1|65|129|193)(?::1)?)?)?Q"
+)
 
 _ESCAPE: Final = re.compile(
     rb"\x1b(?:\[\[[A-E]|\[[0-?]*[ -/]*[@-Z\\-~]|O[ -~]|[^\[O\x03\x1b])", re.DOTALL
@@ -65,6 +70,7 @@ class InputGate:
 
     Input is old between :meth:`begin_gap` and :meth:`screen_ready`. The reader
     calls both around a change of screens, and right before it shows a question.
+    The key that changes the screen begins a gap by itself.
     """
 
     def __init__(self) -> None:
@@ -90,16 +96,24 @@ class InputGate:
         """Whether :meth:`tick` may have something to do soon."""
         return bool(self._held or self._buffer) and not self._gap
 
+    @property
+    def paste_open(self) -> bool:
+        """Whether the screen has got the beginning of a paste and not its end."""
+        return self._in_paste and not self._old_paste and not self._gap
+
     # ── The moments ──────────────────────────────────────────────────────
 
     def begin_gap(self) -> None:
         """From now on everything that arrives is old."""
         self._gap = True
 
-    def screen_ready(self) -> None:
-        """A screen can take input. It is locked if old input arrived."""
+    def screen_ready(self, *, dropped: bool = False) -> None:
+        """A screen can take input. It is locked if old input arrived.
+
+        ``dropped`` says that the screen itself has thrown some away.
+        """
         self._gap = False
-        self._typed = self._typed or bool(self._held)
+        self._typed = self._typed or dropped or bool(self._held)
         self._held = b""
         self._old_paste = self._in_paste
         self._old_tail = bool(self._buffer) and not self._in_paste
@@ -220,6 +234,8 @@ class InputGate:
             if _UNLOCK.fullmatch(key):
                 self._typed = False
         elif _SWITCH.fullmatch(key):
+            # The rest of what was just read is already old.
+            self._gap = True
             yield Token(Kind.SWITCH)
         else:
             yield Token(Kind.PASS, key)

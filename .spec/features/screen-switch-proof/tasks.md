@@ -60,9 +60,10 @@ in the tests' start script. `plan.md` says why.
     that ignores signals; a signal that cannot be sent.
   - Gate: `pytest tests/engine/test_shell_stop.py` and the existing tests that name
     `Shell` (`rg -l "WiredShell|types.shell|import Shell" tests`)
-- [ ] **T7 One reader, and the terminal's settings.** Files:
+- [x] **T7 One reader, and the terminal's settings.** Files:
   `src/functualize/ui/_session/key_reader.py` (new),
   `src/functualize/ui/_session/terminal_state.py` (new),
+  `src/functualize/ui/_session/piped_app.py` (new), `tests/ui/session/_piped_apps.py` (new),
   `tests/ui/session/test_key_reader_pty.py` (new).
   - Tests on a pseudo-terminal: all keys arrive in order; a pipe nobody empties does not
     stop Ctrl+C; settings that are wrong once, and wrong for good; both Textual drivers
