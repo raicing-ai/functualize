@@ -825,9 +825,7 @@ class SecretsVault:
                 ),
             ).rowcount
             if changed != 1:
-                msg = (
-                    f"{key!r} holds no direct entry to adopt as a provider entry."
-                )
+                msg = f"{key!r} holds no direct entry to adopt as a provider entry."
                 raise VaultError(msg)
             self._audit(conn, key, "push", "ok", provider)
 

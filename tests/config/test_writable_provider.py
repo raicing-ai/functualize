@@ -115,8 +115,9 @@ def test_create_signature_has_no_container_parameter() -> None:
 
 
 def test_vault_write_outcomes_constant() -> None:
-    assert VAULT_WRITE_OUTCOMES == frozenset(
-        {"refused", "conflict", "missing", "invalid_destination"}
+    assert (
+        frozenset({"refused", "conflict", "missing", "invalid_destination"})
+        == VAULT_WRITE_OUTCOMES
     )
 
 
