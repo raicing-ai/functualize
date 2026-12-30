@@ -160,15 +160,6 @@ class PushPlan:
         """Whether any entry in this plan differs from its remote value."""
         return any(entry.state is PushState.DIFFERS for entry in self.entries)
 
-    @property
-    def writable_entries(self) -> tuple[PushPlanEntry, ...]:
-        """Entries whose destination is writable and compared."""
-        return tuple(
-            entry
-            for entry in self.entries
-            if entry.state in (PushState.NEW, PushState.SAME, PushState.DIFFERS)
-        )
-
 
 @dataclass(frozen=True)
 class PushEntryResult:
