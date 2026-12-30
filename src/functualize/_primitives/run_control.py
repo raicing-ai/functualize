@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from types import FrameType
 
-__all__ = ["RunControl", "StartedCommands", "StopReason"]
+__all__ = ["RunControl", "RunTree", "StopReason"]
 
 StopReason = Literal["cancelled", "not_answered"]
 
@@ -38,23 +38,54 @@ _LOOK_EVERY = 0.002
 """Seconds between two looks at where the job's thread is."""
 
 
-class StartedCommands:
-    """The commands of one run that are running now.
+class _NotAnswered(RunStopped):
+    """Python makes the exception it raises in a thread itself, from a class."""
 
-    Read by a forced stop, which may not wait for a lock. Every method is
-    therefore one operation on a dict, which Python does not interrupt.
+    def __init__(self) -> None:
+        super().__init__("not_answered")
+
+
+_NotAnswered.__name__ = _NotAnswered.__qualname__ = "RunStopped"
+
+
+class RunTree:
+    """What a forced stop reaches: one run, and every run it started.
+
+    A forced stop may not wait for a lock. Every step here is therefore one
+    operation on a dict or a flag, which Python does not interrupt.
     """
 
     def __init__(self) -> None:
-        self._running: dict[int, tuple[subprocess.Popen[Any], str]] = {}
+        self._commands: dict[int, tuple[subprocess.Popen[Any], str]] = {}
+        self._frozen = False
 
-    def add(self, process: subprocess.Popen[Any], label: str) -> None:
-        """Remember a started command. ``label`` names it in a message."""
-        self._running[id(process)] = (process, label)
+    def freeze(self) -> None:
+        """From now on nothing is saved, and no command starts."""
+        self._frozen = True
 
-    def discard(self, process: subprocess.Popen[Any]) -> None:
-        """Forget a command that has ended."""
-        self._running.pop(id(process), None)
+    def may_save(self) -> bool:
+        """Whether a result may still be saved."""
+        return not self._frozen
+
+    def wait_if_frozen(self) -> None:
+        """Hold the calling thread for good once the process is about to end."""
+        while self._frozen:
+            time.sleep(1)
+
+    def start(
+        self, begin: Callable[[], subprocess.Popen[Any]], label: str
+    ) -> subprocess.Popen[Any]:
+        """Start a command and remember it. ``label`` names it in a message."""
+        self.wait_if_frozen()
+        process = begin()
+        for key, (earlier, _) in list(self._commands.items()):
+            if earlier.returncode is not None:
+                self._commands.pop(key, None)
+        self._commands[id(process)] = (process, label)
+        if self._frozen:  # it started while the others were being killed
+            self.kill()
+            self.wait_if_frozen()
+        return process
 
     def kill(self) -> tuple[int, list[str]]:
         """Send every running command the kill signal, and wait for none.
@@ -65,7 +96,7 @@ class StartedCommands:
         """
         sent = 0
         failed: list[str] = []
-        for process, label in list(self._running.values()):
+        for process, label in list(self._commands.values()):
             if process.returncode is not None:
                 continue
             try:
@@ -86,7 +117,7 @@ class RunControl:
     """The way to stop one run, shared by its host, the engine and ``Shell``."""
 
     def __init__(self) -> None:
-        self.commands = StartedCommands()
+        self.tree = RunTree()
         # Reentrant: the exception can arrive in the job's thread right after it
         # took the lock, and that thread must then be able to take it again.
         self._lock = threading.RLock()
@@ -95,7 +126,6 @@ class RunControl:
         self._raised = False
         self._open = False
         self._thread = 0
-        self._frozen = False
 
     # ── The host ─────────────────────────────────────────────────────────
 
@@ -129,14 +159,6 @@ class RunControl:
                 target=self._raise_when_possible, name="functualize-stop", daemon=True
             ).start()
         return True
-
-    def freeze(self) -> None:
-        """From now on no result of this run may be saved. Takes no lock."""
-        self._frozen = True
-
-    def may_save(self) -> bool:
-        """Whether a result may still be saved."""
-        return not self._frozen
 
     # ── The job's thread ─────────────────────────────────────────────────
 
@@ -173,15 +195,19 @@ class RunControl:
             raise RunStopped(self._reason or "cancelled")
 
     def checkpoint(self) -> None:
-        """Called where a Functualize call returns to the job.
+        """Called by a capability at a moment when it can be interrupted.
 
         A job that is nearly always inside Functualize leaves no moment for the
         other thread. Does nothing when Functualize itself made the call.
         """
         if self._reason is None or self._raised:
             return
-        # 0 is this method, 1 the call that returns, 2 whoever made that call.
-        if self._in_job(sys._getframe(2)):
+        frame: FrameType | None = sys._getframe(1)
+        # ``rc.log`` reaches ``Log`` through a module beside it.
+        package = _module(frame).rpartition(".")[0]
+        while frame is not None and _module(frame).rpartition(".")[0] == package:
+            frame = frame.f_back
+        if self._in_job(frame):
             self.raise_if_stopped()
 
     # ── Internals ────────────────────────────────────────────────────────
@@ -229,7 +255,10 @@ class RunControl:
                 return True
             if not self._job_is_at_home():
                 return False
-            _set_async(self._thread, RunStopped)
+            _set_async(
+                self._thread,
+                RunStopped if self._reason == "cancelled" else _NotAnswered,
+            )
             # Python may have let the job go on between the look and the request.
             if not self._job_is_at_home():
                 _set_async(self._thread, None)
@@ -240,9 +269,12 @@ class RunControl:
             self._lock.release()
 
 
+def _module(frame: FrameType | None) -> str:
+    return str(frame.f_globals.get("__name__", "")) if frame else ""
+
+
 def _is_functualize(frame: FrameType) -> bool:
-    name = str(frame.f_globals.get("__name__", ""))
-    return name.partition(".")[0].startswith("functualize")
+    return _module(frame).partition(".")[0].startswith("functualize")
 
 
 def _set_async(thread: int, exception: type[BaseException] | None) -> None:

@@ -43,7 +43,7 @@ in the tests' start script. `plan.md` says why.
 
 ## Wave 1
 
-- [ ] **T5 The engine obeys the stop.** Files: `src/functualize/_types/run_request.py`,
+- [x] **T5 The engine obeys the stop.** Files: `src/functualize/_types/run_request.py`,
   `src/functualize/_engine/executor.py`, `src/functualize/_engine/exec_policy.py`,
   `tests/engine/test_run_stopped.py` (new), `tests/types/test_run_request.py`.
   - The result table of `contracts.md`; `Retry`; hooks run as after a failure; children
@@ -51,7 +51,7 @@ in the tests' start script. `plan.md` says why.
     calls as before.
   - Gate: `pytest tests/engine/test_run_stopped.py tests/types/test_run_request.py
     tests/engine/test_lifecycle_order.py tests/test_facade_loc_limits.py`
-- [ ] **T6 Started commands.** Files: `src/functualize/_engine/capabilities/shell.py`,
+- [x] **T6 Started commands.** Files: `src/functualize/_engine/capabilities/shell.py`,
   `src/functualize/_engine/capabilities/log.py`,
   `src/functualize/_engine/capabilities/state.py`,
   `tests/engine/test_shell_stop.py` (new).

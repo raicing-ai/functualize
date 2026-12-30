@@ -13,7 +13,7 @@ source, so a violation fails even when the linter is not run.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -27,6 +27,30 @@ class InputCollectorPort(Protocol):
     """A run-owned input endpoint; concrete prompts live outside this layer."""
 
     def collect(self, request: Any) -> Any: ...
+
+
+class RunControlPort(Protocol):
+    """How a host stops the run it started; the engine only obeys it."""
+
+    @property
+    def reason(self) -> Literal["cancelled", "not_answered"] | None: ...
+
+    @property
+    def unanswered(self) -> bool: ...
+
+    def call(self, function: Callable[..., Any], kwargs: Mapping[str, Any]) -> Any: ...
+
+    def checkpoint(self) -> None: ...
+
+
+class RunTreePort(Protocol):
+    """What a forced stop reaches: a run and every run it started."""
+
+    def may_save(self) -> bool: ...
+
+    def wait_if_frozen(self) -> None: ...
+
+    def start(self, begin: Callable[[], Any], label: str) -> Any: ...
 
 
 RunSurface = Literal[
@@ -392,6 +416,17 @@ class RunRequest:
         default=None, compare=False, repr=False, metadata={"persist": False}
     )
 
+    #: The host's way to stop this run. Reset by :func:`nested_request`: a stop
+    #: is raised in the run the person started, when a child returns to it.
+    control: RunControlPort | None = field(
+        default=None, compare=False, repr=False, metadata={"persist": False}
+    )
+
+    #: Copied to children: a forced stop also ends their commands and saves.
+    tree: RunTreePort | None = field(
+        default=None, compare=False, repr=False, metadata={"persist": False}
+    )
+
     def __post_init__(self) -> None:
         if self.surface not in RUN_SURFACES:
             # Name the offender and the closed set; a door that mistypes itself
@@ -548,6 +583,7 @@ def nested_request(parent: RunRequest | None, **changes: Any) -> RunRequest:
         "capture": None,
         # A child must receive a deliberate grant from its own call site.
         "input_collector": None,
+        "control": None,
     }
     fields.update(changes)
     return parent.replace(**fields)

@@ -8,9 +8,12 @@ job's logger name (``functualize.job.<job_name>``).
 from __future__ import annotations
 
 import logging
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from functualize._engine.capabilities.spec import CapabilitySpec
+
+if TYPE_CHECKING:
+    from functualize._types.run_request import RunControlPort
 
 _DEFAULT_LOGGER = logging.getLogger("functualize.job")
 
@@ -54,7 +57,10 @@ class Log:
     #: Alias of the module-level set, kept for anything that reached for it.
     _VALID_LEVELS: ClassVar[frozenset[str]] = VALID_LOG_LEVELS
 
-    def __init__(self, job_name: str | None = None) -> None:
+    def __init__(
+        self, job_name: str | None = None, *, control: RunControlPort | None = None
+    ) -> None:
+        self._control = control
         if job_name:
             self._logger = logging.getLogger(f"functualize.job.{job_name}")
         else:
@@ -73,6 +79,8 @@ class Log:
         validate_log_level(level)
         numeric_level = getattr(logging, level.upper())
         self._logger.log(numeric_level, str(message))
+        if self._control is not None:
+            self._control.checkpoint()
 
     def info(self, msg: object) -> None:
         """Log at INFO level."""
@@ -97,5 +105,8 @@ CAPABILITY = CapabilitySpec(
     name="Log",
     rc_accessor="_log_sink",
     type=Log,
-    factory=lambda ctx: Log(job_name=ctx.context.job_name),
+    factory=lambda ctx: Log(
+        job_name=ctx.context.job_name,
+        control=getattr(getattr(ctx.context, "request", None), "control", None),
+    ),
 )

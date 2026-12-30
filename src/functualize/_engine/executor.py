@@ -62,7 +62,7 @@ from functualize._primitives.parameter_contract import build_contracts
 from functualize._types import AmbiguousJobError, JobResult, RunStatus
 from functualize._types import run_request as _rr
 from functualize._types.annotations import resolved_hints
-from functualize._types.errors import AsyncJobError
+from functualize._types.errors import AsyncJobError, RunStopped
 from functualize._types.functualize_settings import SHELL_PROGRAM, SHELL_SUDO_PASSWORD
 from functualize._types.outcome import RAISED_BY_JOB
 from functualize._types.parameter_contract import Verdict
@@ -82,7 +82,7 @@ if TYPE_CHECKING:
         StoreSubstrate,
         VaultReaderFactory,
     )
-    from functualize._types.run_request import RunRequest
+    from functualize._types.run_request import RunControlPort, RunRequest
 
 logger = logging.getLogger(__name__)
 
@@ -152,11 +152,31 @@ def _result_failure(result: Any) -> BaseException | None:
     return RuntimeError(f"job failed with status {getattr(result, 'status', None)}")
 
 
+def _failure_to_retry(
+    context: ExecutionContext,
+) -> Callable[[Any], BaseException | None]:
+    """How retry reads a result. A run that was stopped never starts again."""
+
+    def failure_of(result: Any) -> BaseException | None:
+        control = context.request.control if context.request else None
+        if control is not None and control.reason is not None:
+            return None
+        return _result_failure(result)
+
+    return failure_of
+
+
+def _may_save(request: RunRequest) -> bool:
+    """Whether the run may still be saved; not once ``func`` is being killed."""
+    return request.tree is None or request.tree.may_save()
+
+
 def _call_recording_escape(
     job_name: str,
     function: Callable[..., Any],
     call_kwargs: dict[str, Any],
     escaped: list[BaseException],
+    control: RunControlPort | None = None,
 ) -> Any:
     """Call the job function, remembering any exception that leaves the call.
 
@@ -166,9 +186,15 @@ def _call_recording_escape(
     :meth:`JobExecutionEngine._execute_with_lifecycle`, where the exception
     alone cannot say where it came from. A list rather than one slot because a
     middleware may call the job more than once.
+
+    ``control`` is the host's way to stop the job; it may interrupt this call
+    and nothing else.
     """
     try:
-        result = function(**call_kwargs)
+        if control is None:
+            result = function(**call_kwargs)
+        else:
+            result = control.call(function, call_kwargs)
         if is_unstarted_async(result):
             # A decorator that forwards the call hides an async function from
             # the check before the run. Closing the coroutine keeps Python's
@@ -1058,19 +1084,22 @@ class JobExecutionEngine:
                     _use_prepared_steps=prepared_values is not None,
                     _live_tags=live_tags,
                 )
-            live_tags.finish()
-            self._close_run_record(run_id, result)
+            if _may_save(request):
+                live_tags.finish()
+                self._close_run_record(run_id, result)
             closed = True
             outcome = "completed" if result.status is RunStatus.SUCCESS else "failed"
         finally:
             pop_run(run_id)
+            may_save = _may_save(request)
             # The log's single write, at the end of the run that owns it — the
             # buffering is what keeps a file lock off the emit path.
-            self._flush_run_log(run_id)
-            if not closed:
+            if may_save:
+                self._flush_run_log(run_id)
+            if may_save and not closed:
                 live_tags.finish()
                 self._close_run_record_failed(run_id)
-            if owns_scope:
+            if may_save and owns_scope:
                 self._close_scope(request, outcome)
         return result
 
@@ -1821,7 +1850,7 @@ class JobExecutionEngine:
                 lambda: self._execute_with_lifecycle(context),
                 getattr(getattr(function, "__functualize_job__", None), "exec", None),
                 job_name=job_name,
-                failure_of=_result_failure,
+                failure_of=_failure_to_retry(context),
             )
         finally:
             self._run_deferred_shells(context)
@@ -3083,8 +3112,12 @@ class JobExecutionEngine:
         exception: BaseException | None = None
         escaped: list[BaseException] = []
 
+        control = context.request.control if context.request else None
+
         def _execute_job() -> Any:
-            return _call_recording_escape(job_name, function, call_kwargs, escaped)
+            return _call_recording_escape(
+                job_name, function, call_kwargs, escaped, control
+            )
 
         try:
             if self._middleware_chain.has_middleware:
@@ -3096,6 +3129,9 @@ class JobExecutionEngine:
                 )
             else:
                 result_value = _execute_job()
+            if control is not None and control.unanswered:
+                # The job caught the stop. It still ran without its answer.
+                raise RunStopped("not_answered")
         except BaseException as exc:
             exception = exc
             self._hook_registry.invoke(
@@ -3143,8 +3179,11 @@ class JobExecutionEngine:
 
         if exception is not None:
             _mark_raised_by_job(result_metadata, exception, escaped)
+            cancelled = (
+                isinstance(exception, RunStopped) and exception.reason == "cancelled"
+            )
             return JobResult(
-                status=RunStatus.FAILURE,
+                status=RunStatus.CANCELLED if cancelled else RunStatus.FAILURE,
                 return_value=None,
                 duration_ms=duration_ms,
                 metadata=result_metadata,

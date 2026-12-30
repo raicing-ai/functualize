@@ -645,7 +645,12 @@ class RunContext:
         if self._state is not None:
             return self._state
         scope = self._workflow_scope
-        built = state_for_scope(scope, self._execution_engine)
+        request = self._parent_request
+        built = state_for_scope(
+            scope,
+            self._execution_engine,
+            request.control if request is not None else None,
+        )
         # Cached in both places on purpose. The caps map is the shared one, and
         # is what makes `rc.state` and a `state:` parameter one object; the
         # attribute covers a context built with no map at all, where two calls

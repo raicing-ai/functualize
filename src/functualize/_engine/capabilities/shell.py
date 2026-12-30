@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from functualize._events.perf import PerfTimeline
     from functualize._types.job_declaration import Retry
     from functualize._types.redaction import Secret
+    from functualize._types.run_request import RunControlPort, RunTreePort
     from functualize._types.shell import Responder
 
 
@@ -112,7 +113,11 @@ class WiredShell:
         echo_sink: Callable[[str], None] | None = None,
         output_sink: Callable[[str], None] | None = None,
         prompt: Any | None = None,
+        control: RunControlPort | None = None,
+        tree: RunTreePort | None = None,
     ) -> None:
+        self._control = control
+        self._tree = tree
         self._cwd = cwd
         self._shell_program = _shell_invocation(program)
         self._perf = perf
@@ -301,6 +306,8 @@ class WiredShell:
             if self._perf is not None:
                 self._perf.mark_end(phase)
         self._emit_end(phase_label, result)
+        if self._control is not None:
+            self._control.checkpoint()
 
         if timed_out:
             raise ShellError(result)
@@ -343,6 +350,10 @@ class WiredShell:
                 pty=pty,
                 watchers=watchers,
             )
+            if self._tree is not None:
+                # It may have ended because func is being killed. The job must
+                # not go on from there.
+                self._tree.wait_if_frozen()
             if result.returncode == 0:
                 return result, timed_out
             if (
@@ -355,6 +366,15 @@ class WiredShell:
             break
         assert result is not None
         return result, timed_out
+
+    def _start(self, display: str, *args: Any, **options: Any) -> subprocess.Popen[Any]:
+        """Start one command, where a forced stop of ``func`` can find it."""
+        if self._tree is None:
+            return subprocess.Popen(*args, **options)
+        process: subprocess.Popen[Any] = self._tree.start(
+            lambda: subprocess.Popen(*args, **options), display
+        )
+        return process
 
     def _emit_start(self, label: str, display: str) -> None:
         """Emit ``shell.command.start`` (masked command in payload, §B.8)."""
@@ -413,7 +433,8 @@ class WiredShell:
         piped = capture or stream is not None
         start = time.perf_counter()
         try:
-            proc = subprocess.Popen(
+            proc = self._start(
+                display,
                 argv,
                 cwd=cwd,
                 env=env,
@@ -500,7 +521,8 @@ class WiredShell:
             logger.debug("pty=True is unsupported on Windows; using pipes instead")
 
         try:
-            proc = subprocess.Popen(
+            proc = self._start(
+                display,
                 argv,
                 cwd=cwd,
                 env=env,
@@ -621,7 +643,8 @@ class WiredShell:
 
         master, slave = _pty.openpty()
         try:
-            proc = subprocess.Popen(
+            proc = self._start(
+                display,
                 argv,
                 cwd=cwd,
                 env=env,
@@ -776,7 +799,8 @@ class WiredShell:
         """
         start = time.perf_counter()
         try:
-            proc = subprocess.Popen(
+            proc = self._start(
+                display,
                 argv,
                 cwd=cwd,
                 env=env,
@@ -1117,6 +1141,7 @@ def _make_shell(ctx: Any) -> WiredShell:
 
     engine = ctx.engine
     echo_sink, output_sink = engine._resolve_shell_sinks()
+    request = ctx.context.request
     return WiredShell(
         cwd=str(ctx.context.cwd) if ctx.context.cwd else None,
         program=engine._resolve_shell_program(),
@@ -1129,6 +1154,8 @@ def _make_shell(ctx: Any) -> WiredShell:
         # active collector every other prompt resolves through, so an
         # interactive surface can answer and a piped one refuses.
         prompt=engine._resolve_prompt_capability(ctx.context.request),
+        control=request.control if request is not None else None,
+        tree=request.tree if request is not None else None,
     )
 
 

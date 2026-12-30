@@ -10,11 +10,11 @@ import types
 
 import pytest
 
-from functualize._primitives.run_control import RunControl, StartedCommands
+from functualize._primitives.run_control import RunControl, RunTree
 from functualize.types import RunStopped
 
 # Functions that look like Functualize's own code to the control.
-_inside = types.ModuleType("functualize._pretend")
+_inside = types.ModuleType("functualize._pretend.save")
 exec(  # noqa: S102
     """
 import time
@@ -248,40 +248,69 @@ def test_the_first_reason_stays_and_a_missing_answer_is_remembered():
     assert control.unanswered
 
 
-def test_freeze():
-    control = RunControl()
-    assert control.may_save()
-    control.freeze()
-    assert not control.may_save()
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups")
-class TestStartedCommands:
-    def _start(self) -> subprocess.Popen[bytes]:
+class TestForcedStop:
+    @staticmethod
+    def _sleep() -> subprocess.Popen[bytes]:
         return subprocess.Popen(["sleep", "30"], start_new_session=True)
 
+    def test_freeze(self):
+        tree = RunTree()
+        assert tree.may_save()
+        tree.freeze()
+        assert not tree.may_save()
+
     def test_kill_reaches_what_runs(self):
-        commands = StartedCommands()
-        running, ended = self._start(), self._start()
-        commands.add(running, "sleep")
-        commands.add(ended, "gone")
-        commands.discard(ended)
-        assert commands.kill() == (1, [])
-        assert running.wait(5) == -9
-        assert ended.poll() is None
+        tree = RunTree()
+        ended = tree.start(self._sleep, "gone")
         ended.kill()
         ended.wait(5)
-        assert commands.kill() == (0, [])
+        running = [tree.start(self._sleep, "a"), tree.start(self._sleep, "b")]
+        assert tree.kill() == (2, [])
+        assert [p.wait(5) for p in running] == [-9, -9]
+        assert tree.kill() == (0, [])
 
     def test_a_signal_that_cannot_be_sent(self, monkeypatch):
-        commands = StartedCommands()
-        process = self._start()
-        commands.add(process, "deploy.sh")
+        tree = RunTree()
+        process = tree.start(self._sleep, "deploy.sh")
 
         def refuse(*_):
             raise PermissionError
 
         monkeypatch.setattr("os.killpg", refuse)
-        assert commands.kill() == (0, ["deploy.sh"])
+        assert tree.kill() == (0, ["deploy.sh"])
         process.kill()
         process.wait(5)
+
+    def test_no_command_starts_afterwards(self):
+        tree = RunTree()
+        tree.freeze()
+        started = []
+        threading.Thread(
+            target=lambda: tree.start(lambda: started.append(1), "x"), daemon=True
+        ).start()
+        time.sleep(0.05)
+        assert started == []
+
+    def test_a_command_that_starts_at_that_moment_is_killed(self):
+        tree = RunTree()
+        started = []
+
+        def begin():
+            started.append(self._sleep())
+            tree.freeze()
+            return started[0]
+
+        threading.Thread(target=lambda: tree.start(begin, "x"), daemon=True).start()
+        time.sleep(0.2)
+        assert started[0].wait(5) == -9
+
+
+def test_the_job_sees_why_it_is_stopped():
+    control = RunControl()
+    job = Job(control, _loop)
+    time.sleep(0.05)
+    control.stop("not_answered")
+    stopped = job.stopped()
+    assert stopped.reason == "not_answered"
+    assert type(stopped).__name__ == "RunStopped"

@@ -46,6 +46,7 @@ from functualize._types.persistence import StateBatch
 if TYPE_CHECKING:
     from functualize._primitives.scope_store import ScopeStore
     from functualize._types.persistence import RuntimeStore
+    from functualize._types.run_request import RunControlPort
 
 __all__ = [
     "PortBackedState",
@@ -321,12 +322,20 @@ class State:
     should hold :meth:`batch`.
     """
 
-    __slots__ = ("_backend",)
+    __slots__ = ("_backend", "_control")
 
-    def __init__(self, backend: ScopeBackedStateStore | PortBackedState | None) -> None:
+    def __init__(
+        self,
+        backend: ScopeBackedStateStore | PortBackedState | None,
+        control: RunControlPort | None = None,
+    ) -> None:
         self._backend = backend
+        self._control = control
 
     def _bound(self) -> ScopeBackedStateStore | PortBackedState:
+        if self._control is not None:
+            # Before the store is touched, so a write is never cut.
+            self._control.checkpoint()
         if self._backend is None:
             raise StateUnavailableError(
                 "State has no backing store. Every run the engine starts has a "
@@ -427,7 +436,9 @@ CAPABILITY = CapabilitySpec(
 )
 
 
-def state_for_scope(scope: Any, engine: Any = None) -> State:
+def state_for_scope(
+    scope: Any, engine: Any = None, control: RunControlPort | None = None
+) -> State:
     """One `State` for this scope, through whichever door asked (ADR-021).
 
     A scope carrying a walk generation — set by the walk after its claim,
@@ -445,8 +456,8 @@ def state_for_scope(scope: Any, engine: Any = None) -> State:
     generation = getattr(scope, "generation", None)
     store = getattr(engine, "_runtime_store", None)
     if generation is not None and store is not None:
-        return State(PortBackedState(store, scope.scope_id, generation))
-    return State(scope.state_store)
+        return State(PortBackedState(store, scope.scope_id, generation), control)
+    return State(scope.state_store, control)
 
 
 def _make_state(ctx: Any) -> State:
@@ -456,6 +467,9 @@ def _make_state(ctx: Any) -> State:
     all reach one object — which is what makes state travel across a workflow
     instead of evaporating per job.
     """
+    request = getattr(ctx.context, "request", None)
     return state_for_scope(
-        getattr(ctx.context, "parent_scope", None), getattr(ctx, "engine", None)
+        getattr(ctx.context, "parent_scope", None),
+        getattr(ctx, "engine", None),
+        request.control if request is not None else None,
     )
