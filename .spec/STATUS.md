@@ -6100,3 +6100,27 @@ Known remainder:
 - `JobExecutionEngine` is still far over the 500-line rule. This feature adds about 20
   lines to it.
 - Plugins that watch or stop runs by a tag are not part of this.
+
+## release-0-6-0 — 2026-12-30
+
+Durable record migrated from the cleared `.spec/features/release-0-6-0/tasks.md`;
+the full task list is recoverable from commit `92853046`
+(`git show 92853046:.spec/features/release-0-6-0/tasks.md`).
+
+0.6.0 is a minor release because `changelog.d/` carries a breaking change since
+v0.5.1: tag names starting with `func.` and quoted typed values are refused. It is
+the first release collated by towncrier (`towncrier build --version 0.6.0 --keep`;
+the fragments stay until a pull request after the final deletes them), and it
+publishes the last `functualize-inline` tombstone. The tree says the final `0.6.0`;
+`v0.6.0rc1` is tagged first on the merged commit, and the final on the same commit.
+
+- Every version declaration is `0.6.0`: root `pyproject.toml`, every
+  `plugins/*/*/pyproject.toml`, `__version__`, and the SQLite substrate's
+  `_plugin.py` `version`.
+- Plugin floors on core are `functualize>=0.6.0rc1,<0.7.0`; the tombstone requires
+  `functualize[cli]>=0.6.0rc1`; the example child projects require
+  `functualize>=0.6.0`.
+- `functualize-secrets-bitwarden`'s packaging test now expects the floor
+  `X.Y.0rc1`, the rule the release procedure sets at every minor bump, instead of
+  `X.Y.0`, which refuses the candidate.
+- `uv.lock` and the two evaluation corpus locks carry the 0.6.0 identity.
