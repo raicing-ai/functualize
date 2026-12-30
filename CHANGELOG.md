@@ -14,6 +14,149 @@ here when a release is prepared. The docs site's Changelog page shows them as
 
 <!-- towncrier release notes start -->
 
+## [0.6.0] - 2026-12-30
+
+Jobs and runs now share one kind of tag that `--where` can search, terminal
+prompts are built into `functualize[cli]`, and `functualize-inline` is retired.
+A few tag inputs that 0.5.1 accepted are now refused, so read *Breaking
+changes* first.
+
+### Breaking changes
+
+- **Three small things about tags no longer work as they did in 0.5.1.**
+
+  - A tag whose name starts with `func.` is refused, because Functualize now
+    provides tags with such names. `--run-tag func.job:x` worked before.
+  - A typed value that begins with a double quote loses its quotes, and is refused
+    if the quote is not closed. `--run-tag 'note:"a"'` kept them before. This also
+    applies to `FUNCTUALIZE_RUN_TAGS`, and not to `[run] tags` in a settings file.
+  - Tags that a plugin's job transform adds now appear in listings, and the MCP
+    settings `include_tags`, `exclude_tags` and `job_tools_tag` see them. The same
+    is true of the new `JOB_TAGS`. Check those settings if a plugin adds tags.
+
+  If a settings file or the environment uses the new tag forms below, 0.5.1
+  refuses to start with it.
+
+### Added
+
+- **A running job can add tags to its own run.** `rc.tag("quality=suspect")` saves the
+  tag at once, so the run is found while it still works, and also if it dies:
+
+  ```bash
+  func builtin run list --where 'live/quality=suspect'
+  ```
+
+  `rc.tag("harness=codex", children=True)` also gives the tag to the jobs that the run
+  starts later. A value never changes once it is added, and a wrong tag raises
+  `RunTagError` from `functualize.types`. In a query, `live/` looks only at these tags.
+  `TestRunContext.tags(rc)` returns them in a test. See
+  [Tags](https://raicing-ai.github.io/functualize/guides/tags/#tag-a-run-from-its-job).
+- **Find jobs and runs by their tags, with one query.** Jobs and runs now have the
+  same kind of tag, a name with an optional value, and `--where` searches both:
+
+  ```bash
+  func builtin info jobs --where 'team=data and not slow'
+  func --run-tag env=prod,nightly load
+  func builtin run list --where 'team=data and env=prod and func.status=failure'
+  ```
+
+  A run now saves the tags of its job next to those of its start, so the last
+  query finds it by both. `JOB_TAGS = ["team=data"]` at the top of a file tags
+  every job in it. A start tag may be a name alone, `--run-tag` takes several tags
+  with commas between them, and double quotes keep a comma or a space in a value.
+  `app.get_jobs(where=...)`, `list_runs(where=...)` and the MCP tools
+  `discover_jobs` and `list_runs` take the same query. `--tag` works as before.
+  Runs from older versions have no job tags. See
+  [Tags](https://raicing-ai.github.io/functualize/guides/tags/).
+- **`scripts/index-session.py` takes `--json`.** It prints one JSON object, with
+  `root` and each target's `state` and `detail` under `checks`, instead of one
+  line per target, and with `--mode ensure` adds what each rebuilt target ended
+  as under `ensured`. Before, the flag was refused with exit status 2, so a
+  post-checkout hook that asked for it could never tell a fresh checkout from a
+  stale one and always fell through to a full `ensure`.
+
+### Changed
+
+- **A job's questions are asked by whatever owns the terminal.** A direct
+  `func <job>` run now asks in a prompt that is built into `functualize[cli]`,
+  instead of one from an installed plugin. A job that declares live output or
+  prefers standard output keeps the prompt of that output. In the `func` terminal
+  UI, a job that runs in a panel asks inside the panel, and a job that needs the
+  real terminal gets it. Each of them answers only the run that it started. A value that the
+  run's configuration marks as secret shows as `•••` in the question and in the
+  details shown with it. ([#159](https://github.com/raicing-ai/functualize/pull/159))
+- **The GitHub Release shows the changelog.** A release's notes on GitHub are
+  now its section of `CHANGELOG.md`, with a link to every change since the
+  previous release, instead of a list of pull request titles. A release
+  candidate shows the notes of the release it is a candidate for. The docs site
+  gains a [Changelog](https://raicing-ai.github.io/functualize/changelog/) page, with the changes merged since the
+  last release under *Coming next*. Contributors write each entry as a file in
+  `changelog.d/`, which towncrier collates at release time; `CHANGELOG.md` keeps
+  its form.
+
+### Deprecated
+
+- **`functualize-inline` is retired: uninstall it.** Its prompts are now part of
+  `functualize[cli]`. The next release publishes one last, empty version that
+  depends on `functualize[cli]`, and an old copy that is still installed is
+  skipped:
+
+  ```bash
+  pip uninstall functualize-inline
+  ```
+
+  ([#159](https://github.com/raicing-ai/functualize/pull/159))
+
+### Fixed
+
+- **HTTP (and Lambda) return a model's fields, not its text.** A job that
+  returned a Pydantic model or a dataclass answered an HTTP caller with the
+  value's `str` form (`"host='db1' free_gb=42"`) — at the top level and at
+  every nesting level — where MCP returned the same value as its fields,
+  and a Lambda response raised `TypeError: Object of type M is not JSON
+  serializable`. Both adapters now apply one shared JSON-safe conversion
+  (`functualize.types.json_safe`): a model or a dataclass arrives as an
+  object of its fields, a `date`/`time`/`datetime` as its ISO string, an
+  enum as its value, a tuple as a list, recursing through lists and dicts.
+  Plain values and dicts are unchanged, and a value the rule cannot
+  convert still arrives as its `str` form rather than failing the
+  response. ([#175](https://github.com/raicing-ai/functualize/pull/175))
+- **MCP `run_job` and the async tools say why a run failed.** A run that
+  ended `failure`, `invalid` or `timeout` used to come back from `run_job`
+  with `isError: false`, its status and no reason anywhere, while the
+  job's own MCP tool answered `isError: true` with the reason. `run_job`
+  and `get_execution_status` now share the per-job tools' rule: a failed,
+  refused or timed-out run is `isError: true`, the reason (`str(exception)`,
+  never a traceback) is the text content and the structured reply's
+  `error` field, and a failed async run records its reason. A successful
+  run is unchanged, as are the door refusals (`job_not_found`,
+  `job_not_accessible`, `job_not_runnable`), a waiting gate's
+  `tool_not_permitted`, a cancelled scope and a blocked workflow. ([#175](https://github.com/raicing-ai/functualize/pull/175))
+- **A published release file no longer changes.** Repeating a release run, which
+  a missing build machine can make necessary, now only adds the files that are
+  missing. In 0.5.1 it also replaced four binaries with rebuilt ones, so their
+  checksums changed after publication, and it repeated the list of changes in
+  the release notes. ([#182](https://github.com/raicing-ai/functualize/pull/182))
+- **An `async def` job now fails instead of reporting success without running.**
+  Functualize runs jobs synchronously, so the body of an async job, workflow or
+  step never ran, yet the command exited with 0 and the terminal UI showed "Done".
+  It is now refused with a message that says what to write:
+
+  ```python
+  def fetch() -> str:
+      return asyncio.run(fetch_all())
+  ```
+
+  Registering an async hook, event subscriber or middleware raises `TypeError`,
+  because it never ran either.
+- **Tags that a plugin adds to a job are no longer lost.** A job transform could
+  add a tag, but for a job in a jobs folder the tag was missing from listings and
+  from `app.get_jobs()`.
+- **functualize-mcp: a running job no longer blocks the server.** Jobs ran on the
+  server's event loop, so every other request waited for them, and a job that
+  calls `asyncio.run()` failed. They now run on a worker thread, as they do over
+  HTTP. Calls can therefore overlap, as with `run_job_async`.
+
 ## [0.5.1] - 2026-12-25
 
 ### Security — the vault fills only fields marked secret
@@ -4215,7 +4358,8 @@ function knowing which.
   through the injected `Log` is deferred to a later release.
   *(Fixed in 0.1.1.)*
 
-[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/raicing-ai/functualize/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/raicing-ai/functualize/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/raicing-ai/functualize/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/raicing-ai/functualize/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/raicing-ai/functualize/compare/v0.3.0...v0.4.0

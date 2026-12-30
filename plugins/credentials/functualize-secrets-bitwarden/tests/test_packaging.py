@@ -95,10 +95,17 @@ def test_the_core_requirement_is_exactly_this_plugins_own_minor() -> None:
 
     A release that bumps the version must move this range with it; this test
     is what makes forgetting that impossible.
+
+    The floor is the minor's first release candidate, ``X.Y.0rc1``, not
+    ``X.Y.0``: a pre-release sorts below its final, so ``>=X.Y.0`` would refuse
+    the candidate core and the candidate's plugins could not be installed
+    beside it. The release procedure sets ``rc1`` at every minor bump and leaves
+    it through the patches of that minor, and ``release_version.py check``
+    refuses a tag the floor does not admit.
     """
     major, minor, _ = _PROJECT["version"].split(".", 2)
     assert _requirement("functualize") == (
-        f"functualize>={major}.{minor}.0,<{major}.{int(minor) + 1}.0"
+        f"functualize>={major}.{minor}.0rc1,<{major}.{int(minor) + 1}.0"
     )
 
 
