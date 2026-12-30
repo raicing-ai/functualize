@@ -73,7 +73,7 @@ commit before sabotaging, and disclose any transitional state with
     still refuses origin change).
   - Depends on: wave 1.
 
-- [ ] **T2.3 `_config/vault_push.py` core orchestration (AC-5 to AC-11, AC-13, AC-14, AC-19, AC-20).**
+- [x] **T2.3 `_config/vault_push.py` core orchestration (AC-5 to AC-11, AC-13, AC-14, AC-19, AC-20).**
   - Scope: `plan_push` → `PushPlan` → `execute_push`: compare, `--replace`,
     outcome classification, post-confirm adoption, fallback-chain stop + list
     with `--to` selection, `undeclared` destinations, and overlay environment

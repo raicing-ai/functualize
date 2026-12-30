@@ -57,6 +57,18 @@ from functualize._config.vault import (
     VaultOrigin,
     VaultOriginConflictError,
 )
+from functualize._config.vault_push import (
+    PushEntryResult,
+    PushOutcome,
+    PushPlan,
+    PushPlanEntry,
+    PushReport,
+    PushState,
+    execute_push,
+    inert_declaration_files,
+    other_environment_index,
+    plan_push,
+)
 from functualize._primitives.vault_identity import SHARED_SLOT, VaultIdentity
 from functualize._types.naming import normalize_name
 
@@ -68,6 +80,12 @@ if TYPE_CHECKING:
     from functualize._config.vault_key_resolver import KeyLookup, VaultKeyResolver
 
 __all__ = [
+    "PushEntryResult",
+    "PushOutcome",
+    "PushPlan",
+    "PushPlanEntry",
+    "PushReport",
+    "PushState",
     "Readability",
     "VaultIdentity",
     "VaultInitReport",
@@ -86,9 +104,12 @@ __all__ = [
     "VaultKeyStatus",
     "UnlockAbandonedError",
     "VaultPathError",
+    "vault_execute_push",
     "vault_init",
     "vault_inspect",
     "vault_key_state",
+    "vault_plan_push",
+    "vault_push",
     "vault_put",
     "vault_require_key",
     "vault_supersede_synced",
@@ -1291,3 +1312,190 @@ def vault_inspect(
         ),
         mismatch=mismatch,
     )
+
+
+def _select_push_targets(
+    app: Any,
+    store: SecretsVault,
+    *,
+    identity: VaultIdentity | None,
+    group: str | None,
+    job: str | None,
+    all_entries: bool,
+    active_env: str,
+    active_declarations: dict[str, Any],
+    other_environments: dict[tuple[str, str, str], tuple[str, ...]],
+) -> tuple[list[VaultIdentity] | None, bool]:
+    """Validate and resolve the target list for :func:`vault_plan_push`."""
+    active_slot = active_env.strip().casefold()
+    if identity is not None:
+        try:
+            canonical = _revalidate(app, identity, undeclared=False)
+        except VaultPathError as exc:
+            if identity.scope == "group" and exc.reason in (
+                "unknown_group",
+                "unknown_field",
+            ):
+                candidate = _revalidate(app, identity, undeclared=True)
+                scoped = _active_identity(app, candidate)
+                encoded = scoped.encode()
+                slot_key = (scoped.scope, scoped.target, scoped.field)
+                stored_keys = {entry.key for entry in store.list_entries()}
+                if (
+                    encoded in stored_keys
+                    or encoded in active_declarations
+                    or slot_key in other_environments
+                ):
+                    return [scoped], False
+            raise
+        return [_active_identity(app, canonical)], False
+
+    if not all_entries:
+        raise ValueError("Supply an identity or set all_entries=True.")
+
+    if group is None and job is None:
+        return None, True
+
+    if job is not None:
+        if "." in job:
+            raise VaultPathError(
+                "dotted_job",
+                "--job must be a leaf name; use --group deploy --job web.",
+                path=_label("job", job, ""),
+            )
+        target_name = f"{group}.{job}" if group is not None else job
+        descriptor = _resolve_job(app, target_name, _label("job", target_name, ""))
+        canonical_target = _descriptor_name(descriptor)
+        scope_filter = "job"
+    else:
+        assert group is not None
+        spec = app.get_group_options_spec(group)
+        canonical_target = (
+            spec.group if spec is not None else (normalize_name(group) or group)
+        )
+        scope_filter = "group"
+
+    matched: list[VaultIdentity] = []
+    for entry in store.list_entries():
+        try:
+            decoded = VaultIdentity.decode(entry.key)
+        except ValueError:
+            continue
+        if decoded.environment != active_slot:
+            continue
+        if decoded.scope == scope_filter and decoded.target == canonical_target:
+            matched.append(decoded)
+    matched.sort(key=lambda item: (item.scope, item.target, item.field))
+    return matched, True
+
+
+def vault_plan_push(
+    app: Any,
+    identity: VaultIdentity | None = None,
+    *,
+    group: str | None = None,
+    job: str | None = None,
+    all_entries: bool = False,
+    to: str | None = None,
+    cwd: str | Path | None = None,
+) -> PushPlan:
+    """Build a metadata-only :class:`PushPlan` without writing locally or remotely."""
+    from functualize._config.vault_declarations import (
+        active_declaration_files,
+        declarations_for,
+    )
+
+    active_env = app.configuration.active_environment()
+    sources = getattr(app._resolution_chain, "sources", ())
+    active_files = active_declaration_files(sources)
+    inert_files = inert_declaration_files(sources)
+
+    def _resolve_target(
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity:
+        return resolve_vault_identity(
+            app, group=group, job=job, field=field, undeclared=undeclared
+        )
+
+    active_declarations = declarations_for(
+        active_files, resolve_identity=_resolve_target
+    )
+    other_environments = other_environment_index(
+        active_declarations,
+        inert_files,
+        active_env,
+        resolve_identity=_resolve_target,
+    )
+    store = _open_store(cwd)
+    lookup = _resolve_key(app, cwd)
+    assert lookup.key is not None
+    targets, all_mode = _select_push_targets(
+        app,
+        store,
+        identity=identity,
+        group=group,
+        job=job,
+        all_entries=all_entries,
+        active_env=active_env,
+        active_declarations=active_declarations,
+        other_environments=other_environments,
+    )
+    return plan_push(
+        vault=store,
+        encryption_key=lookup.key,
+        active_environment=active_env,
+        providers=app.config_registry.list_remote_providers(),
+        active_declarations=active_declarations,
+        other_environments=other_environments,
+        targets=targets,
+        all_mode=all_mode,
+        to=to,
+    )
+
+
+def vault_execute_push(
+    app: Any,
+    plan: PushPlan,
+    *,
+    replace: bool = False,
+    cwd: str | Path | None = None,
+) -> PushReport:
+    """Execute a previously computed :class:`PushPlan`."""
+    store = _open_store(cwd)
+    lookup = _resolve_key(app, cwd)
+    assert lookup.key is not None
+    return execute_push(
+        plan,
+        vault=store,
+        encryption_key=lookup.key,
+        providers=app.config_registry.list_remote_providers(),
+        replace=replace,
+    )
+
+
+def vault_push(
+    app: Any,
+    identity: VaultIdentity | None = None,
+    *,
+    group: str | None = None,
+    job: str | None = None,
+    all_entries: bool = False,
+    replace: bool = False,
+    to: str | None = None,
+    cwd: str | Path | None = None,
+) -> PushReport:
+    """Plan and execute an explicit push from the local vault to a provider."""
+    plan = vault_plan_push(
+        app,
+        identity,
+        group=group,
+        job=job,
+        all_entries=all_entries,
+        to=to,
+        cwd=cwd,
+    )
+    return vault_execute_push(app, plan, replace=replace, cwd=cwd)

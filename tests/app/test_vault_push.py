@@ -1,0 +1,642 @@
+"""Tests for core vault_push orchestration via functualize.app.vault."""
+
+from __future__ import annotations
+
+from dataclasses import fields
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from functualize._config.registry import ProviderRegistry
+from functualize._config.vault import (
+    KEY_BYTES,
+    SecretsVault,
+    VaultOrigin,
+    VaultOriginConflictError,
+)
+from functualize._config.vault_paths import vault_path_for_project
+from functualize._primitives.vault_identity import VaultIdentity
+from functualize.app import FunctualizeApp, JobSources
+from functualize.app.presets import remote_first
+from functualize.app.utils import vault_sync
+from functualize.app.vault import (
+    PushEntryResult,
+    PushOutcome,
+    PushPlan,
+    PushPlanEntry,
+    PushReport,
+    PushState,
+    vault_execute_push,
+    vault_plan_push,
+    vault_push,
+    vault_put,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_KEY = b"\x33" * KEY_BYTES
+_SECRET_MARKER = "SUPER-SECRET-MARKER-987654"  # gitleaks:allow
+_EXC_MARKER = "PROVIDER-EXC-MARKER-654321"  # gitleaks:allow
+
+_JOBS_SOURCE = """
+from pydantic import BaseModel, Field
+
+from functualize.job import GroupOptions, RunContext
+from functualize.job.decorators import job
+from functualize.types import Secret
+
+
+class DeployOptions(GroupOptions, group="deploy"):
+    api_token: Secret[str] = Field(default="", description="Primary token")
+    secondary_token: Secret[str] = Field(default="", description="Secondary token")
+    tertiary_token: Secret[str] = Field(default="", description="Tertiary token")
+    local_only: Secret[str] = Field(default="", description="Unshared local token")
+
+
+class DeployConfig(BaseModel):
+    api_token: Secret[str] = Field(description="Job credential")
+
+
+@job
+def deploy(config: DeployConfig, options: DeployOptions, rc: RunContext) -> str:
+    return "ok"
+"""
+
+
+class _RefusedWriteError(RuntimeError):
+    vault_write_outcome = "refused"
+
+
+class _ConflictWriteError(RuntimeError):
+    vault_write_outcome = "conflict"
+
+
+class _MissingWriteError(RuntimeError):
+    vault_write_outcome = "missing"
+
+
+class _InvalidDestWriteError(RuntimeError):
+    vault_write_outcome = "invalid_destination"
+
+
+class _FakeReadOnlyProvider:
+    def __init__(self, provider_id: str = "fake-ro") -> None:
+        self._id = provider_id
+        self.fetched: list[str] = []
+
+    def identifier(self) -> str:
+        return self._id
+
+    def is_ready(self) -> bool:
+        return True
+
+    def fetch(self, reference: str) -> str:
+        self.fetched.append(reference)
+        return f"ro:{reference}"
+
+
+class _FakeWritableProvider:
+    def __init__(
+        self,
+        provider_id: str = "fake-w",
+        *,
+        initial: dict[str, str] | None = None,
+    ) -> None:
+        self._id = provider_id
+        self.store_data: dict[str, str] = dict(initial or {})
+        self.current_calls: list[str] = []
+        self.store_calls: list[tuple[str, str]] = []
+        self.create_calls: list[tuple[str, str]] = []
+        self.fetch_calls: list[str] = []
+        self.current_errors: dict[str, Exception] = {}
+        self.store_errors: dict[str, Exception] = {}
+
+    def identifier(self) -> str:
+        return self._id
+
+    def is_ready(self) -> bool:
+        return True
+
+    def fetch(self, reference: str) -> str:
+        self.fetch_calls.append(reference)
+        return self.store_data[reference]
+
+    def current(self, reference: str) -> str | None:
+        self.current_calls.append(reference)
+        if reference in self.current_errors:
+            raise self.current_errors[reference]
+        return self.store_data.get(reference)
+
+    def store(self, reference: str, value: str) -> None:
+        self.store_calls.append((reference, value))
+        if reference in self.store_errors:
+            raise self.store_errors[reference]
+        self.store_data[reference] = value
+
+    def create(self, reference: str, value: str) -> str:
+        self.create_calls.append((reference, value))
+        self.store_data[reference] = value
+        return f"id:{reference}"
+
+
+def _build_project(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    env: str = "dev",
+    configs: dict[str, str] | None = None,
+    providers: list[Any],
+) -> tuple[Path, FunctualizeApp]:
+    jobs = tmp_path / "jobs"
+    jobs.mkdir(exist_ok=True)
+    (jobs / "deploy.py").write_text(_JOBS_SOURCE)
+    (tmp_path / ".functualize").mkdir(exist_ok=True)
+    for slot, content in (configs or {}).items():
+        (tmp_path / f"config.{slot}.toml").write_text(content)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FUNCTUALIZE_ENV", env)
+    monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", _KEY.hex())
+    monkeypatch.setattr(
+        ProviderRegistry,
+        "_discover_remote_entry_points",
+        lambda self: [self.register_remote_provider(p) for p in providers],
+    )
+    app = FunctualizeApp(
+        "pushlab",
+        config_sources=remote_first(),
+        job_sources=JobSources(directories=[str(jobs)], lazy=False),
+    )
+    return tmp_path, app
+
+
+def _assert_no_marker(obj: object, *markers: str) -> None:
+    text = f"{obj!r}\n{obj}"
+    for marker in markers:
+        assert marker not in text
+
+
+def test_report_and_plan_dataclasses_expose_metadata_only() -> None:
+    forbidden = {"value", "secret", "plaintext", "encryption_key", "local_value"}
+    for cls in (PushPlanEntry, PushPlan, PushEntryResult, PushReport):
+        names = {f.name for f in fields(cls)}
+        assert names.isdisjoint(forbidden)
+
+
+def test_ac5_single_differs_blocks_write_and_leaves_state_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/api": "remote-old"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    report = vault_push(app, ident, cwd=project)
+
+    assert report.ok is False
+    assert report.aborted is True
+    assert [r.outcome for r in report.results] == [PushOutcome.DIFFERS]
+    assert provider.store_calls == []
+    assert provider.store_data["team/api"] == "remote-old"
+    entry = SecretsVault(vault_path_for_project(project)).list_entries()[0]
+    assert entry.origin is VaultOrigin.DIRECT
+    _assert_no_marker(report, _SECRET_MARKER)
+
+
+def test_ac5_batch_aborts_completely_when_any_entry_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(
+        initial={"team/same": "same-val", "team/diff": "other-val"}
+    )
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/new"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/same"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "tertiary_token"\n'
+                'source = "fake-w://team/diff"\n'
+            )
+        },
+        providers=[provider],
+    )
+    vault_put(
+        app, VaultIdentity("group", "deploy", "api_token"), "new-val", cwd=project
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "secondary_token"),
+        "same-val",
+        cwd=project,
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "tertiary_token"),
+        "local-val",
+        cwd=project,
+    )
+
+    plan = vault_plan_push(app, group="deploy", all_entries=True, cwd=project)
+    assert plan.has_differs is True
+    report = vault_execute_push(app, plan, replace=False, cwd=project)
+
+    assert report.ok is False
+    assert report.aborted is True
+    assert provider.store_calls == []
+    outcomes = {r.identity.field: r.outcome for r in report.results}
+    assert outcomes == {
+        "api_token": PushOutcome.SKIPPED,
+        "secondary_token": PushOutcome.SKIPPED,
+        "tertiary_token": PushOutcome.DIFFERS,
+    }
+    entries = SecretsVault(vault_path_for_project(project)).list_entries()
+    assert all(e.origin is VaultOrigin.DIRECT for e in entries)
+
+
+def test_ac6_replace_overwrites_differing_value_and_adopts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/api": "remote-old"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    report = vault_push(app, ident, replace=True, cwd=project)
+
+    assert report.ok is True
+    assert [r.outcome for r in report.results] == [PushOutcome.REPLACED]
+    assert report.results[0].adopted is True
+    assert provider.store_calls == [("team/api", _SECRET_MARKER)]
+    assert provider.store_data["team/api"] == _SECRET_MARKER
+    entry = SecretsVault(vault_path_for_project(project)).list_entries()[0]
+    assert entry.origin is VaultOrigin.PROVIDER
+    _assert_no_marker(report, _SECRET_MARKER)
+
+
+def test_ac7_unchanged_performs_zero_writes_and_still_adopts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/api": _SECRET_MARKER})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    report = vault_push(app, ident, cwd=project)
+
+    assert report.ok is True
+    assert [r.outcome for r in report.results] == [PushOutcome.UNCHANGED]
+    assert report.results[0].adopted is True
+    assert provider.store_calls == []
+    vault = SecretsVault(vault_path_for_project(project))
+    entry = vault.list_entries()[0]
+    assert entry.origin is VaultOrigin.PROVIDER
+    assert entry.annotation == "fake-w://team/api"
+    assert entry.provider == "fake-w"
+    assert entry.synced_at is not None
+    assert "push" in [r[3] for r in vault.audit_records()]
+
+
+@pytest.mark.parametrize(
+    ("exc_cls", "expected_outcome", "phase"),
+    [
+        (_RefusedWriteError, PushOutcome.REFUSED, "store"),
+        (_RefusedWriteError, PushOutcome.REFUSED, "current"),
+        (_ConflictWriteError, PushOutcome.CONFLICT, "store"),
+        (_ConflictWriteError, PushOutcome.CONFLICT, "current"),
+        (_MissingWriteError, PushOutcome.MISSING, "store"),
+        (_MissingWriteError, PushOutcome.MISSING, "current"),
+        (_InvalidDestWriteError, PushOutcome.INVALID_DESTINATION, "store"),
+        (RuntimeError, PushOutcome.FAILED, "store"),
+    ],
+)
+def test_ac8_ac9_ac10_ac14_error_outcomes_are_distinct_and_disclose_no_secrets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    exc_cls: type[Exception],
+    expected_outcome: PushOutcome,
+    phase: str,
+) -> None:
+    provider = _FakeWritableProvider()
+    exc = exc_cls(f"{_EXC_MARKER} {_SECRET_MARKER}")
+    if phase == "store":
+        provider.store_errors["team/api"] = exc
+    else:
+        provider.current_errors["team/api"] = exc
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    plan = vault_plan_push(app, ident, cwd=project)
+    report = vault_execute_push(app, plan, cwd=project)
+
+    assert report.ok is False
+    assert [r.outcome for r in report.results] == [expected_outcome]
+    assert report.results[0].error_type == exc_cls.__name__
+    assert provider.create_calls == []
+    if phase == "store":
+        assert len(provider.store_calls) == 1
+    else:
+        assert provider.store_calls == []
+    assert "team/api" not in provider.store_data
+    vault = SecretsVault(vault_path_for_project(project))
+    entry = vault.list_entries()[0]
+    assert entry.origin is VaultOrigin.DIRECT
+    assert "push" not in [r[3] for r in vault.audit_records()]
+    _assert_no_marker(plan, _SECRET_MARKER, _EXC_MARKER)
+    _assert_no_marker(report, _SECRET_MARKER, _EXC_MARKER)
+    assert _SECRET_MARKER not in caplog.text
+    assert _EXC_MARKER not in caplog.text
+    assert all(
+        _SECRET_MARKER not in str(field) and _EXC_MARKER not in str(field)
+        for row in vault.audit_records()
+        for field in row
+    )
+
+
+def test_ac11_push_adopts_allows_next_sync_keeps_put_refusal_and_rotates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, "initial-val", cwd=project)
+
+    first = vault_push(app, ident, cwd=project)
+    assert first.ok is True
+    assert first.results[0].outcome is PushOutcome.PUSHED
+    assert first.results[0].adopted is True
+    first_synced_at = (
+        SecretsVault(vault_path_for_project(project)).list_entries()[0].synced_at
+    )
+    assert isinstance(first_synced_at, datetime)
+
+    sync_report = vault_sync(app, cwd=project)
+    assert sync_report.ok is True
+    assert sync_report.failed == ()
+
+    with pytest.raises(VaultOriginConflictError):
+        vault_put(app, ident, "typed-override", replace=True, cwd=project)
+
+    # Simulate rotation on an already-adopted provider entry
+    vault = SecretsVault(vault_path_for_project(project))
+    vault.put(
+        VaultIdentity("group", "deploy", "api_token", "dev").encode(),
+        "rotated-val",
+        encryption_key=_KEY,
+        origin=VaultOrigin.PROVIDER,
+        provider="fake-w",
+        annotation="fake-w://team/api",
+        replace=True,
+    )
+    rotated = vault_push(app, ident, replace=True, cwd=project)
+    assert rotated.ok is True
+    assert rotated.results[0].outcome is PushOutcome.REPLACED
+    assert rotated.results[0].adopted is False
+    assert provider.store_data["team/api"] == "rotated-val"
+    assert len([r for r in vault.audit_records() if r[3] == "push"]) == 2
+
+
+def test_ac13_put_and_sync_never_write_to_writable_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/api": "remote-val"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+
+    vault_put(app, VaultIdentity("group", "deploy", "local_only"), "v1", cwd=project)
+    sync_report = vault_sync(app, cwd=project)
+
+    assert sync_report.ok is True
+    assert provider.current_calls == []
+    assert provider.store_calls == []
+    assert provider.create_calls == []
+
+
+def test_ac19_fallback_chain_stops_lists_and_honors_to_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://primary | fake-w://backup"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, "chain-val", cwd=project)
+
+    stopped = vault_push(app, ident, cwd=project)
+    assert stopped.ok is False
+    assert stopped.results[0].outcome is PushOutcome.CHAIN
+    assert stopped.results[0].outcome.value == "chain: name one address with --to"
+    assert stopped.results[0].chain_addresses == ("fake-w://primary", "fake-w://backup")
+    assert provider.store_calls == []
+
+    refused_to = vault_push(app, ident, to="fake-w://other", cwd=project)
+    assert refused_to.ok is False
+    assert refused_to.results[0].outcome is PushOutcome.INVALID_DESTINATION
+    assert provider.store_calls == []
+
+    selected = vault_push(app, ident, to="fake-w://backup", cwd=project)
+    assert selected.ok is True
+    assert selected.results[0].outcome is PushOutcome.PUSHED
+    assert selected.results[0].destination == "fake-w://backup"
+    assert "primary" not in provider.store_data
+    assert provider.store_data["backup"] == "chain-val"
+    entry = SecretsVault(vault_path_for_project(project)).list_entries()[0]
+    assert entry.annotation == "fake-w://backup"
+
+
+def test_ac20_undeclared_block_pushes_and_other_env_overlay_is_distinct(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        env="dev",
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "custom.service"\nfield = "token"\n'
+                'source = "fake-w://custom/token"\nundeclared = true\n'
+            ),
+            "prod": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://prod/api"\n'
+            ),
+        },
+        providers=[provider],
+    )
+    undeclared_ident = VaultIdentity("group", "custom.service", "token")
+    api_ident = VaultIdentity("group", "deploy", "api_token")
+
+    vault = SecretsVault(vault_path_for_project(project))
+    vault.put(
+        VaultIdentity("group", "custom.service", "token", "dev").encode(),
+        "undecl-val",
+        encryption_key=_KEY,
+        origin=VaultOrigin.DIRECT,
+    )
+    vault_put(app, api_ident, "dev-api-val", cwd=project)
+
+    undeclared_report = vault_push(app, undeclared_ident, cwd=project)
+    assert undeclared_report.ok is True
+    assert undeclared_report.results[0].outcome is PushOutcome.PUSHED
+    assert provider.store_data["custom/token"] == "undecl-val"
+
+    other_env_report = vault_push(app, api_ident, cwd=project)
+    assert other_env_report.ok is False
+    assert other_env_report.results[0].outcome is PushOutcome.OTHER_ENVIRONMENT
+    assert (
+        other_env_report.results[0].outcome.value == "declared for another environment"
+    )
+    assert other_env_report.results[0].declared_environments == ("prod",)
+    assert other_env_report.results[0].outcome not in (
+        PushOutcome.MISSING,
+        PushOutcome.CONFLICT,
+        PushOutcome.NO_DECLARATION,
+    )
+    assert "prod/api" not in provider.store_data
+
+
+def test_readonly_provider_and_all_mode_env_isolation_and_no_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ro = _FakeReadOnlyProvider()
+    rw = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        env="dev",
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-ro://read/only"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/sec"\n'
+            ),
+            "prod": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "tertiary_token"\n'
+                'source = "fake-w://prod/tert"\n'
+            ),
+        },
+        providers=[ro, rw],
+    )
+    vault = SecretsVault(vault_path_for_project(project))
+    vault_put(
+        app, VaultIdentity("group", "deploy", "api_token"), "ro-local", cwd=project
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "secondary_token"),
+        "rw-local",
+        cwd=project,
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "local_only"),
+        "private-local",
+        cwd=project,
+    )
+    # Seed non-active entries directly in prod and base
+    vault.put(
+        VaultIdentity("group", "deploy", "tertiary_token", "prod").encode(),
+        "prod-val",
+        encryption_key=_KEY,
+        origin=VaultOrigin.DIRECT,
+    )
+    vault.put(
+        VaultIdentity("group", "deploy", "api_token", "base").encode(),
+        "base-val",
+        encryption_key=_KEY,
+        origin=VaultOrigin.DIRECT,
+    )
+
+    plan = vault_plan_push(app, all_entries=True, cwd=project)
+    assert all(e.identity.environment == "dev" for e in plan.entries)
+    states = {e.identity.field: e.state for e in plan.entries}
+    assert states == {
+        "api_token": PushState.NOT_WRITABLE,
+        "secondary_token": PushState.NEW,
+        "local_only": PushState.NO_DESTINATION,
+    }
+
+    report = vault_execute_push(app, plan, cwd=project)
+    outcomes = {r.identity.field: r.outcome for r in report.results}
+    assert outcomes == {
+        "api_token": PushOutcome.NOT_WRITABLE,
+        "secondary_token": PushOutcome.PUSHED,
+        "local_only": PushOutcome.NO_DESTINATION,
+    }
+    assert rw.store_data == {"team/sec": "rw-local"}
+    assert "prod/tert" not in rw.store_data
