@@ -3,17 +3,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from functualize._config.manifest import parse_annotation
 from functualize._config.roles import BASE_SLOT, parse_slot
 from functualize._primitives.vault_identity import VaultIdentity
+from functualize._types.enums import ConfigFileRole
 from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from functualize._config.manifest import SourceAnnotation
+
+
+class _IdentityResolver(Protocol):
+    """Validates a parsed target against the app's declared schema."""
+
+    def __call__(
+        self,
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity: ...
 
 
 _VAULT_SECRET_SECTION = "vault_secret"
@@ -138,3 +152,91 @@ def parse_vault_declarations(
                 )
             )
     return declarations
+
+
+def active_declaration_files(
+    sources: Iterable[Any],
+) -> list[tuple[str, Mapping[str, Any]]]:
+    """Collect ``(path, config)`` pairs from non-inert file sources.
+
+    Walks ``sources`` in resolution order and drops files classified as
+    ``ConfigFileRole.INERT`` so declarations belonging to inactive overlays
+    are excluded.
+    """
+    files: list[tuple[str, Mapping[str, Any]]] = []
+    for source in sources:
+        if getattr(source, "source_type", None) != "file":
+            continue
+        infos = getattr(source, "file_infos", None)
+        selected = (
+            {info.path for info in infos if info.role is not ConfigFileRole.INERT}
+            if infos is not None
+            else None
+        )
+        files.extend(
+            item
+            for item in source.per_file_values
+            if selected is None or item[0] in selected
+        )
+    return files
+
+
+def declarations_for(
+    files: Iterable[tuple[str, Mapping[str, Any]]],
+    *,
+    resolve_identity: _IdentityResolver | None = None,
+) -> dict[str, VaultSecretDeclaration]:
+    """Parse ``[[vault_secret]]`` blocks and index them by encoded identity.
+
+    When ``resolve_identity`` is supplied, each declaration is validated and
+    canonicalized through it before duplicate detection so syntactically
+    different spellings that resolve to the same target are rejected before
+    any provider call.
+    """
+    declarations = parse_vault_declarations(files)
+    canonical: dict[str, VaultSecretDeclaration] = {}
+    for declaration in declarations:
+        identity = declaration.identity
+        if resolve_identity is not None:
+            if identity.scope == "job" and "." in identity.target:
+                group_name, job_name = identity.target.rsplit(".", 1)
+                group: str | None = group_name
+                job: str | None = job_name
+            elif identity.scope == "job":
+                group, job = None, identity.target
+            else:
+                group, job = identity.target, None
+            try:
+                validated = resolve_identity(
+                    group=group,
+                    job=job,
+                    field=identity.field,
+                    undeclared=declaration.undeclared,
+                )
+            except ValueError as exc:
+                hint = (
+                    " If a job reads this address with `Vault.read`, add "
+                    "`undeclared = true` to the block."
+                    if identity.scope == "group"
+                    and not declaration.undeclared
+                    and getattr(exc, "reason", None)
+                    in ("unknown_group", "unknown_field")
+                    else ""
+                )
+                raise VaultDeclarationError(
+                    f"{declaration.location}: {exc}{hint}"
+                ) from exc
+            encoded = VaultIdentity(
+                validated.scope,
+                validated.target,
+                validated.field,
+                identity.environment,
+            ).encode()
+        else:
+            encoded = identity.encode()
+        if encoded in canonical:
+            raise VaultDeclarationError(
+                f"{declaration.location}: duplicate secret identity"
+            )
+        canonical[encoded] = declaration
+    return canonical

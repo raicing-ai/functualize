@@ -2159,7 +2159,10 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
     """
     from functualize._config.annotations import scan_annotations
     from functualize._config.vault import SecretsVault, VaultOrigin, app_keyring_timeout
-    from functualize._config.vault_declarations import parse_vault_declarations
+    from functualize._config.vault_declarations import (
+        active_declaration_files,
+        declarations_for,
+    )
     from functualize._config.vault_key_resolver import (
         KeyAccess,
         KeyStatus,
@@ -2168,70 +2171,27 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
     )
     from functualize._config.vault_paths import project_root_for
     from functualize._primitives.locator import compute_project_id
-    from functualize._types.enums import ConfigFileRole
     from functualize.app.vault import VaultIdentity, resolve_vault_identity
 
     registry = app.config_registry
     registered = registry.list_remote_providers()
-    files: list[tuple[str, Mapping[str, Any]]] = []
-    for source in getattr(app._resolution_chain, "sources", ()):
-        if getattr(source, "source_type", None) != "file":
-            continue
-        infos = getattr(source, "file_infos", None)
-        selected = (
-            {info.path for info in infos if info.role is not ConfigFileRole.INERT}
-            if infos is not None
-            else None
-        )
-        files.extend(
-            item
-            for item in source.per_file_values
-            if selected is None or item[0] in selected
-        )
+    files = active_declaration_files(getattr(app._resolution_chain, "sources", ()))
     _reject_legacy_inline(app, files, registered)
-    declarations = parse_vault_declarations(files)
+
+    def _resolve_target(
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity:
+        return resolve_vault_identity(
+            app, group=group, job=job, field=field, undeclared=undeclared
+        )
+
     # Resolve every target and spot every duplicate before fetching anything.
     # Canonical spelling can make two syntactically different targets collide.
-    canonical: dict[str, Any] = {}
-    for declaration in declarations:
-        identity = declaration.identity
-        try:
-            if identity.scope == "job" and "." in identity.target:
-                group, job = identity.target.rsplit(".", 1)
-                target = {"group": group, "job": job}
-            else:
-                target = {identity.scope: identity.target}
-            validated = resolve_vault_identity(
-                app,
-                **target,
-                field=identity.field,
-                undeclared=declaration.undeclared,
-            )
-        except ValueError as exc:
-            from functualize._config.vault_declarations import VaultDeclarationError
-
-            hint = (
-                " If a job reads this address with `Vault.read`, add "
-                "`undeclared = true` to the block."
-                if identity.scope == "group"
-                and not declaration.undeclared
-                and getattr(exc, "reason", None) in ("unknown_group", "unknown_field")
-                else ""
-            )
-            raise VaultDeclarationError(f"{declaration.location}: {exc}{hint}") from exc
-        encoded = VaultIdentity(
-            validated.scope,
-            validated.target,
-            validated.field,
-            identity.environment,
-        ).encode()
-        if encoded in canonical:
-            from functualize._config.vault_declarations import VaultDeclarationError
-
-            raise VaultDeclarationError(
-                f"{declaration.location}: duplicate secret identity"
-            )
-        canonical[encoded] = declaration
+    canonical = declarations_for(files, resolve_identity=_resolve_target)
     scan = scan_annotations(
         {key: declaration.source for key, declaration in canonical.items()}, registered
     )
@@ -2242,7 +2202,7 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
             synced=(),
             failed=(),
             unresolved=tuple(scan.unresolved),
-            scanned=len(declarations),
+            scanned=len(canonical),
             path=path,
         )
 
@@ -2327,7 +2287,7 @@ def vault_sync(app: Any, cwd: str | Path | None = None) -> VaultSyncReport:
         synced=tuple(synced),
         failed=tuple(failed),
         unresolved=tuple(scan.unresolved),
-        scanned=len(declarations),
+        scanned=len(canonical),
         path=path,
     )
 

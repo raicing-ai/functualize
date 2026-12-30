@@ -19,7 +19,7 @@ commit before sabotaging, and disclose any transitional state with
     `uv run lint-imports` green.
   - Depends on: —
 
-- [ ] **T1.2 Extract `declarations_for(files)` from `vault_sync` (no behavior change).**
+- [x] **T1.2 Extract `declarations_for(files)` from `vault_sync` (no behavior change).**
   - Files: `src/functualize/app/utils.py`,
     `src/functualize/_config/vault_declarations.py`.
   - Gate: existing vault sync tests green and unchanged.
