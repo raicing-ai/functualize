@@ -788,6 +788,85 @@ class SecretsVault:
             self._ensure_check_value(conn, encryption_key)
             self._audit(conn, key, "supersede", "ok")
 
+    def adopt_provider(
+        self,
+        key: str,
+        *,
+        provider: str,
+        source: str,
+        synced_at: str,
+    ) -> None:
+        """Transition a direct entry to a provider entry in one transaction.
+
+        Called only after the remote backend confirms a write or confirms the
+        same value is already stored there (ADR-052, amending ADR-023). Leaves
+        ``nonce``, ``ciphertext``, and ``created_at`` unchanged; updates
+        ``origin`` to ``PROVIDER`` with ``provider``, ``annotation``
+        (``source``), ``synced_at``, and ``updated_at``, and writes an
+        ``audit_log`` row with action ``"push"``.
+
+        Raises:
+            VaultError: No direct entry is stored at ``key`` (missing or
+                already a provider entry).
+        """
+        with self._session() as conn:
+            changed = conn.execute(
+                "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                " updated_at = ?, synced_at = ?"
+                " WHERE key = ? AND origin = ?",
+                (
+                    VaultOrigin.PROVIDER.value,
+                    source,
+                    provider,
+                    _utcnow().isoformat(),
+                    synced_at,
+                    key,
+                    VaultOrigin.DIRECT.value,
+                ),
+            ).rowcount
+            if changed != 1:
+                msg = (
+                    f"{key!r} holds no direct entry to adopt as a provider entry."
+                )
+                raise VaultError(msg)
+            self._audit(conn, key, "push", "ok", provider)
+
+    def record_push(
+        self,
+        key: str,
+        *,
+        provider: str,
+        source: str,
+        synced_at: str,
+    ) -> None:
+        """Record a confirmed push for an existing provider entry in one transaction.
+
+        Leaves ``nonce``, ``ciphertext``, ``origin``, and ``created_at``
+        unchanged; updates ``annotation``, ``provider``, ``updated_at``, and
+        ``synced_at``, and writes an ``audit_log`` row with action ``"push"``.
+
+        Raises:
+            VaultError: No provider entry is stored at ``key``.
+        """
+        with self._session() as conn:
+            changed = conn.execute(
+                "UPDATE secrets SET annotation = ?, provider = ?,"
+                " updated_at = ?, synced_at = ?"
+                " WHERE key = ? AND origin = ?",
+                (
+                    source,
+                    provider,
+                    _utcnow().isoformat(),
+                    synced_at,
+                    key,
+                    VaultOrigin.PROVIDER.value,
+                ),
+            ).rowcount
+            if changed != 1:
+                msg = f"{key!r} holds no provider entry to record push metadata for."
+                raise VaultError(msg)
+            self._audit(conn, key, "push", "ok", provider)
+
     def get(self, key: str, *, encryption_key: bytes) -> str | None:
         """Decrypt and return one value, or None when it is not stored.
 

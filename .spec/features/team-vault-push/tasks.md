@@ -61,7 +61,7 @@ commit before sabotaging, and disclose any transitional state with
   - Gate: `tests/config/test_writable_provider.py`.
   - Depends on: wave 1.
 
-- [ ] **T2.2 `SecretsVault.adopt_provider` and ADR-052 (C3).**
+- [x] **T2.2 `SecretsVault.adopt_provider` and ADR-052 (C3).**
   - Scope: single-transaction transition from `DIRECT` to `PROVIDER` preserving
     value, recording destination, provider, sync time, and `audit_log` action
     `"push"`. Amend ADR-023 in `contributor/adr/052-push-adopts-the-entry.md`.
