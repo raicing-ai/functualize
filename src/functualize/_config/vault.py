@@ -330,6 +330,24 @@ class VaultOriginConflictError(VaultError):
     """
 
 
+class VaultConcurrentModificationError(VaultError):
+    """A local vault row changed between reading it and confirming metadata."""
+
+
+@dataclass(frozen=True)
+class VaultValueVersion:
+    """Opaque row-version token binding push confirmation to the row read.
+
+    Carries no plaintext — only the origin, authenticated ciphertext bytes
+    (``nonce`` and ``ciphertext``), and ``updated_at`` of the read row.
+    """
+
+    origin: VaultOrigin
+    nonce: bytes
+    ciphertext: bytes
+    updated_at: str
+
+
 @dataclass(frozen=True)
 class VaultEntry:
     """One stored secret's metadata. Deliberately carries no value.
@@ -795,6 +813,7 @@ class SecretsVault:
         provider: str,
         source: str,
         synced_at: str,
+        expected_version: VaultValueVersion | None = None,
     ) -> None:
         """Transition a direct entry to a provider entry in one transaction.
 
@@ -805,28 +824,67 @@ class SecretsVault:
         (``source``), ``synced_at``, and ``updated_at``, and writes an
         ``audit_log`` row with action ``"push"``.
 
+        When ``expected_version`` is supplied, the update is bound to that
+        read row version so a concurrent local change is preserved instead of
+        being marked ``PROVIDER``.
+
         Raises:
+            VaultConcurrentModificationError: ``expected_version`` was supplied
+                and the local row changed or disappeared before confirmation.
             VaultError: No direct entry is stored at ``key`` (missing or
                 already a provider entry).
         """
+        now = _utcnow().isoformat()
         with self._session() as conn:
-            changed = conn.execute(
-                "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
-                " updated_at = ?, synced_at = ?"
-                " WHERE key = ? AND origin = ?",
-                (
-                    VaultOrigin.PROVIDER.value,
-                    source,
-                    provider,
-                    _utcnow().isoformat(),
-                    synced_at,
-                    key,
-                    VaultOrigin.DIRECT.value,
-                ),
-            ).rowcount
-            if changed != 1:
-                msg = f"{key!r} holds no direct entry to adopt as a provider entry."
-                raise VaultError(msg)
+            if expected_version is not None:
+                if expected_version.origin is not VaultOrigin.DIRECT:
+                    msg = (
+                        f"{key!r} changed locally before push confirmation; "
+                        f"local row preserved."
+                    )
+                    raise VaultConcurrentModificationError(msg)
+                changed = conn.execute(
+                    "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                    " updated_at = ?, synced_at = ?"
+                    " WHERE key = ? AND origin = ? AND nonce = ?"
+                    " AND ciphertext = ? AND updated_at = ?",
+                    (
+                        VaultOrigin.PROVIDER.value,
+                        source,
+                        provider,
+                        now,
+                        synced_at,
+                        key,
+                        VaultOrigin.DIRECT.value,
+                        expected_version.nonce,
+                        expected_version.ciphertext,
+                        expected_version.updated_at,
+                    ),
+                ).rowcount
+                if changed != 1:
+                    msg = (
+                        f"{key!r} changed locally before push confirmation; "
+                        f"local row preserved."
+                    )
+                    raise VaultConcurrentModificationError(msg)
+            else:
+                changed = conn.execute(
+                    "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                    " updated_at = ?, synced_at = ?"
+                    " WHERE key = ? AND origin = ?",
+                    (
+                        VaultOrigin.PROVIDER.value,
+                        source,
+                        provider,
+                        now,
+                        synced_at,
+                        key,
+                        VaultOrigin.DIRECT.value,
+                    ),
+                ).rowcount
+                if changed != 1:
+                    msg = f"{key!r} holds no direct entry to adopt as a provider entry."
+                    raise VaultError(msg)
             self._audit(conn, key, "push", "ok", provider)
 
     def record_push(
@@ -836,6 +894,7 @@ class SecretsVault:
         provider: str,
         source: str,
         synced_at: str,
+        expected_version: VaultValueVersion | None = None,
     ) -> None:
         """Record a confirmed push for an existing provider entry in one transaction.
 
@@ -843,27 +902,116 @@ class SecretsVault:
         unchanged; updates ``annotation``, ``provider``, ``updated_at``, and
         ``synced_at``, and writes an ``audit_log`` row with action ``"push"``.
 
+        When ``expected_version`` is supplied, the update is bound to that
+        read row version so a concurrent local change is preserved.
+
         Raises:
+            VaultConcurrentModificationError: ``expected_version`` was supplied
+                and the local row changed or disappeared before confirmation.
             VaultError: No provider entry is stored at ``key``.
         """
+        now = _utcnow().isoformat()
         with self._session() as conn:
-            changed = conn.execute(
-                "UPDATE secrets SET annotation = ?, provider = ?,"
-                " updated_at = ?, synced_at = ?"
-                " WHERE key = ? AND origin = ?",
-                (
-                    source,
-                    provider,
-                    _utcnow().isoformat(),
-                    synced_at,
-                    key,
-                    VaultOrigin.PROVIDER.value,
-                ),
-            ).rowcount
-            if changed != 1:
-                msg = f"{key!r} holds no provider entry to record push metadata for."
-                raise VaultError(msg)
+            if expected_version is not None:
+                if expected_version.origin is not VaultOrigin.PROVIDER:
+                    msg = (
+                        f"{key!r} changed locally before push confirmation; "
+                        f"local row preserved."
+                    )
+                    raise VaultConcurrentModificationError(msg)
+                changed = conn.execute(
+                    "UPDATE secrets SET annotation = ?, provider = ?,"
+                    " updated_at = ?, synced_at = ?"
+                    " WHERE key = ? AND origin = ? AND nonce = ?"
+                    " AND ciphertext = ? AND updated_at = ?",
+                    (
+                        source,
+                        provider,
+                        now,
+                        synced_at,
+                        key,
+                        VaultOrigin.PROVIDER.value,
+                        expected_version.nonce,
+                        expected_version.ciphertext,
+                        expected_version.updated_at,
+                    ),
+                ).rowcount
+                if changed != 1:
+                    msg = (
+                        f"{key!r} changed locally before push confirmation; "
+                        f"local row preserved."
+                    )
+                    raise VaultConcurrentModificationError(msg)
+            else:
+                changed = conn.execute(
+                    "UPDATE secrets SET annotation = ?, provider = ?,"
+                    " updated_at = ?, synced_at = ?"
+                    " WHERE key = ? AND origin = ?",
+                    (
+                        source,
+                        provider,
+                        now,
+                        synced_at,
+                        key,
+                        VaultOrigin.PROVIDER.value,
+                    ),
+                ).rowcount
+                if changed != 1:
+                    msg = (
+                        f"{key!r} holds no provider entry to record push metadata for."
+                    )
+                    raise VaultError(msg)
             self._audit(conn, key, "push", "ok", provider)
+
+    def peek_for_push(
+        self, key: str, *, encryption_key: bytes
+    ) -> tuple[str, VaultValueVersion] | None:
+        """Read one value and its row version without writing an audit row.
+
+        Used by push planning and pre-write comparison so a read-only plan or
+        refused push never mutates ``audit_log`` or creates a vault file.
+        Ordinary reads via :meth:`get` remain audited.
+
+        Raises:
+            VaultDecryptionError: If the stored value does not authenticate
+                under this key.
+        """
+        _require_key(encryption_key)
+        if not self._path.exists():
+            return None
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            return None
+        origin = VaultOrigin(row[0])
+        nonce = bytes(row[1])
+        ciphertext = bytes(row[2])
+        updated_at = str(row[3])
+        try:
+            plaintext = AESGCM(encryption_key).decrypt(
+                nonce, ciphertext, key.encode("utf-8")
+            )
+        except InvalidTag as exc:
+            msg = (
+                f"Could not decrypt {key!r} from {self._path}. The stored "
+                f"value did not authenticate under the key supplied by the "
+                f"{self._key_provider_id!r} key provider — most likely the "
+                f"vault was written under a different key. Re-run "
+                f"`func builtin vault sync` with the correct key."
+            )
+            raise VaultDecryptionError(msg) from exc
+        return (
+            plaintext.decode("utf-8"),
+            VaultValueVersion(
+                origin=origin,
+                nonce=nonce,
+                ciphertext=ciphertext,
+                updated_at=updated_at,
+            ),
+        )
 
     def get(self, key: str, *, encryption_key: bytes) -> str | None:
         """Decrypt and return one value, or None when it is not stored.

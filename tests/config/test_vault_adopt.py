@@ -12,9 +12,11 @@ import pytest
 from functualize._config.vault import (
     KEY_BYTES,
     SecretsVault,
+    VaultConcurrentModificationError,
     VaultError,
     VaultOrigin,
     VaultOriginConflictError,
+    VaultValueVersion,
 )
 
 if TYPE_CHECKING:
@@ -94,7 +96,15 @@ class TestAdoptProvider:
 
     def test_requires_no_encryption_key(self) -> None:
         params = set(inspect.signature(SecretsVault.adopt_provider).parameters)
-        assert params == {"self", "key", "provider", "source", "synced_at"}
+        assert "encryption_key" not in params
+        assert params == {
+            "self",
+            "key",
+            "provider",
+            "source",
+            "synced_at",
+            "expected_version",
+        }
 
     def test_subsequent_sync_put_succeeds_after_adoption(
         self, vault: SecretsVault
@@ -250,3 +260,131 @@ class TestRecordPush:
             )
 
         assert list(vault.audit_records()) == audit_before
+
+
+class TestPeekForPush:
+    def test_returns_value_and_version_without_writing_audit_row(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        audit_before = list(vault.audit_records())
+
+        snapshot = vault.peek_for_push("a.b", encryption_key=_KEY)
+
+        assert snapshot is not None
+        value, version = snapshot
+        assert value == _SECRET
+        assert isinstance(version, VaultValueVersion)
+        assert version.origin is VaultOrigin.DIRECT
+        assert list(vault.audit_records()) == audit_before
+
+        # Ordinary reads remain audited.
+        assert vault.get("a.b", encryption_key=_KEY) == _SECRET
+        audit_after = list(vault.audit_records())
+        assert len(audit_after) == len(audit_before) + 1
+        assert audit_after[-1][3] == "read"
+
+    def test_missing_vault_file_returns_none_without_creating_db(
+        self, tmp_path: Path
+    ) -> None:
+        missing_path = tmp_path / "does-not-exist.db"
+        store = SecretsVault(missing_path, key_provider_id="test")
+
+        assert store.peek_for_push("a.b", encryption_key=_KEY) is None
+        assert not missing_path.exists()
+
+
+class TestVersionBoundConfirmation:
+    def test_adopt_provider_succeeds_for_matching_version(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        snapshot = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert snapshot is not None
+        _value, version = snapshot
+
+        vault.adopt_provider(
+            "a.b",
+            provider="fake-w",
+            source="fake-w://team/token",
+            synced_at=_SYNCED_AT,
+            expected_version=version,
+        )
+
+        entry = vault.list_entries()[0]
+        assert entry.origin is VaultOrigin.PROVIDER
+        assert entry.synced_at == datetime.fromisoformat(_SYNCED_AT)
+
+    def test_adopt_provider_preserves_concurrently_replaced_direct_row(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        snapshot = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert snapshot is not None
+        _value, version = snapshot
+
+        vault.put(
+            "a.b",
+            "newer-local",
+            encryption_key=_KEY,
+            origin=VaultOrigin.DIRECT,
+            replace=True,
+        )
+        audit_before = list(vault.audit_records())
+
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.adopt_provider(
+                "a.b",
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+                expected_version=version,
+            )
+
+        entry = vault.list_entries()[0]
+        assert entry.origin is VaultOrigin.DIRECT
+        assert entry.annotation is None
+        assert entry.provider is None
+        assert entry.synced_at is None
+        assert list(vault.audit_records()) == audit_before
+        assert vault.get("a.b", encryption_key=_KEY) == "newer-local"
+
+    def test_record_push_preserves_concurrently_replaced_provider_row(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put(
+            "prov.k",
+            _SECRET,
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+        )
+        snapshot = vault.peek_for_push("prov.k", encryption_key=_KEY)
+        assert snapshot is not None
+        _value, version = snapshot
+
+        vault.put(
+            "prov.k",
+            "newer-synced",
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+            replace=True,
+        )
+        audit_before = list(vault.audit_records())
+
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.record_push(
+                "prov.k",
+                provider="fake-w",
+                source="fake-w://new",
+                synced_at=_UPDATED_SYNCED_AT,
+                expected_version=version,
+            )
+
+        entry = vault.list_entries()[0]
+        assert entry.annotation == "fake-w://old"
+        assert list(vault.audit_records()) == audit_before
+        assert vault.get("prov.k", encryption_key=_KEY) == "newer-synced"

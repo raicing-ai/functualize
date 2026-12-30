@@ -25,8 +25,10 @@ from functualize._config.protocols import (
 )
 from functualize._config.vault import (
     SecretsVault,
+    VaultConcurrentModificationError,
     VaultError,
     VaultOrigin,
+    VaultValueVersion,
 )
 from functualize._config.vault_declarations import (
     VaultDeclarationError,
@@ -136,7 +138,7 @@ class PushPlanEntry:
 
     identity: VaultIdentity
     storage_key: str
-    origin: VaultOrigin
+    origin: VaultOrigin | None
     state: PushState
     provider: str | None = None
     reference: str | None = None
@@ -171,6 +173,8 @@ class PushEntryResult:
     outcome: PushOutcome
     adopted: bool = False
     synced_at: str | None = None
+    remote_outcome: PushOutcome | None = None
+    local_conflict: bool = False
     chain_addresses: tuple[str, ...] = ()
     declared_environments: tuple[str, ...] = ()
     error_type: str | None = None
@@ -191,6 +195,18 @@ class PushReport:
         return not self.aborted and all(
             result.outcome in _OK_OUTCOMES for result in self.results
         )
+
+
+@dataclass(frozen=True)
+class _PreparedEntry:
+    entry: PushPlanEntry
+    provider: WritableProvider
+    provider_id: str
+    reference: str
+    destination: str
+    fresh_state: PushState
+    local_value: str
+    local_version: VaultValueVersion
 
 
 def inert_declaration_files(
@@ -306,7 +322,7 @@ def _resolve_destination(
             return PushPlanEntry(
                 identity=declaration.identity,
                 storage_key="",
-                origin=VaultOrigin.DIRECT,
+                origin=None,
                 state=PushState.CHAIN,
                 chain_addresses=chain_addrs,
                 detail="chain: name one address with --to",
@@ -317,7 +333,7 @@ def _resolve_destination(
             return PushPlanEntry(
                 identity=declaration.identity,
                 storage_key="",
-                origin=VaultOrigin.DIRECT,
+                origin=None,
                 state=PushState.INVALID_DESTINATION,
                 chain_addresses=chain_addrs,
                 detail="destination is not in the declared fallback chain",
@@ -334,12 +350,39 @@ def _resolve_destination(
             return PushPlanEntry(
                 identity=declaration.identity,
                 storage_key="",
-                origin=VaultOrigin.DIRECT,
+                origin=None,
                 state=PushState.INVALID_DESTINATION,
                 destination=_format_annotation(only),
                 detail="destination does not match the declared address",
             )
     return only
+
+
+def _check_ready(
+    provider: RemoteProvider, provider_id: str
+) -> tuple[PushState, PushOutcome, str | None, str] | None:
+    """Check provider readiness under the C2/AC-14 redaction boundary."""
+    try:
+        ready = provider.is_ready()
+    except Exception as exc:  # noqa: BLE001 - provider may raise anything
+        marker = classify_write_exception(exc)
+        state = _MARKER_TO_STATE.get(marker, PushState.FAILED)
+        outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+        exc_name = type(exc).__name__
+        return (
+            state,
+            outcome,
+            exc_name,
+            f"{provider_id}: {outcome.value} ({exc_name})",
+        )
+    if not ready:
+        return (
+            PushState.FAILED,
+            PushOutcome.FAILED,
+            None,
+            f"{provider_id}: not ready",
+        )
+    return None
 
 
 def plan_push(
@@ -356,14 +399,19 @@ def plan_push(
 ) -> PushPlan:
     """Inspect local vault entries against declarations and remote destinations.
 
-    Performs read-only ``current()`` comparisons on writable destinations and
-    never writes locally or remotely.
+    Performs read-only ``peek_for_push()`` and ``current()`` comparisons on
+    writable destinations and never mutates the local vault, its audit log, or
+    any remote backend.
     """
     env = active_environment.strip().casefold()
     others = other_environments or {}
-    stored_by_key = {entry.key: entry for entry in vault.list_entries()}
+    stored_by_key = (
+        {entry.key: entry for entry in vault.list_entries()}
+        if vault.path.exists()
+        else {}
+    )
 
-    selected: list[tuple[VaultIdentity, str, VaultOrigin]] = []
+    selected: list[tuple[VaultIdentity, str, VaultOrigin | None]] = []
     if targets is not None:
         for raw_identity in targets:
             ident = VaultIdentity(
@@ -374,12 +422,19 @@ def plan_push(
             )
             storage_key = ident.encode()
             entry = stored_by_key.get(storage_key)
-            if entry is None:
+            decl = active_declarations.get(storage_key)
+            other_envs = others.get((ident.scope, ident.target, ident.field), ())
+            if decl is None and other_envs:
+                selected.append(
+                    (ident, storage_key, entry.origin if entry is not None else None)
+                )
+            elif entry is None:
                 raise VaultError(
                     f"No vault entry stored for {ident.scope} "
                     f"{ident.target}.{ident.field} in environment {env!r}."
                 )
-            selected.append((ident, storage_key, entry.origin))
+            else:
+                selected.append((ident, storage_key, entry.origin))
     elif all_mode:
         for storage_key, entry in stored_by_key.items():
             try:
@@ -479,22 +534,31 @@ def plan_push(
                 )
             )
             continue
-        if not provider.is_ready():
+        ready_failure = _check_ready(provider, provider_id)
+        if ready_failure is not None:
+            state, _outcome, exc_name, detail = ready_failure
             planned.append(
                 PushPlanEntry(
                     identity=ident,
                     storage_key=storage_key,
                     origin=origin,
-                    state=PushState.FAILED,
+                    state=state,
                     provider=provider_id,
                     reference=reference,
                     destination=destination,
-                    detail=f"{provider_id}: not ready",
+                    error_type=exc_name,
+                    detail=detail,
                 )
             )
             continue
 
-        local_value = vault.get(storage_key, encryption_key=encryption_key)
+        snapshot = vault.peek_for_push(storage_key, encryption_key=encryption_key)
+        if snapshot is None:
+            raise VaultError(
+                f"No vault entry stored for {ident.scope} "
+                f"{ident.target}.{ident.field} in environment {env!r}."
+            )
+        local_value, _local_version = snapshot
         try:
             remote_value = provider.current(reference)
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
@@ -539,26 +603,29 @@ def plan_push(
 
 def _confirm_local(
     vault: SecretsVault,
-    entry: PushPlanEntry,
+    storage_key: str,
+    local_version: VaultValueVersion,
     *,
     provider_id: str,
     destination: str,
     synced_at: str,
 ) -> bool:
-    """Adopt a direct entry or record a confirmed push on a provider entry."""
-    if entry.origin is VaultOrigin.DIRECT:
+    """Adopt a direct entry or record a confirmed push bound to ``local_version``."""
+    if local_version.origin is VaultOrigin.DIRECT:
         vault.adopt_provider(
-            entry.storage_key,
+            storage_key,
             provider=provider_id,
             source=destination,
             synced_at=synced_at,
+            expected_version=local_version,
         )
         return True
     vault.record_push(
-        entry.storage_key,
+        storage_key,
         provider=provider_id,
         source=destination,
         synced_at=synced_at,
+        expected_version=local_version,
     )
     return False
 
@@ -577,6 +644,40 @@ def _passthrough_result(entry: PushPlanEntry) -> PushEntryResult:
     )
 
 
+def _aborted_differs_results(
+    items: Sequence[_PreparedEntry | PushEntryResult],
+) -> tuple[PushEntryResult, ...]:
+    aborted: list[PushEntryResult] = []
+    for item in items:
+        if isinstance(item, PushEntryResult):
+            aborted.append(item)
+            continue
+        if item.fresh_state is PushState.DIFFERS:
+            aborted.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=PushOutcome.DIFFERS,
+                    detail=(
+                        "remote destination holds a different value; "
+                        "pass --replace to overwrite"
+                    ),
+                )
+            )
+        else:
+            aborted.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=PushOutcome.SKIPPED,
+                    detail="aborted because another entry differs",
+                )
+            )
+    return tuple(aborted)
+
+
 def execute_push(
     plan: PushPlan,
     *,
@@ -587,9 +688,11 @@ def execute_push(
 ) -> PushReport:
     """Execute a previously built :class:`PushPlan`.
 
-    When ``replace`` is ``False`` and any entry in ``plan`` has state
-    ``DIFFERS``, execution aborts immediately with zero remote writes and zero
-    local vault mutations.
+    Revalidates every actionable entry against the local vault (read-only) and
+    remote ``current()`` before any remote store or local metadata adoption.
+    When ``replace`` is ``False`` and any entry differs — either in the plan or
+    on fresh revalidation — execution aborts with zero remote writes and zero
+    local vault or audit mutations.
     """
     if not replace and plan.has_differs:
         aborted_results: list[PushEntryResult] = []
@@ -625,10 +728,11 @@ def execute_push(
             aborted=True,
         )
 
-    results: list[PushEntryResult] = []
+    # Phase A: fresh local snapshot + readiness + remote comparison for all entries.
+    prepared: list[_PreparedEntry | PushEntryResult] = []
     for entry in plan.entries:
         if entry.state not in (PushState.NEW, PushState.SAME, PushState.DIFFERS):
-            results.append(_passthrough_result(entry))
+            prepared.append(_passthrough_result(entry))
             continue
 
         assert (
@@ -640,30 +744,9 @@ def execute_push(
         reference = entry.reference
         destination = entry.destination
 
-        if entry.state is PushState.SAME:
-            synced_at = datetime.now(UTC).isoformat()
-            adopted = _confirm_local(
-                vault,
-                entry,
-                provider_id=provider_id,
-                destination=destination,
-                synced_at=synced_at,
-            )
-            results.append(
-                PushEntryResult(
-                    identity=entry.identity,
-                    destination=destination,
-                    provider=provider_id,
-                    outcome=PushOutcome.UNCHANGED,
-                    adopted=adopted,
-                    synced_at=synced_at,
-                )
-            )
-            continue
-
         provider = providers.get(provider_id)
         if provider is None:
-            results.append(
+            prepared.append(
                 PushEntryResult(
                     identity=entry.identity,
                     destination=destination,
@@ -674,7 +757,7 @@ def execute_push(
             )
             continue
         if not isinstance(provider, WritableProvider):
-            results.append(
+            prepared.append(
                 PushEntryResult(
                     identity=entry.identity,
                     destination=destination,
@@ -684,32 +767,43 @@ def execute_push(
                 )
             )
             continue
-        if not provider.is_ready():
-            results.append(
+        ready_failure = _check_ready(provider, provider_id)
+        if ready_failure is not None:
+            _state, outcome, exc_name, detail = ready_failure
+            prepared.append(
                 PushEntryResult(
                     identity=entry.identity,
                     destination=destination,
                     provider=provider_id,
-                    outcome=PushOutcome.FAILED,
-                    detail=f"{provider_id}: not ready",
+                    outcome=outcome,
+                    error_type=exc_name,
+                    detail=detail,
                 )
             )
             continue
 
-        local_value = vault.get(entry.storage_key, encryption_key=encryption_key)
-        if local_value is None:
-            raise VaultError(
-                f"No vault entry stored for {entry.identity.scope} "
-                f"{entry.identity.target}.{entry.identity.field} in environment "
-                f"{plan.environment!r}."
+        snapshot = vault.peek_for_push(entry.storage_key, encryption_key=encryption_key)
+        if snapshot is None:
+            prepared.append(
+                PushEntryResult(
+                    identity=entry.identity,
+                    destination=destination,
+                    provider=provider_id,
+                    outcome=PushOutcome.CONFLICT,
+                    local_conflict=True,
+                    detail="local entry was removed before execution",
+                )
             )
+            continue
+        local_value, local_version = snapshot
+
         try:
-            provider.store(reference, local_value)
+            remote_value = provider.current(reference)
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
             marker = classify_write_exception(exc)
             outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
             exc_name = type(exc).__name__
-            results.append(
+            prepared.append(
                 PushEntryResult(
                     identity=entry.identity,
                     destination=destination,
@@ -721,24 +815,144 @@ def execute_push(
             )
             continue
 
-        synced_at = datetime.now(UTC).isoformat()
-        adopted = _confirm_local(
-            vault,
-            entry,
-            provider_id=provider_id,
-            destination=destination,
-            synced_at=synced_at,
+        if remote_value is None:
+            fresh_state = PushState.NEW
+        elif remote_value == local_value:
+            fresh_state = PushState.SAME
+        else:
+            fresh_state = PushState.DIFFERS
+
+        prepared.append(
+            _PreparedEntry(
+                entry=entry,
+                provider=provider,
+                provider_id=provider_id,
+                reference=reference,
+                destination=destination,
+                fresh_state=fresh_state,
+                local_value=local_value,
+                local_version=local_version,
+            )
         )
+
+    # Phase B: abort entire batch before any mutation if a fresh read differs.
+    if not replace and any(
+        isinstance(item, _PreparedEntry) and item.fresh_state is PushState.DIFFERS
+        for item in prepared
+    ):
+        return PushReport(
+            environment=plan.environment,
+            results=_aborted_differs_results(prepared),
+            aborted=True,
+        )
+
+    # Phase C: execute confirmed writes and version-bound local metadata updates.
+    results: list[PushEntryResult] = []
+    for item in prepared:
+        if isinstance(item, PushEntryResult):
+            results.append(item)
+            continue
+
+        if item.fresh_state is PushState.SAME:
+            synced_at = datetime.now(UTC).isoformat()
+            try:
+                adopted = _confirm_local(
+                    vault,
+                    item.entry.storage_key,
+                    item.local_version,
+                    provider_id=item.provider_id,
+                    destination=item.destination,
+                    synced_at=synced_at,
+                )
+            except VaultConcurrentModificationError:
+                results.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=PushOutcome.CONFLICT,
+                        remote_outcome=PushOutcome.UNCHANGED,
+                        adopted=False,
+                        synced_at=None,
+                        local_conflict=True,
+                        detail=(
+                            "remote unchanged, but local entry changed before "
+                            "confirmation; local row preserved"
+                        ),
+                    )
+                )
+                continue
+            results.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=PushOutcome.UNCHANGED,
+                    remote_outcome=PushOutcome.UNCHANGED,
+                    adopted=adopted,
+                    synced_at=synced_at,
+                )
+            )
+            continue
+
+        try:
+            item.provider.store(item.reference, item.local_value)
+        except Exception as exc:  # noqa: BLE001 - provider may raise anything
+            marker = classify_write_exception(exc)
+            outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+            exc_name = type(exc).__name__
+            results.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=outcome,
+                    error_type=exc_name,
+                    detail=f"{item.provider_id}: {outcome.value} ({exc_name})",
+                )
+            )
+            continue
+
+        confirmed_remote = (
+            PushOutcome.REPLACED
+            if item.fresh_state is PushState.DIFFERS
+            else PushOutcome.PUSHED
+        )
+        synced_at = datetime.now(UTC).isoformat()
+        try:
+            adopted = _confirm_local(
+                vault,
+                item.entry.storage_key,
+                item.local_version,
+                provider_id=item.provider_id,
+                destination=item.destination,
+                synced_at=synced_at,
+            )
+        except VaultConcurrentModificationError:
+            results.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=PushOutcome.CONFLICT,
+                    remote_outcome=confirmed_remote,
+                    adopted=False,
+                    synced_at=None,
+                    local_conflict=True,
+                    detail=(
+                        f"remote {confirmed_remote.value}, but local entry "
+                        "changed before confirmation; local row preserved"
+                    ),
+                )
+            )
+            continue
         results.append(
             PushEntryResult(
-                identity=entry.identity,
-                destination=destination,
-                provider=provider_id,
-                outcome=(
-                    PushOutcome.REPLACED
-                    if entry.state is PushState.DIFFERS
-                    else PushOutcome.PUSHED
-                ),
+                identity=item.entry.identity,
+                destination=item.destination,
+                provider=item.provider_id,
+                outcome=confirmed_remote,
+                remote_outcome=confirmed_remote,
                 adopted=adopted,
                 synced_at=synced_at,
             )

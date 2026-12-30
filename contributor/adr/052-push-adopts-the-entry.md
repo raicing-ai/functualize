@@ -31,6 +31,9 @@ Add `SecretsVault.adopt_provider(key, *, provider, source, synced_at)` to
   that the exact same value is already stored at the destination.
 - It leaves `nonce`, `ciphertext`, and `created_at` unchanged, so no encryption
   key is required for the metadata transition.
+- Callers confirming a push pass the read row's version (`expected_version`)
+  so a concurrent local write during the remote call is preserved and never
+  falsely marked `provider`.
 - It sets `origin = 'provider'`, `provider`, `annotation` (from `source`),
   `synced_at`, and `updated_at`, and appends an `audit_log` row with
   `action = "push"` and `outcome = "ok"`.

@@ -1340,7 +1340,11 @@ def _select_push_targets(
                 scoped = _active_identity(app, candidate)
                 encoded = scoped.encode()
                 slot_key = (scoped.scope, scoped.target, scoped.field)
-                stored_keys = {entry.key for entry in store.list_entries()}
+                stored_keys = (
+                    {entry.key for entry in store.list_entries()}
+                    if store.path.exists()
+                    else set()
+                )
                 if (
                     encoded in stored_keys
                     or encoded in active_declarations
@@ -1376,6 +1380,8 @@ def _select_push_targets(
         scope_filter = "group"
 
     matched: list[VaultIdentity] = []
+    if not store.path.exists():
+        return matched, True
     for entry in store.list_entries():
         try:
             decoded = VaultIdentity.decode(entry.key)
