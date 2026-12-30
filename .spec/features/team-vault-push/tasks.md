@@ -53,7 +53,7 @@ commit before sabotaging, and disclose any transitional state with
 
 ## Wave 2
 
-- [ ] **T2.1 `WritableProvider` and write outcome marker (C1, C2).**
+- [x] **T2.1 `WritableProvider` and write outcome marker (C1, C2).**
   - Scope: define optional `WritableProvider` with `current`, `store`, and
     `create(reference, value) -> str` (no `container` parameter), plus the
     `vault_write_outcome` marker contract.

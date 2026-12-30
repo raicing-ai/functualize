@@ -114,6 +114,47 @@ class RemoteProvider(Protocol):
         ...
 
 
+VAULT_WRITE_OUTCOMES: frozenset[str] = frozenset(
+    {"refused", "conflict", "missing", "invalid_destination"}
+)
+
+
+def classify_write_exception(exc: BaseException) -> str:
+    """Classify a provider write exception using its structural outcome marker.
+
+    Reads ``vault_write_outcome`` from the exception instance or its class.
+    Returns one of ``"refused"``, ``"conflict"``, ``"missing"``,
+    ``"invalid_destination"``, or ``"failed"``. Never inspects ``str(exc)``.
+    """
+    outcome = getattr(exc, "vault_write_outcome", None)
+    if isinstance(outcome, str) and outcome in VAULT_WRITE_OUTCOMES:
+        return outcome
+    return "failed"
+
+
+@runtime_checkable
+class WritableProvider(Protocol):
+    """Optional write extension for remote secret providers.
+
+    Checked structurally by core (``isinstance(provider, WritableProvider)``);
+    read-only :class:`RemoteProvider` implementations remain valid unchanged.
+    Destination placement lives inside ``reference`` in the provider's own
+    grammar — core passes no container parameter.
+    """
+
+    def current(self, reference: str) -> str | None:
+        """Return the current remote value, or None when absent."""
+        ...
+
+    def store(self, reference: str, value: str) -> None:
+        """Update only the addressed field of an existing remote item."""
+        ...
+
+    def create(self, reference: str, value: str) -> str:
+        """Create the item named by reference and return its canonical ID-based reference."""
+        ...
+
+
 @runtime_checkable
 class Source(Protocol):
     """Protocol for configuration value sources in the Resolution_Chain.
