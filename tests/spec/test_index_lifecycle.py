@@ -1360,6 +1360,64 @@ class TestARebuildIsSerialisedPerCheckout:
         assert not (repo / MARKER).exists()
         assert not _lease_path(repo).exists()
 
+    def test_a_request_beyond_the_pass_budget_is_left_for_the_next_run(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Three waves arrive in one holder run; only one pass plus two extra
+        passes fit the budget. The third request must survive the release in
+        `lease.json` and be served by the next holder's first pass, not be
+        drained into a `pending` list that is thrown away with the lease."""
+        fin = _finalize()
+        served: list[list[str]] = []
+        waves = [["zvec"], ["serena"], ["graph"]]
+
+        def stand_in(
+            root: Path,
+            names: list[str],
+            *,
+            force: bool,
+            read_only: bool,
+            lease: object,
+        ) -> tuple[dict[str, dict[str, object]], bool]:
+            wave = len(served)
+            served.append(list(names))
+            if wave < len(waves):
+                # A queued caller arriving during this pass, through the real
+                # acquire path: it cannot take the lock, so it records a request.
+                fin._lease_acquire(root, waves[wave])
+            return (
+                {
+                    name: {
+                        "state": "fresh",
+                        "detail": "stand-in",
+                        "actions": [],
+                    }
+                    for name in names
+                },
+                False,
+            )
+
+        monkeypatch.setattr(fin, "_run_pass", stand_in)
+        payload = fin.finalize(repo, ["graph"])
+        assert served == [["graph"], ["zvec"], ["serena"]]
+        assert payload["lease"]["passes"] == 3
+        assert _lease_path(repo).exists(), (
+            "the third wave's request died with the lease"
+        )
+        state = json.loads(_lease_path(repo).read_text(encoding="utf-8"))
+        assert state["requested"] is True
+        assert state["requested_targets"] == ["graph"]
+        assert state["released"] is True
+        assert state["phase"] == "released"
+        assert payload["lease"]["requeued"] == ["graph"]
+
+        handled = fin.finalize(repo, ["zvec"])
+        assert served[3] == ["zvec", "graph"]
+        assert handled["lease"]["passes"] == 1
+        assert handled["lease"]["recovered"] is False
+        assert "requeued" not in handled["lease"]
+        assert not _lease_path(repo).exists()
+
     def test_a_lease_left_by_a_dead_process_is_recovered(self, stubbed: Path) -> None:
         repo = stubbed
         directory = _finalize()._lease_dir(repo)
