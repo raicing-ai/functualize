@@ -293,6 +293,22 @@ class TestPeekForPush:
         assert store.peek_for_push("a.b", encryption_key=_KEY) is None
         assert not missing_path.exists()
 
+    def test_readonly_methods_preserve_existing_sqlite_bytes(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        before_bytes = vault.path.read_bytes()
+
+        entries = vault.list_entries()
+        snapshot = vault.peek_for_push("a.b", encryption_key=_KEY)
+        records = list(vault.audit_records())
+
+        assert len(entries) == 1
+        assert snapshot is not None
+        assert snapshot[0] == _SECRET
+        assert len(records) == 1
+        assert vault.path.read_bytes() == before_bytes
+
 
 class TestVersionBoundConfirmation:
     def test_adopt_provider_succeeds_for_matching_version(

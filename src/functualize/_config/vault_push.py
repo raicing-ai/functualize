@@ -198,6 +198,18 @@ class PushReport:
 
 
 @dataclass(frozen=True)
+class _PlanCandidate:
+    identity: VaultIdentity
+    storage_key: str
+    origin: VaultOrigin | None
+    provider: WritableProvider
+    provider_id: str
+    reference: str
+    destination: str
+    local_value: str
+
+
+@dataclass(frozen=True)
 class _PreparedEntry:
     entry: PushPlanEntry
     provider: WritableProvider
@@ -207,6 +219,29 @@ class _PreparedEntry:
     fresh_state: PushState
     local_value: str
     local_version: VaultValueVersion
+
+
+def _conflicting_destinations(
+    items: Iterable[tuple[tuple[str, str], str]],
+) -> set[tuple[str, str]]:
+    """Return ``(provider_id, reference)`` keys mapped to differing local values."""
+    by_dest: dict[tuple[str, str], set[str]] = {}
+    for dest_key, local_value in items:
+        by_dest.setdefault(dest_key, set()).add(local_value)
+    return {dest_key for dest_key, values in by_dest.items() if len(values) > 1}
+
+
+def _has_plan_destination_conflict(plan: PushPlan) -> bool:
+    """Whether the plan already recorded two or more conflicting entries on one address."""
+    counts: dict[str, int] = {}
+    for entry in plan.entries:
+        if (
+            entry.state is PushState.CONFLICT
+            and entry.error_type is None
+            and entry.destination is not None
+        ):
+            counts[entry.destination] = counts.get(entry.destination, 0) + 1
+    return any(count > 1 for count in counts.values())
 
 
 def inert_declaration_files(
@@ -446,13 +481,13 @@ def plan_push(
             selected.append((decoded, storage_key, entry.origin))
         selected.sort(key=lambda item: (item[0].scope, item[0].target, item[0].field))
 
-    planned: list[PushPlanEntry] = []
+    planned_slots: list[PushPlanEntry | _PlanCandidate] = []
     for ident, storage_key, origin in selected:
         decl = active_declarations.get(storage_key)
         if decl is None:
             other_envs = others.get((ident.scope, ident.target, ident.field), ())
             if other_envs:
-                planned.append(
+                planned_slots.append(
                     PushPlanEntry(
                         identity=ident,
                         storage_key=storage_key,
@@ -466,7 +501,7 @@ def plan_push(
                     )
                 )
             elif all_mode:
-                planned.append(
+                planned_slots.append(
                     PushPlanEntry(
                         identity=ident,
                         storage_key=storage_key,
@@ -476,7 +511,7 @@ def plan_push(
                 )
             else:
                 # TRANSITIONAL(T4.1): remote creation via --to lands in Wave 4.
-                planned.append(
+                planned_slots.append(
                     PushPlanEntry(
                         identity=ident,
                         storage_key=storage_key,
@@ -489,7 +524,7 @@ def plan_push(
 
         resolved = _resolve_destination(decl, to)
         if isinstance(resolved, PushPlanEntry):
-            planned.append(
+            planned_slots.append(
                 PushPlanEntry(
                     identity=ident,
                     storage_key=storage_key,
@@ -507,7 +542,7 @@ def plan_push(
         destination = _format_annotation(resolved)
         provider = providers.get(provider_id)
         if provider is None:
-            planned.append(
+            planned_slots.append(
                 PushPlanEntry(
                     identity=ident,
                     storage_key=storage_key,
@@ -521,7 +556,7 @@ def plan_push(
             )
             continue
         if not isinstance(provider, WritableProvider):
-            planned.append(
+            planned_slots.append(
                 PushPlanEntry(
                     identity=ident,
                     storage_key=storage_key,
@@ -537,7 +572,7 @@ def plan_push(
         ready_failure = _check_ready(provider, provider_id)
         if ready_failure is not None:
             state, _outcome, exc_name, detail = ready_failure
-            planned.append(
+            planned_slots.append(
                 PushPlanEntry(
                     identity=ident,
                     storage_key=storage_key,
@@ -559,42 +594,83 @@ def plan_push(
                 f"{ident.target}.{ident.field} in environment {env!r}."
             )
         local_value, _local_version = snapshot
+        planned_slots.append(
+            _PlanCandidate(
+                identity=ident,
+                storage_key=storage_key,
+                origin=origin,
+                provider=provider,
+                provider_id=provider_id,
+                reference=reference,
+                destination=destination,
+                local_value=local_value,
+            )
+        )
+
+    conflicting_dests = _conflicting_destinations(
+        ((slot.provider_id, slot.reference), slot.local_value)
+        for slot in planned_slots
+        if isinstance(slot, _PlanCandidate)
+    )
+
+    planned: list[PushPlanEntry] = []
+    for slot in planned_slots:
+        if isinstance(slot, PushPlanEntry):
+            planned.append(slot)
+            continue
+        if (slot.provider_id, slot.reference) in conflicting_dests:
+            planned.append(
+                PushPlanEntry(
+                    identity=slot.identity,
+                    storage_key=slot.storage_key,
+                    origin=slot.origin,
+                    state=PushState.CONFLICT,
+                    provider=slot.provider_id,
+                    reference=slot.reference,
+                    destination=slot.destination,
+                    detail=(
+                        f"multiple entries target {slot.destination} "
+                        "with different local values"
+                    ),
+                )
+            )
+            continue
         try:
-            remote_value = provider.current(reference)
+            remote_value = slot.provider.current(slot.reference)
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
             marker = classify_write_exception(exc)
             state = _MARKER_TO_STATE.get(marker, PushState.FAILED)
             exc_name = type(exc).__name__
             planned.append(
                 PushPlanEntry(
-                    identity=ident,
-                    storage_key=storage_key,
-                    origin=origin,
+                    identity=slot.identity,
+                    storage_key=slot.storage_key,
+                    origin=slot.origin,
                     state=state,
-                    provider=provider_id,
-                    reference=reference,
-                    destination=destination,
+                    provider=slot.provider_id,
+                    reference=slot.reference,
+                    destination=slot.destination,
                     error_type=exc_name,
-                    detail=f"{provider_id}: {state.value} ({exc_name})",
+                    detail=f"{slot.provider_id}: {state.value} ({exc_name})",
                 )
             )
             continue
 
         if remote_value is None:
             state = PushState.NEW
-        elif remote_value == local_value:
+        elif remote_value == slot.local_value:
             state = PushState.SAME
         else:
             state = PushState.DIFFERS
         planned.append(
             PushPlanEntry(
-                identity=ident,
-                storage_key=storage_key,
-                origin=origin,
+                identity=slot.identity,
+                storage_key=slot.storage_key,
+                origin=slot.origin,
                 state=state,
-                provider=provider_id,
-                reference=reference,
-                destination=destination,
+                provider=slot.provider_id,
+                reference=slot.reference,
+                destination=slot.destination,
             )
         )
 
@@ -694,6 +770,30 @@ def execute_push(
     on fresh revalidation — execution aborts with zero remote writes and zero
     local vault or audit mutations.
     """
+    if _has_plan_destination_conflict(plan):
+        conflict_results: list[PushEntryResult] = []
+        for entry in plan.entries:
+            if entry.state in (PushState.NEW, PushState.SAME, PushState.DIFFERS):
+                conflict_results.append(
+                    PushEntryResult(
+                        identity=entry.identity,
+                        destination=entry.destination,
+                        provider=entry.provider,
+                        outcome=PushOutcome.SKIPPED,
+                        detail=(
+                            "aborted because multiple entries conflict on the "
+                            "same destination"
+                        ),
+                    )
+                )
+            else:
+                conflict_results.append(_passthrough_result(entry))
+        return PushReport(
+            environment=plan.environment,
+            results=tuple(conflict_results),
+            aborted=True,
+        )
+
     if not replace and plan.has_differs:
         aborted_results: list[PushEntryResult] = []
         for entry in plan.entries:
@@ -835,7 +935,51 @@ def execute_push(
             )
         )
 
-    # Phase B: abort entire batch before any mutation if a fresh read differs.
+    # Phase B: abort entire batch before any mutation if entries conflict on a
+    # shared destination or (without --replace) if any fresh read differs.
+    fresh_conflicts = _conflicting_destinations(
+        ((item.provider_id, item.reference), item.local_value)
+        for item in prepared
+        if isinstance(item, _PreparedEntry)
+    )
+    if fresh_conflicts:
+        aborted_conflict: list[PushEntryResult] = []
+        for item in prepared:
+            if isinstance(item, PushEntryResult):
+                aborted_conflict.append(item)
+                continue
+            if (item.provider_id, item.reference) in fresh_conflicts:
+                aborted_conflict.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=PushOutcome.CONFLICT,
+                        detail=(
+                            f"multiple entries target {item.destination} "
+                            "with different local values"
+                        ),
+                    )
+                )
+            else:
+                aborted_conflict.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=PushOutcome.SKIPPED,
+                        detail=(
+                            "aborted because multiple entries conflict on the "
+                            "same destination"
+                        ),
+                    )
+                )
+        return PushReport(
+            environment=plan.environment,
+            results=tuple(aborted_conflict),
+            aborted=True,
+        )
+
     if not replace and any(
         isinstance(item, _PreparedEntry) and item.fresh_state is PushState.DIFFERS
         for item in prepared
@@ -848,12 +992,15 @@ def execute_push(
 
     # Phase C: execute confirmed writes and version-bound local metadata updates.
     results: list[PushEntryResult] = []
+    written_destinations: dict[tuple[str, str], str] = {}
     for item in prepared:
         if isinstance(item, PushEntryResult):
             results.append(item)
             continue
 
-        if item.fresh_state is PushState.SAME:
+        dest_key = (item.provider_id, item.reference)
+        already_written = written_destinations.get(dest_key) == item.local_value
+        if item.fresh_state is PushState.SAME or already_written:
             synced_at = datetime.now(UTC).isoformat()
             try:
                 adopted = _confirm_local(
@@ -913,6 +1060,7 @@ def execute_push(
             )
             continue
 
+        written_destinations[dest_key] = item.local_value
         confirmed_remote = (
             PushOutcome.REPLACED
             if item.fresh_state is PushState.DIFFERS

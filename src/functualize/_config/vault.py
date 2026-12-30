@@ -646,6 +646,42 @@ class SecretsVault:
         finally:
             conn.close()
 
+    @contextmanager
+    def _read_only_session(self) -> Iterator[sqlite3.Connection | None]:
+        """Open an existing vault strictly read-only without mutating the file.
+
+        Yields ``None`` when the vault file does not exist or has no tables.
+        Never creates files, never runs DDL, and never writes
+        ``PRAGMA user_version``. Raises :class:`VaultFormatError` if an
+        existing store uses an older schema version.
+        """
+        if not self._path.exists():
+            yield None
+            return
+        conn = sqlite3.connect(
+            self._path.resolve().as_uri() + "?mode=ro",
+            uri=True,
+        )
+        try:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            has_schema = (
+                conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+            if not has_schema:
+                yield None
+                return
+            if version != _SCHEMA_VERSION:
+                raise VaultFormatError(
+                    "This vault uses the old identity format. Run "
+                    "`func builtin vault clear` before using scoped secrets."
+                )
+            yield conn
+        finally:
+            conn.close()
+
     def _audit(
         self,
         conn: sqlite3.Connection,
@@ -977,9 +1013,9 @@ class SecretsVault:
                 under this key.
         """
         _require_key(encryption_key)
-        if not self._path.exists():
-            return None
-        with self._session() as conn:
+        with self._read_only_session() as conn:
+            if conn is None:
+                return None
             row = conn.execute(
                 "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
                 (key,),
@@ -1136,7 +1172,9 @@ class SecretsVault:
         surfaces and the recovery ones: ``vault remove`` has to work on a store
         this machine cannot open, and it learns what is there from here.
         """
-        with self._session() as conn:
+        with self._read_only_session() as conn:
+            if conn is None:
+                return []
             rows = conn.execute(
                 "SELECT key, origin, annotation, provider, created_at,"
                 " updated_at, synced_at, key_provider"
@@ -1188,7 +1226,9 @@ class SecretsVault:
 
     def audit_records(self) -> Iterator[tuple[str, str, str | None, str, str]]:
         """Every audit row, oldest first. Values never appear here."""
-        with self._session() as conn:
+        with self._read_only_session() as conn:
+            if conn is None:
+                return
             yield from conn.execute(
                 "SELECT ts, key, provider, action, outcome FROM audit_log"
                 " ORDER BY rowid"

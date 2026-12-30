@@ -938,22 +938,58 @@ def test_finding4_plan_and_differs_refusal_leave_vault_and_audit_unchanged(
     )
     ident = VaultIdentity("group", "deploy", "api_token")
     vault_put(app, ident, "local-val", cwd=project)
+    vault_path = vault_path_for_project(project)
+    before_bytes = vault_path.read_bytes()
     before_entries, before_audit = _snapshot_vault(project)
 
     # Pre-confirmation planning path consumed by CLI.
     plan = vault_plan_push(app, ident, cwd=project)
     assert plan.entries[0].state is PushState.DIFFERS
+    assert vault_path.read_bytes() == before_bytes
     after_plan_entries, after_plan_audit = _snapshot_vault(project)
     assert after_plan_entries == before_entries
     assert after_plan_audit == before_audit
 
-    # Refused execution leaves both stored rows and audit rows untouched.
+    # Refused execution leaves SQLite bytes, stored rows, and audit rows untouched.
     report = vault_execute_push(app, plan, replace=False, cwd=project)
     assert report.ok is False
     assert [r.outcome for r in report.results] == [PushOutcome.DIFFERS]
+    assert vault_path.read_bytes() == before_bytes
     after_exec_entries, after_exec_audit = _snapshot_vault(project)
     assert after_exec_entries == before_entries
     assert after_exec_audit == before_audit
+    assert provider.store_calls == []
+
+
+def test_finding4_planning_on_absent_database_creates_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        env="dev",
+        configs={
+            "prod": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://prod/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    vault_path = vault_path_for_project(project)
+    assert not vault_path.exists()
+
+    all_plan = vault_plan_push(app, all_entries=True, cwd=project)
+    assert all_plan.entries == ()
+    assert not vault_path.exists()
+
+    other_plan = vault_plan_push(
+        app, VaultIdentity("group", "deploy", "api_token"), cwd=project
+    )
+    assert other_plan.entries[0].state is PushState.OTHER_ENVIRONMENT
+    assert not vault_path.exists()
+    assert provider.current_calls == []
     assert provider.store_calls == []
 
 
@@ -1019,3 +1055,156 @@ def test_finding5_prod_only_target_reports_other_environment_without_dev_row(
     after_entries, after_audit = _snapshot_vault(project)
     assert after_entries == before_entries
     assert after_audit == before_audit
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_finding1_duplicate_destination_with_different_values_aborts_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/shared"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/shared"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "tertiary_token"\n'
+                'source = "fake-w://team/other"\n'
+            )
+        },
+        providers=[provider],
+    )
+    vault_put(
+        app, VaultIdentity("group", "deploy", "api_token"), "val-one", cwd=project
+    )
+    vault_put(
+        app, VaultIdentity("group", "deploy", "secondary_token"), "val-two", cwd=project
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "tertiary_token"),
+        "val-three",
+        cwd=project,
+    )
+    vault_path = vault_path_for_project(project)
+    before_bytes = vault_path.read_bytes()
+    before_entries, before_audit = _snapshot_vault(project)
+
+    plan = vault_plan_push(app, group="deploy", all_entries=True, cwd=project)
+    states = {entry.identity.field: entry.state for entry in plan.entries}
+    assert states == {
+        "api_token": PushState.CONFLICT,
+        "secondary_token": PushState.CONFLICT,
+        "tertiary_token": PushState.NEW,
+    }
+    assert vault_path.read_bytes() == before_bytes
+
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+    assert report.ok is False
+    assert report.aborted is True
+    outcomes = {result.identity.field: result.outcome for result in report.results}
+    assert outcomes == {
+        "api_token": PushOutcome.CONFLICT,
+        "secondary_token": PushOutcome.CONFLICT,
+        "tertiary_token": PushOutcome.SKIPPED,
+    }
+    assert provider.store_calls == []
+    assert provider.store_data == {}
+    assert vault_path.read_bytes() == before_bytes
+    after_entries, after_audit = _snapshot_vault(project)
+    assert after_entries == before_entries
+    assert after_audit == before_audit
+    assert all(entry.origin is VaultOrigin.DIRECT for entry in after_entries)
+
+
+def test_finding1_duplicate_destination_diverging_after_plan_aborts_before_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/shared"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/shared"\n'
+            )
+        },
+        providers=[provider],
+    )
+    first_ident = VaultIdentity("group", "deploy", "api_token")
+    second_ident = VaultIdentity("group", "deploy", "secondary_token")
+    vault_put(app, first_ident, "same-val", cwd=project)
+    vault_put(app, second_ident, "same-val", cwd=project)
+
+    plan = vault_plan_push(app, group="deploy", all_entries=True, cwd=project)
+    assert [entry.state for entry in plan.entries] == [PushState.NEW, PushState.NEW]
+
+    # Diverge locally after planning and before execution.
+    vault_put(app, second_ident, "diverged-val", replace=True, cwd=project)
+    vault_path = vault_path_for_project(project)
+    before_bytes = vault_path.read_bytes()
+    before_entries, before_audit = _snapshot_vault(project)
+
+    report = vault_execute_push(app, plan, replace=False, cwd=project)
+    assert report.ok is False
+    assert report.aborted is True
+    assert [result.outcome for result in report.results] == [
+        PushOutcome.CONFLICT,
+        PushOutcome.CONFLICT,
+    ]
+    assert provider.store_calls == []
+    assert provider.store_data == {}
+    assert vault_path.read_bytes() == before_bytes
+    after_entries, after_audit = _snapshot_vault(project)
+    assert after_entries == before_entries
+    assert after_audit == before_audit
+    assert all(entry.origin is VaultOrigin.DIRECT for entry in after_entries)
+
+
+def test_finding1_duplicate_destination_with_identical_values_writes_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/shared"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/shared"\n'
+            )
+        },
+        providers=[provider],
+    )
+    vault_put(
+        app, VaultIdentity("group", "deploy", "api_token"), "identical", cwd=project
+    )
+    vault_put(
+        app,
+        VaultIdentity("group", "deploy", "secondary_token"),
+        "identical",
+        cwd=project,
+    )
+
+    report = vault_push(
+        app, group="deploy", all_entries=True, replace=False, cwd=project
+    )
+    assert report.ok is True
+    assert report.aborted is False
+    assert provider.store_calls == [("team/shared", "identical")]
+    assert provider.store_data == {"team/shared": "identical"}
+    outcomes = {result.identity.field: result.outcome for result in report.results}
+    assert outcomes == {
+        "api_token": PushOutcome.PUSHED,
+        "secondary_token": PushOutcome.UNCHANGED,
+    }
+    entries = SecretsVault(vault_path_for_project(project)).list_entries()
+    assert all(entry.origin is VaultOrigin.PROVIDER for entry in entries)
