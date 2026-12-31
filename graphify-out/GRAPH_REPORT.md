@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a9b3e664`
+- Built from commit: `e5f4c657`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -459,6 +459,8 @@
 10. `PluginHost` - 80 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Internal Location` --references--> `JobConfigView`  [INFERRED]
+  docs/api/validation.md → src/functualize/_config/job_config.py
 - `Added — run tags label every run and filter the run log` --references--> `RunContext`  [INFERRED]
   CHANGELOG.md → src/functualize/_engine/capabilities/runcontext.py
 - `B. And read back through the app it was handed` --references--> `RunContext`  [INFERRED]
@@ -467,8 +469,6 @@
   contributor/architecture/run-model/05-engine-seal.md → src/functualize/_engine/capabilities/runcontext.py
 - `3. Closed — do not re-litigate` --references--> `RunContext`  [INFERRED]
   contributor/architecture/run-model/CHANGELOG.md → src/functualize/_engine/capabilities/runcontext.py
-- `Context Behavior` --references--> `RunContext`  [INFERRED]
-  docs/cli/scaffold.md → src/functualize/_engine/capabilities/runcontext.py
 
 ## Import Cycles
 - None detected.
@@ -1846,16 +1846,16 @@ Nodes (4): Option 1: `tool.uv.sources` path dependency (recommended), Option 2: 
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `FunctualizeApp` connect `Community 14` to `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 11`, `Community 12`, `Community 19`, `Community 24`, `Community 25`, `Community 26`, `Community 27`, `Community 32`, `Community 37`, `Community 42`, `Community 43`, `Community 44`, `Community 53`, `Community 57`, `Community 58`, `Community 59`, `Community 64`, `Community 66`, `Community 71`, `Community 73`, `Community 77`, `Community 81`, `Community 82`, `Community 87`, `Community 88`, `Community 91`, `Community 95`, `Community 98`, `Community 101`, `Community 112`, `Community 119`, `Community 123`, `Community 126`, `Community 129`, `Community 130`, `Community 131`, `Community 134`, `Community 136`, `Community 137`, `Community 138`, `Community 154`, `Community 158`, `Community 159`, `Community 162`, `Community 164`, `Community 167`, `Community 168`, `Community 169`, `Community 170`, `Community 188`, `Community 197`, `Community 205`, `Community 221`, `Community 222`, `Community 231`, `Community 237`, `Community 238`, `Community 239`, `Community 242`, `Community 265`, `Community 284`, `Community 305`, `Community 324`, `Community 347`, `Community 351`, `Community 364`, `Community 387`, `Community 394`, `Community 396`, `Community 408`, `Community 411`, `Community 417`, `Community 430`?**
-  _High betweenness centrality (0.139) - this node is a cross-community bridge._
+  _High betweenness centrality (0.108) - this node is a cross-community bridge._
 - **Are the 180 inferred relationships involving `FunctualizeApp` (e.g. with `Mandatory reading by task` and `Added — `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout``) actually correct?**
   _`FunctualizeApp` has 180 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.10098522167487685 - nodes in this community are weakly interconnected._
 - **Why does `FunctualizeInlineTUI` connect `Community 2` to `Community 0`, `Community 4`, `Community 11`, `Community 14`, `Community 15`, `Community 18`, `Community 21`, `Community 23`, `Community 34`, `Community 38`, `Community 42`, `Community 44`, `Community 48`, `Community 49`, `Community 57`, `Community 63`, `Community 71`, `Community 79`, `Community 82`, `Community 88`, `Community 93`, `Community 95`, `Community 104`, `Community 127`, `Community 136`, `Community 139`, `Community 174`, `Community 195`, `Community 229`, `Community 253`, `Community 340`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+  _High betweenness centrality (0.054) - this node is a cross-community bridge._
 - **Are the 75 inferred relationships involving `FunctualizeInlineTUI` (e.g. with `Fixed — inline TUI panel output` and `Answers recorded at plan review (2026-12-02)`) actually correct?**
   _`FunctualizeInlineTUI` has 75 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.023870967741935485 - nodes in this community are weakly interconnected._
 - **Why does `JobDescriptor` connect `Community 66` to `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 11`, `Community 14`, `Community 19`, `Community 24`, `Community 29`, `Community 43`, `Community 44`, `Community 53`, `Community 60`, `Community 64`, `Community 77`, `Community 81`, `Community 82`, `Community 88`, `Community 105`, `Community 112`, `Community 136`, `Community 137`, `Community 154`, `Community 159`, `Community 164`, `Community 178`, `Community 198`, `Community 202`, `Community 229`, `Community 247`, `Community 265`, `Community 272`, `Community 280`, `Community 284`, `Community 286`, `Community 364`, `Community 375`, `Community 396`, `Community 442`, `Community 443`?**
-  _High betweenness centrality (0.042) - this node is a cross-community bridge._
+  _High betweenness centrality (0.046) - this node is a cross-community bridge._
