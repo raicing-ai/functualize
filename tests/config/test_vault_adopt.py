@@ -607,3 +607,275 @@ class TestVersionBoundConfirmation:
         assert entry.annotation == "fake-w://old"
         assert list(vault.audit_records()) == audit_before
         assert vault.get("prov.k", encryption_key=_KEY) == "newer-synced"
+
+    def test_adopt_provider_stale_refusal_leaves_bytes_and_dir_unchanged(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        snapshot = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert snapshot is not None
+        _value, version = snapshot
+
+        vault.put(
+            "a.b",
+            "newer-local",
+            encryption_key=_KEY,
+            origin=VaultOrigin.DIRECT,
+            replace=True,
+        )
+        vault_dir = vault.path.parent
+        before_dir = sorted(p.name for p in vault_dir.iterdir())
+        before_bytes = vault.path.read_bytes()
+        before_entries = vault.list_entries()
+        before_audit = list(vault.audit_records())
+        assert before_dir == ["vault.db"]
+
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.adopt_provider(
+                "a.b",
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+                expected_version=version,
+            )
+
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault.path.read_bytes() == before_bytes
+        assert vault.list_entries() == before_entries
+        assert list(vault.audit_records()) == before_audit
+
+        vault_dir.chmod(0o555)
+        try:
+            with pytest.raises(VaultConcurrentModificationError):
+                vault.adopt_provider(
+                    "a.b",
+                    provider="fake-w",
+                    source="fake-w://team/token",
+                    synced_at=_SYNCED_AT,
+                    expected_version=version,
+                )
+            assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+            assert vault.path.read_bytes() == before_bytes
+        finally:
+            vault_dir.chmod(0o755)
+
+    def test_record_push_stale_refusal_leaves_bytes_and_dir_unchanged(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put(
+            "prov.k",
+            _SECRET,
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+        )
+        snapshot = vault.peek_for_push("prov.k", encryption_key=_KEY)
+        assert snapshot is not None
+        _value, version = snapshot
+
+        vault.put(
+            "prov.k",
+            "newer-synced",
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+            replace=True,
+        )
+        vault_dir = vault.path.parent
+        before_dir = sorted(p.name for p in vault_dir.iterdir())
+        before_bytes = vault.path.read_bytes()
+        before_entries = vault.list_entries()
+        before_audit = list(vault.audit_records())
+        assert before_dir == ["vault.db"]
+
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.record_push(
+                "prov.k",
+                provider="fake-w",
+                source="fake-w://new",
+                synced_at=_UPDATED_SYNCED_AT,
+                expected_version=version,
+            )
+
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault.path.read_bytes() == before_bytes
+        assert vault.list_entries() == before_entries
+        assert list(vault.audit_records()) == before_audit
+
+        vault_dir.chmod(0o555)
+        try:
+            with pytest.raises(VaultConcurrentModificationError):
+                vault.record_push(
+                    "prov.k",
+                    provider="fake-w",
+                    source="fake-w://new",
+                    synced_at=_UPDATED_SYNCED_AT,
+                    expected_version=version,
+                )
+            assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+            assert vault.path.read_bytes() == before_bytes
+        finally:
+            vault_dir.chmod(0o755)
+
+    def test_confirmation_on_absent_db_never_recreates_file(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        direct_snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert direct_snap is not None
+        _dv, direct_version = direct_snap
+
+        vault.put(
+            "prov.k",
+            _SECRET,
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+        )
+        prov_snap = vault.peek_for_push("prov.k", encryption_key=_KEY)
+        assert prov_snap is not None
+        _pv, prov_version = prov_snap
+
+        vault_dir = vault.path.parent
+        for item in list(vault_dir.iterdir()):
+            item.unlink()
+        assert not vault.path.exists()
+
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.adopt_provider(
+                "a.b",
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+                expected_version=direct_version,
+            )
+        with pytest.raises(VaultError):
+            vault.adopt_provider(
+                "a.b",
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+            )
+        with pytest.raises(VaultConcurrentModificationError):
+            vault.record_push(
+                "prov.k",
+                provider="fake-w",
+                source="fake-w://new",
+                synced_at=_UPDATED_SYNCED_AT,
+                expected_version=prov_version,
+            )
+        with pytest.raises(VaultError):
+            vault.record_push(
+                "prov.k",
+                provider="fake-w",
+                source="fake-w://new",
+                synced_at=_UPDATED_SYNCED_AT,
+            )
+        assert not vault.path.exists()
+        assert sorted(p.name for p in vault_dir.iterdir()) == []
+
+    def test_forced_audit_failure_rolls_back_with_zero_byte_change(
+        self, vault: SecretsVault, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        direct_snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert direct_snap is not None
+        _dv, direct_version = direct_snap
+
+        vault.put(
+            "prov.k",
+            _SECRET,
+            encryption_key=_KEY,
+            origin=VaultOrigin.PROVIDER,
+            provider="fake-w",
+            annotation="fake-w://old",
+        )
+        prov_snap = vault.peek_for_push("prov.k", encryption_key=_KEY)
+        assert prov_snap is not None
+        _pv, prov_version = prov_snap
+
+        vault_dir = vault.path.parent
+        before_dir = sorted(p.name for p in vault_dir.iterdir())
+        before_bytes = vault.path.read_bytes()
+        before_entries = vault.list_entries()
+        before_audit = list(vault.audit_records())
+        assert before_dir == ["vault.db"]
+
+        def _boom(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("forced audit failure")
+
+        monkeypatch.setattr(vault, "_audit", _boom)
+
+        with pytest.raises(RuntimeError, match="forced audit failure"):
+            vault.adopt_provider(
+                "a.b",
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+                expected_version=direct_version,
+            )
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault.path.read_bytes() == before_bytes
+        assert vault.list_entries() == before_entries
+        assert list(vault.audit_records()) == before_audit
+
+        with pytest.raises(RuntimeError, match="forced audit failure"):
+            vault.record_push(
+                "prov.k",
+                provider="fake-w",
+                source="fake-w://new",
+                synced_at=_UPDATED_SYNCED_AT,
+                expected_version=prov_version,
+            )
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault.path.read_bytes() == before_bytes
+        assert vault.list_entries() == before_entries
+        assert list(vault.audit_records()) == before_audit
+
+    def test_successful_confirmation_preserves_wal_and_schema_version(
+        self, vault: SecretsVault
+    ) -> None:
+        vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        direct_snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert direct_snap is not None
+        _dv, direct_version = direct_snap
+
+        vault.adopt_provider(
+            "a.b",
+            provider="fake-w",
+            source="fake-w://team/token",
+            synced_at=_SYNCED_AT,
+            expected_version=direct_version,
+        )
+        prov_snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+        assert prov_snap is not None
+        _pv, prov_version = prov_snap
+
+        vault.record_push(
+            "a.b",
+            provider="fake-w",
+            source="fake-w://team/token-v2",
+            synced_at=_UPDATED_SYNCED_AT,
+            expected_version=prov_version,
+        )
+
+        entry = vault.list_entries()[0]
+        assert entry.origin is VaultOrigin.PROVIDER
+        assert entry.provider == "fake-w"
+        assert entry.annotation == "fake-w://team/token-v2"
+        assert entry.synced_at == datetime.fromisoformat(_UPDATED_SYNCED_AT)
+        push_audits = [r for r in vault.audit_records() if r[3] == "push"]
+        assert len(push_audits) == 2
+
+        with closing(
+            sqlite3.connect(vault.path.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            journal_mode = str(
+                conn.execute("PRAGMA journal_mode").fetchone()[0]
+            ).lower()
+            user_version = conn.execute("PRAGMA user_version").fetchone()[0]
+        assert journal_mode == "wal"
+        assert user_version == 2

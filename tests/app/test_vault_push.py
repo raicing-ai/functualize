@@ -1560,3 +1560,237 @@ def test_finding1_duplicate_destination_with_identical_values_writes_once(
     }
     entries = SecretsVault(vault_path_for_project(project)).list_entries()
     assert all(entry.origin is VaultOrigin.PROVIDER for entry in entries)
+
+
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("read_only_dir", [False, True])
+def test_cycle6_single_entry_stale_confirmation_preserves_file_bytes_and_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replace: bool,
+    read_only_dir: bool,
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a", "team/b": "old-b"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/b"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    beta = VaultIdentity("group", "deploy", "secondary_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+    vault_put(app, beta, "old-b", cwd=project)
+
+    plan = vault_plan_push(app, alpha, cwd=project)
+    assert plan.entries[0].state is PushState.SAME
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    baseline: dict[str, Any] = {}
+
+    def _mutate_and_snapshot(_ref: str) -> None:
+        vault_put(app, alpha, "concurrent-alpha", replace=True, cwd=project)
+        baseline["dir"] = sorted(p.name for p in vault_dir.iterdir())
+        baseline["bytes"] = vault_path.read_bytes()
+        baseline["entries"], baseline["audit"] = _snapshot_vault(project)
+        if read_only_dir:
+            vault_dir.chmod(0o555)
+
+    provider.on_current = _mutate_and_snapshot
+    try:
+        report = vault_execute_push(app, plan, replace=replace, cwd=project)
+        assert baseline["dir"] == ["vault.db"]
+        assert sorted(p.name for p in vault_dir.iterdir()) == baseline["dir"]
+        assert vault_path.read_bytes() == baseline["bytes"]
+        after_entries, after_audit = _snapshot_vault(project)
+        assert after_entries == baseline["entries"]
+        assert after_audit == baseline["audit"]
+    finally:
+        if read_only_dir:
+            vault_dir.chmod(0o755)
+
+    assert provider.store_calls == []
+    assert report.ok is False
+    res = report.results[0]
+    assert res.outcome is PushOutcome.CONFLICT
+    assert res.local_conflict is True
+    assert res.remote_outcome is PushOutcome.UNCHANGED
+    assert res.adopted is False
+    assert res.synced_at is None
+
+    store = SecretsVault(vault_path)
+    alpha_key = VaultIdentity("group", "deploy", "api_token", "dev").encode()
+    beta_key = VaultIdentity("group", "deploy", "secondary_token", "dev").encode()
+    by_key = {entry.key: entry for entry in store.list_entries()}
+    assert by_key[alpha_key].origin is VaultOrigin.DIRECT
+    assert store.get(alpha_key, encryption_key=_KEY) == "concurrent-alpha"
+    assert store.get(beta_key, encryption_key=_KEY) == "old-b"
+
+
+def test_cycle6_vault_push_seam_stale_confirmation_preserves_file_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    baseline: dict[str, Any] = {}
+    calls = 0
+
+    def _mutate_and_snapshot(_ref: str) -> None:
+        nonlocal calls
+        calls += 1
+        # vault_push calls current() once during planning and once during
+        # execution; mutate during execution right before confirmation.
+        if calls < 2:
+            return
+        vault_put(app, alpha, "concurrent-alpha", replace=True, cwd=project)
+        baseline["dir"] = sorted(p.name for p in vault_dir.iterdir())
+        baseline["bytes"] = vault_path.read_bytes()
+        baseline["entries"], baseline["audit"] = _snapshot_vault(project)
+
+    provider.on_current = _mutate_and_snapshot
+    report = vault_push(app, alpha, cwd=project)
+
+    assert baseline["dir"] == ["vault.db"]
+    assert sorted(p.name for p in vault_dir.iterdir()) == baseline["dir"]
+    assert vault_path.read_bytes() == baseline["bytes"]
+    after_entries, after_audit = _snapshot_vault(project)
+    assert after_entries == baseline["entries"]
+    assert after_audit == baseline["audit"]
+    assert provider.store_calls == []
+    assert report.ok is False
+    res = report.results[0]
+    assert res.outcome is PushOutcome.CONFLICT
+    assert res.local_conflict is True
+    assert res.remote_outcome is PushOutcome.UNCHANGED
+    assert res.adopted is False
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_cycle6_batch_stale_confirmation_preserves_file_bytes_and_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a", "team/b": "old-b"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/b"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    beta = VaultIdentity("group", "deploy", "secondary_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+    vault_put(app, beta, "old-b", cwd=project)
+
+    plan = vault_plan_push(app, group="deploy", all_entries=True, cwd=project)
+    assert [entry.state for entry in plan.entries] == [PushState.SAME, PushState.SAME]
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    baseline: dict[str, Any] = {}
+
+    def _mutate_and_snapshot(ref: str) -> None:
+        if ref == "team/a":
+            vault_put(app, alpha, "concurrent-alpha", replace=True, cwd=project)
+        elif ref == "team/b":
+            vault_put(app, beta, "concurrent-beta", replace=True, cwd=project)
+            baseline["dir"] = sorted(p.name for p in vault_dir.iterdir())
+            baseline["bytes"] = vault_path.read_bytes()
+            baseline["entries"], baseline["audit"] = _snapshot_vault(project)
+
+    provider.on_current = _mutate_and_snapshot
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+    assert baseline["dir"] == ["vault.db"]
+    assert sorted(p.name for p in vault_dir.iterdir()) == baseline["dir"]
+    assert vault_path.read_bytes() == baseline["bytes"]
+    after_entries, after_audit = _snapshot_vault(project)
+    assert after_entries == baseline["entries"]
+    assert after_audit == baseline["audit"]
+    assert provider.store_calls == []
+    assert report.ok is False
+    for res in report.results:
+        assert res.outcome is PushOutcome.CONFLICT
+        assert res.local_conflict is True
+        assert res.remote_outcome is PushOutcome.UNCHANGED
+        assert res.adopted is False
+        assert res.synced_at is None
+
+    store = SecretsVault(vault_path)
+    alpha_key = VaultIdentity("group", "deploy", "api_token", "dev").encode()
+    beta_key = VaultIdentity("group", "deploy", "secondary_token", "dev").encode()
+    assert store.get(alpha_key, encryption_key=_KEY) == "concurrent-alpha"
+    assert store.get(beta_key, encryption_key=_KEY) == "concurrent-beta"
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_cycle6_db_cleared_during_confirmation_does_not_recreate_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+
+    plan = vault_plan_push(app, alpha, cwd=project)
+    assert plan.entries[0].state is PushState.SAME
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+
+    def _clear_db(_ref: str) -> None:
+        for item in list(vault_dir.iterdir()):
+            item.unlink()
+        assert not vault_path.exists()
+
+    provider.on_current = _clear_db
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+    assert provider.store_calls == []
+    assert not vault_path.exists()
+    assert sorted(p.name for p in vault_dir.iterdir()) == []
+    assert report.ok is False
+    res = report.results[0]
+    assert res.outcome is PushOutcome.CONFLICT
+    assert res.local_conflict is True
+    assert res.remote_outcome is PushOutcome.UNCHANGED
+    assert res.adopted is False

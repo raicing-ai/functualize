@@ -160,6 +160,12 @@ _NONCE_BYTES = 12
 #: user_version`` by :func:`_upgrade`, which is what makes the upgrade run once.
 _SCHEMA_VERSION = 2
 
+#: Tables created by :data:`_SCHEMA`, checked before executing DDL so an
+#: already-initialized store is not touched on write-session open.
+_SCHEMA_TABLES: Final[frozenset[str]] = frozenset(
+    {"secrets", "vault_meta", "audit_log"}
+)
+
 #: The one row of :data:`_SCHEMA`'s ``vault_meta`` table, encrypted under the
 #: vault key. Fixed and non-secret on purpose: this is a **known-plaintext
 #: check** of the key, which AES-GCM is designed to withstand, and it exists so
@@ -599,7 +605,9 @@ class SecretsVault:
     def path(self) -> Path:
         return self._path
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, *, create: bool = True) -> sqlite3.Connection:
+        if not create and not self._path.exists():
+            raise FileNotFoundError(self._path)
         if self._path.exists():
             # Inspect through a read-only handle before WAL mode, DDL or the
             # upgrade path can modify a legacy store. Clear bypasses _connect.
@@ -618,18 +626,43 @@ class SecretsVault:
                     "This vault uses the old identity format. Run "
                     "`func builtin vault clear` before using scoped secrets."
                 )
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self._path)
-        # WAL: `builtin parallel` runs several jobs at once, so concurrent
-        # readers against a single writer is the normal access pattern, not an
-        # edge case. Reads are frequent; writes happen only during `vault sync`.
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(_SCHEMA)
-        _upgrade(conn)
+        if create:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(self._path)
+        else:
+            try:
+                conn = sqlite3.connect(
+                    self._path.resolve().as_uri() + "?mode=rw", uri=True
+                )
+            except sqlite3.OperationalError as exc:
+                if not self._path.exists():
+                    raise FileNotFoundError(self._path) from exc
+                raise
+        try:
+            # WAL: `builtin parallel` runs several jobs at once, so concurrent
+            # readers against a single writer is the normal access pattern, not an
+            # edge case. Reads are frequent; writes happen only during `vault sync`.
+            journal_mode = str(
+                conn.execute("PRAGMA journal_mode").fetchone()[0]
+            ).lower()
+            if journal_mode != "wal":
+                conn.execute("PRAGMA journal_mode=WAL")
+            existing_tables = {
+                str(row[0])
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if not _SCHEMA_TABLES.issubset(existing_tables):
+                conn.executescript(_SCHEMA)
+            _upgrade(conn)
+        except BaseException:
+            conn.close()
+            raise
         return conn
 
     @contextmanager
-    def _session(self) -> Iterator[sqlite3.Connection]:
+    def _session(self, *, create: bool = True) -> Iterator[sqlite3.Connection]:
         """A connection that commits on success and always closes.
 
         ``with self._connect()`` commits but never closes, so every caller
@@ -642,7 +675,7 @@ class SecretsVault:
         Closing here makes the post-call state deterministic — committed
         and checkpointed before the caller sees control return.
         """
-        conn = self._connect()
+        conn = self._connect(create=create)
         try:
             with conn:
                 yield conn
@@ -865,6 +898,43 @@ class SecretsVault:
             self._ensure_check_value(conn, encryption_key)
             self._audit(conn, key, "supersede", "ok")
 
+    def _preflight_confirmation_target(
+        self,
+        key: str,
+        *,
+        expected_origin: VaultOrigin,
+        expected_version: VaultValueVersion | None,
+        missing_msg: str,
+    ) -> None:
+        conflict_msg = (
+            f"{key!r} changed locally before push confirmation; local row preserved."
+        )
+        if (
+            expected_version is not None
+            and expected_version.origin is not expected_origin
+        ):
+            raise VaultConcurrentModificationError(conflict_msg)
+        with self._read_only_session() as conn:
+            if conn is None:
+                if expected_version is not None:
+                    raise VaultConcurrentModificationError(conflict_msg)
+                raise VaultError(missing_msg)
+            row = conn.execute(
+                "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if expected_version is not None:
+            if (
+                row is None
+                or VaultOrigin(row[0]) is not expected_origin
+                or bytes(row[1]) != expected_version.nonce
+                or bytes(row[2]) != expected_version.ciphertext
+                or str(row[3]) != expected_version.updated_at
+            ):
+                raise VaultConcurrentModificationError(conflict_msg)
+        elif row is None or VaultOrigin(row[0]) is not expected_origin:
+            raise VaultError(missing_msg)
+
     def adopt_provider(
         self,
         key: str,
@@ -893,58 +963,62 @@ class SecretsVault:
             VaultError: No direct entry is stored at ``key`` (missing or
                 already a provider entry).
         """
+        conflict_msg = (
+            f"{key!r} changed locally before push confirmation; local row preserved."
+        )
+        missing_msg = f"{key!r} holds no direct entry to adopt as a provider entry."
+        self._preflight_confirmation_target(
+            key,
+            expected_origin=VaultOrigin.DIRECT,
+            expected_version=expected_version,
+            missing_msg=missing_msg,
+        )
         now = _utcnow().isoformat()
-        with self._session() as conn:
+        try:
+            with self._session(create=False) as conn:
+                if expected_version is not None:
+                    changed = conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ? AND origin = ? AND nonce = ?"
+                        " AND ciphertext = ? AND updated_at = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                            VaultOrigin.DIRECT.value,
+                            expected_version.nonce,
+                            expected_version.ciphertext,
+                            expected_version.updated_at,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultConcurrentModificationError(conflict_msg)
+                else:
+                    changed = conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ? AND origin = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                            VaultOrigin.DIRECT.value,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultError(missing_msg)
+                self._audit(conn, key, "push", "ok", provider)
+        except FileNotFoundError as exc:
             if expected_version is not None:
-                if expected_version.origin is not VaultOrigin.DIRECT:
-                    msg = (
-                        f"{key!r} changed locally before push confirmation; "
-                        f"local row preserved."
-                    )
-                    raise VaultConcurrentModificationError(msg)
-                changed = conn.execute(
-                    "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
-                    " updated_at = ?, synced_at = ?"
-                    " WHERE key = ? AND origin = ? AND nonce = ?"
-                    " AND ciphertext = ? AND updated_at = ?",
-                    (
-                        VaultOrigin.PROVIDER.value,
-                        source,
-                        provider,
-                        now,
-                        synced_at,
-                        key,
-                        VaultOrigin.DIRECT.value,
-                        expected_version.nonce,
-                        expected_version.ciphertext,
-                        expected_version.updated_at,
-                    ),
-                ).rowcount
-                if changed != 1:
-                    msg = (
-                        f"{key!r} changed locally before push confirmation; "
-                        f"local row preserved."
-                    )
-                    raise VaultConcurrentModificationError(msg)
-            else:
-                changed = conn.execute(
-                    "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
-                    " updated_at = ?, synced_at = ?"
-                    " WHERE key = ? AND origin = ?",
-                    (
-                        VaultOrigin.PROVIDER.value,
-                        source,
-                        provider,
-                        now,
-                        synced_at,
-                        key,
-                        VaultOrigin.DIRECT.value,
-                    ),
-                ).rowcount
-                if changed != 1:
-                    msg = f"{key!r} holds no direct entry to adopt as a provider entry."
-                    raise VaultError(msg)
-            self._audit(conn, key, "push", "ok", provider)
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            raise VaultError(missing_msg) from exc
 
     def record_push(
         self,
@@ -969,58 +1043,60 @@ class SecretsVault:
                 and the local row changed or disappeared before confirmation.
             VaultError: No provider entry is stored at ``key``.
         """
+        conflict_msg = (
+            f"{key!r} changed locally before push confirmation; local row preserved."
+        )
+        missing_msg = f"{key!r} holds no provider entry to record push metadata for."
+        self._preflight_confirmation_target(
+            key,
+            expected_origin=VaultOrigin.PROVIDER,
+            expected_version=expected_version,
+            missing_msg=missing_msg,
+        )
         now = _utcnow().isoformat()
-        with self._session() as conn:
+        try:
+            with self._session(create=False) as conn:
+                if expected_version is not None:
+                    changed = conn.execute(
+                        "UPDATE secrets SET annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ? AND origin = ? AND nonce = ?"
+                        " AND ciphertext = ? AND updated_at = ?",
+                        (
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                            VaultOrigin.PROVIDER.value,
+                            expected_version.nonce,
+                            expected_version.ciphertext,
+                            expected_version.updated_at,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultConcurrentModificationError(conflict_msg)
+                else:
+                    changed = conn.execute(
+                        "UPDATE secrets SET annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ? AND origin = ?",
+                        (
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                            VaultOrigin.PROVIDER.value,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultError(missing_msg)
+                self._audit(conn, key, "push", "ok", provider)
+        except FileNotFoundError as exc:
             if expected_version is not None:
-                if expected_version.origin is not VaultOrigin.PROVIDER:
-                    msg = (
-                        f"{key!r} changed locally before push confirmation; "
-                        f"local row preserved."
-                    )
-                    raise VaultConcurrentModificationError(msg)
-                changed = conn.execute(
-                    "UPDATE secrets SET annotation = ?, provider = ?,"
-                    " updated_at = ?, synced_at = ?"
-                    " WHERE key = ? AND origin = ? AND nonce = ?"
-                    " AND ciphertext = ? AND updated_at = ?",
-                    (
-                        source,
-                        provider,
-                        now,
-                        synced_at,
-                        key,
-                        VaultOrigin.PROVIDER.value,
-                        expected_version.nonce,
-                        expected_version.ciphertext,
-                        expected_version.updated_at,
-                    ),
-                ).rowcount
-                if changed != 1:
-                    msg = (
-                        f"{key!r} changed locally before push confirmation; "
-                        f"local row preserved."
-                    )
-                    raise VaultConcurrentModificationError(msg)
-            else:
-                changed = conn.execute(
-                    "UPDATE secrets SET annotation = ?, provider = ?,"
-                    " updated_at = ?, synced_at = ?"
-                    " WHERE key = ? AND origin = ?",
-                    (
-                        source,
-                        provider,
-                        now,
-                        synced_at,
-                        key,
-                        VaultOrigin.PROVIDER.value,
-                    ),
-                ).rowcount
-                if changed != 1:
-                    msg = (
-                        f"{key!r} holds no provider entry to record push metadata for."
-                    )
-                    raise VaultError(msg)
-            self._audit(conn, key, "push", "ok", provider)
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            raise VaultError(missing_msg) from exc
 
     def peek_for_push(
         self, key: str, *, encryption_key: bytes
@@ -1381,7 +1457,9 @@ def _validate_read_only_schema(conn: sqlite3.Connection) -> bool:
 
 def _upgrade(conn: sqlite3.Connection) -> None:
     """Stamp a newly created store; existing older stores are refused."""
-    conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION:d}")
+    current_version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if current_version != _SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION:d}")
 
 
 def _require_key(key: bytes) -> None:
