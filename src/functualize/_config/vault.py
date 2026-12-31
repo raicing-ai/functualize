@@ -56,7 +56,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import sqlite3
+import tempfile
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -648,36 +650,60 @@ class SecretsVault:
 
     @contextmanager
     def _read_only_session(self) -> Iterator[sqlite3.Connection | None]:
-        """Open an existing vault strictly read-only without mutating the file.
+        """Open an existing vault strictly read-only without mutating its directory.
 
-        Yields ``None`` when the vault file does not exist or has no tables.
-        Never creates files, never runs DDL, and never writes
-        ``PRAGMA user_version``. Raises :class:`VaultFormatError` if an
-        existing store uses an older schema version.
+        - When the vault file does not exist or has no tables, yields ``None``
+          without creating any file.
+        - When no non-empty ``-wal`` sidecar exists, opens the main file with
+          ``?mode=ro&immutable=1`` so SQLite never creates ``-shm``/``-wal``
+          sidecars and works inside ``0555`` read-only directories.
+        - When a non-empty ``-wal`` sidecar is present (live writer with
+          uncheckpointed committed frames), copies the main file and ``-wal``
+          into an owner-only temporary directory and opens the snapshot there
+          so all committed WAL frames are visible without touching the real
+          vault directory.
+        - Never runs DDL or ``PRAGMA user_version = ...`` on the real vault,
+          and raises :class:`VaultFormatError` on legacy schema versions.
         """
         if not self._path.exists():
             yield None
             return
+
+        wal_path = self._path.with_name(self._path.name + "-wal")
+        has_wal = False
+        try:
+            has_wal = wal_path.stat().st_size > 0
+        except FileNotFoundError:
+            has_wal = False
+
+        if has_wal:
+            with tempfile.TemporaryDirectory(prefix="functualize-vault-ro-") as tmp_dir:
+                tmp_db = Path(tmp_dir) / self._path.name
+                tmp_wal = Path(tmp_dir) / wal_path.name
+                try:
+                    shutil.copyfile(self._path, tmp_db)
+                    shutil.copyfile(wal_path, tmp_wal)
+                except FileNotFoundError:
+                    has_wal = False
+                else:
+                    conn = sqlite3.connect(tmp_db)
+                    try:
+                        if not _validate_read_only_schema(conn):
+                            yield None
+                            return
+                        yield conn
+                    finally:
+                        conn.close()
+                    return
+
         conn = sqlite3.connect(
-            self._path.resolve().as_uri() + "?mode=ro",
+            self._path.resolve().as_uri() + "?mode=ro&immutable=1",
             uri=True,
         )
         try:
-            version = conn.execute("PRAGMA user_version").fetchone()[0]
-            has_schema = (
-                conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
-                ).fetchone()
-                is not None
-            )
-            if not has_schema:
+            if not _validate_read_only_schema(conn):
                 yield None
                 return
-            if version != _SCHEMA_VERSION:
-                raise VaultFormatError(
-                    "This vault uses the old identity format. Run "
-                    "`func builtin vault clear` before using scoped secrets."
-                )
             yield conn
         finally:
             conn.close()
@@ -1239,6 +1265,25 @@ class SecretsVault:
         self._path.unlink(missing_ok=True)
         for suffix in ("-wal", "-shm"):
             self._path.with_name(self._path.name + suffix).unlink(missing_ok=True)
+
+
+def _validate_read_only_schema(conn: sqlite3.Connection) -> bool:
+    """Validate schema presence and version on a read-only connection."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    has_schema = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+    if not has_schema:
+        return False
+    if version != _SCHEMA_VERSION:
+        raise VaultFormatError(
+            "This vault uses the old identity format. Run "
+            "`func builtin vault clear` before using scoped secrets."
+        )
+    return True
 
 
 def _upgrade(conn: sqlite3.Connection) -> None:

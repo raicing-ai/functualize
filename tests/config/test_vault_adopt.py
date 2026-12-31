@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,7 @@ from functualize._config.vault import (
     SecretsVault,
     VaultConcurrentModificationError,
     VaultError,
+    VaultFormatError,
     VaultOrigin,
     VaultOriginConflictError,
     VaultValueVersion,
@@ -308,6 +310,101 @@ class TestPeekForPush:
         assert snapshot[0] == _SECRET
         assert len(records) == 1
         assert vault.path.read_bytes() == before_bytes
+
+    def test_readonly_methods_leave_checkpointed_dir_and_bytes_unchanged_including_0555(
+        self, tmp_path: Path
+    ) -> None:
+        vault_dir = tmp_path / "vault_dir"
+        vault_dir.mkdir()
+        store = SecretsVault(vault_dir / "vault.db", key_provider_id="test")
+        store.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+        with closing(sqlite3.connect(store.path)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+        # Baseline before any vault read: no -shm or -wal sidecars exist.
+        assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+        before_bytes = store.path.read_bytes()
+
+        # Writable directory check.
+        assert len(store.list_entries()) == 1
+        snapshot = store.peek_for_push("a.b", encryption_key=_KEY)
+        assert snapshot is not None
+        assert snapshot[0] == _SECRET
+        assert len(list(store.audit_records())) == 1
+        assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+        assert store.path.read_bytes() == before_bytes
+
+        # Read-only 0555 directory check.
+        vault_dir.chmod(0o555)
+        try:
+            assert len(store.list_entries()) == 1
+            snapshot_ro = store.peek_for_push("a.b", encryption_key=_KEY)
+            assert snapshot_ro is not None
+            assert snapshot_ro[0] == _SECRET
+            assert len(list(store.audit_records())) == 1
+            assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+            assert store.path.read_bytes() == before_bytes
+        finally:
+            vault_dir.chmod(0o755)
+
+    def test_readonly_methods_read_committed_uncheckpointed_wal_frames(
+        self, tmp_path: Path
+    ) -> None:
+        vault_dir = tmp_path / "wal_vault"
+        vault_dir.mkdir()
+        store = SecretsVault(vault_dir / "vault.db", key_provider_id="test")
+        store.put("a.b", "initial", encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+
+        # Hold a reader snapshot open so the writer's update stays in -wal.
+        reader = sqlite3.connect(store.path)
+        try:
+            reader.execute("BEGIN DEFERRED")
+            reader.execute("SELECT count(*) FROM secrets").fetchone()
+
+            store.put(
+                "a.b",
+                "wal-committed",
+                encryption_key=_KEY,
+                origin=VaultOrigin.DIRECT,
+                replace=True,
+            )
+            wal_path = store.path.with_name(store.path.name + "-wal")
+            assert wal_path.exists()
+            assert wal_path.stat().st_size > 0
+
+            entries = store.list_entries()
+            snapshot = store.peek_for_push("a.b", encryption_key=_KEY)
+            records = list(store.audit_records())
+
+            assert len(entries) == 1
+            assert snapshot is not None
+            assert snapshot[0] == "wal-committed"
+            assert [row[3] for row in records] == ["put", "put"]
+        finally:
+            reader.close()
+
+    def test_readonly_methods_raise_vault_format_error_on_legacy_schema(
+        self, tmp_path: Path
+    ) -> None:
+        vault_dir = tmp_path / "legacy_vault"
+        vault_dir.mkdir()
+        db_path = vault_dir / "vault.db"
+        with closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("CREATE TABLE secrets (key TEXT PRIMARY KEY)")
+            conn.execute("PRAGMA user_version = 1")
+            conn.commit()
+        before_bytes = db_path.read_bytes()
+        store = SecretsVault(db_path, key_provider_id="test")
+
+        with pytest.raises(VaultFormatError):
+            store.peek_for_push("a.b", encryption_key=_KEY)
+        with pytest.raises(VaultFormatError):
+            store.list_entries()
+        with pytest.raises(VaultFormatError):
+            list(store.audit_records())
+
+        assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+        assert db_path.read_bytes() == before_bytes
 
 
 class TestVersionBoundConfirmation:

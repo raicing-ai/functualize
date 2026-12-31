@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from dataclasses import fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -939,26 +941,102 @@ def test_finding4_plan_and_differs_refusal_leave_vault_and_audit_unchanged(
     ident = VaultIdentity("group", "deploy", "api_token")
     vault_put(app, ident, "local-val", cwd=project)
     vault_path = vault_path_for_project(project)
-    before_bytes = vault_path.read_bytes()
-    before_entries, before_audit = _snapshot_vault(project)
+    vault_dir = vault_path.parent
+    with closing(sqlite3.connect(vault_path)) as conn:
+        result = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    assert result[0] == 0
 
-    # Pre-confirmation planning path consumed by CLI.
+    # Baseline before any vault read: no -shm / -wal sidecars exist.
+    before_dir = sorted(p.name for p in vault_dir.iterdir())
+    assert before_dir == [vault_path.name]
+    before_bytes = vault_path.read_bytes()
+
+    # Pre-confirmation planning path consumed by CLI leaves directory & bytes untouched.
     plan = vault_plan_push(app, ident, cwd=project)
     assert plan.entries[0].state is PushState.DIFFERS
+    assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
     assert vault_path.read_bytes() == before_bytes
-    after_plan_entries, after_plan_audit = _snapshot_vault(project)
-    assert after_plan_entries == before_entries
-    assert after_plan_audit == before_audit
 
-    # Refused execution leaves SQLite bytes, stored rows, and audit rows untouched.
+    # Refused execution leaves directory, SQLite bytes, and remote untouched.
     report = vault_execute_push(app, plan, replace=False, cwd=project)
     assert report.ok is False
     assert [r.outcome for r in report.results] == [PushOutcome.DIFFERS]
+    assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
     assert vault_path.read_bytes() == before_bytes
-    after_exec_entries, after_exec_audit = _snapshot_vault(project)
-    assert after_exec_entries == before_entries
-    assert after_exec_audit == before_audit
     assert provider.store_calls == []
+
+    # Same contract inside a read-only 0555 vault directory for both differs and same.
+    vault_dir.chmod(0o555)
+    try:
+        plan_ro_differs = vault_plan_push(app, ident, cwd=project)
+        assert plan_ro_differs.entries[0].state is PushState.DIFFERS
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault_path.read_bytes() == before_bytes
+
+        report_ro = vault_execute_push(app, plan_ro_differs, replace=False, cwd=project)
+        assert report_ro.ok is False
+        assert [r.outcome for r in report_ro.results] == [PushOutcome.DIFFERS]
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault_path.read_bytes() == before_bytes
+        assert provider.store_calls == []
+
+        provider.store_data["team/api"] = "local-val"
+        plan_ro_same = vault_plan_push(app, ident, cwd=project)
+        assert plan_ro_same.entries[0].state is PushState.SAME
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert vault_path.read_bytes() == before_bytes
+    finally:
+        vault_dir.chmod(0o755)
+
+    # Logical entries & audit history contain only the initial put.
+    entries, audit = _snapshot_vault(project)
+    assert len(entries) == 1
+    assert [row[3] for row in audit] == ["put"]
+
+    # Ordinary SecretsVault.get remains audited on the writing session.
+    store = SecretsVault(vault_path)
+    assert store.get(entries[0].key, encryption_key=_KEY) == "local-val"
+    assert [row[3] for row in store.audit_records()] == ["put", "read"]
+
+
+def test_finding4_plan_push_reads_committed_uncheckpointed_wal_frames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/api": "wal-updated"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/api"\n'
+            )
+        },
+        providers=[provider],
+    )
+    ident = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, ident, "initial", cwd=project)
+    vault_path = vault_path_for_project(project)
+
+    reader = sqlite3.connect(vault_path)
+    try:
+        reader.execute("BEGIN DEFERRED")
+        reader.execute("SELECT count(*) FROM secrets").fetchone()
+
+        vault_put(app, ident, "wal-updated", replace=True, cwd=project)
+        wal_path = vault_path.with_name(vault_path.name + "-wal")
+        assert wal_path.exists()
+        assert wal_path.stat().st_size > 0
+
+        plan_same = vault_plan_push(app, ident, cwd=project)
+        assert plan_same.entries[0].state is PushState.SAME
+
+        provider.store_data["team/api"] = "initial"
+        plan_differs = vault_plan_push(app, ident, cwd=project)
+        assert plan_differs.entries[0].state is PushState.DIFFERS
+        assert provider.store_calls == []
+    finally:
+        reader.close()
 
 
 def test_finding4_planning_on_absent_database_creates_no_file(
