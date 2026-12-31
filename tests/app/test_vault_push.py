@@ -117,6 +117,7 @@ class _FakeWritableProvider:
         self.current_errors: dict[str, Exception] = {}
         self.store_errors: dict[str, Exception] = {}
         self.ready_error: Exception | None = None
+        self.on_ready: Callable[[], None] | None = None
         self.on_current: Callable[[str], None] | None = None
         self.on_store: Callable[[str, str], None] | None = None
 
@@ -124,6 +125,8 @@ class _FakeWritableProvider:
         return self._id
 
     def is_ready(self) -> bool:
+        if self.on_ready is not None:
+            self.on_ready()
         if self.ready_error is not None:
             raise self.ready_error
         return True
@@ -1189,6 +1192,125 @@ def test_finding4_persistent_snapshot_inconsistency_refuses_before_store(
     assert entry.origin is VaultOrigin.DIRECT
     assert "push" not in [row[3] for row in store.audit_records()]
     assert store.get(storage_key, encryption_key=_KEY) == "fresh-val"
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_finding4_planning_time_snapshot_exhaustion_aborts_batch_without_sibling_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+                'source = "fake-w://team/b"\n'
+            )
+        },
+        providers=[provider],
+    )
+    api_ident = VaultIdentity("group", "deploy", "api_token")
+    sec_ident = VaultIdentity("group", "deploy", "secondary_token")
+    vault_put(app, api_ident, "val-a-old", cwd=project)
+    vault_put(app, sec_ident, "val-b", cwd=project)
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    api_key = VaultIdentity("group", "deploy", "api_token", "dev").encode()
+    sec_key = VaultIdentity("group", "deploy", "secondary_token", "dev").encode()
+    wal_path = vault_path.with_name(vault_path.name + "-wal")
+    real_copyfile = shutil.copyfile
+    holders: list[sqlite3.Connection] = [sqlite3.connect(vault_path)]
+    captured_tmp_dirs: list[Path] = []
+    churn_armed = False
+    attempts = 0
+    try:
+        holders[0].execute("BEGIN DEFERRED")
+        holders[0].execute("SELECT count(*) FROM secrets").fetchone()
+        vault_put(app, api_ident, "val-a-fresh", replace=True, cwd=project)
+        assert wal_path.exists()
+        assert wal_path.stat().st_size > 0
+
+        def _arm_once() -> None:
+            nonlocal churn_armed
+            if attempts == 0:
+                churn_armed = True
+
+        def _churn_first_entry(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal attempts, churn_armed
+            if Path(src) == vault_path:
+                captured_tmp_dirs.append(Path(dst).parent)
+            result = real_copyfile(src, dst, *args, **kwargs)
+            if churn_armed and Path(src) == vault_path and attempts < 5:
+                attempts += 1
+                for conn in holders:
+                    conn.close()
+                holders.clear()
+                with closing(sqlite3.connect(vault_path)) as conn:
+                    cp = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                assert cp[0] == 0
+                new_holder = sqlite3.connect(vault_path)
+                new_holder.execute("BEGIN DEFERRED")
+                new_holder.execute("SELECT count(*) FROM secrets").fetchone()
+                holders.append(new_holder)
+                assert (
+                    SecretsVault(vault_path).get(api_key, encryption_key=_KEY)
+                    == "val-a-fresh"
+                )
+                assert wal_path.exists()
+                assert wal_path.stat().st_size > 0
+                if attempts == 5:
+                    churn_armed = False
+            return result
+
+        provider.on_ready = _arm_once
+        monkeypatch.setattr(shutil, "copyfile", _churn_first_entry)
+        plan = vault_plan_push(app, all_entries=True, cwd=project)
+        provider.on_ready = None
+        churn_armed = False
+
+        assert attempts == 5
+        assert all(not d.exists() for d in captured_tmp_dirs)
+        by_field = {entry.identity.field: entry for entry in plan.entries}
+        assert by_field["api_token"].state is PushState.CONFLICT
+        assert by_field["api_token"].local_conflict is True
+        assert by_field["api_token"].error_type == "VaultConcurrentModificationError"
+        assert by_field["secondary_token"].state is PushState.NEW
+
+        before_dir = sorted(p.name for p in vault_dir.iterdir())
+        before_files = {p.name: p.read_bytes() for p in vault_dir.iterdir()}
+        before_entries, before_audit = _snapshot_vault(project)
+
+        report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+        assert report.ok is False
+        assert report.aborted is True
+        results = {res.identity.field: res for res in report.results}
+        assert results["api_token"].outcome is PushOutcome.CONFLICT
+        assert results["api_token"].local_conflict is True
+        assert results["api_token"].remote_outcome is None
+        assert results["api_token"].error_type == "VaultConcurrentModificationError"
+        assert results["secondary_token"].outcome is PushOutcome.SKIPPED
+        assert provider.store_calls == []
+        assert provider.store_data == {}
+
+        assert sorted(p.name for p in vault_dir.iterdir()) == before_dir
+        assert {p.name: p.read_bytes() for p in vault_dir.iterdir()} == before_files
+        after_entries, after_audit = _snapshot_vault(project)
+        assert after_entries == before_entries
+        assert after_audit == before_audit
+        assert "push" not in [row[3] for row in after_audit]
+        assert all(entry.origin is VaultOrigin.DIRECT for entry in after_entries)
+    finally:
+        for conn in holders:
+            conn.close()
+
+    store = SecretsVault(vault_path)
+    assert store.get(api_key, encryption_key=_KEY) == "val-a-fresh"
+    assert store.get(sec_key, encryption_key=_KEY) == "val-b"
 
 
 def test_finding4_planning_on_absent_database_creates_no_file(

@@ -145,6 +145,7 @@ class PushPlanEntry:
     destination: str | None = None
     chain_addresses: tuple[str, ...] = ()
     declared_environments: tuple[str, ...] = ()
+    local_conflict: bool = False
     error_type: str | None = None
     detail: str | None = None
 
@@ -599,6 +600,7 @@ def plan_push(
                     provider=provider_id,
                     reference=reference,
                     destination=destination,
+                    local_conflict=True,
                     error_type=VaultConcurrentModificationError.__name__,
                     detail=(
                         "local vault changed concurrently during snapshot; retry push"
@@ -731,6 +733,7 @@ def _passthrough_result(entry: PushPlanEntry) -> PushEntryResult:
         destination=entry.destination,
         provider=entry.provider,
         outcome=outcome,
+        local_conflict=entry.local_conflict,
         chain_addresses=entry.chain_addresses,
         declared_environments=entry.declared_environments,
         error_type=entry.error_type,
@@ -788,6 +791,27 @@ def execute_push(
     on fresh revalidation — execution aborts with zero remote writes and zero
     local vault or audit mutations.
     """
+    if any(entry.local_conflict for entry in plan.entries):
+        local_conflict_results: list[PushEntryResult] = []
+        for entry in plan.entries:
+            if entry.state in (PushState.NEW, PushState.SAME, PushState.DIFFERS):
+                local_conflict_results.append(
+                    PushEntryResult(
+                        identity=entry.identity,
+                        destination=entry.destination,
+                        provider=entry.provider,
+                        outcome=PushOutcome.SKIPPED,
+                        detail="aborted because local vault changed concurrently",
+                    )
+                )
+            else:
+                local_conflict_results.append(_passthrough_result(entry))
+        return PushReport(
+            environment=plan.environment,
+            results=tuple(local_conflict_results),
+            aborted=True,
+        )
+
     if _has_plan_destination_conflict(plan):
         conflict_results: list[PushEntryResult] = []
         for entry in plan.entries:
