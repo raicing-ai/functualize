@@ -932,15 +932,20 @@ class SecretsVault:
             and expected_version.origin is not expected_origin
         ):
             raise VaultConcurrentModificationError(conflict_msg)
-        with self._read_only_session() as conn:
-            if conn is None:
-                if expected_version is not None:
-                    raise VaultConcurrentModificationError(conflict_msg)
-                raise VaultError(missing_msg)
-            row = conn.execute(
-                "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
-                (key,),
-            ).fetchone()
+        try:
+            with self._read_only_session() as conn:
+                if conn is None:
+                    if expected_version is not None:
+                        raise VaultConcurrentModificationError(conflict_msg)
+                    raise VaultError(missing_msg)
+                row = conn.execute(
+                    "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
+                    (key,),
+                ).fetchone()
+        except VaultFormatError as exc:
+            if expected_version is not None:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            raise
         if expected_version is not None:
             if (
                 row is None
@@ -1037,6 +1042,10 @@ class SecretsVault:
             if expected_version is not None:
                 raise VaultConcurrentModificationError(conflict_msg) from exc
             raise VaultError(missing_msg) from exc
+        except VaultFormatError as exc:
+            if expected_version is not None:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            raise
 
     def record_push(
         self,
@@ -1115,6 +1124,10 @@ class SecretsVault:
             if expected_version is not None:
                 raise VaultConcurrentModificationError(conflict_msg) from exc
             raise VaultError(missing_msg) from exc
+        except VaultFormatError as exc:
+            if expected_version is not None:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            raise
 
     def peek_for_push(
         self, key: str, *, encryption_key: bytes

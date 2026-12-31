@@ -994,12 +994,14 @@ class TestConfirmationOpenIsolation:
         assert vault.path.read_bytes() == b""
 
     @pytest.mark.parametrize("method", ["adopt_provider", "record_push"])
-    def test_legacy_v1_replacement_at_rw_open_raises_format_error_byte_identical(
+    @pytest.mark.parametrize("with_version", [True, False])
+    def test_legacy_v1_replacement_at_rw_open_preserves_file_byte_identical(
         self,
         vault: SecretsVault,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         method: str,
+        with_version: bool,
     ) -> None:
         if method == "adopt_provider":
             vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
@@ -1040,14 +1042,19 @@ class TestConfirmationOpenIsolation:
             return real_connect(target, *args, **kwargs)
 
         monkeypatch.setattr(sqlite3, "connect", _replace_legacy_on_rw_open)
-        with pytest.raises(VaultFormatError):
-            getattr(vault, method)(
-                key,
-                provider="fake-w",
-                source="fake-w://team/token",
-                synced_at=_SYNCED_AT,
-                expected_version=version,
-            )
+        expected_exc = (
+            VaultConcurrentModificationError if with_version else VaultFormatError
+        )
+        kwargs: dict[str, Any] = {
+            "provider": "fake-w",
+            "source": "fake-w://team/token",
+            "synced_at": _SYNCED_AT,
+        }
+        if with_version:
+            kwargs["expected_version"] = version
+
+        with pytest.raises(expected_exc):
+            getattr(vault, method)(key, **kwargs)
 
         assert triggered is True
         assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]

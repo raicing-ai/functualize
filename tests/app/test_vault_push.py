@@ -1897,3 +1897,82 @@ def test_cycle7_empty_replacement_after_preflight_before_confirmation_open(
     assert res.local_conflict is True
     assert res.remote_outcome is PushOutcome.UNCHANGED
     assert res.adopted is False
+
+
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("batch", [False, True])
+def test_cycle8_legacy_v1_replacement_after_preflight_before_confirmation_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replace: bool,
+    batch: bool,
+) -> None:
+    initial = {"team/a": "old-a", "team/b": "old-b"} if batch else {"team/a": "old-a"}
+    cfg = (
+        '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+        'source = "fake-w://team/a"\n'
+        '[[vault_secret]]\ngroup = "deploy"\nfield = "secondary_token"\n'
+        'source = "fake-w://team/b"\n'
+        if batch
+        else '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+        'source = "fake-w://team/a"\n'
+    )
+    provider = _FakeWritableProvider(initial=initial)
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={"dev": cfg},
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+    if batch:
+        beta = VaultIdentity("group", "deploy", "secondary_token")
+        vault_put(app, beta, "old-b", cwd=project)
+        plan = vault_plan_push(app, group="deploy", all_entries=True, cwd=project)
+        assert [entry.state for entry in plan.entries] == [
+            PushState.SAME,
+            PushState.SAME,
+        ]
+    else:
+        plan = vault_plan_push(app, alpha, cwd=project)
+        assert plan.entries[0].state is PushState.SAME
+
+    legacy_path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(legacy_path)) as legacy_conn:
+        legacy_conn.execute("CREATE TABLE secrets (key TEXT PRIMARY KEY)")
+        legacy_conn.execute("PRAGMA user_version = 1")
+        legacy_conn.commit()
+    legacy_bytes = legacy_path.read_bytes()
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    real_connect = sqlite3.connect
+    triggered = False
+
+    def _replace_legacy_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal triggered
+        if not triggered and isinstance(target, str) and "?mode=rw" in target:
+            triggered = True
+            for item in list(vault_dir.iterdir()):
+                item.unlink()
+            vault_path.write_bytes(legacy_bytes)
+        return real_connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", _replace_legacy_on_rw_open)
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+    assert triggered is True
+    assert provider.store_calls == []
+    assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+    assert vault_path.read_bytes() == legacy_bytes
+    assert report.ok is False
+    assert len(report.results) == (2 if batch else 1)
+    for res in report.results:
+        assert (
+            res.outcome,
+            res.local_conflict,
+            res.remote_outcome,
+            res.adopted,
+            res.error_type,
+        ) == (PushOutcome.CONFLICT, True, PushOutcome.UNCHANGED, False, None)
