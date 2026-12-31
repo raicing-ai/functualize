@@ -587,7 +587,25 @@ def plan_push(
             )
             continue
 
-        snapshot = vault.peek_for_push(storage_key, encryption_key=encryption_key)
+        try:
+            snapshot = vault.peek_for_push(storage_key, encryption_key=encryption_key)
+        except VaultConcurrentModificationError:
+            planned_slots.append(
+                PushPlanEntry(
+                    identity=ident,
+                    storage_key=storage_key,
+                    origin=origin,
+                    state=PushState.CONFLICT,
+                    provider=provider_id,
+                    reference=reference,
+                    destination=destination,
+                    error_type=VaultConcurrentModificationError.__name__,
+                    detail=(
+                        "local vault changed concurrently during snapshot; retry push"
+                    ),
+                )
+            )
+            continue
         if snapshot is None:
             raise VaultError(
                 f"No vault entry stored for {ident.scope} "
@@ -882,7 +900,25 @@ def execute_push(
             )
             continue
 
-        snapshot = vault.peek_for_push(entry.storage_key, encryption_key=encryption_key)
+        try:
+            snapshot = vault.peek_for_push(
+                entry.storage_key, encryption_key=encryption_key
+            )
+        except VaultConcurrentModificationError:
+            prepared.append(
+                PushEntryResult(
+                    identity=entry.identity,
+                    destination=destination,
+                    provider=provider_id,
+                    outcome=PushOutcome.CONFLICT,
+                    local_conflict=True,
+                    error_type=VaultConcurrentModificationError.__name__,
+                    detail=(
+                        "local vault changed concurrently during snapshot; retry push"
+                    ),
+                )
+            )
+            continue
         if snapshot is None:
             prepared.append(
                 PushEntryResult(
@@ -935,8 +971,32 @@ def execute_push(
             )
         )
 
-    # Phase B: abort entire batch before any mutation if entries conflict on a
-    # shared destination or (without --replace) if any fresh read differs.
+    # Phase B: abort entire batch before any mutation if a local snapshot
+    # conflicted, entries conflict on a shared destination, or (without
+    # --replace) any fresh read differs.
+    if any(
+        isinstance(item, PushEntryResult) and item.local_conflict for item in prepared
+    ):
+        aborted_local: list[PushEntryResult] = []
+        for item in prepared:
+            if isinstance(item, PushEntryResult):
+                aborted_local.append(item)
+            else:
+                aborted_local.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=PushOutcome.SKIPPED,
+                        detail="aborted because local vault changed concurrently",
+                    )
+                )
+        return PushReport(
+            environment=plan.environment,
+            results=tuple(aborted_local),
+            aborted=True,
+        )
+
     fresh_conflicts = _conflicting_destinations(
         ((item.provider_id, item.reference), item.local_value)
         for item in prepared

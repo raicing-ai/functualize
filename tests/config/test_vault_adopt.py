@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import inspect
+import shutil
 import sqlite3
 from contextlib import closing
 from datetime import datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,9 +22,6 @@ from functualize._config.vault import (
     VaultOriginConflictError,
     VaultValueVersion,
 )
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 _KEY = b"\x21" * KEY_BYTES
 _SECRET = "adopt-secret-marker-4411"  # gitleaks:allow
@@ -405,6 +404,113 @@ class TestPeekForPush:
 
         assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
         assert db_path.read_bytes() == before_bytes
+
+    def test_live_wal_snapshot_retries_and_reads_fresh_state_after_interleaved_checkpoint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        vault_dir = tmp_path / "wal_retry_vault"
+        vault_dir.mkdir()
+        store = SecretsVault(vault_dir / "vault.db", key_provider_id="test")
+        store.put("a.b", "stale", encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+
+        reader = sqlite3.connect(store.path)
+        wal_path = store.path.with_name(store.path.name + "-wal")
+        real_copyfile = shutil.copyfile
+        injected = 0
+        captured_tmp_dirs: list[Path] = []
+        try:
+            reader.execute("BEGIN DEFERRED")
+            reader.execute("SELECT count(*) FROM secrets").fetchone()
+            store.put(
+                "a.b",
+                "fresh",
+                encryption_key=_KEY,
+                origin=VaultOrigin.DIRECT,
+                replace=True,
+            )
+            assert wal_path.exists()
+            assert wal_path.stat().st_size > 0
+
+            def _copy_with_checkpoint(
+                src: Any, dst: Any, *args: Any, **kwargs: Any
+            ) -> Any:
+                nonlocal injected
+                if Path(src) == store.path:
+                    captured_tmp_dirs.append(Path(dst).parent)
+                result = real_copyfile(src, dst, *args, **kwargs)
+                if Path(src) == store.path and injected == 0:
+                    injected += 1
+                    reader.close()
+                    with closing(sqlite3.connect(store.path)) as conn:
+                        cp = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    assert cp[0] == 0
+                    assert store.get("a.b", encryption_key=_KEY) == "fresh"
+                return result
+
+            monkeypatch.setattr(shutil, "copyfile", _copy_with_checkpoint)
+            snapshot = store.peek_for_push("a.b", encryption_key=_KEY)
+        finally:
+            reader.close()
+
+        assert injected == 1
+        assert len(captured_tmp_dirs) == 1
+        assert snapshot is not None
+        assert snapshot[0] == "fresh"
+        assert all(not d.exists() for d in captured_tmp_dirs)
+
+    def test_live_wal_snapshot_raises_concurrent_modification_when_retries_exhausted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        vault_dir = tmp_path / "wal_exhaust_vault"
+        vault_dir.mkdir()
+        store = SecretsVault(vault_dir / "vault.db", key_provider_id="test")
+        store.put("a.b", "stale", encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+
+        holders: list[sqlite3.Connection] = [sqlite3.connect(store.path)]
+        wal_path = store.path.with_name(store.path.name + "-wal")
+        real_copyfile = shutil.copyfile
+        attempts = 0
+        try:
+            holders[0].execute("BEGIN DEFERRED")
+            holders[0].execute("SELECT count(*) FROM secrets").fetchone()
+            store.put(
+                "a.b",
+                "fresh",
+                encryption_key=_KEY,
+                origin=VaultOrigin.DIRECT,
+                replace=True,
+            )
+            assert wal_path.exists()
+            assert wal_path.stat().st_size > 0
+
+            def _always_churn(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
+                nonlocal attempts
+                result = real_copyfile(src, dst, *args, **kwargs)
+                if Path(src) == store.path:
+                    attempts += 1
+                    for conn in holders:
+                        conn.close()
+                    holders.clear()
+                    with closing(sqlite3.connect(store.path)) as conn:
+                        cp = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    assert cp[0] == 0
+                    new_holder = sqlite3.connect(store.path)
+                    new_holder.execute("BEGIN DEFERRED")
+                    new_holder.execute("SELECT count(*) FROM secrets").fetchone()
+                    holders.append(new_holder)
+                    assert store.get("a.b", encryption_key=_KEY) == "fresh"
+                    assert wal_path.exists()
+                    assert wal_path.stat().st_size > 0
+                return result
+
+            monkeypatch.setattr(shutil, "copyfile", _always_churn)
+            with pytest.raises(VaultConcurrentModificationError):
+                store.peek_for_push("a.b", encryption_key=_KEY)
+        finally:
+            for conn in holders:
+                conn.close()
+
+        assert attempts == 5
 
 
 class TestVersionBoundConfirmation:

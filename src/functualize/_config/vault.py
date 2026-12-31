@@ -53,6 +53,7 @@ unconditionally, which is not the same rule and disagreed wherever a
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -678,14 +679,10 @@ class SecretsVault:
 
         if has_wal:
             with tempfile.TemporaryDirectory(prefix="functualize-vault-ro-") as tmp_dir:
-                tmp_db = Path(tmp_dir) / self._path.name
-                tmp_wal = Path(tmp_dir) / wal_path.name
-                try:
-                    shutil.copyfile(self._path, tmp_db)
-                    shutil.copyfile(wal_path, tmp_wal)
-                except FileNotFoundError:
-                    has_wal = False
-                else:
+                tmp_db = _capture_consistent_wal_snapshot(
+                    self._path, wal_path, Path(tmp_dir)
+                )
+                if tmp_db is not None:
                     conn = sqlite3.connect(tmp_db)
                     try:
                         if not _validate_read_only_schema(conn):
@@ -1265,6 +1262,102 @@ class SecretsVault:
         self._path.unlink(missing_ok=True)
         for suffix in ("-wal", "-shm"):
             self._path.with_name(self._path.name + suffix).unlink(missing_ok=True)
+
+
+_SNAPSHOT_MAX_ATTEMPTS: Final[int] = 5
+_SQLITE_HEADER_BYTES: Final[int] = 100
+_WAL_HEADER_BYTES: Final[int] = 32
+_WAL_MAGICS: Final[frozenset[bytes]] = frozenset(
+    {b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"}
+)
+
+
+def _stat_key(stat_result: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
+
+
+def _read_prefix(path: Path, size: int) -> bytes:
+    with path.open("rb") as fh:
+        return fh.read(size)
+
+
+def _file_digest(path: Path) -> bytes:
+    digest = hashlib.blake2b(digest_size=32)
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.digest()
+
+
+def _capture_consistent_wal_snapshot(
+    db_path: Path, wal_path: Path, tmp_dir: Path
+) -> Path | None:
+    """Capture a verified coherent ``(db, wal)`` snapshot in ``tmp_dir``.
+
+    Returns the path to ``tmp_db`` when a consistent pair is verified, or
+    ``None`` when no non-empty ``-wal`` file remains (caller falls back to
+    opening the main file immutably). Raises
+    :class:`VaultConcurrentModificationError` if consistency cannot be
+    established within :data:`_SNAPSHOT_MAX_ATTEMPTS`.
+    """
+    tmp_db = tmp_dir / db_path.name
+    tmp_wal = tmp_dir / wal_path.name
+    for _ in range(_SNAPSHOT_MAX_ATTEMPTS):
+        try:
+            wal_stat_before = wal_path.stat()
+        except FileNotFoundError:
+            return None
+        if wal_stat_before.st_size == 0:
+            return None
+
+        try:
+            db_stat_before = db_path.stat()
+            db_hdr_before = _read_prefix(db_path, _SQLITE_HEADER_BYTES)
+            wal_hdr_before = _read_prefix(wal_path, _WAL_HEADER_BYTES)
+            shutil.copyfile(db_path, tmp_db)
+            shutil.copyfile(wal_path, tmp_wal)
+            db_stat_after = db_path.stat()
+            wal_stat_after = wal_path.stat()
+            if wal_stat_after.st_size == 0:
+                tmp_db.unlink(missing_ok=True)
+                tmp_wal.unlink(missing_ok=True)
+                continue
+            db_hdr_after = _read_prefix(db_path, _SQLITE_HEADER_BYTES)
+            wal_hdr_after = _read_prefix(wal_path, _WAL_HEADER_BYTES)
+            tmp_db_hdr = _read_prefix(tmp_db, _SQLITE_HEADER_BYTES)
+            tmp_wal_hdr = _read_prefix(tmp_wal, _WAL_HEADER_BYTES)
+            tmp_db_size = tmp_db.stat().st_size
+            tmp_wal_size = tmp_wal.stat().st_size
+            coherent = (
+                _stat_key(db_stat_before) == _stat_key(db_stat_after)
+                and _stat_key(wal_stat_before) == _stat_key(wal_stat_after)
+                and db_hdr_before == db_hdr_after == tmp_db_hdr
+                and wal_hdr_before == wal_hdr_after == tmp_wal_hdr
+                and len(tmp_wal_hdr) == _WAL_HEADER_BYTES
+                and tmp_wal_hdr[:4] in _WAL_MAGICS
+                and tmp_db_size == db_stat_after.st_size
+                and tmp_wal_size == wal_stat_after.st_size
+                and _file_digest(db_path) == _file_digest(tmp_db)
+                and _file_digest(wal_path) == _file_digest(tmp_wal)
+            )
+            if coherent:
+                return tmp_db
+        except FileNotFoundError:
+            pass
+
+        tmp_db.unlink(missing_ok=True)
+        tmp_wal.unlink(missing_ok=True)
+
+    raise VaultConcurrentModificationError(
+        "Vault changed concurrently while reading a live WAL snapshot; "
+        "retry when writes settle."
+    )
 
 
 def _validate_read_only_schema(conn: sqlite3.Connection) -> bool:
