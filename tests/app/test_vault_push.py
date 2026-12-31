@@ -1794,3 +1794,106 @@ def test_cycle6_db_cleared_during_confirmation_does_not_recreate_file(
     assert res.local_conflict is True
     assert res.remote_outcome is PushOutcome.UNCHANGED
     assert res.adopted is False
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_cycle7_db_removed_after_preflight_before_confirmation_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+
+    plan = vault_plan_push(app, alpha, cwd=project)
+    assert plan.entries[0].state is PushState.SAME
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    real_connect = sqlite3.connect
+    triggered = False
+
+    def _remove_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal triggered
+        if not triggered and isinstance(target, str) and "?mode=rw" in target:
+            triggered = True
+            for item in list(vault_dir.iterdir()):
+                item.unlink()
+            assert not vault_path.exists()
+        return real_connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", _remove_on_rw_open)
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+    assert triggered is True
+    assert provider.store_calls == []
+    assert not vault_path.exists()
+    assert sorted(p.name for p in vault_dir.iterdir()) == []
+    assert report.ok is False
+    res = report.results[0]
+    assert res.outcome is PushOutcome.CONFLICT
+    assert res.local_conflict is True
+    assert res.remote_outcome is PushOutcome.UNCHANGED
+    assert res.adopted is False
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_cycle7_empty_replacement_after_preflight_before_confirmation_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+) -> None:
+    provider = _FakeWritableProvider(initial={"team/a": "old-a"})
+    project, app = _build_project(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "deploy"\nfield = "api_token"\n'
+                'source = "fake-w://team/a"\n'
+            )
+        },
+        providers=[provider],
+    )
+    alpha = VaultIdentity("group", "deploy", "api_token")
+    vault_put(app, alpha, "old-a", cwd=project)
+
+    plan = vault_plan_push(app, alpha, cwd=project)
+    assert plan.entries[0].state is PushState.SAME
+
+    vault_path = vault_path_for_project(project)
+    vault_dir = vault_path.parent
+    real_connect = sqlite3.connect
+    triggered = False
+
+    def _replace_empty_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal triggered
+        if not triggered and isinstance(target, str) and "?mode=rw" in target:
+            triggered = True
+            for item in list(vault_dir.iterdir()):
+                item.unlink()
+            vault_path.write_bytes(b"")
+            assert vault_path.stat().st_size == 0
+        return real_connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", _replace_empty_on_rw_open)
+    report = vault_execute_push(app, plan, replace=replace, cwd=project)
+
+    assert triggered is True
+    assert provider.store_calls == []
+    assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+    assert vault_path.read_bytes() == b""
+    assert report.ok is False
+    res = report.results[0]
+    assert res.outcome is PushOutcome.CONFLICT
+    assert res.local_conflict is True
+    assert res.remote_outcome is PushOutcome.UNCHANGED
+    assert res.adopted is False

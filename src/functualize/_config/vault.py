@@ -606,8 +606,36 @@ class SecretsVault:
         return self._path
 
     def _connect(self, *, create: bool = True) -> sqlite3.Connection:
-        if not create and not self._path.exists():
-            raise FileNotFoundError(self._path)
+        if not create:
+            if not self._path.exists():
+                raise FileNotFoundError(self._path)
+            try:
+                conn = sqlite3.connect(
+                    self._path.resolve().as_uri() + "?mode=rw", uri=True
+                )
+            except sqlite3.OperationalError as exc:
+                if not self._path.exists():
+                    raise FileNotFoundError(self._path) from exc
+                raise
+            try:
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                existing_tables = {
+                    str(row[0])
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                if existing_tables and version != _SCHEMA_VERSION:
+                    raise VaultFormatError(
+                        "This vault uses the old identity format. Run "
+                        "`func builtin vault clear` before using scoped secrets."
+                    )
+                if not _SCHEMA_TABLES.issubset(existing_tables):
+                    raise FileNotFoundError(self._path)
+            except BaseException:
+                conn.close()
+                raise
+            return conn
         if self._path.exists():
             # Inspect through a read-only handle before WAL mode, DDL or the
             # upgrade path can modify a legacy store. Clear bypasses _connect.
@@ -626,18 +654,8 @@ class SecretsVault:
                     "This vault uses the old identity format. Run "
                     "`func builtin vault clear` before using scoped secrets."
                 )
-        if create:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(self._path)
-        else:
-            try:
-                conn = sqlite3.connect(
-                    self._path.resolve().as_uri() + "?mode=rw", uri=True
-                )
-            except sqlite3.OperationalError as exc:
-                if not self._path.exists():
-                    raise FileNotFoundError(self._path) from exc
-                raise
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self._path)
         try:
             # WAL: `builtin parallel` runs several jobs at once, so concurrent
             # readers against a single writer is the normal access pattern, not an

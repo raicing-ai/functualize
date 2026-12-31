@@ -879,3 +879,176 @@ class TestVersionBoundConfirmation:
             user_version = conn.execute("PRAGMA user_version").fetchone()[0]
         assert journal_mode == "wal"
         assert user_version == 2
+
+
+class TestConfirmationOpenIsolation:
+    @pytest.mark.parametrize("method", ["adopt_provider", "record_push"])
+    @pytest.mark.parametrize("with_version", [True, False])
+    def test_disappearance_at_rw_open_returns_typed_refusal(
+        self,
+        vault: SecretsVault,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        with_version: bool,
+    ) -> None:
+        if method == "adopt_provider":
+            vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+            snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+            key = "a.b"
+        else:
+            vault.put(
+                "prov.k",
+                _SECRET,
+                encryption_key=_KEY,
+                origin=VaultOrigin.PROVIDER,
+                provider="fake-w",
+                annotation="fake-w://old",
+            )
+            snap = vault.peek_for_push("prov.k", encryption_key=_KEY)
+            key = "prov.k"
+        assert snap is not None
+        _val, version = snap
+        vault_dir = vault.path.parent
+        real_connect = sqlite3.connect
+        triggered = False
+
+        def _unlink_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal triggered
+            if not triggered and isinstance(target, str) and "?mode=rw" in target:
+                triggered = True
+                for item in list(vault_dir.iterdir()):
+                    item.unlink()
+            return real_connect(target, *args, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", _unlink_on_rw_open)
+        expected_exc = VaultConcurrentModificationError if with_version else VaultError
+        kwargs: dict[str, Any] = {
+            "provider": "fake-w",
+            "source": "fake-w://team/token",
+            "synced_at": _SYNCED_AT,
+        }
+        if with_version:
+            kwargs["expected_version"] = version
+
+        with pytest.raises(expected_exc):
+            getattr(vault, method)(key, **kwargs)
+
+        assert triggered is True
+        assert not vault.path.exists()
+        assert sorted(p.name for p in vault_dir.iterdir()) == []
+
+    @pytest.mark.parametrize("method", ["adopt_provider", "record_push"])
+    @pytest.mark.parametrize("with_version", [True, False])
+    def test_empty_replacement_at_rw_open_never_initializes_file(
+        self,
+        vault: SecretsVault,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        with_version: bool,
+    ) -> None:
+        if method == "adopt_provider":
+            vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+            snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+            key = "a.b"
+        else:
+            vault.put(
+                "prov.k",
+                _SECRET,
+                encryption_key=_KEY,
+                origin=VaultOrigin.PROVIDER,
+                provider="fake-w",
+                annotation="fake-w://old",
+            )
+            snap = vault.peek_for_push("prov.k", encryption_key=_KEY)
+            key = "prov.k"
+        assert snap is not None
+        _val, version = snap
+        vault_dir = vault.path.parent
+        real_connect = sqlite3.connect
+        triggered = False
+
+        def _replace_empty_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal triggered
+            if not triggered and isinstance(target, str) and "?mode=rw" in target:
+                triggered = True
+                for item in list(vault_dir.iterdir()):
+                    item.unlink()
+                vault.path.write_bytes(b"")
+            return real_connect(target, *args, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", _replace_empty_on_rw_open)
+        expected_exc = VaultConcurrentModificationError if with_version else VaultError
+        kwargs: dict[str, Any] = {
+            "provider": "fake-w",
+            "source": "fake-w://team/token",
+            "synced_at": _SYNCED_AT,
+        }
+        if with_version:
+            kwargs["expected_version"] = version
+
+        with pytest.raises(expected_exc):
+            getattr(vault, method)(key, **kwargs)
+
+        assert triggered is True
+        assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+        assert vault.path.read_bytes() == b""
+
+    @pytest.mark.parametrize("method", ["adopt_provider", "record_push"])
+    def test_legacy_v1_replacement_at_rw_open_raises_format_error_byte_identical(
+        self,
+        vault: SecretsVault,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        method: str,
+    ) -> None:
+        if method == "adopt_provider":
+            vault.put("a.b", _SECRET, encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+            snap = vault.peek_for_push("a.b", encryption_key=_KEY)
+            key = "a.b"
+        else:
+            vault.put(
+                "prov.k",
+                _SECRET,
+                encryption_key=_KEY,
+                origin=VaultOrigin.PROVIDER,
+                provider="fake-w",
+                annotation="fake-w://old",
+            )
+            snap = vault.peek_for_push("prov.k", encryption_key=_KEY)
+            key = "prov.k"
+        assert snap is not None
+        _val, version = snap
+
+        legacy_path = tmp_path / "legacy.db"
+        with closing(sqlite3.connect(legacy_path)) as legacy_conn:
+            legacy_conn.execute("CREATE TABLE secrets (key TEXT PRIMARY KEY)")
+            legacy_conn.execute("PRAGMA user_version = 1")
+            legacy_conn.commit()
+        legacy_bytes = legacy_path.read_bytes()
+
+        vault_dir = vault.path.parent
+        real_connect = sqlite3.connect
+        triggered = False
+
+        def _replace_legacy_on_rw_open(target: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal triggered
+            if not triggered and isinstance(target, str) and "?mode=rw" in target:
+                triggered = True
+                for item in list(vault_dir.iterdir()):
+                    item.unlink()
+                vault.path.write_bytes(legacy_bytes)
+            return real_connect(target, *args, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", _replace_legacy_on_rw_open)
+        with pytest.raises(VaultFormatError):
+            getattr(vault, method)(
+                key,
+                provider="fake-w",
+                source="fake-w://team/token",
+                synced_at=_SYNCED_AT,
+                expected_version=version,
+            )
+
+        assert triggered is True
+        assert sorted(p.name for p in vault_dir.iterdir()) == ["vault.db"]
+        assert vault.path.read_bytes() == legacy_bytes
