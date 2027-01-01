@@ -7,20 +7,22 @@ Steps execute in this fixed order. Do not reorder.
 | Step | Phase | What Happens |
 |------|-------|-------------|
 | 0 | `dotenv` | `.env` loaded when `ConfigSources.dotenv`/`dotenv_path` requests it (`override=False`; before EnvSource can be consulted) |
-| 1 | `core_infra` | HookRegistry, DIRegistry, JobExecutionEngine instantiated |
+| 1 | `core_infra` | HookRegistry, DIRegistry, and host registries instantiated. **Not** `JobExecutionEngine` — engine construction moves after config and store selection (ADR-027) |
 | 2 | `provider_registry` | Built-in TOML format provider registered. `IniFormatProvider` is in-tree but must be registered by a plugin (ADR-007) |
-| 3 | `observability` | EventBus, MiddlewareStack created (before plugins so they can subscribe) |
-| 3.5 | `project_dirs` | The project read **once** — anchor, merged config, project root, plugin directories (`_config/project_dirs.resolve_project_directories`). Steps 4 and 4b both need configuration and both run before the chain exists at step 6, so this is the read that does not go through it |
-| 4 | `plugins` | Entry-point + file-based plugins loaded via PluginLoader (topological sort). Directories are **passed in** from step 3.5; the loader resolves nothing itself |
-| 4b | `domains` | `functualize.domains` entry points discovered; `[<domain>] provider` read from step 3.5's merged config |
+| 3 | `observability` | EventBus, MiddlewareStack created (before plugins so they can subscribe; `init_observability` is idempotent) |
+| 3.5 | `project_dirs` | The project read **once** — anchor, merged config, project root, plugin directories (`_config/project_dirs.resolve_project_directories`). Steps 4a and 4 both need configuration before the chain exists at step 6 |
+| 4a | `domains` | `functualize.domains` entry points discovered and one provider selected per domain via `boot_domain_registry()` (before step 4 so the loader activates the selected providers) |
+| 4 | `plugins` | Built-in documents store factory registered, then entry-point + file-based + selected domain-provider plugins loaded via `PluginLoader.load_all()` (topological sort) using step 3.5 directories |
 | 5 | `config_entry_points` | Format/remote provider entry points discovered |
-| 6 | `config_resolution` | ResourceLocator + ResolutionChain built once |
-| 7 | — | `AFTER_CONFIG_INIT` hook fires |
-| 8 | `job_registration` | Providers from JobSources wired (directories → CachedDirectoryScanProvider, functions → Static) |
-| 9 | `children` | Child FunctualizeApp projects mounted |
-| 10 | `app_ready` | `APP_READY` hook fires — boot complete |
-| 11 | `registry_frozen` | DI registry frozen. `REGISTRY_FROZEN` event emitted |
-| 12 | `adapter.run()` | Active adapter (CLI/HTTP/Lambda) takes over delivery |
+| 6 | `config_resolution` | Environment detected (`detect_environment`), config path discovered (`discover_config_path`), and `ResolutionChain` built via `_build_resolution_chain(app)` (which slots any vault-backed `remote_source` between CLI and Env; see [`configuration-and-vault.md`](configuration-and-vault.md)) |
+| 7 | — | `AFTER_CONFIG_INIT` hook fires; `max_invoke_depth` resolved; child projects wired via `wire_children_to_pipeline` (step 7c) |
+| 6.5 | `runtime_store` | `_select_runtime_store(app)` selects and prepares the single `RuntimeStore` + `StoreSubstrate` (uncaught — a store that cannot prepare aborts boot; numbered 6.5 in `_app/boot.py` between 7c and 8 per ADR-027) |
+| 6.6 | `build_engine` | `build_engine(app, runtime_store=store, substrate=substrate)` constructs `JobExecutionEngine` against the narrow `EngineHost` protocol, wiring `agent_step_registry` and `LocalVaultReaderFactory(app)` |
+| 8 | `job_registration` | `resolve_and_register_jobs(app)` discovers and registers jobs, followed by conflict, extension-metadata, `deps`, `@workflow`, reserved `builtin`, and shadowed-command validations (8a–8f) |
+| 9 | `app_ready` | `APP_READY` hooks fire; then DI binding checks (`report_unsupported_parameters`, `report_unsatisfiable_jobs` — step 9b) |
+| 10 | `registry_frozen` | DI registry frozen and `lifecycle.registry.frozen` event emitted |
+| 11 | `drain_outbox` | `_drain_outbox(app, store)` delivers committed outbox items from earlier processes against the frozen app |
+| 12 | `adapter.run()` | Active adapter (CLI/HTTP/Lambda/MCP) takes over delivery |
 
 ## Static Wiring Fast Path
 
@@ -35,10 +37,11 @@ app = FunctualizeApp(
 )
 ```
 
-Steps 2, 5, 6, 8, 9 are skipped entirely → boot in <5ms. Step 0 (dotenv)
-still runs when `ConfigSources.dotenv` requests it — the one permitted
-filesystem probe on this path; pass `dotenv=False` (or `twelve_factor()`)
-for strictly zero I/O.
+Entry-point scanning, child wiring, and filesystem discovery are skipped → boot in <5ms.
+`boot_static` still runs steps 6.5 (`_select_runtime_store`) and 6.6 (`build_engine`),
+registers static descriptors, fires `APP_READY`, validates DI, freezes the registry,
+and calls `_drain_outbox`. Step 0 (dotenv) still runs when `ConfigSources.dotenv`
+requests it; pass `dotenv=False` (or `twelve_factor()`) for strictly zero I/O.
 
 ## Plugin Loading Detail
 
@@ -72,7 +75,7 @@ app.di.provide_named(...)   ← allowed     RegistryFrozenError
 resolve(Type)               ← works       resolve(Type) ← still works
 ```
 
-The freeze happens between steps 10 and 11. APP_READY hooks are the last chance to register DI providers.
+The freeze happens in step 10 (after `APP_READY` hooks and step 9b DI validation, before `_drain_outbox`). `APP_READY` hooks are the last chance to register DI providers.
 
 ## Performance Budget
 

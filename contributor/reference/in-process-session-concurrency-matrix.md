@@ -2,7 +2,7 @@
 
 **Status:** research / proposed coverage, not an implementation contract.  
 **Baseline:** `raicing-ai/functualize` `origin/master` at `d58500f76ba65ba169451e3cb4af3820e271e266` (#145), fetched 2026-11-29. Code citations below refer to that SHA.  
-**Rechecked:** against `master` at `c66b0e38` (0.5.0, #168) on 2026-12-22; see [Status at 0.5.0](#status-at-050). Line numbers are still the baseline's.  
+**Rechecked:** against `master` at `c66b0e38` (0.5.0, #168) on 2026-12-22 and updated for 0.6.0 (`#186` MCP worker threads); see [Status at 0.6.0](#status-at-060). Line numbers in the baseline table still refer to `d58500f7`.  
 **Research record:** the full audit, raw probe output and reproducible probe scripts live off `master` on a research branch (`contributor/architecture/research/**` is never tracked on `master`, per AGENTS.md). This page is the durable half: the findings that tests and designs must cite, and the matrix itself.
 
 ## Purpose and boundary
@@ -109,20 +109,20 @@ Adapter standard: extend K-A7 into subcriteria: (1) real concurrency, (2) declar
 
 - Run-scoped event and prompt identity precedes concurrent session runs.
 - The shared adapter × store harness gets concurrency and verified-store-selection cells before session claims adapter coverage.
-- MCP off-loop execution is independently actionable; keep its regression red until fixed.
+- MCP off-loop execution landed in `#186` (`asyncio.to_thread` across `_server.py`, `_tools.py`, and `_workflow_tools.py`, alongside async-job refusal). Keep liveness tests green and add explicit overlap tests before certifying concurrent MCP job execution.
 - The session and the full-screen host can develop together, but ship concurrent session execution only after the core scope/event/prompt tests pass. Until then, serialize one run per attached TUI session; HTTP's concurrency remains separately tested.
-- Then the herdr-app integration can consume the stable operator contract; session work stays in-process and functualize does not depend on herdr.
+- External host integrations can then consume the stable operator contract; session work stays in-process and functualize does not depend on any specific external host.
 
-Open decisions to record before implementation: (a) whether a session runs multiple jobs concurrently in 0.6.0 (recommend defer until run-scoped routing and shared-scope semantics are specified); (b) what a session does when every host detaches while a job is awaiting user input; (c) whether pending prompts are durable across processes or only across host switches; (d) retention and retry policy for long-lived app/store; (e) how to represent “local machine” for redaction; (f) how Workers renew leases if threads are unavailable; (g) how to classify SQLite's raced second gate answer.
+Open decisions to record before implementation: (a) whether a session runs multiple jobs concurrently post-0.6.0 (deferred until shared-scope semantics are specified); (b) what a session does when every host detaches while a job is awaiting user input; (c) whether pending prompts are durable across processes or only across host switches; (d) retention and retry policy for long-lived app/store; (e) how to represent “local machine” for redaction; (f) how Workers renew leases if threads are unavailable; (g) how to classify SQLite's raced second gate answer.
 
-## Status at 0.5.0
+## Status at 0.6.0
 
-Rechecked against `master` at `c66b0e38` on 2026-12-22. Code was read, not re-probed, unless a row says so.
+Originally rechecked against `master` at `c66b0e38` (0.5.0) on 2026-12-22; MCP row updated against `0.6.0` (`#186`, `c4242a40`) on 2027-01-01. Code was read, not re-probed, unless a row says so.
 
-| Finding | At 0.5.0 |
+| Finding | At 0.6.0 |
 |---|---|
 | HTTP thread bridge | Unchanged: `asyncio.to_thread(self._app.execute, request)` in `functualize_http/__init__.py`. |
-| MCP blocks the event loop | Still open: `async def run` calls `_execute_job`, which calls `app.execute` synchronously (`_server.py` 188, 268). |
+| MCP blocks the event loop | Fixed in `#186` (`c4242a40`): per-job tools (`_server.py`), `run_job` (`_tools.py`), and workflow/gate tools (`_workflow_tools.py`) run via `asyncio.to_thread(...)`, and async jobs/steps/hooks are refused explicitly. Liveness is covered by `test_jobs_run_off_the_event_loop.py`; explicit concurrent overlap remains untested. |
 | Lambda warm reuse | Unchanged design; not re-probed. |
 | Shared scope/state | Still open; lost update reproduced on 2026-12-22 (row above). `_ensure_scope` is now at `_engine/executor.py:1055`. |
 | Raced gate answers | `gate_already_answered` is the typed outcome in `app/_workflow_answer.py` and `app/_workflow_resume.py`; the SQLite race was not re-probed. |

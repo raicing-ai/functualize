@@ -34,9 +34,8 @@ Three things were also true when this was revisited:
    `auto`, and pointed users at `uv add functualize` when `click` lives behind
    the `[cli]` extra and a bare install produces a `func` that cannot run.
 
-Item 3 is the important one. It is the same failure the
-[rise-of-taskfile](https://github.com/viltohmyst/rise-of-taskfile) framework
-shipped at a larger scale — a repository whose entire purpose is validating
+Item 3 is the important one. It is the same failure seen in a sibling
+task-runner framework — a repository whose entire purpose is validating
 taskfiles against a schema, in which every one of eleven agent skills
 under-reported that schema's type system and the Copilot instruction file
 actively taught the error its own skill listed as mistake #1. The cause was not
@@ -57,8 +56,8 @@ distribution, where an installed functualize can reach it. One source of truth,
 two consumers, no symlink.
 
 The rejected alternative was a symlink from the package into the repo root.
-rise-of-taskfile does exactly that (`templates/project/.rise/skills ->
-../../../skills/project`) and it silently breaks their installer, whose `find .
+That framework does exactly that (`templates/project/.rise/skills ->
+../../../skills/project`) and it silently breaks its installer, whose `find .
 -type f` does not traverse symlinked directories — the template ships without
 its skills whenever installed from a clone rather than a release tarball.
 
@@ -113,7 +112,7 @@ One line in the `func --help` epilog, and a section in `func builtin info`.
 more; `builtin info` gets the answer, because that is where all four skills
 already instruct an agent to look first.
 
-Both render a resolved path. rise-of-taskfile's README, `CLAUDE.md` and
+Both render a resolved path. That framework's README, `CLAUDE.md` and
 `.github/agents/README.md` name three different skill locations, and the one
 `CLAUDE.md` gives Claude is a directory Claude does not read.
 
@@ -189,7 +188,7 @@ reading.
 
 | Alternative | Why rejected |
 |---|---|
-| Symlink `functualize/_skills` → `../../skills` | Breaks on any consumer that does not traverse symlinks; the exact defect rise-of-taskfile ships |
+| Symlink `functualize/_skills` → `../../skills` | Breaks on any consumer that does not traverse symlinks; the exact defect seen in that template framework |
 | Move the canonical directory into `src/functualize/_skills/` | Loses repo-root discoverability for the skills CLI and a marketplace, for no gain over `force-include` |
 | A custom hatch build hook | More machinery than a declarative `force-include` mapping, and a second place to keep correct |
 | Write skills to XDG at install time | No such moment exists — wheels run no code on install |

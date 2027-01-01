@@ -1,5 +1,7 @@
 # Entry-point coverage audit — every way a job starts, and every place behaviour can diverge
 
+> **Historical snapshot (2026-09-08).** Pre-refactor audit of `c0c921f` retained for design rationale. For current `0.6.0` architecture, see [`overview.md`](overview.md) and [`codemaps/`](codemaps/).
+
 Audit of `origin/master` @ `c0c921f`, 2026-09-08. Analysis only — no `src/`,
 `plugins/*/src/`, or `tests/` files were modified.
 

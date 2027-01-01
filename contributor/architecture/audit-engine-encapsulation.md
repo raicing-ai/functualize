@@ -1,5 +1,7 @@
 # Engine encapsulation — depth audit
 
+> **Historical snapshot (2026-09-08).** Pre-refactor audit of `c0c921f` retained for design rationale. For current `0.6.0` architecture, see [`overview.md`](overview.md) and [`codemaps/`](codemaps/).
+
 **Date**: 2026-09-08
 **Branch**: `refactor/engine-encapsulation-audit`
 **Companion**: the COVERAGE audit (sibling worktree, `refactor/entrypoint-coverage-audit`) owns the

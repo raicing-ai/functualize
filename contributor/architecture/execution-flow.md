@@ -2,21 +2,32 @@
 
 ## Job Execution Lifecycle
 
-All invocation modes converge to a single path: `JobExecutionEngine.execute()`.
+All invocation modes build a `RunRequest` and converge on a single entry point:
+`JobExecutionEngine.run(request) -> JobResult`. There is no legacy
+`engine.execute(name, **kwargs)` signature — `FunctualizeApp.execute(request)`
+prepares the request (copying caller mappings and overlaying default run tags)
+and delegates straight to `self._execution_engine.run(...)`.
 
 ```
 Trigger (any of):
-  CLI command → CliAdapter → app.execute()
-  rc.invoke() → engine.execute()
-  func standalone → app.execute()
-  HTTP POST → HttpAdapter → app.execute()
-  Lambda event → LambdaAdapter → app.execute()
+  CLI command     → CliAdapter → engine.run(RunRequest)
+  rc.invoke()     → engine.run(RunRequest)
+  func standalone → app.execute(RunRequest)
+  HTTP POST       → HttpAdapter → app.execute(RunRequest)   (via asyncio.to_thread)
+  MCP tool call   → MCPServer → app.execute(RunRequest)     (via asyncio.to_thread)
+  Lambda event    → LambdaAdapter → app.execute(RunRequest)
+       │
+       ▼
+  FunctualizeApp.execute(request) → prepare_run_request(app, request)
+       │
+       ▼
+  JobExecutionEngine.run(request)  — scope minting, stdin policy, config-model split
        │
        ▼
   JobExecutionEngine._execute_lifecycle  — twenty steps
        │
        ▼
-  _execute_with_lifecycle  — hooks and middleware around the body
+  _execute_with_lifecycle  — hooks and middleware around the body → JobResult
 ```
 
 **The twenty steps, and the constraint that fixes each one's position, are in
