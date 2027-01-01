@@ -101,7 +101,7 @@ def test_failed_backend_edit_keeps_remote_store_local_vault_and_config(
     shim = install_bw_shim(
         project.fakes, items=[pm_item()], session=SESSION_KEY, edit_outcome=outcome
     )
-    project.use(shim.env()).with_env_key()
+    project.use(shim.env()).use({"FUNCTUALIZE_ENV": "base"}).with_env_key()
     target = ("--job", "deploy", "--field", "token")
     value_file = tmp_path / "input-value"
     value_file.write_text(_LOCAL)
