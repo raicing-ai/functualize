@@ -182,3 +182,17 @@ Any input mode can pair with any output mode. The engine is the pivot point — 
 5. **Presets are factory functions** — Any `() → ConfigSources` is valid
 6. **Zero runtime cost for unused features** — Null stubs, lazy imports, optional deps
 7. **Pre-release stance** — No backward compatibility baggage
+
+## Subsystem Design Map
+
+Permanent subsystem docs separate **As-built (`0.6.0`)**, **Approved target**,
+and **Proposed evolution (not approved)**:
+
+| Subsystem | Architecture / Reference | Key ADRs |
+|---|---|---|
+| Runtime & execution | [`execution-flow.md`](execution-flow.md), [`boot-sequence.md`](boot-sequence.md), [`../reference/execution-lifecycle.md`](../reference/execution-lifecycle.md) | `ADR-020`, `ADR-025`, `ADR-027`, `ADR-036`, `ADR-037` |
+| Storage & durability | [`../../.spec/ARCHITECTURE.md`](../../.spec/ARCHITECTURE.md), [`../reference/runtime-persistence-data-model.md`](../reference/runtime-persistence-data-model.md), [`../reference/workflow-walker.md`](../reference/workflow-walker.md) | `ADR-022`, `ADR-026`, `ADR-028`–`ADR-035` |
+| Configuration & vault | [`configuration-and-vault.md`](configuration-and-vault.md) | `ADR-007`, `ADR-008`, `ADR-012`, `ADR-016`, `ADR-023`, `ADR-041`, `ADR-042`, `ADR-044`, `ADR-045` |
+| Discovery & tags | [`group-trie.md`](group-trie.md), [`command-surface.md`](command-surface.md) | `ADR-010`, `ADR-011`, `ADR-039`, `ADR-040` |
+| Interactivity & terminal surfaces | [`interactivity-model.md`](interactivity-model.md), [`tui-architecture.md`](tui-architecture.md), [`surface-boundary.md`](surface-boundary.md), [`event-vocabulary.md`](event-vocabulary.md) | `ADR-001`, `ADR-019`, `ADR-048`, `ADR-049`, `ADR-050` |
+| Public API & external authoring conventions | [`developer-modes.md`](developer-modes.md) | `ADR-043`, `ADR-044` |
