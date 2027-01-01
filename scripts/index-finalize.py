@@ -38,9 +38,13 @@ Targets
     checker has only mtimes, which every branch switch rewrites.
 
 ``serena``
-    ``uvx --from git+https://github.com/oraios/serena serena project index
-    ROOT --name <basename> --ls python --ls bash`` — a local symbol cache
-    build. Local-only: never committed.
+    ``uvx --from git+https://github.com/oraios/serena@v2.1.0 serena project
+    index ROOT --name <basename> --ls python --ls bash`` — a local symbol
+    cache build. Local-only: never committed. The source is pinned to the
+    release whose project template matches the tracked ``.serena/project.yml``:
+    serena re-saves a config missing a field its template declares, so an
+    unpinned build would rewrite that tracked file. Bump the pin (both here and
+    in ``index-preflight.py``) together with the tracked config.
 
 After every rebuild the corresponding preflight check runs again and its
 verdict — not the tool's exit status — is the reported outcome.
@@ -58,12 +62,15 @@ Default: rebuild stale targets in place, write nothing else.
     else is ever staged: ``.zvec-grep/``, ``.serena/``, memories and
     ``graphify-out/{cache,manifest.json}`` are local state. With
     ``--read-only``, commit is ignored. When the stage set is empty the commit
-    is skipped and reported as such.
+    is skipped and reported as such. When eligible source is dirty the commit
+    is refused — reported as ``refused`` with HEAD untouched — because the
+    stamp describes the tree as it stands and no commit would match it.
 
 Exit status: 0 when every requested target ends fresh (or planned, in
 read-only mode); 1 when a rebuild fails or a check still reports stale,
 missing or corrupt afterwards; 2 when the arguments or the tree cannot be
-used; 130 when a rebuild is interrupted by SIGINT/SIGTERM.
+used, including a ``--commit`` refused over dirty eligible source; 130 when a
+rebuild is interrupted by SIGINT/SIGTERM.
 
 Lease
 -----
@@ -184,6 +191,10 @@ pf = _load_preflight()
 
 class TargetFailureError(Exception):
     """A rebuild command failed; carries the detail reported to the caller."""
+
+
+class UnusableTreeError(Exception):
+    """The tree cannot be used for the requested operation. Exit 2."""
 
 
 def _tool_command(env_var: str, default: str) -> list[str]:
@@ -625,10 +636,31 @@ def _write_zvec_stamp(root: Path) -> str:
     return f"stamped {len(files)} file(s)"
 
 
+def _mark_serena_cache_current(root: Path) -> None:
+    """Touch the symbol cache after a successful index run.
+
+    Serena rewrites a cache file only when its contents changed, so a rebuild
+    of an unchanged tree leaves the old mtime. The preflight check compares
+    that mtime with the newest eligible source; without this, a cache whose
+    mtime was older for any other reason would read stale forever even after
+    a full re-index just proved the tree. The index command ran over every
+    source file, so the cache now describes this tree.
+    """
+    cache = root / pf.SERENA_DIR / "cache"
+    if not cache.is_dir():
+        return
+    for path in cache.rglob("*"):
+        if path.is_file():
+            try:
+                os.utime(path, None)
+            except OSError:
+                continue
+
+
 def _rebuild_serena(root: Path) -> str:
     serena = _tool_command(
         "INDEX_FINALIZE_SERENA",
-        "uvx --from git+https://github.com/oraios/serena serena",
+        f"uvx --from {pf.SERENA_SOURCE} serena",
     )
     args = [
         "project",
@@ -642,6 +674,7 @@ def _rebuild_serena(root: Path) -> str:
         "bash",
     ]
     _run_tool([*serena, *args], root)
+    _mark_serena_cache_current(root)
     return f"serena {' '.join(args[:2])} {root.name}"
 
 
@@ -668,7 +701,7 @@ def _planned_zvec(root: Path) -> list[str]:
 def _planned_serena(root: Path) -> list[str]:
     serena = _tool_command(
         "INDEX_FINALIZE_SERENA",
-        "uvx --from git+https://github.com/oraios/serena serena",
+        f"uvx --from {pf.SERENA_SOURCE} serena",
     )
     return [
         " ".join([*serena, "project", "index", str(root), "--name", root.name]),
@@ -698,7 +731,7 @@ def _commit(root: Path, message: str) -> dict[str, object]:
     ]
     offenders = [rel for rel in dirty if rel.strip('"') not in PORTABLE_ARTIFACTS]
     if offenders:
-        raise pf.UnusableError(
+        raise UnusableTreeError(
             "eligible source is dirty; commit source before finalizing "
             f"({', '.join(sorted(offenders)[:5])}"
             f"{', …' if len(offenders) > 5 else ''})"
@@ -876,6 +909,9 @@ def finalize(
         else:
             try:
                 commit_report = _commit(root, commit_message)
+            except UnusableTreeError as error:
+                commit_report = {"state": "refused", "detail": str(error)}
+                failed = True
             except pf.UnusableError as error:
                 commit_report = {"state": "failed", "detail": str(error)}
                 failed = True
@@ -955,6 +991,7 @@ def main(argv: list[str] | None = None) -> int:
     lease: dict[str, object] = payload["lease"]  # type: ignore[assignment]
     failed = any(result["state"] == "failed" for result in results.values())
     failed = failed or (commit is not None and commit["state"] == "failed")
+    refused = commit is not None and commit["state"] == "refused"
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -970,6 +1007,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"          $ {action}")
         if commit is not None:
             print(f"  commit  {commit['state']:8s} {commit['detail']}")
+    if refused:
+        return 2
     return 1 if failed else 0
 
 

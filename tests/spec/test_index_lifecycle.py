@@ -574,6 +574,45 @@ class TestTheFinalizeOrchestrationIsObservable:
         assert code == 0, payload
         assert payload["targets"]["graph"]["state"] == "skipped"
 
+    def test_the_serena_plan_names_the_pinned_source(
+        self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unpinned serena resolves the branch tip; a release whose template
+        gained a field re-saves the tracked ``.serena/project.yml`` on load.
+        The probe and the rebuild both name the pinned release."""
+        pf = _preflight()
+        assert "@" in pf.SERENA_SOURCE
+        assert pf.SERENA_SOURCE in pf.SERENA_PROBE
+        monkeypatch.delenv("INDEX_FINALIZE_SERENA", raising=False)
+        module = _finalize()
+        planned = module._planned_serena(stubbed)
+        assert any(pf.SERENA_SOURCE in action for action in planned), planned
+        captured: list[list[str]] = []
+        monkeypatch.setattr(
+            module, "_run_tool", lambda argv, root: captured.append(list(argv))
+        )
+        module._rebuild_serena(stubbed)
+        assert captured and pf.SERENA_SOURCE in " ".join(captured[0]), captured
+
+    def test_a_serena_rebuild_leaves_the_cache_current(
+        self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Serena rewrites a cache file only when its contents changed, so a
+        rebuild of an unchanged tree leaves the old mtime. The age gate must
+        not keep a just-rebuilt cache stale: finalize marks it current after
+        the index command succeeds."""
+        repo = stubbed
+        _write_serena(repo)
+        old = time.time() - 23 * 86400
+        for path in (repo / ".serena" / "cache").rglob("*"):
+            if path.is_file():
+                os.utime(path, (old, old))
+        noop = _stub_script(repo, "serena-noop.sh", "exit 0\n")
+        monkeypatch.setenv("INDEX_FINALIZE_SERENA", str(noop))
+        code, payload = _finalize_run(repo, "--targets", "serena")
+        assert code == 0, payload
+        assert payload["targets"]["serena"]["state"] == "fresh"
+
     def test_a_rebuild_that_leaves_the_check_stale_fails(
         self, stubbed: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -644,13 +683,18 @@ class TestTheFinalizeOrchestrationIsObservable:
         """The stamp records the fingerprint of the tree as it stands. A
         change left uncommitted would be described by a fingerprint that never
         matches any commit, and the next gate would flag the artifacts this
-        publishes — so finalize refuses instead of committing a lie."""
+        publishes — so finalize refuses instead of committing a lie, leaves
+        HEAD where it was, and exits 2 because the tree cannot be used."""
         repo = stubbed
         (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        head_before = _git(repo, "rev-parse", "HEAD")
+        commits_before = _git(repo, "rev-list", "--count", "HEAD")
         code, payload = _finalize_run(repo, "--targets", "graph", "--commit")
-        assert code == 1
-        assert payload["commit"]["state"] == "failed"
+        assert code == 2
+        assert payload["commit"]["state"] == "refused"
         assert "commit source before finalizing" in payload["commit"]["detail"]
+        assert _git(repo, "rev-parse", "HEAD") == head_before
+        assert _git(repo, "rev-list", "--count", "HEAD") == commits_before
 
 
 class TestTheZvecCheckReadsItsContentStamp:
@@ -888,17 +932,54 @@ class TestASerenaCacheMustAnswer:
         assert "INDEX_PREFLIGHT_SERENA_PROBE=0" in verdict["detail"]
         assert not marker.exists()
 
+    def test_a_cache_older_than_the_newest_eligible_source_is_stale(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A probe can resolve a symbol out of a snapshot older than the tree
+        it is supposed to describe. Age is compared against the newest eligible
+        source, the stale verdict costs no language-server start, and the gate
+        exits non-zero."""
+        _write_serena(repo)
+        marker = repo.parent / "probe-paid-for-stale-cache"
+        probe = _stub_script(repo, "probe-marker.sh", f"touch {marker}\n")
+        monkeypatch.setenv("INDEX_PREFLIGHT_SERENA", str(probe))
+        old = time.time() - 23 * 86400
+        for path in (repo / ".serena" / "cache").rglob("*"):
+            if path.is_file():
+                os.utime(path, (old, old))
+        verdict = _preflight().check_serena(repo)
+        assert verdict["state"] == "stale"
+        assert "older than newest eligible source" in verdict["detail"]
+        gate = subprocess.run(
+            [
+                sys.executable,
+                str(_PREFLIGHT),
+                str(repo),
+                "--checks",
+                "serena",
+                "--mode",
+                "gate",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert gate.returncode == 1
+        assert "stale" in gate.stdout
+        assert not marker.exists()
+
     def test_the_declared_symbol_is_what_the_probe_asks_for(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The contract file decides the question; a stale cache can only be
         caught if the stub is asked for the symbol the tree declares."""
-        _write_serena(repo)
         _write(
             repo,
             "index-contract.json",
             json.dumps({"serena": {"probe_symbol": "SomethingElse"}}),
         )
+        # Written after the contract edit: the cache must not predate the
+        # newest eligible source, or the age check answers before the probe.
+        _write_serena(repo)
         monkeypatch.setenv(
             "INDEX_PREFLIGHT_SERENA",
             _mcp_probe(repo, "ok", name="functualize/SomethingElse"),
