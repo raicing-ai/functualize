@@ -1,5 +1,7 @@
 # Shape Intent: The Run Model — One Request In, One Record Through, One Outcome Out
 
+> **Historical snapshot (2026-09-09).** Retained as the design record for the Run Model refactor that landed on `0.3.x`. For current `0.6.0` architecture, see [`../overview.md`](../overview.md) and [`../codemaps/`](../codemaps/).
+
 **Status: implemented on `feat/run-model`; retained as the durable architecture record**
 **Date: 2026-09-09**
 **Base: `origin/master` @ `e57f0c9` (0.3.0, after PRs #33–#36)**
