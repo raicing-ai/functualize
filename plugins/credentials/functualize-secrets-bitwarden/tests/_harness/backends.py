@@ -70,6 +70,7 @@ class BwpmBackend(Protocol):
 # --- The fake ---------------------------------------------------------------
 
 _SHIM_SOURCE = """\
+import base64
 import json
 import os
 import sys
@@ -100,6 +101,8 @@ if argv[:3] == ["--nointeraction", "status", "--raw"]:
         print(status["status_stdout"])
         sys.exit(0)
     print(json.dumps({"serverUrl": "https://shim.invalid", "status": status["state"]}))
+elif argv == ["--nointeraction", "sync", "--raw"]:
+    print("Syncing complete.")
 elif argv[:3] == ["--nointeraction", "get", "item"] and argv[-1] == "--raw":
     if status.get("get_stderr") is not None:
         fail(status["get_stderr"])
@@ -133,6 +136,29 @@ elif argv[:3] == ["--nointeraction", "list", "organizations"] and argv[-1] == "-
         else []
     )
     print(json.dumps(organizations))
+elif argv == ["--nointeraction", "encode"]:
+    print(base64.b64encode(sys.stdin.buffer.read()).decode())
+elif argv[:3] == ["--nointeraction", "edit", "item"] and argv[4:] == ["--raw"]:
+    item_id = argv[3]
+    edited = json.loads(base64.b64decode(sys.stdin.read(), validate=True))
+    errors = {
+        "refused": "You do not have permission to edit this item",
+        "conflict": "The client copy of this cipher is out of date. Resync the client and try again.",
+        "missing": "Not found.",
+        "failed": "Edit failed",
+    }
+    if status.get("edit_outcome") is not None:
+        # A misbehaving child can echo its input. Production must withhold it.
+        fail(errors[status["edit_outcome"]] + "\\n" + json.dumps(edited))
+    if item_id not in items["by_id"]:
+        fail("Not found.")
+    if edited["id"] != item_id:
+        fail("shim: edit object id does not match the requested item")
+    items["by_id"][item_id] = edited
+    items["list"] = [edited if item["id"] == item_id else item for item in items["list"]]
+    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
+        json.dump(items, store)
+    print(json.dumps(edited))
 else:
     fail("shim: unexpected invocation " + repr(argv))
 """
@@ -207,6 +233,7 @@ def install_bw_shim(
     get_stdout: str | None = None,
     list_stderr: str | None = None,
     list_stdout: str | None = None,
+    edit_outcome: str | None = None,
 ) -> BwShim:
     """Write a fake ``bw`` under ``root`` and return its handle.
 
@@ -240,6 +267,7 @@ def install_bw_shim(
                 "get_stdout": get_stdout,
                 "list_stderr": list_stderr,
                 "list_stdout": list_stdout,
+                "edit_outcome": edit_outcome,
             }
         ),
         encoding="utf-8",

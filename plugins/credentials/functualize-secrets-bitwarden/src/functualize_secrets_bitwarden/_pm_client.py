@@ -51,7 +51,7 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from functualize_secrets_bitwarden._reference import _is_uuid
+from functualize_secrets_bitwarden._reference import InvalidReferenceError, _is_uuid
 
 if TYPE_CHECKING:
     from functualize_secrets_bitwarden._pm_reference import PmReference
@@ -66,8 +66,11 @@ __all__ = [
     "BwSessionLockedError",
     "FieldNotFoundError",
     "ItemNotFoundError",
+    "InvalidWriteReferenceError",
+    "current_field",
     "fetch_item",
     "session_state",
+    "store_field",
 ]
 
 BW_BINARY = "bw"
@@ -105,9 +108,13 @@ class BwCommandError(RuntimeError):
 class ItemNotFoundError(LookupError):
     """The reference is well-formed and the vault holds no such item."""
 
+    vault_write_outcome = "missing"
+
 
 class AmbiguousItemError(LookupError):
     """An item name matches more than one item. Names the candidate ids."""
+
+    vault_write_outcome = "invalid_destination"
 
 
 class FieldNotFoundError(LookupError):
@@ -117,14 +124,39 @@ class FieldNotFoundError(LookupError):
 class AmbiguousFieldError(LookupError):
     """One item carries more than one custom field of the same name."""
 
+    vault_write_outcome = "invalid_destination"
 
-def _run(*args: str) -> subprocess.CompletedProcess[str]:
+
+class InvalidWriteReferenceError(InvalidReferenceError):
+    """The address cannot safely identify a writable field."""
+
+    vault_write_outcome = "invalid_destination"
+
+
+class BwEditRefusedError(BwCommandError):
+    """Bitwarden denied the edit."""
+
+    vault_write_outcome = "refused"
+
+
+class BwEditConflictError(BwCommandError):
+    """Bitwarden reported a conflicting edit."""
+
+    vault_write_outcome = "conflict"
+
+
+class BwValueNotComparableError(BwCommandError):
+    """Bitwarden's response cannot distinguish an empty field from a masked one."""
+
+
+def _run(*args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
     # The binary is resolved from PATH by name; stdin is DEVNULL so no
     # invocation can wait on a prompt nobody can answer inside a sync.
     try:
         return subprocess.run(
             [BW_BINARY, "--nointeraction", *args],
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if input_text is None else None,
+            input=input_text,
             capture_output=True,
             text=True,
             timeout=_SUBPROCESS_TIMEOUT,
@@ -133,6 +165,8 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
     except subprocess.TimeoutExpired:
         # TimeoutExpired retains stdout/stderr, which may hold item values.
         raise BwCommandError("`bw` timed out.") from None
+    except UnicodeError:
+        raise BwCommandError("`bw` could not exchange UTF-8 text.") from None
 
 
 def session_state() -> str:
@@ -182,7 +216,7 @@ def _unlocked_or_raise() -> None:
         )
 
 
-def fetch_item(ref: PmReference) -> dict[str, Any]:
+def fetch_item(ref: PmReference, *, refresh: bool = False) -> dict[str, Any]:
     """Return the referenced item's JSON as a dict.
 
     Raises:
@@ -191,6 +225,10 @@ def fetch_item(ref: PmReference) -> dict[str, Any]:
         AmbiguousItemError: A name matched more than one item.
     """
     _unlocked_or_raise()
+    # `bw get` reads the CLI's cache. Push comparisons need the current
+    # remote item, including changes made by another client since login.
+    if refresh and _run("sync", "--raw").returncode != 0:
+        raise BwCommandError("`bw sync` failed; CLI output was withheld.")
     if ref.item_id is not None:
         return _get_item(ref.item_id)
     return _get_item(_match_name(ref))
@@ -212,6 +250,83 @@ def _get_item(item_id: str) -> dict[str, Any]:
             f"not an item object."
         )
     return item
+
+
+def current_field(ref: PmReference) -> str | None:
+    """Refresh and read the value needed by the push comparison."""
+    item = fetch_item(ref, refresh=True)
+    if item.get("organizationId"):
+        # bw uses null for both empty and masked organization passwords,
+        # TOTP seeds, and hidden fields. Treating a mask as empty could let
+        # push overwrite a value without --replace.
+        login = item.get("login")
+        masked_login = (
+            ref.field in ("password", "totp")
+            and isinstance(login, dict)
+            and login.get(ref.field) is None
+        )
+        custom = (
+            _custom_field_entry(item, ref.custom_field, ref.label)
+            if ref.custom_field is not None
+            else None
+        )
+        if masked_login or (
+            custom is not None
+            and custom.get("type") == 1
+            and custom.get("value") is None
+        ):
+            raise BwValueNotComparableError(
+                "Bitwarden returned no visible value to compare for the organization field."
+            )
+    try:
+        return extract_field(item, ref)
+    except FieldNotFoundError:
+        return None
+
+
+def store_field(ref: PmReference, value: str) -> None:
+    """Edit one field on an existing item, passing the payload through stdin."""
+    item = fetch_item(ref)
+    item_id = item.get("id")
+    if not isinstance(item_id, str) or not _is_uuid(item_id):
+        raise BwCommandError("`bw get item` did not return a valid item id.")
+    if ref.item_id is not None and not _uuid_eq(item_id, ref.item_id):
+        raise BwCommandError("`bw get item` returned a different item id.")
+    if ref.vault == "personal" and item.get("organizationId"):
+        raise InvalidWriteReferenceError("The item is outside the personal vault.")
+
+    _set_field(item, ref, value)
+    encoded = _run("encode", input_text=json.dumps(item))
+    payload = encoded.stdout.strip()
+    if encoded.returncode != 0 or not payload:
+        raise BwCommandError("`bw encode` failed; CLI output was withheld.")
+    edited = _run("edit", "item", item_id, "--raw", input_text=payload)
+    if edited.returncode != 0:
+        _raise_edit_error(edited.stderr)
+
+
+def _raise_edit_error(stderr: str) -> None:
+    # bw surfaces these backend errors via stderr, with the same process
+    # exit code for each. Classify the response without propagating its text.
+    reason = stderr.lstrip().casefold()
+    if reason.startswith(("not found.", "404 not found", "cipher doesn't exist")):
+        raise ItemNotFoundError("The Password Manager item no longer exists.")
+    if reason.startswith(
+        (
+            "you do not have permission to edit this item",
+            "editing this item type is restricted by organizational policy",
+            "an organization policy restricts editing this cipher",
+            "cipher is not write accessible",
+            "403 forbidden",
+            "forbidden",
+        )
+    ):
+        raise BwEditRefusedError("Bitwarden refused the edit.")
+    if reason.startswith(
+        ("conflict", "409 conflict", "the client copy of this cipher is out of date")
+    ):
+        raise BwEditConflictError("Bitwarden reported an edit conflict.")
+    raise BwCommandError("`bw edit item` failed; CLI output was withheld.")
 
 
 def _uuid_eq(left: Any, right: str) -> bool:
@@ -382,30 +497,42 @@ def extract_field(item: dict[str, Any], ref: PmReference) -> str:
 
 def _first_uri(login: dict[str, Any], label: str) -> str:
     """The first URI — ``bw get uri``'s own convention."""
+    entry = _first_uri_entry(login)
+    if entry is None:
+        raise FieldNotFoundError(f"Item behind {label!r} stores no uri.")
+    return str(entry["uri"])
+
+
+def _first_uri_entry(login: dict[str, Any]) -> dict[str, Any] | None:
     uris = login.get("uris")
     if not isinstance(uris, list):
-        raise FieldNotFoundError(f"Item behind {label!r} stores no uri.")
-    for entry in uris:
-        if isinstance(entry, dict) and entry.get("uri"):
-            return str(entry["uri"])
-    raise FieldNotFoundError(f"Item behind {label!r} stores no uri.")
+        return None
+    return next(
+        (entry for entry in uris if isinstance(entry, dict) and entry.get("uri")),
+        None,
+    )
 
 
 def _custom_field(item: dict[str, Any], name: str, label: str) -> Any:
-    fields = item.get("fields")
-    if not isinstance(fields, list):
+    entry = _custom_field_entry(item, name, label)
+    if entry is None:
         raise FieldNotFoundError(
             f"Item behind {label!r} has no custom field named {name!r}."
         )
+    return entry.get("value")
+
+
+def _custom_field_entry(
+    item: dict[str, Any], name: str, label: str
+) -> dict[str, Any] | None:
+    fields = item.get("fields")
+    if not isinstance(fields, list):
+        return None
     matches = [
         entry
         for entry in fields
         if isinstance(entry, dict) and entry.get("name") == name
     ]
-    if not matches:
-        raise FieldNotFoundError(
-            f"Item behind {label!r} has no custom field named {name!r}."
-        )
     if len(matches) > 1:
         # Bitwarden allows duplicate field names within one item. Picking a
         # winner would make the value depend on which field a colleague
@@ -415,4 +542,42 @@ def _custom_field(item: dict[str, Any], name: str, label: str) -> Any:
             f"named {name!r}. Rename one in the vault, or address a "
             f"built-in slot instead."
         )
-    return matches[0].get("value")
+    return matches[0] if matches else None
+
+
+def _set_field(item: dict[str, Any], ref: PmReference, value: str) -> None:
+    if ref.field == "notes":
+        item["notes"] = value
+        return
+    if ref.field is None:
+        assert ref.custom_field is not None
+        custom = _custom_field_entry(item, ref.custom_field, ref.label)
+        if custom is not None:
+            custom["value"] = value
+            return
+        _append_field(
+            item, "fields", {"name": ref.custom_field, "value": value, "type": 1}
+        )
+        return
+
+    login = item.get("login")
+    if not isinstance(login, dict):
+        raise InvalidWriteReferenceError("The destination item has no login fields.")
+    if ref.field != "uri":
+        login[ref.field] = value
+        return
+    uri = _first_uri_entry(login)
+    if uri is not None:
+        uri["uri"] = value
+    else:
+        _append_field(login, "uris", {"uri": value})
+
+
+def _append_field(obj: dict[str, Any], key: str, entry: dict[str, Any]) -> None:
+    fields = obj.get(key)
+    if fields is None:
+        obj[key] = [entry]
+    elif isinstance(fields, list):
+        fields.append(entry)
+    else:
+        raise BwCommandError("`bw get item` returned an invalid field list.")

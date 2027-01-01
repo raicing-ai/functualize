@@ -307,7 +307,7 @@ class TestTheFamilyIsRegistered:
         assert declared.terminal_subcommands == ()
 
     def test_the_documented_names(self) -> None:
-        """Thirteen, and the five that were here before are all still among them.
+        """The vault commands include push and all previously supported names.
 
         Written as two assertions rather than one set so the compatibility
         claim is legible: this feature is additive, and no existing subcommand
@@ -324,6 +324,7 @@ class TestTheFamilyIsRegistered:
             "inspect",
             "remove",
             "sync",
+            "push",
             "list",
             "status",
             "clear",
@@ -1872,6 +1873,10 @@ class TestTheDeclaredReasonCodesAreReachable:
             "confirmation_required",
             "key_mismatch",
             "vault_format_unsupported",
+            # Push-specific usage and planning failures.
+            "field_or_all_required",
+            "invalid_declaration",
+            "vault_error",
             # The remote-sharing verbs (vault-remote-redemption): literal
             # `_fail` codes in `vault_cmd`, selector and plaintext-read codes in
             # `vault_handoff` / `app.vault`. The wire's own codes (`gone`,
