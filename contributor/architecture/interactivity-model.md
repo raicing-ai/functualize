@@ -139,3 +139,54 @@ on any non-TTY. Decision record:
 
 Exceptions inside a surface's `handle_event` are logged and swallowed — one
 misbehaving surface never interrupts a job or starves its peers.
+
+## Design State and Contracts (`0.6.0` Consolidation)
+
+### As-built (`0.6.0`)
+
+- **Run-owned prompt authority & explicit collection:** Governed by
+  [`ADR-048`](../adr/048-a-run-owns-its-prompts.md),
+  [`ADR-049`](../adr/049-explicit-input-collection.md), and
+  [`ADR-050`](../adr/050-host-owned-terminal-prompts.md). Wire doors (`http`,
+  `lambda`, `mcp`) have no terminal authority; nested and re-entrant authority
+  only narrows; missing required inputs prompt only when explicitly opted in
+  via `PromptIfMissing` and an authorized `RunRequest.input_collector`.
+- **Headless execution vs headless behavioral components:** *Headless
+  execution* runs without a local terminal UI and must never implicitly prompt
+  stdin. *Headless behavioral components* (reusable interaction state/behavior
+  decoupled from rendering) are a separate concept still in unapproved research.
+- **Plain-output capture invariants:** The terminal host owns plain stdout and
+  stderr capture; capture lifecycle is bounded to execution; partial lines are
+  buffered; structured `out.emit()` remains separate from plain output; plain
+  `print()` is outside the secrets non-disclosure guarantee.
+- **Shipped presentation SPIs verified in `src/functualize/`:**
+  - `_types/interactivity.py`: `Surface`, `PromptCollector`, `LiveConstruct`
+  - `_types/input_modes.py`: `InputMode`, `InputModeRegistry`
+  - `_types/run_request.py`: `SurfacePolicy`
+  - `plugin/protocols.py`: `SignatureProvider`, `InteractiveContent`,
+    `DisplayProvider`, `PanelProvider`, `BarRenderer`
+  - `_cli/tui/insert_mode.py`: `SmartBarProtocol`
+- **Known scaffold drift (not implemented protocols):** Scaffold templates
+  under `src/functualize/_cli/scaffold/` still reference `OutputRenderer` and
+  `InputProvider`, neither of which exists in `src/functualize/`.
+
+### Approved Target (Unbuilt Session & Operator Contracts)
+
+- **Operator model & event stability:** Versioned read/command vocabulary
+  over runs, scopes, jobs, settings, and pending prompts, with stable event ids
+  and per-run ordering.
+- **Host-switch restoration & slow-screen isolation:** Interaction resources
+  restore on every managed exit; a failed restore releases the claim, reports
+  the failure, and refuses the next prompt until safe; runs never block on a
+  slow screen.
+- **Separate outcome semantics:** Ordinary input, ordinary confirmation, and
+  Gate resolution maintain distinct outcome/timeout/cancel semantics.
+
+### Proposed Evolution (Not Approved)
+
+- Headless behavioral component abstractions (for example DataTable, SmartBar
+  state extraction, and composable Blocks) separating Domain state, Semantic
+  interaction state, Headless component state, and Renderer state.
+- Optional cross-frontend adapter targets and behavioral conformance suites.
+- Do not introduce a new presentation registry before auditing overlap among
+  the existing SPIs above and removing the phantom scaffold references.

@@ -382,3 +382,19 @@ Mechanics:
 - Single lockfile (`uv.lock`) via `[tool.uv.workspace]`
 - Plugins depend on `functualize>=0.1.0` — version coupling is explicit
 - Tests can cross plugin boundaries (integration testing in monorepo)
+
+## Subsystem Design Map
+
+Permanent subsystem design documents live under `contributor/architecture/`,
+`contributor/reference/`, and `contributor/adr/`. Each document separates
+**As-built (`0.6.0`)**, **Approved target**, and **Proposed evolution (not
+approved)**.
+
+| Subsystem | Permanent Design Docs | Key ADRs |
+|---|---|---|
+| Runtime & execution engine | `contributor/architecture/execution-flow.md`, `boot-sequence.md`, `contributor/reference/execution-lifecycle.md` | `ADR-020`, `ADR-025`, `ADR-027`, `ADR-032`, `ADR-036`, `ADR-037` |
+| Storage, durability & workflow walker | This file (`.spec/ARCHITECTURE.md`), `contributor/reference/runtime-persistence-data-model.md`, `state-store.md`, `workflow-walker.md`, `substrate-capability-matrix.md` | `ADR-022`, `ADR-026`, `ADR-028`, `ADR-029`, `ADR-030`, `ADR-031`, `ADR-033`, `ADR-034`, `ADR-035` |
+| Configuration ownership & vault | `contributor/architecture/configuration-and-vault.md` | `ADR-007`, `ADR-008`, `ADR-012`, `ADR-016`, `ADR-023`, `ADR-041`, `ADR-042`, `ADR-044`, `ADR-045` |
+| Discovery, hierarchy & tags | `contributor/architecture/group-trie.md`, `command-surface.md`, `contributor/reference/job-declaration.md` | `ADR-010`, `ADR-011`, `ADR-017`, `ADR-039`, `ADR-040` |
+| Interactivity, prompts & terminal surfaces | `contributor/architecture/interactivity-model.md`, `tui-architecture.md`, `tui-command-panel.md`, `surface-boundary.md`, `event-vocabulary.md` | `ADR-001`, `ADR-019`, `ADR-048`, `ADR-049`, `ADR-050` |
+| Plugins, adapters & public boundary | `contributor/architecture/overview.md`, `developer-modes.md`, `contributor/guides/plugin-development.md` | `ADR-014`, `ADR-021`, `ADR-043`, `ADR-046` |
