@@ -127,6 +127,8 @@ commit before sabotaging, and disclose any transitional state with
     run changed only the selected custom field and the server revision date.
     A batch with two aliases for one item field refuses differing values before
     edits or local confirmation. Identical values reuse one confirmed write.
+    Both CLI entry points refuse edit and confirmation when a batch item moves
+    outside its declared personal scope after comparison. The sibling still pushes.
   - Depends on: T3.2.
 
 ## Wave 4

@@ -219,6 +219,7 @@ class _PreparedEntry:
     provider: WritableProvider
     provider_id: str
     reference: str
+    resolved_reference: str
     destination: str
     fresh_state: PushState
     local_value: str
@@ -978,7 +979,7 @@ def execute_push(
         local_value, local_version = snapshot
 
         try:
-            write_reference, remote_value = _compare_destination(
+            resolved_reference, remote_value = _compare_destination(
                 provider, reference, all_mode=plan.all_mode
             )
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
@@ -1009,7 +1010,8 @@ def execute_push(
                 entry=entry,
                 provider=provider,
                 provider_id=provider_id,
-                reference=write_reference,
+                reference=reference,
+                resolved_reference=resolved_reference,
                 destination=destination,
                 fresh_state=fresh_state,
                 local_value=local_value,
@@ -1044,7 +1046,7 @@ def execute_push(
         )
 
     fresh_conflicts = _conflicting_destinations(
-        ((item.provider_id, item.reference), item.local_value)
+        ((item.provider_id, item.resolved_reference), item.local_value)
         for item in prepared
         if isinstance(item, _PreparedEntry)
     )
@@ -1054,7 +1056,7 @@ def execute_push(
             if isinstance(item, PushEntryResult):
                 aborted_conflict.append(item)
                 continue
-            if (item.provider_id, item.reference) in fresh_conflicts:
+            if (item.provider_id, item.resolved_reference) in fresh_conflicts:
                 aborted_conflict.append(
                     PushEntryResult(
                         identity=item.entry.identity,
@@ -1104,9 +1106,36 @@ def execute_push(
             results.append(item)
             continue
 
-        dest_key = (item.provider_id, item.reference)
+        dest_key = (item.provider_id, item.resolved_reference)
         already_written = written_destinations.get(dest_key) == item.local_value
-        if item.fresh_state is PushState.SAME or already_written:
+        needs_write = item.fresh_state is not PushState.SAME and not already_written
+        try:
+            if plan.all_mode and isinstance(item.provider, ResolvedWriteProvider):
+                item.provider.commit_destination(
+                    item.reference,
+                    item.resolved_reference,
+                    item.local_value,
+                    write=needs_write,
+                )
+            elif needs_write:
+                item.provider.store(item.reference, item.local_value)
+        except Exception as exc:  # noqa: BLE001 - provider may raise anything
+            marker = classify_write_exception(exc)
+            outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+            exc_name = type(exc).__name__
+            results.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=item.destination,
+                    provider=item.provider_id,
+                    outcome=outcome,
+                    error_type=exc_name,
+                    detail=f"{item.provider_id}: {outcome.value} ({exc_name})",
+                )
+            )
+            continue
+
+        if not needs_write:
             synced_at = datetime.now(UTC).isoformat()
             try:
                 adopted = _confirm_local(
@@ -1144,24 +1173,6 @@ def execute_push(
                     remote_outcome=PushOutcome.UNCHANGED,
                     adopted=adopted,
                     synced_at=synced_at,
-                )
-            )
-            continue
-
-        try:
-            item.provider.store(item.reference, item.local_value)
-        except Exception as exc:  # noqa: BLE001 - provider may raise anything
-            marker = classify_write_exception(exc)
-            outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
-            exc_name = type(exc).__name__
-            results.append(
-                PushEntryResult(
-                    identity=item.entry.identity,
-                    destination=item.destination,
-                    provider=item.provider_id,
-                    outcome=outcome,
-                    error_type=exc_name,
-                    detail=f"{item.provider_id}: {outcome.value} ({exc_name})",
                 )
             )
             continue

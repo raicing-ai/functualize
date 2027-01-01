@@ -17,6 +17,7 @@ import functualize._cli.vault_cmd  # noqa: F401 - exercised through both CLI ent
 from functualize._config.registry import ProviderRegistry
 from functualize._config.vault import SecretsVault
 from functualize.app.utils import vault_location
+from functualize.app.vault import VaultIdentity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,18 +85,11 @@ class _Provider:
         raise AssertionError("an edit must never create a remote item")
 
 
-@pytest.mark.parametrize(
-    ("same_values", "replace_remote"),
-    [(False, False), (False, True), (True, False), (True, True)],
-)
-def test_bitwarden_batch_uses_resolved_destination_identity(
-    cli_run: Any,
-    project_tree: Callable[..., Path],
+@pytest.fixture
+def bitwarden_shim(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    same_values: bool,
-    replace_remote: bool,
-) -> None:
+) -> Callable[..., Any]:
     plugin = (
         Path(__file__).resolve().parents[2]
         / "plugins/credentials/functualize-secrets-bitwarden"
@@ -104,15 +98,6 @@ def test_bitwarden_batch_uses_resolved_destination_identity(
     from functualize_secrets_bitwarden import PasswordManagerProvider
 
     harness = runpy.run_path(str(plugin / "tests/_harness/backends.py"))
-    item_id = "3f2b9c81-5d4e-4a77-8b21-9c0d2e4f6a88"
-    item = {
-        "id": item_id,
-        "name": "deploy-token",
-        "notes": "original note" if same_values and replace_remote else None,
-    }
-    shim = harness["install_bw_shim"](tmp_path / "fake-bw", items=[item])
-    for name, value in shim.env().items():
-        monkeypatch.setenv(name, value)
     monkeypatch.setenv("FUNCTUALIZE_ENV", "dev")
     monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", _KEY)
 
@@ -120,25 +105,43 @@ def test_bitwarden_batch_uses_resolved_destination_identity(
         registry.register_remote_provider(PasswordManagerProvider())
 
     monkeypatch.setattr(ProviderRegistry, "_discover_remote_entry_points", discover)
-    project = project_tree(
+
+    def install(**options: Any) -> Any:
+        shim = harness["install_bw_shim"](tmp_path / "fake-bw", **options)
+        for name, value in shim.env().items():
+            monkeypatch.setenv(name, value)
+        return shim
+
+    return install
+
+
+def _bitwarden_project(
+    project_tree: Callable[..., Path], *, by_name: str, by_id: str
+) -> Path:
+    return project_tree(
         jobs={"deploy.py": _BW_JOB},
         extra_files={
             "config.dev.toml": f"""
 [[vault_secret]]
 job = "deploy"
 field = "by_name"
-source = "bwpm://deploy-token/notes"
+source = "bwpm://{by_name}"
 
 [[vault_secret]]
 job = "deploy"
 field = "by_id"
-source = "bwpm://{item_id}/notes"
+source = "bwpm://{by_id}"
 """
         },
     )
-    for field in ("by_name", "by_id"):
+
+
+def _put_bitwarden_job_fields(
+    cli_run: Any, project: Path, tmp_path: Path, **values: str
+) -> None:
+    for field, value in values.items():
         input_file = tmp_path / field
-        input_file.write_text(_VALUE if same_values else f"fixture-{field}")
+        input_file.write_text(value)
         put = cli_run(
             [
                 "builtin",
@@ -155,6 +158,36 @@ source = "bwpm://{item_id}/notes"
         )
         assert put.exit_code == 0, (put.stdout, put.stderr)
 
+
+@pytest.mark.parametrize(
+    ("same_values", "replace_remote"),
+    [(False, False), (False, True), (True, False), (True, True)],
+)
+def test_bitwarden_batch_uses_resolved_destination_identity(
+    cli_run: Any,
+    project_tree: Callable[..., Path],
+    tmp_path: Path,
+    bitwarden_shim: Callable[..., Any],
+    same_values: bool,
+    replace_remote: bool,
+) -> None:
+    item_id = "3f2b9c81-5d4e-4a77-8b21-9c0d2e4f6a88"
+    item = {
+        "id": item_id,
+        "name": "deploy-token",
+        "notes": "original note" if same_values and replace_remote else None,
+    }
+    shim = bitwarden_shim(items=[item])
+    project = _bitwarden_project(
+        project_tree, by_name="deploy-token/notes", by_id=f"{item_id}/notes"
+    )
+    _put_bitwarden_job_fields(
+        cli_run,
+        project,
+        tmp_path,
+        by_name=_VALUE if same_values else "fixture-by_name",
+        by_id=_VALUE if same_values else "fixture-by_id",
+    )
     vault_path = vault_location(project)
     vault = SecretsVault(vault_path)
     before_entries = list(vault.list_entries())
@@ -187,6 +220,70 @@ source = "bwpm://{item_id}/notes"
         assert vault_path.read_bytes() == before_vault
         assert list(vault.list_entries()) == before_entries
         assert list(vault.audit_records()) == before_audit
+
+
+@pytest.mark.parametrize("already_matches", [False, True])
+def test_bitwarden_batch_refuses_personal_item_moved_before_edit(
+    cli_run: Any,
+    project_tree: Callable[..., Path],
+    tmp_path: Path,
+    bitwarden_shim: Callable[..., Any],
+    already_matches: bool,
+) -> None:
+    personal_id = "3f2b9c81-5d4e-4a77-8b21-9c0d2e4f6a88"
+    sibling_id = "7c1d3e95-2a48-4b66-9d03-8e1f4a5c7b90"
+    org_id = "b260bf0d-2327-45f2-aed0-6eaab358bc93"
+    personal = {
+        "id": personal_id,
+        "name": "personal-item",
+        "notes": _VALUE if already_matches else None,
+    }
+    sibling = {"id": sibling_id, "name": "sibling-item", "notes": None}
+    # Two planning comparisons, then the personal preflight read. The sibling's
+    # preflight sync picks up the move before either entry can be confirmed.
+    shim = bitwarden_shim(
+        items=[personal, sibling], move_on_sync=(4, personal_id, org_id)
+    )
+    project = _bitwarden_project(
+        project_tree,
+        by_name=f"{sibling_id}/notes",
+        by_id="personal-item/notes?vault=personal",
+    )
+    sibling_value = "fixture-sibling-value"
+    _put_bitwarden_job_fields(
+        cli_run, project, tmp_path, by_name=sibling_value, by_id=_VALUE
+    )
+    vault = SecretsVault(vault_location(project))
+    before_audit = list(vault.audit_records())
+    personal_key = VaultIdentity("job", "deploy", "by_id", "dev").encode()
+    sibling_key = VaultIdentity("job", "deploy", "by_name", "dev").encode()
+    before_entries = {entry.key: entry for entry in vault.list_entries()}
+
+    result = cli_run(
+        [*_PUSH, "--job", "deploy", "--all", "--yes", "--json"], cwd=project
+    )
+
+    assert result.exit_code == 1, (result.stdout, result.stderr)
+    report = json.loads(result.stdout)
+    by_field = {entry["field"]: entry for entry in report["results"]}
+    assert by_field["by_id"]["outcome"] == "missing"
+    assert by_field["by_id"]["adopted"] is False
+    assert by_field["by_name"]["outcome"] == "pushed"
+    assert by_field["by_name"]["adopted"] is True
+    edits = [
+        record["argv"][3] for record in shim.invocations if record["argv"][1] == "edit"
+    ]
+    assert edits == [sibling_id]
+    remote = json.loads((shim.state_dir / "items.json").read_bytes())["by_id"]
+    assert remote[personal_id] == {**personal, "organizationId": org_id}
+    assert remote[sibling_id] == {**sibling, "notes": sibling_value}
+    after_entries = {entry.key: entry for entry in vault.list_entries()}
+    assert after_entries[personal_key] == before_entries[personal_key]
+    after_audit = list(vault.audit_records())
+    assert after_audit[: len(before_audit)] == before_audit
+    assert [(row[1], row[3]) for row in after_audit[len(before_audit) :]] == [
+        (sibling_key, "push")
+    ]
 
 
 def _declarations(*fields: str) -> str:

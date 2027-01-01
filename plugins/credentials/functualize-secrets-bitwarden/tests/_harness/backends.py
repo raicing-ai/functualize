@@ -77,7 +77,8 @@ import sys
 
 state_dir = os.environ["BWPM_SHIM_DIR"]
 argv = sys.argv[1:]
-with open(os.path.join(state_dir, "invocations.jsonl"), "a", encoding="utf-8") as log:
+log_path = os.path.join(state_dir, "invocations.jsonl")
+with open(log_path, "a", encoding="utf-8") as log:
     log.write(
         json.dumps({"argv": argv, "session_env": bool(os.environ.get("BW_SESSION"))})
         + "\\n"
@@ -94,6 +95,14 @@ status = json.load(
 )
 items = json.load(open(os.path.join(state_dir, "items.json"), encoding="utf-8"))
 
+
+def save_item(item_id, edited):
+    items["by_id"][item_id] = edited
+    items["list"] = [edited if item["id"] == item_id else item for item in items["list"]]
+    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
+        json.dump(items, store)
+
+
 if argv[:3] == ["--nointeraction", "status", "--raw"]:
     if status.get("status_stderr") is not None:
         fail(status["status_stderr"])
@@ -102,6 +111,13 @@ if argv[:3] == ["--nointeraction", "status", "--raw"]:
         sys.exit(0)
     print(json.dumps({"serverUrl": "https://shim.invalid", "status": status["state"]}))
 elif argv == ["--nointeraction", "sync", "--raw"]:
+    move = status.get("move_on_sync")
+    if move is not None:
+        sync_number, item_id, organization_id = move
+        with open(log_path, encoding="utf-8") as log:
+            sync_count = sum(json.loads(line)["argv"] == argv for line in log)
+        if sync_count == sync_number:
+            save_item(item_id, {**items["by_id"][item_id], "organizationId": organization_id})
     print("Syncing complete.")
 elif argv[:3] == ["--nointeraction", "get", "item"] and argv[-1] == "--raw":
     if status.get("get_stderr") is not None:
@@ -154,10 +170,7 @@ elif argv[:3] == ["--nointeraction", "edit", "item"] and argv[4:] == ["--raw"]:
         fail("Not found.")
     if edited["id"] != item_id:
         fail("shim: edit object id does not match the requested item")
-    items["by_id"][item_id] = edited
-    items["list"] = [edited if item["id"] == item_id else item for item in items["list"]]
-    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
-        json.dump(items, store)
+    save_item(item_id, edited)
     print(json.dumps(edited))
 else:
     fail("shim: unexpected invocation " + repr(argv))
@@ -234,6 +247,7 @@ def install_bw_shim(
     list_stderr: str | None = None,
     list_stdout: str | None = None,
     edit_outcome: str | None = None,
+    move_on_sync: tuple[int, str, str] | None = None,
 ) -> BwShim:
     """Write a fake ``bw`` under ``root`` and return its handle.
 
@@ -241,6 +255,7 @@ def install_bw_shim(
     serves ``get item <id>`` from the same dicts it lists, as the real CLI
     serves one item store. Re-installing into the same ``root`` starts a fresh
     invocation log, so assertions stay about *this* shim.
+    ``move_on_sync`` gives the sync number, item ID and new organization ID.
     """
     entries = list(items or [])
     by_id = {entry["id"]: entry for entry in entries}
@@ -268,6 +283,7 @@ def install_bw_shim(
                 "list_stderr": list_stderr,
                 "list_stdout": list_stdout,
                 "edit_outcome": edit_outcome,
+                "move_on_sync": move_on_sync,
             }
         ),
         encoding="utf-8",

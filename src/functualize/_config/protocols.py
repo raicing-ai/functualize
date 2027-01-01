@@ -157,14 +157,23 @@ class WritableProvider(Protocol):
 
 @runtime_checkable
 class ResolvedWriteProvider(WritableProvider, Protocol):
-    """Optional batch comparison for providers whose references can alias."""
+    """Optional batch operations for providers whose references can alias."""
 
     def current_destination(self, reference: str) -> tuple[str, str | None]:
-        """Return the resolved write reference and its current value.
+        """Return a pinned destination reference and its current value.
 
         Equivalent addresses must return the same reference for the same
-        field. That reference can be passed to `store` without resolving the
-        original address again.
+        field, regardless of the scope in the declared reference.
+        """
+        ...
+
+    def commit_destination(
+        self, reference: str, resolved_reference: str, value: str, *, write: bool
+    ) -> None:
+        """Check the pinned destination against the declaration's scope.
+
+        Edit its field when `write` is true. Otherwise confirm the value is
+        already there. Raise on failure so the caller can refuse local adoption.
         """
         ...
 

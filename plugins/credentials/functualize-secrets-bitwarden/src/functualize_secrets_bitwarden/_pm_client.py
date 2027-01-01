@@ -69,6 +69,7 @@ __all__ = [
     "FieldNotFoundError",
     "ItemNotFoundError",
     "InvalidWriteReferenceError",
+    "commit_destination",
     "current_field",
     "current_destination",
     "fetch_item",
@@ -316,6 +317,33 @@ def store_field(ref: PmReference, value: str) -> None:
     """Edit one field on an existing item, passing the payload through stdin."""
     item = fetch_item(ref)
     item_id = _writable_item_id(item, ref)
+    _edit_field(item, item_id, ref, value)
+
+
+def commit_destination(
+    declared: PmReference, resolved: PmReference, value: str, *, write: bool
+) -> None:
+    """Check the declared scope on the pinned item before editing or confirming."""
+    item = fetch_item(resolved)
+    item_id = _writable_item_id(item, resolved)
+    org_id, collection_id = _resolve_scope(declared)
+    if not _matches_scope(
+        item, vault=declared.vault, org_id=org_id, collection_id=collection_id
+    ):
+        raise ItemNotFoundError(
+            "The item is no longer in the declared Password Manager scope."
+        )
+    if write:
+        _edit_field(item, item_id, resolved, value)
+    elif _current_value(item, resolved) != value:
+        raise BwEditConflictError(
+            "The Password Manager field changed before confirmation."
+        )
+
+
+def _edit_field(
+    item: dict[str, Any], item_id: str, ref: PmReference, value: str
+) -> None:
     _set_field(item, ref, value)
     encoded = _run("encode", input_text=json.dumps(item))
     payload = encoded.stdout.strip()
@@ -430,8 +458,7 @@ def _matches_scope(
     return True
 
 
-def _match_name(ref: PmReference) -> str:
-    item_name = ref.item_name or ""
+def _resolve_scope(ref: PmReference) -> tuple[str | None, str | None]:
     org_id = (
         _resolve_organization_id(ref.organization)
         if ref.organization is not None
@@ -442,6 +469,12 @@ def _match_name(ref: PmReference) -> str:
         if ref.collection is not None
         else None
     )
+    return org_id, collection_id
+
+
+def _match_name(ref: PmReference) -> str:
+    item_name = ref.item_name or ""
+    org_id, collection_id = _resolve_scope(ref)
     items = _list_json("items")
     # Exact match on purpose. `bw list items --search` fuzzes, and a fuzzy
     # hit that is not the item the config file named is a *working* run with
