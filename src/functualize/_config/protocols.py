@@ -156,6 +156,20 @@ class WritableProvider(Protocol):
 
 
 @runtime_checkable
+class ResolvedWriteProvider(WritableProvider, Protocol):
+    """Optional batch comparison for providers whose references can alias."""
+
+    def current_destination(self, reference: str) -> tuple[str, str | None]:
+        """Return the resolved write reference and its current value.
+
+        Equivalent addresses must return the same reference for the same
+        field. That reference can be passed to `store` without resolving the
+        original address again.
+        """
+        ...
+
+
+@runtime_checkable
 class Source(Protocol):
     """Protocol for configuration value sources in the Resolution_Chain.
 

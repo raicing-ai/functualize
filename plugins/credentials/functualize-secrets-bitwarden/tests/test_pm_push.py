@@ -93,6 +93,26 @@ def test_personal_write_uses_only_the_personal_item(
     ]
 
 
+def test_current_destination_pins_the_item_and_escapes_the_custom_field(
+    bw_shim: Callable[..., BwShim],
+) -> None:
+    personal = pm_item(fields=[{"name": "api/team%?+", "value": "original", "type": 1}])
+    team = pm_item(id=OTHER_ITEM_ID, organizationId=OTHER_ITEM_ID)
+    bw_shim(items=[team, personal])
+    provider = PasswordManagerProvider()
+
+    reference, value = provider.current_destination(
+        "deploy-token/field:api/team%25%3F+?vault=personal"
+    )
+    assert (reference, value) == (f"{ITEM_ID}/field:api%2Fteam%25%3F%2B", "original")
+    assert provider.current_destination(f"{ITEM_ID}/field:api/team%25%3F+") == (
+        reference,
+        value,
+    )
+    provider.store(reference, _LOCAL)
+    assert provider.fetch(reference) == _LOCAL
+
+
 @pytest.mark.parametrize("outcome", ["refused", "conflict", "missing", "failed"])
 def test_failed_backend_edit_keeps_remote_store_local_vault_and_config(
     tmp_path: Path, outcome: str

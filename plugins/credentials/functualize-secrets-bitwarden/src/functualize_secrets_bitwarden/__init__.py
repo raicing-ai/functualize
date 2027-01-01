@@ -77,6 +77,7 @@ from functualize_secrets_bitwarden._pm_client import (
     FieldNotFoundError,
     InvalidWriteReferenceError,
     ItemNotFoundError,
+    current_destination,
     current_field,
     extract_field,
     fetch_item,
@@ -363,6 +364,10 @@ class PasswordManagerProvider:
     def current(self, reference: str) -> str | None:
         """Return the refreshed value, or None for an empty field on an item."""
         return current_field(self._write_reference(reference))
+
+    def current_destination(self, reference: str) -> tuple[str, str | None]:
+        """Return the UUID-based write reference and its refreshed value."""
+        return current_destination(self._write_reference(reference))
 
     def store(self, reference: str, value: str) -> None:
         """Edit the addressed field using the caller's existing bw session."""

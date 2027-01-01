@@ -50,7 +50,9 @@ import json
 import shutil
 import subprocess
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
+from functualize_secrets_bitwarden._pm_reference import CUSTOM_FIELD_PREFIX
 from functualize_secrets_bitwarden._reference import InvalidReferenceError, _is_uuid
 
 if TYPE_CHECKING:
@@ -68,6 +70,7 @@ __all__ = [
     "ItemNotFoundError",
     "InvalidWriteReferenceError",
     "current_field",
+    "current_destination",
     "fetch_item",
     "session_state",
     "store_field",
@@ -254,7 +257,21 @@ def _get_item(item_id: str) -> dict[str, Any]:
 
 def current_field(ref: PmReference) -> str | None:
     """Refresh and read the value needed by the push comparison."""
+    return _current_value(fetch_item(ref, refresh=True), ref)
+
+
+def current_destination(ref: PmReference) -> tuple[str, str | None]:
+    """Resolve and read the same item, then pin its UUID and addressed field."""
     item = fetch_item(ref, refresh=True)
+    item_id = _writable_item_id(item, ref)
+    field = ref.field
+    if field is None:
+        assert ref.custom_field is not None
+        field = CUSTOM_FIELD_PREFIX + quote(ref.custom_field, safe="")
+    return f"{item_id.lower()}/{field}", _current_value(item, ref)
+
+
+def _current_value(item: dict[str, Any], ref: PmReference) -> str | None:
     if item.get("organizationId"):
         # bw uses null for both empty and masked organization passwords,
         # TOTP seeds, and hidden fields. Treating a mask as empty could let
@@ -284,9 +301,7 @@ def current_field(ref: PmReference) -> str | None:
         return None
 
 
-def store_field(ref: PmReference, value: str) -> None:
-    """Edit one field on an existing item, passing the payload through stdin."""
-    item = fetch_item(ref)
+def _writable_item_id(item: dict[str, Any], ref: PmReference) -> str:
     item_id = item.get("id")
     if not isinstance(item_id, str) or not _is_uuid(item_id):
         raise BwCommandError("`bw get item` did not return a valid item id.")
@@ -294,7 +309,13 @@ def store_field(ref: PmReference, value: str) -> None:
         raise BwCommandError("`bw get item` returned a different item id.")
     if ref.vault == "personal" and item.get("organizationId"):
         raise InvalidWriteReferenceError("The item is outside the personal vault.")
+    return item_id
 
+
+def store_field(ref: PmReference, value: str) -> None:
+    """Edit one field on an existing item, passing the payload through stdin."""
+    item = fetch_item(ref)
+    item_id = _writable_item_id(item, ref)
     _set_field(item, ref, value)
     encoded = _run("encode", input_text=json.dumps(item))
     payload = encoded.stdout.strip()

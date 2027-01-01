@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ import pytest
 
 import functualize._cli.vault_cmd  # noqa: F401 - exercised through both CLI entry points
 from functualize._config.registry import ProviderRegistry
+from functualize._config.vault import SecretsVault
+from functualize.app.utils import vault_location
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,6 +39,20 @@ class DeployOptions(GroupOptions, group="deploy"):
 
 @job(group="deploy")
 def publish(options: DeployOptions) -> None:
+    pass
+"""
+
+_BW_JOB = """
+from pydantic import BaseModel
+from functualize.job.decorators import job
+from functualize.types import Secret
+
+class DeployConfig(BaseModel):
+    by_name: Secret[str]
+    by_id: Secret[str]
+
+@job
+def deploy(config: DeployConfig) -> None:
     pass
 """
 
@@ -65,6 +82,111 @@ class _Provider:
 
     def create(self, reference: str, value: str) -> str:
         raise AssertionError("an edit must never create a remote item")
+
+
+@pytest.mark.parametrize(
+    ("same_values", "replace_remote"),
+    [(False, False), (False, True), (True, False), (True, True)],
+)
+def test_bitwarden_batch_uses_resolved_destination_identity(
+    cli_run: Any,
+    project_tree: Callable[..., Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    same_values: bool,
+    replace_remote: bool,
+) -> None:
+    plugin = (
+        Path(__file__).resolve().parents[2]
+        / "plugins/credentials/functualize-secrets-bitwarden"
+    )
+    monkeypatch.syspath_prepend(str(plugin / "src"))
+    from functualize_secrets_bitwarden import PasswordManagerProvider
+
+    harness = runpy.run_path(str(plugin / "tests/_harness/backends.py"))
+    item_id = "3f2b9c81-5d4e-4a77-8b21-9c0d2e4f6a88"
+    item = {
+        "id": item_id,
+        "name": "deploy-token",
+        "notes": "original note" if same_values and replace_remote else None,
+    }
+    shim = harness["install_bw_shim"](tmp_path / "fake-bw", items=[item])
+    for name, value in shim.env().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("FUNCTUALIZE_ENV", "dev")
+    monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", _KEY)
+
+    def discover(registry: ProviderRegistry) -> None:
+        registry.register_remote_provider(PasswordManagerProvider())
+
+    monkeypatch.setattr(ProviderRegistry, "_discover_remote_entry_points", discover)
+    project = project_tree(
+        jobs={"deploy.py": _BW_JOB},
+        extra_files={
+            "config.dev.toml": f"""
+[[vault_secret]]
+job = "deploy"
+field = "by_name"
+source = "bwpm://deploy-token/notes"
+
+[[vault_secret]]
+job = "deploy"
+field = "by_id"
+source = "bwpm://{item_id}/notes"
+"""
+        },
+    )
+    for field in ("by_name", "by_id"):
+        input_file = tmp_path / field
+        input_file.write_text(_VALUE if same_values else f"fixture-{field}")
+        put = cli_run(
+            [
+                "builtin",
+                "vault",
+                "put",
+                "--job",
+                "deploy",
+                "--field",
+                field,
+                "--file",
+                str(input_file),
+            ],
+            cwd=project,
+        )
+        assert put.exit_code == 0, (put.stdout, put.stderr)
+
+    vault_path = vault_location(project)
+    vault = SecretsVault(vault_path)
+    before_entries = list(vault.list_entries())
+    before_audit = list(vault.audit_records())
+    before_vault = vault_path.read_bytes()
+    remote_path = shim.state_dir / "items.json"
+    before_remote = remote_path.read_bytes()
+    flags = ["--replace"] if replace_remote else []
+    result = cli_run(
+        [*_PUSH, "--job", "deploy", "--all", "--yes", "--json", *flags],
+        cwd=project,
+    )
+
+    assert result.exit_code == (0 if same_values else 1), (result.stdout, result.stderr)
+    report = json.loads(result.stdout)
+    edits = [
+        record["argv"] for record in shim.invocations if record["argv"][1] == "edit"
+    ]
+    outcomes = sorted(entry["outcome"] for entry in report["results"])
+    if same_values:
+        assert outcomes == ["replaced" if replace_remote else "pushed", "unchanged"]
+        assert len(edits) == 1
+        assert json.loads(remote_path.read_bytes())["by_id"][item_id]["notes"] == _VALUE
+        assert len(list(vault.audit_records())) == len(before_audit) + 2
+    else:
+        assert report["aborted"]
+        assert outcomes == ["conflict", "conflict"]
+        assert edits == []
+        assert remote_path.read_bytes() == before_remote
+        assert vault_path.read_bytes() == before_vault
+        assert list(vault.list_entries()) == before_entries
+        assert list(vault.audit_records()) == before_audit
 
 
 def _declarations(*fields: str) -> str:

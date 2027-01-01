@@ -13,6 +13,7 @@ name reach a plan or report.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import replace as replace_entry
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from functualize._config.manifest import SourceAnnotation, parse_annotation
 from functualize._config.protocols import (
     RemoteProvider,
+    ResolvedWriteProvider,
     WritableProvider,
     classify_write_exception,
 )
@@ -157,6 +159,7 @@ class PushPlan:
     environment: str
     entries: tuple[PushPlanEntry, ...]
     all_mode: bool = False
+    destination_conflict: bool = False
 
     @property
     def has_differs(self) -> bool:
@@ -232,17 +235,12 @@ def _conflicting_destinations(
     return {dest_key for dest_key, values in by_dest.items() if len(values) > 1}
 
 
-def _has_plan_destination_conflict(plan: PushPlan) -> bool:
-    """Whether the plan already recorded two or more conflicting entries on one address."""
-    counts: dict[str, int] = {}
-    for entry in plan.entries:
-        if (
-            entry.state is PushState.CONFLICT
-            and entry.error_type is None
-            and entry.destination is not None
-        ):
-            counts[entry.destination] = counts.get(entry.destination, 0) + 1
-    return any(count > 1 for count in counts.values())
+def _compare_destination(
+    provider: WritableProvider, reference: str, *, all_mode: bool
+) -> tuple[str, str | None]:
+    if all_mode and isinstance(provider, ResolvedWriteProvider):
+        return provider.current_destination(reference)
+    return reference, provider.current(reference)
 
 
 def inert_declaration_files(
@@ -634,6 +632,7 @@ def plan_push(
     )
 
     planned: list[PushPlanEntry] = []
+    compared: dict[str, tuple[tuple[str, str], str]] = {}
     for slot in planned_slots:
         if isinstance(slot, PushPlanEntry):
             planned.append(slot)
@@ -656,7 +655,9 @@ def plan_push(
             )
             continue
         try:
-            remote_value = slot.provider.current(slot.reference)
+            resolved_reference, remote_value = _compare_destination(
+                slot.provider, slot.reference, all_mode=all_mode
+            )
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
             marker = classify_write_exception(exc)
             state = _MARKER_TO_STATE.get(marker, PushState.FAILED)
@@ -682,6 +683,10 @@ def plan_push(
             state = PushState.SAME
         else:
             state = PushState.DIFFERS
+        compared[slot.storage_key] = (
+            (slot.provider_id, resolved_reference),
+            slot.local_value,
+        )
         planned.append(
             PushPlanEntry(
                 identity=slot.identity,
@@ -694,7 +699,22 @@ def plan_push(
             )
         )
 
-    return PushPlan(environment=env, entries=tuple(planned), all_mode=all_mode)
+    equivalent_conflicts = _conflicting_destinations(compared.values())
+    if equivalent_conflicts:
+        for index, planned_entry in enumerate(planned):
+            comparison = compared.get(planned_entry.storage_key)
+            if comparison is not None and comparison[0] in equivalent_conflicts:
+                planned[index] = replace_entry(
+                    planned_entry,
+                    state=PushState.CONFLICT,
+                    detail="multiple entries target the same destination with different local values",
+                )
+    return PushPlan(
+        environment=env,
+        entries=tuple(planned),
+        all_mode=all_mode,
+        destination_conflict=bool(conflicting_dests or equivalent_conflicts),
+    )
 
 
 def _confirm_local(
@@ -812,7 +832,7 @@ def execute_push(
             aborted=True,
         )
 
-    if _has_plan_destination_conflict(plan):
+    if plan.destination_conflict:
         conflict_results: list[PushEntryResult] = []
         for entry in plan.entries:
             if entry.state in (PushState.NEW, PushState.SAME, PushState.DIFFERS):
@@ -958,7 +978,9 @@ def execute_push(
         local_value, local_version = snapshot
 
         try:
-            remote_value = provider.current(reference)
+            write_reference, remote_value = _compare_destination(
+                provider, reference, all_mode=plan.all_mode
+            )
         except Exception as exc:  # noqa: BLE001 - provider may raise anything
             marker = classify_write_exception(exc)
             outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
@@ -987,7 +1009,7 @@ def execute_push(
                 entry=entry,
                 provider=provider,
                 provider_id=provider_id,
-                reference=reference,
+                reference=write_reference,
                 destination=destination,
                 fresh_state=fresh_state,
                 local_value=local_value,

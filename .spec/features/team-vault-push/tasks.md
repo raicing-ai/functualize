@@ -125,6 +125,8 @@ commit before sabotaging, and disclose any transitional state with
     failure with byte-identical fake store, local vault, and declaration file.
     Bypassing `bw edit` makes the refusal test fail. The required Vaultwarden
     run changed only the selected custom field and the server revision date.
+    A batch with two aliases for one item field refuses differing values before
+    edits or local confirmation. Identical values reuse one confirmed write.
   - Depends on: T3.2.
 
 ## Wave 4
