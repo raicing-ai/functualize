@@ -254,3 +254,17 @@ simpler, separate re-implementation: it does not accumulate repeated
 `--flag` occurrences into a list (a later occurrence overwrites the earlier
 one), so multi-value flags work from a direct shell invocation but not from
 the SmartBar.
+
+## Design State and Evolution Boundary (`0.6.0`)
+
+- **As-built (`0.6.0`):** Inline Textual shell (`SmartBar`, `PanelHost`,
+  `PromptDock`, `#live-zone`, `#output-log`) consuming the shipped SPIs listed
+  in [`interactivity-model.md`](interactivity-model.md). Terminal prompt
+  routing follows `ADR-048` and `ADR-050`.
+- **Approved target (not yet built):** Interchangeable inline and full-screen
+  hosts over one in-process session and operator model, with panel registry,
+  configurable layouts, and removal of legacy full-screen scaffolding.
+- **Proposed evolution (not approved):** Extracting renderer-independent
+  behavioral state for `SmartBar`, structured data tables, and composable
+  blocks so Textual and alternative frontends share behavioral contracts while
+  keeping execution authority strictly in the runtime.
