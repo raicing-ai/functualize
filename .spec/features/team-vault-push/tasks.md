@@ -86,25 +86,33 @@ commit before sabotaging, and disclose any transitional state with
 
 ## Wave 3
 
-- [ ] **T3.1 `vault push` CLI command (AC-1 to AC-4).**
+- [x] **T3.1 `vault push` CLI command (AC-1 to AC-4).**
   - Scope: one secret by default, `--all` list and prompt, `--yes`, `--replace`,
     `--to`, `--json` (value-free). No `--in` or provider-specific flags.
   - Files: `src/functualize/_cli/vault_cmd.py`,
     `src/functualize/_cli/builtins/__init__.py`.
   - Gate: `tests/cli/test_vault_push_cmd.py`, tested both with and without a
     terminal.
+  - Evidence: both CLI entry points reach the registered command, which plans
+    and executes through `app.vault`. The pseudo-terminal lists the active
+    entries before prompting, and non-interactive batches require `--yes`.
+    Removing command registration makes both single-entry tests fail.
   - Depends on: wave 2.
 
-- [ ] **T3.2 `bwpm` `current` and `store` (C6 writes).**
+- [x] **T3.2 `bwpm` `current` and `store` (C6 writes).**
   - Scope: `bw get item` for `current`; fetch + single-field edit + `bw encode`
     + `bw edit item <id>` for `store`; `BW_SESSION` via environment only.
   - Files:
     `plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/_pm_client.py`,
     `plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/__init__.py`.
   - Gate: `tests/test_pm_push.py` with fake `bw` on `PATH` supporting `edit`.
+  - Evidence: the registered provider refreshes comparisons via `bw sync`
+    before `bw get item`; fake subprocess tests prove preserving other fields
+    and keeping the payload and session out of argv. Item creation refuses
+    until T4.1.
   - Depends on: wave 2.
 
-- [ ] **T3.3 Fake `bw` error modes and Vaultwarden write round trip (AC-8 to AC-10, AC-12, AC-14, AC-17 write half).**
+- [x] **T3.3 Fake `bw` error modes and Vaultwarden write round trip (AC-8 to AC-10, AC-12, AC-14, AC-17 write half).**
   - Scope: add refuse, conflict, and missing modes to the fake `bw` harness
     (do not test Bitwarden ACL rules) and run the Vaultwarden field-only edit
     round trip.
@@ -113,6 +121,10 @@ commit before sabotaging, and disclose any transitional state with
   - Gate: refusal leaves fake store, local vault, and config file unchanged;
     Vaultwarden run verifies field-only modification under
     `FUNCTUALIZE_REQUIRE_EMULATOR=1`.
+  - Evidence: the public CLI reports refusal, conflict, missing, and generic
+    failure with byte-identical fake store, local vault, and declaration file.
+    Bypassing `bw edit` makes the refusal test fail. The required Vaultwarden
+    run changed only the selected custom field and the server revision date.
   - Depends on: T3.2.
 
 ## Wave 4
