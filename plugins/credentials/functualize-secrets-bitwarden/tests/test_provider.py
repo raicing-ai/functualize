@@ -359,3 +359,174 @@ class TestTheEntryPointContract:
         with pytest.raises(InvalidReferenceError):
             SecretsManagerProvider().fetch("K?porject=x")
         assert auth.logins == []
+
+    def test_bws_provider_remains_read_only(self) -> None:
+        from functualize._config.protocols import RemoteProvider
+
+        provider = SecretsManagerProvider()
+        assert isinstance(provider, RemoteProvider)
+        for method in ("current", "store", "create"):
+            assert not hasattr(provider, method)
+
+
+class TestProjectNamesAndDecoding:
+    """`?project=<name>` resolution and percent-decoding against fake_sdk."""
+
+    def test_project_name_resolves_via_fake_sdk(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.project-name.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(SECRET_ID, "DB_PASSWORD", _SECRET, project_ids=(PROJECT_A,)),
+                Secret(
+                    OTHER_ID, "DB_PASSWORD", "other-value", project_ids=(PROJECT_B,)
+                ),
+            ],
+            projects=[
+                Project(PROJECT_A, "Team/Prod"),
+                Project(PROJECT_B, "Staging"),
+            ],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate():
+            assert (
+                SecretsManagerProvider().fetch("DB_PASSWORD?project=Team%2FProd")
+                == _SECRET
+            )
+            assert any(c["call"] == "projects_list" for c in bws.calls())
+
+    def test_project_uuid_does_not_list_projects(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.project-uuid.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(SECRET_ID, "DB_PASSWORD", _SECRET, project_ids=(PROJECT_A,))
+            ],
+            projects=[Project(PROJECT_A, "Prod")],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate():
+            assert (
+                SecretsManagerProvider().fetch(f"DB_PASSWORD?project={PROJECT_A}")
+                == _SECRET
+            )
+            assert not any(c["call"] == "projects_list" for c in bws.calls())
+
+    def test_duplicate_project_name_raises_ambiguous_with_ids(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.dup-project.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(SECRET_ID, "DB_PASSWORD", _SECRET, project_ids=(PROJECT_A,))
+            ],
+            projects=[
+                Project(PROJECT_A, "shared"),
+                Project(PROJECT_B, "shared"),
+            ],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate(), pytest.raises(AmbiguousKeyError) as exc:
+            SecretsManagerProvider().fetch("DB_PASSWORD?project=shared")
+        assert PROJECT_A in str(exc.value)
+        assert PROJECT_B in str(exc.value)
+        assert _SECRET not in str(exc.value)
+
+    def test_unknown_project_name_raises_not_found(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.missing-project.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(SECRET_ID, "DB_PASSWORD", _SECRET, project_ids=(PROJECT_A,))
+            ],
+            projects=[Project(PROJECT_A, "Prod")],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate(), pytest.raises(SecretNotFoundError, match="Nope"):
+            SecretsManagerProvider().fetch("DB_PASSWORD?project=Nope")
+
+    def test_percent_decoded_secret_name_and_hint(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Secret
+
+        token = "0.decode.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(SECRET_ID, "API/100%", _SECRET),
+                Secret(OTHER_ID, "RAW%5FKEY", "raw-value"),
+            ],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate():
+            assert SecretsManagerProvider().fetch("API%2F100%25") == _SECRET
+            with pytest.raises(SecretNotFoundError, match="%25"):
+                SecretsManagerProvider().fetch("RAW%5FKEY")
+
+    def test_padded_project_name_matches_exact_not_trimmed(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        from tests._harness.fake_bws import FakeBws, Project, Secret
+
+        token = "0.padded-project.test-token"  # gitleaks:allow
+        bws = FakeBws(root=tmp_path)
+        bws.add_account(
+            token,
+            ORG,
+            secrets=[
+                Secret(
+                    SECRET_ID, "DB_PASSWORD", "unpadded-val", project_ids=(PROJECT_A,)
+                ),
+                Secret(OTHER_ID, "DB_PASSWORD", "padded-val", project_ids=(PROJECT_B,)),
+            ],
+            projects=[
+                Project(PROJECT_A, "Ops"),
+                Project(PROJECT_B, " Ops "),
+            ],
+        )
+        monkeypatch.setenv("BWS_ACCESS_TOKEN", token)
+        monkeypatch.setenv("BWS_ORGANIZATION_ID", ORG)
+
+        with bws.activate():
+            assert SecretsManagerProvider().fetch("DB_PASSWORD?project=%20Ops%20") == (
+                "padded-val"
+            )
+            assert SecretsManagerProvider().fetch("DB_PASSWORD?project=Ops") == (
+                "unpadded-val"
+            )

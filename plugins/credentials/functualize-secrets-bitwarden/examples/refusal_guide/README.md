@@ -20,7 +20,7 @@ python refusal_guide.py "bwpm: BwSessionLockedError during fetch"
 ```
 
 ```console
-The vault is locked. Run `export BW_SESSION="$(bw unlock --raw)"` in the shell that runs sync. The plugin never unlocks for you.
+The vault is locked. Pass `BW_SESSION` to the single command: `BW_SESSION="$(bw unlock --raw)" func builtin vault sync` (or `push`). The plugin never unlocks for you.
 ```
 
 A bare class name works too: `python refusal_guide.py AmbiguousKeyError`.

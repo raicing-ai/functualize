@@ -44,6 +44,7 @@ from functualize.job.capabilities import (
     Stdout,
     TerminalUnavailable,
     Vault,
+    VaultPushResult,
 )
 from functualize.job.context import RunContext, RunStatus
 from functualize.job.decorators import (
@@ -78,6 +79,10 @@ def __getattr__(name: str) -> Any:
         from functualize._types.group_options import GroupOptions
 
         return GroupOptions
+    if name == "VaultPushError":
+        from functualize._config.vault_push import VaultPushError
+
+        return VaultPushError
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -105,6 +110,8 @@ __all__ = [
     "TTY",
     "Live",
     "Vault",
+    "VaultPushError",
+    "VaultPushResult",
     "TerminalUnavailable",
     # CLI annotation markers
     "Arg",

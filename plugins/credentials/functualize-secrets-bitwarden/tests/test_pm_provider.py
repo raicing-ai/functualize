@@ -367,3 +367,178 @@ class TestTheEntryPointContract:
         with pytest.raises(InvalidReferenceError):
             _provider().fetch("deploy-token/api-key")
         assert shim.invocations == []
+
+    def test_a_query_on_uuid_spawns_nothing(self, bw_shim: Any) -> None:
+        shim = bw_shim(items=[pm_item()])
+        with pytest.raises(InvalidReferenceError):
+            _provider().fetch(f"{ITEM_ID}/password?vault=personal")
+        assert shim.invocations == []
+
+
+class TestScopeFilteringAndDecoding:
+    """Plugin-side AND filtering over ``bw list items`` and percent-decoding."""
+
+    _ORG_A = "11111111-2222-3333-4444-555555555555"
+    _ORG_B = "22222222-2222-3333-4444-555555555555"
+    _COL_A = "44444444-2222-3333-4444-555555555555"
+    _COL_B = "55555555-2222-3333-4444-666666666666"
+    _PERSONAL_ID = "33333333-1111-2222-3333-444444444444"
+
+    def _scoped_items(self) -> list[dict[str, Any]]:
+        item_a = pm_item(
+            id=ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[self._COL_A],
+            login={**pm_item()["login"], "password": "val-org-a-col-a"},
+        )
+        item_b = pm_item(
+            id=OTHER_ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_B,
+            collectionIds=[self._COL_B],
+            login={**pm_item()["login"], "password": "val-org-b-col-b"},
+        )
+        personal = pm_item(
+            id=self._PERSONAL_ID,
+            name="shared-token",
+            organizationId=None,
+            collectionIds=[],
+            login={**pm_item()["login"], "password": "val-personal"},
+        )
+        return [item_a, item_b, personal]
+
+    def test_collection_and_organization_apply_logical_and(self, bw_shim: Any) -> None:
+        """`bw list items` ORs filters; the plugin must AND them locally."""
+        bw_shim(items=self._scoped_items())
+        assert (
+            _provider().fetch(
+                f"shared-token/password?collection={self._COL_A}&organization={self._ORG_A}"
+            )
+            == "val-org-a-col-a"
+        )
+        # Item A matches org A (not col B); item B matches col B (not org A).
+        # OR would return both; AND must find neither.
+        with pytest.raises(ItemNotFoundError):
+            _provider().fetch(
+                f"shared-token/password?collection={self._COL_B}&organization={self._ORG_A}"
+            )
+
+    def test_collection_and_organization_resolve_by_name(self, bw_shim: Any) -> None:
+        bw_shim(
+            items=self._scoped_items(),
+            organizations=[
+                {"id": self._ORG_A, "name": "Acme"},
+                {"id": self._ORG_B, "name": "Beta"},
+            ],
+            collections=[
+                {
+                    "id": self._COL_A,
+                    "name": "Team/Dev",
+                    "organizationId": self._ORG_A,
+                },
+                {
+                    "id": self._COL_B,
+                    "name": "Team/Dev",
+                    "organizationId": self._ORG_B,
+                },
+            ],
+        )
+        # Collection name "Team/Dev" exists in both orgs; scoping to org "Beta"
+        # must resolve uniquely to _COL_B.
+        assert (
+            _provider().fetch(
+                "shared-token/password?collection=Team%2FDev&organization=Beta"
+            )
+            == "val-org-b-col-b"
+        )
+
+    def test_vault_personal_selects_only_item_without_organization(
+        self, bw_shim: Any
+    ) -> None:
+        bw_shim(items=self._scoped_items())
+        assert (
+            _provider().fetch("shared-token/password?vault=personal") == "val-personal"
+        )
+
+    def test_percent_decoded_item_name_resolves(self, bw_shim: Any) -> None:
+        item = pm_item(
+            id=ITEM_ID,
+            name="Team/Dev 100%",
+            login={**pm_item()["login"], "password": "val-encoded"},
+        )
+        bw_shim(items=[item])
+        assert _provider().fetch("Team%2FDev%20100%25/password") == "val-encoded"
+
+    def test_percent_hint_when_raw_name_would_match(self, bw_shim: Any) -> None:
+        item = pm_item(id=ITEM_ID, name="my%2Fitem")
+        bw_shim(items=[item])
+        with pytest.raises(ItemNotFoundError, match="%25"):
+            _provider().fetch("my%2Fitem/password")
+
+    def test_padded_collection_name_matches_exact_not_trimmed(
+        self, bw_shim: Any
+    ) -> None:
+        unpadded_col = "66666666-2222-4333-8444-555555555555"
+        padded_col = "77777777-2222-4333-8444-666666666666"
+        unpadded_item = pm_item(
+            id=ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[unpadded_col],
+            login={**pm_item()["login"], "password": "val-unpadded"},
+        )
+        padded_item = pm_item(
+            id=OTHER_ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[padded_col],
+            login={**pm_item()["login"], "password": "val-padded"},
+        )
+        bw_shim(
+            items=[unpadded_item, padded_item],
+            organizations=[{"id": self._ORG_A, "name": "Acme"}],
+            collections=[
+                {
+                    "id": unpadded_col,
+                    "name": "Team",
+                    "organizationId": self._ORG_A,
+                },
+                {
+                    "id": padded_col,
+                    "name": " Team ",
+                    "organizationId": self._ORG_A,
+                },
+            ],
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=%20Team%20")
+            == "val-padded"
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=Team") == "val-unpadded"
+        )
+
+    def test_padded_collection_only_still_resolves(self, bw_shim: Any) -> None:
+        padded_col = "77777777-2222-4333-8444-666666666666"
+        padded_item = pm_item(
+            id=OTHER_ITEM_ID,
+            name="shared-token",
+            organizationId=self._ORG_A,
+            collectionIds=[padded_col],
+            login={**pm_item()["login"], "password": "val-padded-only"},
+        )
+        bw_shim(
+            items=[padded_item],
+            collections=[
+                {
+                    "id": padded_col,
+                    "name": " Team ",
+                    "organizationId": self._ORG_A,
+                },
+            ],
+        )
+        assert (
+            _provider().fetch("shared-token/password?collection=%20Team%20")
+            == "val-padded-only"
+        )

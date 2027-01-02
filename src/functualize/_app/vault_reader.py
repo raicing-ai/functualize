@@ -38,8 +38,10 @@ from functualize._primitives.vault_identity import VaultIdentity
 from functualize._types.redaction import Secret
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from functualize._config.vault_source import VaultSource
-    from functualize._types.protocols import Vault
+    from functualize._types.protocols import Vault, VaultPushResult
 
 __all__ = ["LocalVaultReaderFactory"]
 
@@ -51,19 +53,31 @@ class LocalVaultReaderFactory:
     so a chain rebuilt after boot is the one consulted.
     """
 
-    def __init__(self, app: Any) -> None:
+    def __init__(
+        self,
+        app: Any,
+        *,
+        publisher: Callable[..., VaultPushResult] | None = None,
+    ) -> None:
         self._app = app
+        self._publisher = publisher
 
     def open(self) -> Vault:
         """A reader for one invocation."""
-        return _LocalVaultReader(self._app)
+        return _LocalVaultReader(self._app, publisher=self._publisher)
 
 
 class _LocalVaultReader:
     """One invocation's ``Vault``. Resolves its source on first read."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(
+        self,
+        app: Any,
+        *,
+        publisher: Callable[..., VaultPushResult] | None = None,
+    ) -> None:
         self._app = app
+        self._publisher = publisher
         self._source: VaultSource | None = None
         self._resolved = False
 
@@ -105,6 +119,42 @@ class _LocalVaultReader:
         # Wrapped before it crosses the boundary: from here on every rendering
         # of it is the mask.
         return Secret(value)
+
+    def push(
+        self,
+        group: str,
+        field: str,
+        value: Secret | str,
+        *,
+        replace: bool = False,
+    ) -> VaultPushResult:
+        """Publish one group secret to its declared active-environment destination."""
+        if not isinstance(group, str) or not isinstance(field, str):
+            raise TypeError(
+                "Vault.push takes a group address and a field name, both str; "
+                f"got {type(group).__name__} and {type(field).__name__}"
+            )
+        if not isinstance(value, (Secret, str)):
+            raise TypeError(
+                f"Vault.push value must be a Secret or str; got {type(value).__name__}"
+            )
+        wanted = VaultIdentity.for_group(group, field)
+        raw_value = value.get_secret_value() if isinstance(value, Secret) else value
+        publisher = self._publisher
+        if publisher is None:
+            from functualize._app.boot import build_vault_publisher
+
+            publisher = build_vault_publisher(self._app)
+            self._publisher = publisher
+        result = publisher(
+            group=wanted.target,
+            field=wanted.field,
+            value=raw_value,
+            replace=replace,
+        )
+        # Allow a subsequent read in the same invocation to see a newly created vault.
+        self._resolved = False
+        return result
 
     def _vault_source(self) -> VaultSource | None:
         """The app's vault source: the live chain's, else the one boot builds."""

@@ -100,6 +100,18 @@ class _Identifiers:
     data: list[_Identifier]
 
 
+@dataclass
+class _Project:
+    id: str
+    name: str
+    organization_id: str
+
+
+@dataclass
+class _Projects:
+    data: list[_Project]
+
+
 def _failed(message: str) -> _Response:
     """Fail the way the configured SDK shape fails."""
     if _state().get("raises"):
@@ -174,6 +186,39 @@ class _Secrets:
         )
 
 
+class _ProjectsClient:
+    def __init__(self, client: BitwardenClient) -> None:
+        self._client = client
+
+    def _account(self) -> dict[str, Any]:
+        account = self._client._account
+        if account is None:
+            msg = "the fake SDK was used before login, which the real one refuses"
+            raise AssertionError(msg)
+        return account
+
+    def list(self, organization_id: str) -> _Response:
+        _record("projects_list", organization=organization_id)
+        failure = _state().get("projects_list_failure")
+        if failure:
+            return _failed(failure)
+        account = self._account()
+        if organization_id != account["organization"]:
+            return _failed("403 Forbidden: the machine account is not a member")
+        return _Response(
+            data=_Projects(
+                [
+                    _Project(
+                        id=p["id"],
+                        name=p["name"],
+                        organization_id=account["organization"],
+                    )
+                    for p in account.get("projects", [])
+                ]
+            )
+        )
+
+
 class BitwardenClient:
     def __init__(self, settings: Any = None) -> None:
         self._account: dict[str, Any] | None = None
@@ -183,3 +228,6 @@ class BitwardenClient:
 
     def secrets(self) -> _Secrets:
         return _Secrets(self)
+
+    def projects(self) -> _ProjectsClient:
+        return _ProjectsClient(self)

@@ -136,32 +136,35 @@ class TestMalformedOverrides:
             parse_reference(f"K?project={PROJECT_A}&&organization={ORG}")
 
 
-class TestUuidShapedOverridesMustBeUuids:
-    """A project *name* here would search for a project id that cannot exist,
-    and the resulting 'no such secret' would blame the wrong thing."""
+class TestProjectAndOrganizationOverrides:
+    """`project` accepts a uuid or name; `organization` requires a uuid."""
 
-    @pytest.mark.parametrize("key", ["project", "organization"])
-    def test_a_name_is_rejected(self, key: str) -> None:
+    def test_organization_name_is_rejected(self) -> None:
         with pytest.raises(InvalidReferenceError, match="must be a uuid"):
-            parse_reference(f"K?{key}=my-project")
+            parse_reference("K?organization=my-org")
 
-    def test_the_error_says_names_are_not_accepted(self) -> None:
-        with pytest.raises(InvalidReferenceError, match="names.* are not accepted"):
-            parse_reference("K?project=my-project")
+    def test_project_accepts_a_name(self) -> None:
+        ref = parse_reference("K?project=my-project")
+        assert ref.project == "my-project"
+        assert ref.key == "K"
+
+    def test_project_accepts_an_encoded_name(self) -> None:
+        ref = parse_reference("K?project=Team%2FProd%20100%25")
+        assert ref.project == "Team/Prod 100%"
+
+    def test_project_preserves_encoded_edge_whitespace(self) -> None:
+        assert parse_reference("K?project=%20Ops%20").project == " Ops "
+        assert parse_reference("K? project = %20Ops%20 ").project == " Ops "
+
+    def test_unencoded_whitespace_only_value_is_empty(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="empty value"):
+            parse_reference("K?project=   ")
 
 
 class TestPercentEncoding:
-    """Decoding applies to the override block, and *not* to the target.
+    """Percent-decoding applies to both secret key and query components.
 
-    The asymmetry is deliberate and was settled by this test failing. Inside
-    the override block, `&` and `=` are structural, so a value carrying them
-    must be escapable. The target has exactly one structural character, `?`,
-    and decoding it would corrupt a Bitwarden key that legitimately contains a
-    literal `%5F` into one containing `_`. Passing the target through verbatim
-    matches how core hands the reference over, and matches the AWS provider.
-
-    The cost is stated rather than hidden: a key name containing `?` cannot be
-    addressed by name. Address it by uuid.
+    Literal ``%`` must be written ``%25``; ``+`` is preserved literally.
     """
 
     def test_an_encoded_override_value_is_decoded(self) -> None:
@@ -170,17 +173,24 @@ class TestPercentEncoding:
         assert encoded != PROJECT_A
         assert parse_reference(f"K?project={encoded}").project == PROJECT_A
 
-    def test_the_target_is_passed_through_verbatim(self) -> None:
-        assert parse_reference("MY%5FKEY").key == "MY%5FKEY"
+    def test_the_target_is_percent_decoded(self) -> None:
+        assert parse_reference("MY%5FKEY").key == "MY_KEY"
+        assert parse_reference("Team%2FKey%20100%25").key == "Team/Key 100%"
+        assert parse_reference("WEIRD%3FKEY").key == "WEIRD?KEY"
+
+    @pytest.mark.parametrize(
+        "bad", ["100%", "MY%ZZKEY", "K?project=bad%2", "K?project=%FF"]
+    )
+    def test_malformed_percent_encoding_is_refused(self, bad: str) -> None:
+        with pytest.raises(InvalidReferenceError, match="%25"):
+            parse_reference(bad)
+
+    def test_a_bare_question_mark_is_refused(self) -> None:
+        with pytest.raises(InvalidReferenceError, match="Empty query string"):
+            parse_reference("DB_PASSWORD?")
 
     def test_a_key_containing_a_question_mark_is_refused_not_truncated(self) -> None:
-        """The one thing splitting on `?` costs — and it costs an error, not a
-        silent lookup of `WEIRD`.
-
-        Everything after the `?` is read as an override block, so `KEY` is a
-        malformed entry. Truncating to `WEIRD` and searching for that would be
-        the quiet failure; the uuid form is the escape hatch.
-        """
+        """An unencoded `?` starts the query block; encode a literal `?` as `%3F`."""
         with pytest.raises(InvalidReferenceError, match="missing a '='"):
             parse_reference("WEIRD?KEY")
 

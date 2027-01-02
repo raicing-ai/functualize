@@ -1,7 +1,7 @@
 # Vault sync journey
 
 A `bwpm://` declaration, synced once, read by a job, and read again with
-Bitwarden out of reach. This is the whole point of the plugin in four commands.
+Bitwarden out of reach. This is the whole point of the plugin in three commands.
 
 ```
 vault_sync_journey/
@@ -22,28 +22,23 @@ vault_sync_journey/
 
 Run everything from this directory.
 
-## 1. Unlock `bw` yourself
+## 1. Sync with a command-scoped `BW_SESSION`
 
 ```bash
-export BW_SESSION="$(bw unlock --raw)"
+BW_SESSION="$(bw unlock --raw)" func builtin vault sync
 ```
 
 The plugin never logs in and never unlocks: it reads the state you put `bw`
-in. `BW_SESSION` reaches `bw` through the environment only, never a command
+in. Scope `BW_SESSION` to the single command rather than exporting it into your
+shell; `BW_SESSION` reaches `bw` through the environment only, never a command
 line.
-
-## 2. Sync
-
-```bash
-func builtin vault sync
-```
 
 The value is fetched once and written, encrypted, to `.functualize/` here.
 If `bw` is locked, signed out or missing, sync refuses by name — for example
 `bwpm: BwSessionLockedError during fetch` — and exits non-zero. The
 [refusal guide](../refusal_guide/) maps every such name to its fix.
 
-## 3. Run
+## 2. Run
 
 ```bash
 func deploy
@@ -56,11 +51,10 @@ deploy: token received, fingerprint 3a7bd3e2360a      # yours differs
 Compare with `bw get password deploy-token | sha256sum | cut -c1-12`
 (on macOS, `shasum -a 256`). They match.
 
-## 4. Run again with Bitwarden out of reach
+## 3. Run again with Bitwarden out of reach
 
 ```bash
 bw lock
-unset BW_SESSION
 func deploy
 ```
 

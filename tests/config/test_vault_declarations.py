@@ -6,9 +6,12 @@ import pytest
 
 from functualize._config.vault_declarations import (
     VaultDeclarationError,
+    active_declaration_files,
+    declarations_for,
     parse_vault_declarations,
 )
 from functualize._primitives.vault_identity import VaultIdentity
+from functualize._types.enums import ConfigFileRole
 
 
 def test_two_scopes_with_the_same_text_are_distinct() -> None:
@@ -165,3 +168,117 @@ def test_a_blank_field_is_not_blamed_on_the_source() -> None:
 
     with pytest.raises(VaultDeclarationError, match="field must both be nonempty"):
         parse_vault_declarations([(path, sections)])
+
+
+def test_active_declaration_files_skips_non_file_and_inert_sources() -> None:
+    class _Info:
+        def __init__(self, path: str, role: ConfigFileRole) -> None:
+            self.path = path
+            self.role = role
+
+    class _Source:
+        def __init__(
+            self,
+            source_type: str,
+            per_file_values: list[tuple[str, dict[str, object]]],
+            file_infos: list[_Info] | None = None,
+        ) -> None:
+            self.source_type = source_type
+            self.per_file_values = per_file_values
+            self.file_infos = file_infos
+
+    sources = [
+        _Source("env", [("ignored", {})]),
+        _Source(
+            "file",
+            [
+                ("config.base.toml", {"vault_secret": []}),
+                ("config.dev.toml", {"vault_secret": []}),
+                ("config.prod.toml", {"vault_secret": []}),
+            ],
+            [
+                _Info("config.base.toml", ConfigFileRole.BASE),
+                _Info("config.dev.toml", ConfigFileRole.OVERLAY),
+                _Info("config.prod.toml", ConfigFileRole.INERT),
+            ],
+        ),
+        _Source("file", [("config.extra.toml", {})]),
+    ]
+
+    result = active_declaration_files(sources)
+    assert [path for path, _ in result] == [
+        "config.base.toml",
+        "config.dev.toml",
+        "config.extra.toml",
+    ]
+
+
+def test_declarations_for_indexes_without_resolver() -> None:
+    files = [
+        (
+            "config.base.toml",
+            {
+                "vault_secret": [
+                    {"group": "deploy", "field": "token", "source": "fake-sm://a"}
+                ]
+            },
+        )
+    ]
+    indexed = declarations_for(files)
+    expected = VaultIdentity("group", "deploy", "token", "base").encode()
+    assert list(indexed) == [expected]
+    assert indexed[expected].source == "fake-sm://a"
+
+
+def test_declarations_for_canonicalizes_and_detects_duplicates() -> None:
+    files = [
+        (
+            "config.base.toml",
+            {
+                "vault_secret": [
+                    {"group": "alpha", "field": "tok", "source": "fake-sm://a"},
+                    {"group": "beta", "field": "tok", "source": "fake-sm://b"},
+                ]
+            },
+        )
+    ]
+
+    def _alias(
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity:
+        return VaultIdentity("group", "canonical", field, "base")
+
+    with pytest.raises(VaultDeclarationError, match="duplicate secret identity"):
+        declarations_for(files, resolve_identity=_alias)
+
+
+def test_declarations_for_appends_undeclared_hint_for_unknown_group() -> None:
+    class _UnknownGroupError(ValueError):
+        reason = "unknown_group"
+
+    def _reject(
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity:
+        raise _UnknownGroupError("unknown group")
+
+    files = [
+        (
+            "config.base.toml",
+            {
+                "vault_secret": [
+                    {"group": "missing", "field": "tok", "source": "fake-sm://a"}
+                ]
+            },
+        )
+    ]
+
+    with pytest.raises(VaultDeclarationError, match="undeclared = true"):
+        declarations_for(files, resolve_identity=_reject)

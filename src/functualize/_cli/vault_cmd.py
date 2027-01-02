@@ -19,6 +19,7 @@ from __future__ import annotations
 import shlex
 import sys
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
 import click
@@ -37,6 +38,7 @@ _MISMATCH = {
 """What `inspect` says for each `VaultInspectionReport.mismatch`."""
 
 if TYPE_CHECKING:
+    from functualize.app.vault import PushEntryResult, PushPlanEntry
     from functualize.app.vault_handoff import ImportRow
 
 __all__ = ["vault_app"]
@@ -407,9 +409,8 @@ def vault_clear_command(assume_yes: bool, json_out: bool) -> None:
 def vault_sync_command(ctx: click.Context, json_out: bool) -> None:
     """Fetch explicit scoped declarations from their providers and store them.
 
-    The only command that contacts a remote configuration provider. A job
-    run reads the vault and never the network (ADR-016), so the network
-    cost and the credentials live here and nowhere else.
+    A job run reads the vault without contacting a remote configuration
+    provider (ADR-016). Sync is the explicit fetch from the backend.
 
     Individual failures are reported and the rest still sync: one
     unreachable provider must not abandon the twelve secrets that would
@@ -579,12 +580,12 @@ def _refuse_legacy(exc: Exception, *, json_out: bool) -> NoReturn:
     )
 
 
-def _scoped(command: Any) -> Any:
-    """Add the three flags every single-entry command shares."""
+def _scoped(command: Any, *, field_required: bool = True) -> Any:
+    """Add the shared vault targeting flags."""
     command = click.option(
         "--field",
         "field",
-        required=True,
+        required=field_required,
         metavar="NAME",
         help="The secret field on that target, e.g. `api_token`.",
     )(command)
@@ -826,6 +827,182 @@ def vault_unlock_command(ctx: click.Context, json_out: bool) -> None:
         click.echo(
             "The keyring is already unlocked; the vault key is available from it."
         )
+
+
+@vault_app.command("push")
+@partial(_scoped, field_required=False)
+@click.option(
+    "--all", "all_entries", is_flag=True, help="Publish every field in scope."
+)
+@click.option("--replace", is_flag=True, help="Overwrite a different remote value.")
+@click.option("--yes", is_flag=True, help="Confirm a batch without prompting.")
+@click.option("--to", help="Select a declared destination or name one to create.")
+@click.option("--json", "json_out", is_flag=True, help="Emit JSON metadata only.")
+@click.pass_context
+def vault_push_command(
+    ctx: click.Context,
+    group: str | None,
+    job: str | None,
+    field: str | None,
+    all_entries: bool,
+    replace: bool,
+    yes: bool,
+    to: str | None,
+    json_out: bool,
+) -> None:
+    """Publish a local entry to its declared destination."""
+    from functualize.app.vault import (
+        VaultError,
+        VaultFormatError,
+        VaultKeySourceError,
+        VaultPathError,
+        vault_execute_push,
+        vault_plan_push,
+    )
+
+    if all_entries == (field is not None):
+        _fail(
+            "field_or_all_required",
+            "Supply exactly one of --field or --all.",
+            json_out=json_out,
+            code=ExitCode.USAGE,
+        )
+    if (
+        not (group or job)
+        or (group is not None and not group.strip())
+        or (job is not None and not job.strip())
+    ):
+        _fail(
+            "scope_required",
+            "Supply a non-empty --group, --job, or both.",
+            json_out=json_out,
+            code=ExitCode.USAGE,
+        )
+    identity = (
+        _identity(group, job, field, json_out=json_out) if field is not None else None
+    )
+    app = _vault_app(ctx, "vault push")
+    try:
+        plan = vault_plan_push(
+            app, identity, group=group, job=job, all_entries=all_entries, to=to
+        )
+        if all_entries:
+            if not json_out:
+                click.echo(f"Push plan for environment {plan.environment}:")
+                for entry in plan.entries:
+                    _echo_push_entry(entry, entry.state.value)
+            if not yes:
+                _confirm_push(plan.environment, plan.entries, json_out=json_out)
+        report = vault_execute_push(app, plan, replace=replace)
+    except VaultPathError as exc:
+        _fail(exc.reason, str(exc), json_out=json_out, code=ExitCode.USAGE)
+    except VaultFormatError as exc:
+        _refuse_legacy(exc, json_out=json_out)
+    except VaultKeySourceError as exc:
+        _fail(exc.reason, str(exc), json_out=json_out, code=ExitCode.JOB_RAISED)
+    except VaultError as exc:
+        _fail("vault_error", str(exc), json_out=json_out, code=ExitCode.JOB_RAISED)
+    except ValueError:
+        _fail(
+            "invalid_declaration",
+            "Could not read the vault declarations.",
+            json_out=json_out,
+            code=ExitCode.JOB_RAISED,
+        )
+
+    if json_out:
+        _vault_json(
+            {
+                "ok": report.ok,
+                "environment": report.environment,
+                "aborted": report.aborted,
+                "results": [
+                    {
+                        **_push_entry_fields(result, result.outcome.value),
+                        "adopted": result.adopted,
+                        "remote_outcome": result.remote_outcome,
+                        **(
+                            {
+                                "declaration_path": result.declaration_path,
+                                "declaration_written": result.declaration_written,
+                                "declaration_block": result.declaration_block,
+                                "declaration_error": result.declaration_error,
+                            }
+                            if result.declaration_block is not None
+                            else {}
+                        ),
+                    }
+                    for result in report.results
+                ],
+            }
+        )
+    else:
+        for result in report.results:
+            _echo_push_entry(result, result.outcome.value)
+            if result.declaration_error is not None and result.declaration_block:
+                where = (
+                    f" ({result.declaration_path})" if result.declaration_path else ""
+                )
+                verb = "matched" if result.remote_outcome == "unchanged" else "created"
+                click.echo(
+                    f"Partial success: remote item {verb}, but declaration was not "
+                    f"written{where}. Add this block manually:"
+                )
+                click.echo(result.declaration_block)
+    if not report.ok:
+        raise SystemExit(ExitCode.JOB_RAISED)
+
+
+def _push_entry_fields(
+    entry: PushPlanEntry | PushEntryResult, outcome: str
+) -> dict[str, Any]:
+    return {
+        **_identity_fields(entry.identity),
+        "destination": entry.destination,
+        "outcome": outcome,
+        "provider": entry.provider,
+        "chain_addresses": entry.chain_addresses,
+        "declared_environments": entry.declared_environments,
+        "error_type": entry.error_type,
+        "detail": entry.detail,
+    }
+
+
+def _echo_push_entry(entry: PushPlanEntry | PushEntryResult, outcome: str) -> None:
+    destination = entry.destination or ", ".join(entry.chain_addresses) or "-"
+    detail = f" ({entry.detail})" if entry.detail and entry.detail != outcome else ""
+    click.echo(f"{_describe(entry.identity)} -> {destination}: {outcome}{detail}")
+
+
+def _confirm_push(
+    environment: str, entries: tuple[PushPlanEntry, ...], *, json_out: bool
+) -> None:
+    if _interactive(json_out):
+        if not click.confirm("Publish these entries?", default=False):
+            raise SystemExit(ExitCode.JOB_RAISED)
+        return
+    if json_out:
+        _vault_json(
+            {
+                "ok": False,
+                "reason": "confirmation_required",
+                "environment": environment,
+                "results": [
+                    {
+                        **_push_entry_fields(entry, "confirmation_required"),
+                        "state": entry.state,
+                    }
+                    for entry in entries
+                ],
+            }
+        )
+        raise SystemExit(ExitCode.JOB_RAISED)
+    _fail(
+        "confirmation_required",
+        "confirmation_required: pass --yes to confirm a batch without a terminal.",
+        json_out=False,
+        code=ExitCode.JOB_RAISED,
+    )
 
 
 @vault_app.command("put")

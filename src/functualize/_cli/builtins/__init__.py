@@ -250,6 +250,7 @@ BUILTIN_COMMANDS: tuple[BuiltinCommand, ...] = (
             ("inspect", "Explain a path: eligibility, provenance, readability"),
             ("remove", "Remove one entry — needs no vault key"),
             ("sync", "Fetch every declared annotation and store it"),
+            ("push", "Publish local vault entries to declared destinations"),
             ("list", "List what is stored — names and freshness, never values"),
             ("status", "Show the key provider in use, the age, and the count"),
             ("unlock", "Unlock the OS keyring for the vault key — never prints it"),

@@ -31,10 +31,9 @@ Two override keys
 -----------------
 
 ``project``
-    A project **uuid**, narrowing a key-name match. Project *names* are not
-    accepted: resolving one costs a second listing call and a second ambiguity
-    rule, and the error raised on an ambiguous key already tells the reader
-    exactly which id to use.
+    A project **uuid** or **name**, narrowing a key-name match. Names are
+    resolved through ``projects().list(organization)``; a duplicate project
+    name is an error naming the candidate ids.
 
 ``organization``
     A uuid, overriding ``$BWS_ORGANIZATION_ID`` for this value. Only the key
@@ -45,6 +44,13 @@ uuid is an error rather than a no-op. An override that sits in a config file
 looking load-bearing while doing nothing is the same failure as one that is
 silently ignored for being misspelled; being spelled correctly does not make
 it better.
+
+Percent-decoding
+----------------
+
+The secret name and query values are percent-decoded strictly (for example
+``Team%2FKey``); ``+`` is preserved literally. A literal ``%`` must be written
+as ``%25``.
 
 An unknown key is rejected, never ignored, for the same reason as in the AWS
 provider: a caller who writes ``?porject=`` has stated an intent, and quietly
@@ -61,6 +67,7 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from urllib.parse import unquote
 from uuid import UUID
 
@@ -77,6 +84,7 @@ HONOURED_KEYS: tuple[str, ...] = ("organization", "project")
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
+_BAD_PERCENT_RE = re.compile(r"%(?![0-9a-fA-F]{2})")
 
 
 class InvalidReferenceError(ValueError):
@@ -109,6 +117,8 @@ class BwsReference:
 
     project: str | None = None
     organization: str | None = None
+    raw_key: str | None = dataclass_field(default=None, repr=False, compare=False)
+    """Raw (pre-decoding) key name, used only to hint ``%25`` on misses."""
 
     @property
     def label(self) -> str:
@@ -125,12 +135,32 @@ def _suggest(key: str) -> str:
     return f" Did you mean '{close[0]}'?" if close else ""
 
 
+def _decode_component(raw: str, reference: str) -> str:
+    """Percent-decode one grammar component strictly without decoding ``+``.
+
+    Rejects bare or truncated ``%`` sequences and invalid UTF-8 bytes so a
+    literal ``%`` must be written as ``%25`` instead of silently surviving or
+    turning into replacement characters.
+    """
+    if _BAD_PERCENT_RE.search(raw):
+        raise _fail(
+            reference,
+            "Invalid percent-encoding; write a literal '%' as '%25'.",
+        )
+    try:
+        return unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        raise _fail(
+            reference,
+            "Invalid UTF-8 percent-encoding; write a literal '%' as '%25'.",
+        ) from None
+
+
 def _split_pairs(query: str, reference: str) -> list[tuple[str, str]]:
-    """Split the override block into key/value pairs.
+    """Split the override block into percent-decoded key/value pairs.
 
     Hand-rolled rather than :func:`urllib.parse.parse_qsl`, which decodes ``+``
-    as a space. Neither a uuid nor a project id may contain a space, so that
-    decoding could only ever corrupt one identifier into another.
+    as a space. Literal ``%`` must be written ``%25``; ``+`` stays literal.
     """
     pairs: list[tuple[str, str]] = []
     for chunk in query.split("&"):
@@ -139,7 +169,12 @@ def _split_pairs(query: str, reference: str) -> list[tuple[str, str]]:
         key, sep, value = chunk.partition("=")
         if not sep:
             raise _fail(reference, f"Override {chunk!r} is missing a '=' and a value.")
-        pairs.append((unquote(key).strip(), unquote(value).strip()))
+        pairs.append(
+            (
+                _decode_component(key.strip(), reference),
+                _decode_component(value.strip(), reference),
+            )
+        )
     return pairs
 
 
@@ -154,14 +189,20 @@ def parse_reference(reference: str) -> BwsReference:
 
     Raises:
         InvalidReferenceError: The target is empty, an override key is unknown
-            or repeated, or a uuid-shaped override is not a uuid.
+            or repeated, percent-encoding is malformed, ``organization`` is not
+            a uuid, or an override is paired with a secret uuid.
     """
-    target, _, query = reference.partition("?")
+    raw_target, has_query, query = reference.partition("?")
+    if not raw_target:
+        raise _fail(reference, "No secret id or key before the '?'.")
+    target = _decode_component(raw_target, reference)
     if not target:
         raise _fail(reference, "No secret id or key before the '?'.")
 
     values: dict[str, str] = {}
-    if query:
+    if has_query:
+        if not query:
+            raise _fail(reference, "Empty query string after '?'.")
         for key, value in _split_pairs(query, reference):
             if key not in HONOURED_KEYS:
                 raise _fail(
@@ -179,15 +220,14 @@ def parse_reference(reference: str) -> BwsReference:
                 raise _fail(reference, f"Override '{key}' has an empty value.")
             values[key] = value
 
-    for key in ("project", "organization"):
-        given = values.get(key)
-        if given is not None and not _is_uuid(given):
-            raise _fail(
-                reference,
-                f"'{key}' must be a uuid, got {given!r}. Bitwarden's own "
-                f"{key} *names* are not accepted here — an ambiguous key "
-                f"reports the ids to choose between.",
-            )
+    organization = values.get("organization")
+    if organization is not None and not _is_uuid(organization):
+        raise _fail(
+            reference,
+            f"'organization' must be a uuid, got {organization!r}. "
+            f"Bitwarden's own organization *names* are not accepted here — "
+            f"an ambiguous key reports the ids to choose between.",
+        )
 
     by_id = _is_uuid(target)
     if by_id and values:
@@ -208,5 +248,6 @@ def parse_reference(reference: str) -> BwsReference:
         secret_id=target if by_id else None,
         key=None if by_id else target,
         project=values.get("project"),
-        organization=values.get("organization"),
+        organization=organization,
+        raw_key=None if by_id else raw_target,
     )

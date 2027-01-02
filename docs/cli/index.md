@@ -14,6 +14,7 @@ Understand how the `func` CLI works — execution modes, job discovery, and conf
 - **[Configuration](config.md)** — Global config, precedence chain, environment variables, dotenv support, and `func builtin config` commands
 - **[Global Config Directory](global-config-directory.md)** — XDG directory layout, per-job config cascading, user-global jobs
 - **[Aliases](aliases.md)** — Alias definition, naming constraints, and common patterns
+- **[Team Vault & Secret Push](../guides/vault.md)** — `func builtin vault push`, `sync`, `list`, rotation, and address grammars
 
 ## Commands
 

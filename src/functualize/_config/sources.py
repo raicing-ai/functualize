@@ -41,6 +41,7 @@ from functualize._types.functualize_settings import FUNCTUALIZE_SETTINGS
 from functualize._types.naming import normalize_name
 
 if TYPE_CHECKING:
+    from functualize._config.protocols import RemoteProvider
     from functualize._config.settings_layers import SettingsLayer
     from functualize._events import EventBus
     from functualize._types import FormatProvider
@@ -56,27 +57,6 @@ class FileResolver(Protocol):
     """
 
     def resolve(self, pattern: str) -> list[str]: ...
-
-
-@runtime_checkable
-class RemoteProvider(Protocol):
-    """Protocol for remote configuration providers.
-
-    Implementations fetch configuration values from external systems
-    (e.g., AWS SSM, HashiCorp Vault, etc.).
-    """
-
-    def identifier(self) -> str:
-        """Return the provider identifier string."""
-        ...
-
-    def is_ready(self) -> bool:
-        """Check if the provider is configured and ready to serve requests."""
-        ...
-
-    def fetch(self, reference: str) -> str:
-        """Fetch a value by reference. Returns the value as string."""
-        ...
 
 
 @runtime_checkable

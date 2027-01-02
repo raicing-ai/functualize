@@ -75,9 +75,16 @@ from functualize_secrets_bitwarden._pm_client import (
     BwNotLoggedInError,
     BwSessionLockedError,
     FieldNotFoundError,
+    InvalidWriteReferenceError,
     ItemNotFoundError,
+    commit_destination,
+    create_item,
+    create_item_with_status,
+    current_destination,
+    current_field,
     extract_field,
     fetch_item,
+    store_field,
 )
 from functualize_secrets_bitwarden._pm_reference import (
     CUSTOM_FIELD_PREFIX,
@@ -89,6 +96,7 @@ from functualize_secrets_bitwarden._reference import (
     HONOURED_KEYS,
     BwsReference,
     InvalidReferenceError,
+    _is_uuid,
     parse_reference,
 )
 
@@ -212,20 +220,63 @@ class SecretsManagerProvider:
                 self._identity = identity
             return self._authenticated
 
+    @staticmethod
+    def _resolve_project(
+        client: Any, organization: str, project: str | None
+    ) -> str | None:
+        if project is None:
+            return None
+        if _is_uuid(project):
+            return project
+        listing = request(
+            lambda: client.projects().list(organization),
+            f"the project list for organization {organization!r}",
+        )
+        matches = [
+            p
+            for p in (getattr(listing, "data", []) or [])
+            if getattr(p, "name", None) == project
+        ]
+        if not matches:
+            raise SecretNotFoundError(
+                f"No project named {project!r} in organization {organization!r}."
+            )
+        if len(matches) > 1:
+            ids = ", ".join(sorted(str(m.id) for m in matches))
+            raise AmbiguousKeyError(
+                f"Project name {project!r} matches {len(matches)} projects: "
+                f"{ids}.\nBitwarden does not require project names to be "
+                f"unique. Address the one you mean with '?project=<uuid>'."
+            )
+        return str(matches[0].id)
+
     def _resolve_key(self, client: Any, ref: BwsReference) -> str:
         """Turn a key name into a secret id, or explain why it cannot."""
         organization = organization_for(ref)
+        project_id = self._resolve_project(client, organization, ref.project)
         listing = request(
             lambda: client.secrets().list(organization),
             f"the secret list for organization {organization!r}",
         )
-        matches = self._matching(getattr(listing, "data", []) or [], ref)
+        identifiers = getattr(listing, "data", []) or []
+        matches = self._matching(identifiers, ref.key, project_id)
 
         if not matches:
+            hint = ""
+            if (
+                ref.raw_key is not None
+                and ref.raw_key != ref.key
+                and self._matching(identifiers, ref.raw_key, project_id)
+            ):
+                hint = (
+                    " Note: '%' is now percent-decoded; if the secret name "
+                    "contains a literal '%', write '%25'."
+                )
             raise SecretNotFoundError(
                 f"No secret with key {ref.key!r} in organization "
                 f"{organization!r}"
                 + (f" and project {ref.project!r}." if ref.project else ".")
+                + hint
             )
         if len(matches) > 1:
             ids = ", ".join(sorted(str(m.id) for m in matches))
@@ -238,16 +289,20 @@ class SecretsManagerProvider:
         return str(matches[0].id)
 
     @staticmethod
-    def _matching(identifiers: Sequence[Any], ref: BwsReference) -> list[Any]:
-        found = [i for i in identifiers if getattr(i, "key", None) == ref.key]
-        if ref.project is None:
+    def _matching(
+        identifiers: Sequence[Any], key: str | None, project_id: str | None
+    ) -> list[Any]:
+        found = [i for i in identifiers if getattr(i, "key", None) == key]
+        if project_id is None:
             return found
         # `project_ids` is plural on an identifier: a secret can belong to
         # more than one project, so this is a membership test, not equality.
+        wanted = project_id.casefold()
         return [
             i
             for i in found
-            if ref.project in {str(p) for p in (getattr(i, "project_ids", None) or [])}
+            if wanted
+            in {str(p).casefold() for p in (getattr(i, "project_ids", None) or [])}
         ]
 
 
@@ -308,3 +363,43 @@ class PasswordManagerProvider:
         ref = parse_pm_reference(reference)
         item = fetch_item(ref)
         return extract_field(item, ref)
+
+    def current(self, reference: str) -> str | None:
+        """Return the refreshed value, or None for an empty field on an item."""
+        return current_field(self._write_reference(reference))
+
+    def current_destination(self, reference: str) -> tuple[str, str | None]:
+        """Return the UUID-based write reference and its refreshed value."""
+        return current_destination(self._write_reference(reference))
+
+    def commit_destination(
+        self, reference: str, resolved_reference: str, value: str, *, write: bool
+    ) -> None:
+        """Edit or confirm the pinned field within the declared vault scope."""
+        commit_destination(
+            self._write_reference(reference),
+            self._write_reference(resolved_reference),
+            value,
+            write=write,
+        )
+
+    def store(self, reference: str, value: str) -> None:
+        """Edit the addressed field using the caller's existing bw session."""
+        store_field(self._write_reference(reference), value)
+
+    def create(self, reference: str, value: str) -> str:
+        """Create a named item and return its canonical ID-based reference."""
+        return create_item(self._write_reference(reference), value)
+
+    def create_destination(self, reference: str, value: str) -> tuple[str, bool]:
+        """Create or match a named item and return ``(canonical_ref, wrote)``."""
+        return create_item_with_status(self._write_reference(reference), value)
+
+    @staticmethod
+    def _write_reference(reference: str) -> PmReference:
+        try:
+            return parse_pm_reference(reference)
+        except InvalidReferenceError:
+            raise InvalidWriteReferenceError(
+                "Invalid Password Manager destination."
+            ) from None

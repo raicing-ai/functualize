@@ -32,6 +32,7 @@ provides the server — the skip is a failure.
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -115,3 +116,40 @@ class TestAgainstTheRealCli:
 
     def test_is_ready_is_true_under_an_unlocked_session(self, seeded: Any) -> None:
         assert PasswordManagerProvider().is_ready() is True
+
+
+def test_edit_round_trip_changes_only_the_selected_custom_field(
+    vaultwarden: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vaultwarden.unlock()
+    for name, value in vaultwarden.env().items():
+        monkeypatch.setenv(name, value)
+    item_id = vaultwarden.add_item(
+        {
+            "name": _ITEM_NAME + "-push",
+            "notes": "preserve this note",
+            "login": {"username": "keep-user"},
+            "fields": [
+                {"name": "region", "value": "before-edit", "type": 0},
+                {"name": "untouched", "value": "keep-field", "type": 1},
+            ],
+        }
+    )
+    try:
+        before = vaultwarden.bw("get", "item", item_id, "--raw")
+        assert before.returncode == 0
+        provider = PasswordManagerProvider()
+        ref = f"{item_id}/field:region"
+        assert provider.current(ref) == "before-edit"
+        provider.store(ref, "after-edit")
+        assert provider.current(ref) == "after-edit"
+        after = vaultwarden.bw("get", "item", item_id, "--raw")
+        assert after.returncode == 0
+        before_item, after_item = json.loads(before.stdout), json.loads(after.stdout)
+        before_item["fields"][0]["value"] = "after-edit"
+        # The server advances this metadata on every edit.
+        before_item.pop("revisionDate")
+        after_item.pop("revisionDate")
+        assert after_item == before_item
+    finally:
+        vaultwarden.delete_item(item_id)

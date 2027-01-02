@@ -70,13 +70,16 @@ class BwpmBackend(Protocol):
 # --- The fake ---------------------------------------------------------------
 
 _SHIM_SOURCE = """\
+import base64
 import json
 import os
 import sys
+import uuid
 
 state_dir = os.environ["BWPM_SHIM_DIR"]
 argv = sys.argv[1:]
-with open(os.path.join(state_dir, "invocations.jsonl"), "a", encoding="utf-8") as log:
+log_path = os.path.join(state_dir, "invocations.jsonl")
+with open(log_path, "a", encoding="utf-8") as log:
     log.write(
         json.dumps({"argv": argv, "session_env": bool(os.environ.get("BW_SESSION"))})
         + "\\n"
@@ -93,6 +96,14 @@ status = json.load(
 )
 items = json.load(open(os.path.join(state_dir, "items.json"), encoding="utf-8"))
 
+
+def save_item(item_id, edited):
+    items["by_id"][item_id] = edited
+    items["list"] = [edited if item["id"] == item_id else item for item in items["list"]]
+    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
+        json.dump(items, store)
+
+
 if argv[:3] == ["--nointeraction", "status", "--raw"]:
     if status.get("status_stderr") is not None:
         fail(status["status_stderr"])
@@ -100,6 +111,15 @@ if argv[:3] == ["--nointeraction", "status", "--raw"]:
         print(status["status_stdout"])
         sys.exit(0)
     print(json.dumps({"serverUrl": "https://shim.invalid", "status": status["state"]}))
+elif argv == ["--nointeraction", "sync", "--raw"]:
+    move = status.get("move_on_sync")
+    if move is not None:
+        sync_number, item_id, organization_id = move
+        with open(log_path, encoding="utf-8") as log:
+            sync_count = sum(json.loads(line)["argv"] == argv for line in log)
+        if sync_count == sync_number:
+            save_item(item_id, {**items["by_id"][item_id], "organizationId": organization_id})
+    print("Syncing complete.")
 elif argv[:3] == ["--nointeraction", "get", "item"] and argv[-1] == "--raw":
     if status.get("get_stderr") is not None:
         fail(status["get_stderr"])
@@ -117,6 +137,60 @@ elif argv[:3] == ["--nointeraction", "list", "items"] and argv[-1] == "--raw":
         print(status["list_stdout"])
         sys.exit(0)
     print(json.dumps(items["list"]))
+elif argv[:3] == ["--nointeraction", "list", "collections"] and argv[-1] == "--raw":
+    collections_path = os.path.join(state_dir, "collections.json")
+    collections = (
+        json.load(open(collections_path, encoding="utf-8"))
+        if os.path.exists(collections_path)
+        else []
+    )
+    print(json.dumps(collections))
+elif argv[:3] == ["--nointeraction", "list", "organizations"] and argv[-1] == "--raw":
+    organizations_path = os.path.join(state_dir, "organizations.json")
+    organizations = (
+        json.load(open(organizations_path, encoding="utf-8"))
+        if os.path.exists(organizations_path)
+        else []
+    )
+    print(json.dumps(organizations))
+elif argv == ["--nointeraction", "encode"]:
+    print(base64.b64encode(sys.stdin.buffer.read()).decode())
+elif argv[:3] == ["--nointeraction", "edit", "item"] and argv[4:] == ["--raw"]:
+    item_id = argv[3]
+    edited = json.loads(base64.b64decode(sys.stdin.read(), validate=True))
+    errors = {
+        "refused": "You do not have permission to edit this item",
+        "conflict": "The client copy of this cipher is out of date. Resync the client and try again.",
+        "missing": "Not found.",
+        "failed": "Edit failed",
+    }
+    if status.get("edit_outcome") is not None:
+        # A misbehaving child can echo its input. Production must withhold it.
+        fail(errors[status["edit_outcome"]] + "\\n" + json.dumps(edited))
+    if item_id not in items["by_id"]:
+        fail("Not found.")
+    if edited["id"] != item_id:
+        fail("shim: edit object id does not match the requested item")
+    save_item(item_id, edited)
+    print(json.dumps(edited))
+elif argv == ["--nointeraction", "create", "item", "--raw"]:
+    payload = json.loads(base64.b64decode(sys.stdin.read(), validate=True))
+    errors = {
+        "refused": "You do not have permission to create this item",
+        "conflict": "409 Conflict",
+        "missing": "Not found.",
+        "failed": "Create failed",
+    }
+    if status.get("create_outcome") is not None:
+        # A misbehaving child can echo its input. Production must withhold it.
+        fail(errors[status["create_outcome"]] + "\\n" + json.dumps(payload))
+    new_id = str(uuid.uuid4())
+    created = {**payload, "id": new_id}
+    items["by_id"][new_id] = created
+    items["list"].append(created)
+    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
+        json.dump(items, store)
+    print(json.dumps(created))
 else:
     fail("shim: unexpected invocation " + repr(argv))
 """
@@ -182,6 +256,8 @@ def install_bw_shim(
     *,
     state: str = "unlocked",
     items: list[dict[str, Any]] | None = None,
+    collections: list[dict[str, Any]] | None = None,
+    organizations: list[dict[str, Any]] | None = None,
     session: str | None = None,
     status_stderr: str | None = None,
     status_stdout: str | None = None,
@@ -189,6 +265,9 @@ def install_bw_shim(
     get_stdout: str | None = None,
     list_stderr: str | None = None,
     list_stdout: str | None = None,
+    edit_outcome: str | None = None,
+    create_outcome: str | None = None,
+    move_on_sync: tuple[int, str, str] | None = None,
 ) -> BwShim:
     """Write a fake ``bw`` under ``root`` and return its handle.
 
@@ -196,6 +275,7 @@ def install_bw_shim(
     serves ``get item <id>`` from the same dicts it lists, as the real CLI
     serves one item store. Re-installing into the same ``root`` starts a fresh
     invocation log, so assertions stay about *this* shim.
+    ``move_on_sync`` gives the sync number, item ID and new organization ID.
     """
     entries = list(items or [])
     by_id = {entry["id"]: entry for entry in entries}
@@ -222,12 +302,21 @@ def install_bw_shim(
                 "get_stdout": get_stdout,
                 "list_stderr": list_stderr,
                 "list_stdout": list_stdout,
+                "edit_outcome": edit_outcome,
+                "create_outcome": create_outcome,
+                "move_on_sync": move_on_sync,
             }
         ),
         encoding="utf-8",
     )
     (state_dir / "items.json").write_text(
         json.dumps({"by_id": by_id, "list": entries}), encoding="utf-8"
+    )
+    (state_dir / "collections.json").write_text(
+        json.dumps(list(collections or [])), encoding="utf-8"
+    )
+    (state_dir / "organizations.json").write_text(
+        json.dumps(list(organizations or [])), encoding="utf-8"
     )
     return BwShim(bin_dir, state_dir, session)
 

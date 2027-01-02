@@ -11,6 +11,7 @@ examples/
 ├── standalone/             ← Feature reference: discovery, config, AI, inline TUI
 ├── project/                ← Full FunctualizeApp projects
 ├── plugins/                ← Creating your own plugins
+├── vault_sync_journey/     ← Two-developer vault push, sync, and rotation journey
 └── docs/                   ← Executable documentation scenarios (not an example project)
 ```
 

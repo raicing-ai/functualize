@@ -1,0 +1,3 @@
+# Team vault declarations are written per environment (for example
+# `config.dev.toml`) when `func builtin vault push --to ...` creates or
+# matches a remote item.

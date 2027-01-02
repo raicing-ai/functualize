@@ -114,6 +114,84 @@ class RemoteProvider(Protocol):
         ...
 
 
+VAULT_WRITE_OUTCOMES: frozenset[str] = frozenset(
+    {"refused", "conflict", "missing", "invalid_destination"}
+)
+
+
+def classify_write_exception(exc: BaseException) -> str:
+    """Classify a provider write exception using its structural outcome marker.
+
+    Reads ``vault_write_outcome`` from the exception instance or its class.
+    Returns one of ``"refused"``, ``"conflict"``, ``"missing"``,
+    ``"invalid_destination"``, or ``"failed"``. Never inspects ``str(exc)``.
+    """
+    outcome = getattr(exc, "vault_write_outcome", None)
+    if isinstance(outcome, str) and outcome in VAULT_WRITE_OUTCOMES:
+        return outcome
+    return "failed"
+
+
+@runtime_checkable
+class WritableProvider(Protocol):
+    """Optional write extension for remote secret providers.
+
+    Checked structurally by core (``isinstance(provider, WritableProvider)``);
+    read-only :class:`RemoteProvider` implementations remain valid unchanged.
+    Destination placement lives inside ``reference`` in the provider's own
+    grammar — core passes no container parameter.
+    """
+
+    def current(self, reference: str) -> str | None:
+        """Return the current remote value, or None when absent."""
+        ...
+
+    def store(self, reference: str, value: str) -> None:
+        """Update only the addressed field of an existing remote item."""
+        ...
+
+    def create(self, reference: str, value: str) -> str:
+        """Create the item named by reference and return its canonical ID-based reference."""
+        ...
+
+
+@runtime_checkable
+class ResolvedWriteProvider(WritableProvider, Protocol):
+    """Optional batch operations for providers whose references can alias."""
+
+    def current_destination(self, reference: str) -> tuple[str, str | None]:
+        """Return a pinned destination reference and its current value.
+
+        Equivalent addresses must return the same reference for the same
+        field, regardless of the scope in the declared reference.
+        """
+        ...
+
+    def commit_destination(
+        self, reference: str, resolved_reference: str, value: str, *, write: bool
+    ) -> None:
+        """Check the pinned destination against the declaration's scope.
+
+        Edit its field when `write` is true. Otherwise confirm the value is
+        already there. Raise on failure so the caller can refuse local adoption.
+        """
+        ...
+
+
+@runtime_checkable
+class CreateDestinationProvider(WritableProvider, Protocol):
+    """Optional creation extension that distinguishes new writes from equal-value reuse."""
+
+    def create_destination(self, reference: str, value: str) -> tuple[str, bool]:
+        """Create or match the addressed item and report whether a remote write occurred.
+
+        Returns ``(canonical_reference, wrote)`` where ``wrote`` is ``True``
+        when a remote item was created or edited and ``False`` when the
+        existing item in scope already held ``value`` with zero remote writes.
+        """
+        ...
+
+
 @runtime_checkable
 class Source(Protocol):
     """Protocol for configuration value sources in the Resolution_Chain.

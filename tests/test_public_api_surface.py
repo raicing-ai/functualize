@@ -77,6 +77,10 @@ EXPECTED_EXPORTS: dict[str, set[str]] = {
         "Live",
         # The explicit group secret read (F6): `vault.read(group, field)`.
         "Vault",
+        # Job-facing `Vault.push` result and error (`VaultPushError` is lazily
+        # materialized via the module __getattr__ hook).
+        "VaultPushError",
+        "VaultPushResult",
         "TerminalUnavailable",
         "Shell",
         "ShellError",

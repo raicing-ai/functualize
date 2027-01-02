@@ -502,7 +502,9 @@ def build_engine(
         # The reader behind an injected `Vault`. Built here because the vault
         # source is `_config`'s and the engine may not import it; it reads the
         # app's live chain per invocation, so a `refresh()` is observed.
-        vault_reader_factory=LocalVaultReaderFactory(app),
+        vault_reader_factory=LocalVaultReaderFactory(
+            app, publisher=build_vault_publisher(app)
+        ),
     )
     return engine
 
@@ -1418,6 +1420,102 @@ def build_vault_source(app: Any) -> Any:
         vault_path_for_project(),
         max_age=resolve_max_age(getattr(app._config_sources, "vault_max_age", None)),
     )
+
+
+def build_vault_publisher(app: Any) -> Any:
+    """Build the lazy boot-injected publisher behind :meth:`Vault.push`.
+
+    All ``_config.vault*`` imports live inside the returned closure so cold
+    boot never imports ``cryptography`` unless a job actually calls ``push``.
+    """
+
+    def _publish(
+        *,
+        group: str,
+        field: str,
+        value: str,
+        replace: bool = False,
+    ) -> Any:
+        from functualize._config.vault import SecretsVault, app_keyring_timeout
+        from functualize._config.vault_declarations import (
+            active_declaration_files,
+            declarations_for,
+        )
+        from functualize._config.vault_key_resolver import (
+            KeyAccess,
+            KeyStatus,
+            describe_key_failure,
+            resolve_vault_key,
+        )
+        from functualize._config.vault_paths import (
+            project_root_for,
+            vault_path_for_project,
+        )
+        from functualize._config.vault_push import (
+            PushOutcome,
+            VaultPushError,
+            inert_declaration_files,
+            other_environment_index,
+            push_value_for_job,
+        )
+        from functualize._config.vault_source import VaultSource
+        from functualize._primitives.locator import compute_project_id
+
+        active_env = app.configuration.active_environment()
+        sources = getattr(app._resolution_chain, "sources", ())
+        active_files = active_declaration_files(sources)
+        inert_files = inert_declaration_files(sources)
+        active_declarations = declarations_for(active_files)
+        other_environments = other_environment_index(
+            active_declarations, inert_files, active_env
+        )
+        root = project_root_for()
+        vault_source = next(
+            (s for s in sources if isinstance(s, VaultSource)),
+            None,
+        )
+        vault_path = (
+            vault_source._vault.path
+            if vault_source is not None
+            else vault_path_for_project(root)
+        )
+        store = SecretsVault(vault_path)
+        project_id = (
+            vault_path.parent.name
+            if vault_source is not None
+            else compute_project_id(str(root))
+        )
+
+        def _resolve_key() -> bytes:
+            timeout = app_keyring_timeout(app)
+            lookup = resolve_vault_key(
+                project_id,
+                access=KeyAccess.BOUNDED,
+                timeout=timeout,
+            )
+            if lookup.status is not KeyStatus.FOUND or lookup.key is None:
+                detail = describe_key_failure(lookup, timeout=timeout)
+                raise VaultPushError(
+                    detail,
+                    outcome=PushOutcome.FAILED,
+                    detail=detail,
+                )
+            return lookup.key
+
+        return push_value_for_job(
+            group=group,
+            field=field,
+            value=value,
+            replace=replace,
+            active_environment=active_env,
+            providers=app.config_registry.list_remote_providers(),
+            active_declarations=active_declarations,
+            other_environments=other_environments,
+            vault=store,
+            resolve_encryption_key=_resolve_key,
+        )
+
+    return _publish
 
 
 def _lazy_vault_source(app: Any, path: Path, *, max_age: Any = None) -> Any:
