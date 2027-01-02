@@ -2,6 +2,104 @@
 
 Functualize is pre-release (Alpha). Breaking changes are free until v1.0.0.
 
+## Two-way team vault push
+
+Durable contract record migrated from the cleared `.spec/features/team-vault-push/contracts.md`
+(clauses C1–C7). Complete feature artifacts are recoverable from commit
+`c1045503ff8bbed4acc4ea09d3f097b8ebad8238` (`git show c1045503:<path>`); the
+approved shape is at `7869cde80238f12728d969f816ea1336fb391e80`.
+
+**C1 — `WritableProvider` and optional extensions (`src/functualize/_config/protocols.py`).**
+Optional `@runtime_checkable` protocols beside `RemoteProvider` (duplicate in
+`_config/sources.py` removed). Existing read-only providers remain valid
+unchanged:
+
+- `WritableProvider`: `current(reference) -> str | None`,
+  `store(reference, value) -> None`, and `create(reference, value) -> str`
+  (no `container` parameter; placement lives inside `reference`).
+- `ResolvedWriteProvider(WritableProvider)`: optional batch pinning via
+  `current_destination(reference) -> tuple[str, str | None]` and
+  `commit_destination(reference, resolved_reference, value, *, write) -> None`.
+- `CreateDestinationProvider(WritableProvider)`: optional creation status via
+  `create_destination(reference, value) -> tuple[str, bool]`, returning
+  `(canonical_reference, wrote)` so equal-value reuse reports `unchanged` with
+  zero remote writes.
+
+**C2 — Provider write outcome marker (`src/functualize/_config/protocols.py`).**
+A provider exception class or instance may define `vault_write_outcome` in
+`{"refused", "conflict", "missing", "invalid_destination"}`; any other
+exception maps to `"failed"`. Core reports only the provider identifier,
+structural outcome, and exception class name — never exception message text.
+
+**C3 — Local adoption and confirmation (`src/functualize/_config/vault.py`, ADR-052 amending ADR-023).**
+`SecretsVault.adopt_provider`, `SecretsVault.record_push`, and
+`SecretsVault.store_pushed_value` run in a single SQLite transaction only after
+the backend confirms a write or confirms the same value is already stored.
+`adopt_provider` transitions `DIRECT -> PROVIDER` preserving ciphertext and
+recording `provider`, `annotation` (`source`), `synced_at`, and an `audit_log`
+row with `action = "push"`. Version-bound confirmation (`expected_version` /
+`expect_absent`, `INSERT OR IGNORE` on late inserts) preserves concurrent local
+writes and refuses mismatched vault keys with `VaultDecryptionError`.
+`SecretsVault.put` continues to refuse origin changes in both directions.
+Read-only planning and preflight (`peek_for_push`, `opens_with`,
+`list_entries`, `audit_records`) use `_read_only_session()` and coherent live
+WAL snapshots so refusals leave vault bytes and directory state unchanged.
+
+**C4 — CLI (`func builtin vault push`).**
+`func builtin vault push --group G [--job J] (--field F | --all) [--replace] [--yes] [--json] [--to <address>]`.
+Shares `@_scoped` targeting with `vault put`; no `--in` or provider-specific
+flags in core. Outcomes: `pushed`, `unchanged`, `replaced`, `differs`,
+`refused`, `conflict`, `missing`, `invalid destination`,
+`declared for another environment`, `not writable`, `no declaration`,
+`no destination`, `chain: name one address with --to`, `confirmation_required`.
+`--json` emits metadata only (never secret values or keys). TOML declaration
+write-back validates bytes before decoding, preserves existing mode (and
+respects caller umask on new files), replaces atomically, and returns a
+partial-success block on YAML/JSON/write failure.
+
+**C5 — Job capability `Vault.push` and `vault_publish_destinations`.**
+`Vault.push(group, field, value, *, replace=False) -> VaultPushResult` on
+`src/functualize/_types/protocols.py` (raising `VaultPushError`, lazily
+re-exported from `functualize.job`). Destination comes strictly from the active
+environment's `[[vault_secret]]` block; jobs never create remote items and
+never hold provider clients (boot-injected closure in `_app/boot.py` wired into
+`_app/vault_reader.py` so `_app/` never imports `app/`). Public lookup
+`vault_publish_destinations(app, address)` in `src/functualize/app/vault.py`
+returns matching active-environment group-subtree blocks; core adds no extra
+CLI listing command.
+
+**C6 — `bwpm://` address grammar, revision 2 (breaking).**
+`bwpm://<item name or ID>/<field>[?collection=<name or ID>][&organization=<name or ID>]`
+and `?vault=personal`. Built-in fields: `password`, `username`, `totp`, `notes`,
+`uri`; custom fields: `field:<name>`. Path and query values are percent-decoded
+(`%25` for literal `%`). Item UUIDs refuse query options. Plugin applies
+collection and organization filters as logical AND over `bw list items`
+(`vault=personal` keeps only items without `organizationId`). Create requires
+`?collection=` or `?vault=personal` (login items for login fields, secure notes
+with hidden custom fields for `notes`/`field:<name>`), reuses exact same-name
+matches without duplication, and returns canonical `bwpm://<item-id>/<field>`.
+`BW_SESSION` travels via subprocess environment only.
+
+**C7 — `bws://` address grammar, revision 2 (breaking, read-only).**
+`bws://<secret id or name>[?project=<name or ID>][&organization=<ID>]`.
+`?project=` accepts project name or UUID (duplicate name refused); secret names
+and query values use `%25` percent-decoding. Remains read-only (`not writable`
+on push) because machine-account auth cannot attribute writes to an individual.
+
+**Evidence.** Covered across `tests/config/test_writable_provider.py`,
+`tests/config/test_vault_adopt.py`, `tests/app/test_vault_push.py`,
+`tests/app/test_vault_push_create.py`, `tests/cli/test_vault_push_cmd.py`,
+`tests/job/test_vault_push_job.py`, `tests/test_public_api_surface.py`,
+`examples/vault_sync_journey/test_vault_sync_journey.py`, and the Bitwarden
+plugin suites (`test_pm_reference.py`, `test_pm_provider.py`, `test_pm_push.py`,
+`test_grammar_properties.py`, `test_reference.py`, `test_provider.py`,
+`test_journey.py`, `test_integration_vaultwarden.py`). Docs in
+`docs/guides/vault.md` and
+`plugins/credentials/functualize-secrets-bitwarden/README.md`; changelog
+fragments in `changelog.d/+vault-push.added.md` and
+`changelog.d/+bitwarden-address.changed.md`. Follow-up outside this repository:
+Rise `rise up` integration consuming C5 after release.
+
 ## Inline TUI panel print capture
 
 Durable contract record migrated from the cleared `.spec/features/panel-print-capture/contracts.md`
