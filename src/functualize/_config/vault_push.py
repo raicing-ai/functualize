@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from functualize._config.manifest import SourceAnnotation, parse_annotation
 from functualize._config.protocols import (
+    CreateDestinationProvider,
     RemoteProvider,
     ResolvedWriteProvider,
     WritableProvider,
@@ -1474,7 +1475,13 @@ def execute_push(
 
         if item.entry.create:
             try:
-                created_ref = item.provider.create(item.reference, item.local_value)
+                if isinstance(item.provider, CreateDestinationProvider):
+                    created_ref, remote_wrote = item.provider.create_destination(
+                        item.reference, item.local_value
+                    )
+                else:
+                    created_ref = item.provider.create(item.reference, item.local_value)
+                    remote_wrote = True
             except Exception as exc:  # noqa: BLE001 - provider may raise anything
                 marker = classify_write_exception(exc)
                 outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
@@ -1510,6 +1517,9 @@ def execute_push(
                 continue
 
             canonical_destination = f"{item.provider_id}://{normalized_ref}"
+            confirmed_remote = (
+                PushOutcome.PUSHED if remote_wrote else PushOutcome.UNCHANGED
+            )
             synced_at = datetime.now(UTC).isoformat()
             adopted = False
             local_conflict = False
@@ -1535,14 +1545,15 @@ def execute_push(
             )
             create_detail: str | None
             if decl_error is not None:
+                verb = "created" if remote_wrote else "matched"
                 create_detail = (
-                    "partial success: remote item created, but declaration was not "
+                    f"partial success: remote item {verb}, but declaration was not "
                     f"written ({decl_error})"
                 )
             elif local_conflict:
                 create_detail = (
-                    "remote pushed, but local entry changed before confirmation; "
-                    "local row preserved"
+                    f"remote {confirmed_remote.value}, but local entry changed before "
+                    "confirmation; local row preserved"
                 )
             else:
                 create_detail = None
@@ -1553,8 +1564,8 @@ def execute_push(
                     provider=item.provider_id,
                     outcome=PushOutcome.CONFLICT
                     if local_conflict
-                    else PushOutcome.PUSHED,
-                    remote_outcome=PushOutcome.PUSHED,
+                    else confirmed_remote,
+                    remote_outcome=confirmed_remote,
                     adopted=adopted,
                     synced_at=None if local_conflict else synced_at,
                     local_conflict=local_conflict,

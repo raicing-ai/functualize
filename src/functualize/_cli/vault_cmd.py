@@ -943,8 +943,9 @@ def vault_push_command(
                 where = (
                     f" ({result.declaration_path})" if result.declaration_path else ""
                 )
+                verb = "matched" if result.remote_outcome == "unchanged" else "created"
                 click.echo(
-                    f"Partial success: remote item created, but declaration was not "
+                    f"Partial success: remote item {verb}, but declaration was not "
                     f"written{where}. Add this block manually:"
                 )
                 click.echo(result.declaration_block)

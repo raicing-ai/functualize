@@ -444,7 +444,16 @@ def test_partial_success_on_yaml_config_and_idempotent_retry(
         cwd=project,
     )
     assert second.exit_code == 0, (second.stdout, second.stderr)
+    payload = json.loads(second.stdout)
+    assert payload["ok"] is True
+    [res] = payload["results"]
+    assert res["outcome"] == "unchanged"
+    assert res["remote_outcome"] == "unchanged"
+    assert res["declaration_written"] is True
     assert len(_create_calls(shim)) == 1
+    assert not [
+        c for c in shim.invocations if c["argv"][:2] == ["--nointeraction", "edit"]
+    ]
     parsed = tomllib.loads((project / "config.dev.toml").read_text("utf-8"))
     assert len(parsed["vault_secret"]) == 1
 
@@ -756,3 +765,198 @@ def test_new_declaration_file_respects_umask(
     cfg = project / "config.dev.toml"
     assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
     assert list(project.glob(".*.tmp")) == []
+
+
+def test_explicit_collection_placement_equal_value_reports_unchanged_with_zero_writes(
+    cli_run: Any,
+    project_tree: Callable[..., Path],
+    tmp_path: Path,
+    bw_env: Callable[..., Any],
+) -> None:
+    other_coll_id = "44444444-4444-4444-8444-444444444444"
+    other_item_id = "55555555-5555-4555-8555-555555555555"
+    shim = bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[
+            {"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"},
+            {"id": other_coll_id, "organizationId": _ORG_ID, "name": "Other"},
+        ],
+        items=[
+            {
+                "id": _ITEM_UUID,
+                "name": "shared-token",
+                "type": 1,
+                "organizationId": _ORG_ID,
+                "collectionIds": [_COLL_ID],
+                "login": {"password": _SECRET_MARKER},
+            },
+            {
+                "id": other_item_id,
+                "name": "shared-token",
+                "type": 1,
+                "organizationId": _ORG_ID,
+                "collectionIds": [other_coll_id],
+                "login": {"password": "other-collection-secret"},
+            },
+        ],
+    )
+    project = _seed_project(project_tree)
+    secret_file = tmp_path / "secret"
+    secret_file.write_text(_SECRET_MARKER, encoding="utf-8")
+    assert (
+        cli_run(
+            [
+                "builtin",
+                "vault",
+                "put",
+                "--group",
+                "deploy",
+                "--field",
+                "token",
+                "--file",
+                str(secret_file),
+            ],
+            cwd=project,
+        ).exit_code
+        == 0
+    )
+
+    first = cli_run(
+        [
+            "builtin",
+            "vault",
+            "push",
+            "--group",
+            "deploy",
+            "--field",
+            "token",
+            "--to",
+            "bwpm://shared-token/password?collection=Ops",
+            "--json",
+        ],
+        cwd=project,
+    )
+    assert first.exit_code == 0, (first.stdout, first.stderr)
+    first_payload = json.loads(first.stdout)
+    assert first_payload["ok"] is True
+    [first_res] = first_payload["results"]
+    assert first_res["outcome"] == "unchanged"
+    assert first_res["remote_outcome"] == "unchanged"
+    assert first_res["adopted"] is True
+    assert first_res["declaration_written"] is True
+    assert first_res["destination"] == f"bwpm://{_ITEM_UUID}/password"
+    assert not [
+        c
+        for c in shim.invocations
+        if any(cmd in c["argv"] for cmd in ("create", "edit"))
+    ]
+
+    parsed = tomllib.loads((project / "config.dev.toml").read_text("utf-8"))
+    assert parsed["vault_secret"][0]["source"] == f"bwpm://{_ITEM_UUID}/password"
+
+    store = SecretsVault(vault_path_for_project(project))
+    [entry] = store.list_entries()
+    assert entry.origin is VaultOrigin.PROVIDER
+    assert [row[3] for row in store.audit_records()].count("push") == 1
+
+    # Confirm the sibling item in the other collection was untouched.
+    items_state = json.loads((shim.state_dir / "items.json").read_text("utf-8"))
+    assert (
+        items_state["by_id"][other_item_id]["login"]["password"]
+        == "other-collection-secret"
+    )
+
+    # Follow-up push through the canonical declaration also reports unchanged with zero writes.
+    second = cli_run(
+        [
+            "builtin",
+            "vault",
+            "push",
+            "--group",
+            "deploy",
+            "--field",
+            "token",
+            "--json",
+        ],
+        cwd=project,
+    )
+    assert second.exit_code == 0, (second.stdout, second.stderr)
+    second_payload = json.loads(second.stdout)
+    assert second_payload["ok"] is True
+    [second_res] = second_payload["results"]
+    assert second_res["outcome"] == "unchanged"
+    assert second_res["remote_outcome"] == "unchanged"
+    assert not [
+        c
+        for c in shim.invocations
+        if any(cmd in c["argv"] for cmd in ("create", "edit"))
+    ]
+
+
+def test_explicit_placement_equal_value_partial_success_reports_matched(
+    cli_run: Any,
+    project_tree: Callable[..., Path],
+    tmp_path: Path,
+    bw_env: Callable[..., Any],
+) -> None:
+    shim = bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[{"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"}],
+        items=[
+            {
+                "id": _ITEM_UUID,
+                "name": "matched-token",
+                "type": 1,
+                "organizationId": _ORG_ID,
+                "collectionIds": [_COLL_ID],
+                "login": {"password": _SECRET_MARKER},
+            }
+        ],
+    )
+    project = _seed_project(
+        project_tree, extra_files={"config.dev.yaml": "other: value\n"}
+    )
+    secret_file = tmp_path / "secret"
+    secret_file.write_text(_SECRET_MARKER, encoding="utf-8")
+    assert (
+        cli_run(
+            [
+                "builtin",
+                "vault",
+                "put",
+                "--group",
+                "deploy",
+                "--field",
+                "token",
+                "--file",
+                str(secret_file),
+            ],
+            cwd=project,
+        ).exit_code
+        == 0
+    )
+
+    result = cli_run(
+        [
+            "builtin",
+            "vault",
+            "push",
+            "--group",
+            "deploy",
+            "--field",
+            "token",
+            "--to",
+            "bwpm://matched-token/password?collection=Ops",
+        ],
+        cwd=project,
+    )
+    assert result.exit_code == 1
+    assert "Partial success: remote item matched" in result.stdout
+    assert ": unchanged (" in result.stdout
+    assert "[[vault_secret]]" in result.stdout
+    assert _SECRET_MARKER not in result.stdout + result.stderr
+    assert not [
+        c
+        for c in shim.invocations
+        if any(cmd in c["argv"] for cmd in ("create", "edit"))
+    ]

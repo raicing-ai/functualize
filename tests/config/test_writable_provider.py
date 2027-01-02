@@ -8,6 +8,7 @@ import pytest
 
 from functualize._config.protocols import (
     VAULT_WRITE_OUTCOMES,
+    CreateDestinationProvider,
     RemoteProvider,
     WritableProvider,
     classify_write_exception,
@@ -112,6 +113,20 @@ def test_partial_implementation_is_not_writable(incomplete: object) -> None:
 def test_create_signature_has_no_container_parameter() -> None:
     params = tuple(inspect.signature(WritableProvider.create).parameters)
     assert params == ("self", "reference", "value")
+
+
+def test_create_destination_provider_is_optional_extension() -> None:
+    class _CreateStatusProvider(_WritableProvider):
+        def create_destination(self, reference: str, value: str) -> tuple[str, bool]:
+            return f"id:{reference}", False
+
+    plain = _WritableProvider()
+    assert isinstance(plain, WritableProvider)
+    assert not isinstance(plain, CreateDestinationProvider)
+
+    extended = _CreateStatusProvider()
+    assert isinstance(extended, WritableProvider)
+    assert isinstance(extended, CreateDestinationProvider)
 
 
 def test_vault_write_outcomes_constant() -> None:

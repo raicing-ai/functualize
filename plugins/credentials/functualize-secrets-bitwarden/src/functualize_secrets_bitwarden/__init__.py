@@ -79,6 +79,7 @@ from functualize_secrets_bitwarden._pm_client import (
     ItemNotFoundError,
     commit_destination,
     create_item,
+    create_item_with_status,
     current_destination,
     current_field,
     extract_field,
@@ -389,6 +390,10 @@ class PasswordManagerProvider:
     def create(self, reference: str, value: str) -> str:
         """Create a named item and return its canonical ID-based reference."""
         return create_item(self._write_reference(reference), value)
+
+    def create_destination(self, reference: str, value: str) -> tuple[str, bool]:
+        """Create or match a named item and return ``(canonical_ref, wrote)``."""
+        return create_item_with_status(self._write_reference(reference), value)
 
     @staticmethod
     def _write_reference(reference: str) -> PmReference:

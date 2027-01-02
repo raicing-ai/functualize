@@ -179,6 +179,20 @@ class ResolvedWriteProvider(WritableProvider, Protocol):
 
 
 @runtime_checkable
+class CreateDestinationProvider(WritableProvider, Protocol):
+    """Optional creation extension that distinguishes new writes from equal-value reuse."""
+
+    def create_destination(self, reference: str, value: str) -> tuple[str, bool]:
+        """Create or match the addressed item and report whether a remote write occurred.
+
+        Returns ``(canonical_reference, wrote)`` where ``wrote`` is ``True``
+        when a remote item was created or edited and ``False`` when the
+        existing item in scope already held ``value`` with zero remote writes.
+        """
+        ...
+
+
+@runtime_checkable
 class Source(Protocol):
     """Protocol for configuration value sources in the Resolution_Chain.
 

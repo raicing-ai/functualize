@@ -71,6 +71,7 @@ __all__ = [
     "InvalidWriteReferenceError",
     "commit_destination",
     "create_item",
+    "create_item_with_status",
     "current_field",
     "current_destination",
     "fetch_item",
@@ -346,13 +347,15 @@ def commit_destination(
         )
 
 
-def create_item(ref: PmReference, value: str) -> str:
+def create_item_with_status(ref: PmReference, value: str) -> tuple[str, bool]:
     """Create a named Password Manager item, or reuse an exact match on retry.
 
     Requires either ``?collection=<name or ID>`` or ``?vault=personal``.
     Login fields create a login item (type 1); ``notes`` and ``field:<name>``
     create a secure note (type 2) with hidden custom fields (type 1).
-    Returns the canonical ID-based reference ``<item-id>/<field>``.
+    Returns ``(canonical_reference, wrote)`` where ``canonical_reference`` is
+    ``<item-id>/<field>`` and ``wrote`` is ``False`` when the existing item in
+    scope already held ``value`` with zero remote writes.
     """
     if ref.item_id is not None or not ref.item_name:
         raise InvalidWriteReferenceError(
@@ -400,10 +403,10 @@ def create_item(ref: PmReference, value: str) -> str:
         existing_id = _writable_item_id(existing_item, ref)
         existing_val = _current_value(existing_item, ref)
         if existing_val == value:
-            return _canonical_reference(existing_id, ref)
+            return _canonical_reference(existing_id, ref), False
         if existing_val is None:
             _edit_field(existing_item, existing_id, ref, value)
-            return _canonical_reference(existing_id, ref)
+            return _canonical_reference(existing_id, ref), True
         raise BwEditConflictError(
             "A Password Manager item with that name already exists in this scope "
             "with a different value."
@@ -426,7 +429,12 @@ def create_item(ref: PmReference, value: str) -> str:
     if not isinstance(created_obj, dict):
         raise BwCommandError("`bw create item` did not return an item object.")
     created_id = _writable_item_id(created_obj, ref)
-    return _canonical_reference(created_id, ref)
+    return _canonical_reference(created_id, ref), True
+
+
+def create_item(ref: PmReference, value: str) -> str:
+    """Create a named Password Manager item, or reuse an exact match on retry."""
+    return create_item_with_status(ref, value)[0]
 
 
 def _build_create_payload(
