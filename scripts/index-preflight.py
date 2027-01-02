@@ -33,18 +33,22 @@ Checks
 ------
 ``serena``
     ``<root>/.serena/`` exists and holds a non-empty symbol cache for at least
-    one language, **and the cache answers**. Presence is not freshness: a cache
-    older than the source still parses, and the merged contract used to call
-    that ``fresh`` from a day-old snapshot. The probe is an MCP session against
-    the project's own server — the only surface that resolves a symbol; serena's
-    CLI has no such subcommand — and it asks the tool layer to resolve
-    ``serena.probe_symbol`` from ``<root>/index-contract.json`` within a bound
+    one language, **the cache is not older than the newest eligible source**,
+    **and the cache answers**. Presence is not freshness: a cache older than the
+    source still parses, and a probe can resolve a symbol out of a snapshot
+    weeks behind the tree — so a cache whose newest file predates the newest
+    eligible source is ``stale`` before the probe is paid for. Otherwise the
+    probe is an MCP session against the project's own server — the only surface
+    that resolves a symbol; serena's CLI has no such subcommand — and it asks
+    the tool layer to resolve ``serena.probe_symbol`` from
+    ``<root>/index-contract.json`` within a bound
     (``INDEX_PREFLIGHT_SERENA_TIMEOUT``, default 60 s, because the session pays
     a language-server start and a first-run package resolution). A timeout, an
     error, an empty answer, or a resolution pointing outside this working tree
-    is ``stale``; a cache with no probe symbol declared is ``unproven`` — never
-    ``fresh``. An absent cache is still ``missing``, so the probe is never paid
-    for a tree that has nothing to load.
+    is ``stale``; a cache with no probe symbol declared, or a probe skipped by
+    ``INDEX_PREFLIGHT_SERENA_PROBE=0``, is ``unproven`` — never ``fresh``. An
+    absent cache is still ``missing``, so the probe is never paid for a tree
+    that has nothing to load.
 ``zvec``
     ``<root>/.zvec-grep/`` exists, its manifest names exactly this absolute
     root (a manifest pointing at another checkout silently answers about that
@@ -138,8 +142,17 @@ DEFAULT_SERENA_TIMEOUT = 60.0
 #: symbol resolve in this tree" is the project's own tool set. ``--project ->
 #: from-cwd`` binds the session to the checked-out root, the three dashboard
 #: switches keep a probe from opening a browser or a GUI window.
+#:
+#: Pinned to the release whose project template matches the tracked
+#: ``.serena/project.yml``. An unpinned ``git+https://…/serena`` resolves the
+#: tip of the default branch, and serena treats a project config lacking a
+#: field in its template as incomplete: loading the project then re-saves
+#: ``.serena/project.yml``. A read-only check (or the detached session ensure)
+#: would therefore rewrite a tracked file. Bump this pin together with the
+#: tracked config, never ahead of it.
+SERENA_SOURCE = "git+https://github.com/oraios/serena@v2.1.0"
 SERENA_PROBE = (
-    "uvx --from git+https://github.com/oraios/serena serena start-mcp-server "
+    f"uvx --from {SERENA_SOURCE} serena start-mcp-server "
     "--transport stdio --project-from-cwd "
     "--enable-web-dashboard false --enable-gui-log-window false "
     "--open-web-dashboard false"
@@ -616,13 +629,49 @@ def _probe_resolution(text: str, symbol: str, root: Path) -> str | None:
     return None
 
 
-def _serena_probe(root: Path) -> dict[str, object]:
+def _serena_cache_mtime(root: Path) -> int | None:
+    """Newest modification time among the non-empty files of the symbol cache."""
+    cache = root / SERENA_DIR / "cache"
+    newest: int | None = None
+    for lang_dir in sorted(cache.iterdir()):
+        if not lang_dir.is_dir():
+            continue
+        for path in lang_dir.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                stat_result = path.stat()
+            except OSError:
+                continue
+            if stat_result.st_size > 0 and (
+                newest is None or stat_result.st_mtime_ns > newest
+            ):
+                newest = stat_result.st_mtime_ns
+    return newest
+
+
+def _newest_eligible_source(root: Path) -> tuple[str, int] | None:
+    """The newest eligible source file, as ``(relative path, mtime_ns)``."""
+    newest: tuple[str, int] | None = None
+    for rel in eligible_files(root):
+        try:
+            mtime = (root / rel).stat().st_mtime_ns
+        except OSError:
+            continue
+        if newest is None or mtime > newest[1]:
+            newest = (rel, mtime)
+    return newest
+
+
+def _serena_probe(root: Path, cache_mtime: int) -> dict[str, object]:
     """Ask the project's language server to resolve the committed probe symbol.
 
     A cache that parses is not evidence the symbol data tracks the source, so
     the only honest check is the one a session performs: resolve a symbol
-    through the tool layer the session would use. Any answer other than a
-    resolved one is ``stale`` — never ``fresh``.
+    through the tool layer the session would use. A cache older than the newest
+    eligible source cannot describe this tree either, and is rejected before
+    the language server is started. Any answer other than a resolved one is
+    ``stale`` — never ``fresh``.
     """
     symbol = _serena_probe_symbol(root)
     if symbol is None:
@@ -637,6 +686,12 @@ def _serena_probe(root: Path) -> dict[str, object]:
         return {
             "state": "unproven",
             "detail": "probe skipped by INDEX_PREFLIGHT_SERENA_PROBE=0",
+        }
+    newest = _newest_eligible_source(root)
+    if newest is not None and newest[1] > cache_mtime:
+        return {
+            "state": "stale",
+            "detail": f"symbol cache older than newest eligible source {newest[0]}",
         }
     override = os.environ.get("INDEX_PREFLIGHT_SERENA")
     argv = shlex.split(override) if override else shlex.split(SERENA_PROBE)
@@ -670,13 +725,10 @@ def check_serena(root: Path) -> dict[str, object]:
         return {"state": "missing", "detail": f"no {SERENA_DIR}/ directory"}
     if not cache.is_dir():
         return {"state": "missing", "detail": f"no {SERENA_DIR}/cache"}
-    for lang_dir in sorted(cache.iterdir()):
-        if not lang_dir.is_dir():
-            continue
-        for path in lang_dir.rglob("*"):
-            if path.is_file() and path.stat().st_size > 0:
-                return _serena_probe(root)
-    return {"state": "missing", "detail": "symbol cache is empty"}
+    cache_mtime = _serena_cache_mtime(root)
+    if cache_mtime is None:
+        return {"state": "missing", "detail": "symbol cache is empty"}
+    return _serena_probe(root, cache_mtime)
 
 
 def _graph_integrity(graph: dict[str, object]) -> str:
