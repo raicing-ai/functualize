@@ -163,6 +163,9 @@ source = "bwpm://my-note/field:API_KEY?vault=personal"
   same-name match in scope on retry without creating a duplicate, and returns
   the canonical ID reference `bwpm://<item-uuid>/<field>` so core writes it to
   `config.<env>.toml`.
+- Invalid write or create addresses (for example missing `?collection=` or
+  `?vault=personal` on create, or a query on a UUID) raise
+  `InvalidWriteReferenceError`.
 
 ## `bwpm://` — command-scoped `BW_SESSION`
 
@@ -226,22 +229,21 @@ exception class name; exception text is never echoed.
 
 | Report names | Provider | Fix |
 |---|---|---|
-| `InvalidReferenceError` | either | The `source` is malformed. Check it with the refusal guide (`python refusal_guide.py "<source>"`). |
-| `InvalidWriteReferenceError` | bwpm | Invalid write or create address (for example missing `?collection=` or `?vault=personal` on create, or a query on a UUID). |
-| `BwBinaryMissingError` | bwpm | No `bw` on PATH. Install the Bitwarden CLI (`npm i -g @bitwarden/cli`). |
-| `BwNotLoggedInError` | bwpm | `bw` is not signed in. Run `bw login` (check `bw config server` first). |
-| `BwSessionLockedError` | bwpm | The vault is locked. Prefix the command with `BW_SESSION="$(bw unlock --raw)"`. |
-| `BwCommandError` | bwpm | `bw` failed or timed out. Run `bw sync`, then `bw status`, by hand. |
-| `ItemNotFoundError` | bwpm | No item with that uuid or exact name in the declared scope. |
-| `AmbiguousItemError` | bwpm | More than one item has that name in scope. Address the one you mean by uuid. |
-| `FieldNotFoundError` | bwpm | The item stores no value in that field. |
+| `InvalidReferenceError` | either | The `source` is malformed. Check it with the refusal guide (`python refusal_guide.py "<source>"`): it names the part that is wrong and the closest valid spelling. |
+| `BwBinaryMissingError` | bwpm | No `bw` on PATH. Install the Bitwarden CLI (`npm i -g @bitwarden/cli`) where sync runs. |
+| `BwNotLoggedInError` | bwpm | `bw` is not signed in to the server it is configured for. Run `bw login` (check `bw config server` first). |
+| `BwSessionLockedError` | bwpm | The vault is locked. Run `export BW_SESSION="$(bw unlock --raw)"` in the shell that runs sync. The plugin never unlocks for you. |
+| `BwCommandError` | bwpm | `bw` failed or timed out. Run `bw sync`, then `bw status`, by hand to see what it says. |
+| `ItemNotFoundError` | bwpm | No item with that uuid or exact name. Check with `bw list items --search "<name>"`; names are matched exactly. |
+| `AmbiguousItemError` | bwpm | More than one item has that name. Address the one you mean by its uuid: `bwpm://<uuid>/<field>`. |
+| `FieldNotFoundError` | bwpm | The item stores no value in that field. Built-in fields: notes, password, totp, uri, username; a custom field is `field:<exact name>`. |
 | `AmbiguousFieldError` | bwpm | The item has two custom fields with that name. Rename one in Bitwarden. |
-| `BitwardenAuthError` | bws | Bitwarden did not accept `$BWS_ACCESS_TOKEN`. |
-| `MissingOrganizationError` | bws | A key name needs `$BWS_ORGANIZATION_ID` or `?organization=<uuid>`. |
-| `AmbiguousKeyError` | bws | Multiple secrets or projects match the name. Address by uuid or narrow with `?project=`. |
-| `SecretNotFoundError` | bws | No secret or project matches in the organization. |
-| `BitwardenRequestError` | bws | Bitwarden refused or could not answer the request. |
-| `not ready` | bws | Export `$BWS_ACCESS_TOKEN` before syncing. |
+| `BitwardenAuthError` | bws | Bitwarden did not accept the token in `$BWS_ACCESS_TOKEN`: rejected, malformed, or the identity server unreachable. Check the token (issue a new one if needed) and, for a self-hosted server, `BWS_IDENTITY_URL`. |
+| `MissingOrganizationError` | bws | A key name needs an organization to search. Export `$BWS_ORGANIZATION_ID`, or add `?organization=<uuid>` to the reference. |
+| `AmbiguousKeyError` | bws | More than one secret has that key. Address it by uuid, or narrow it with `?project=<uuid>`. |
+| `SecretNotFoundError` | bws | No secret with that key in the organization (and project). Check the key's spelling and that the machine account can see the project. |
+| `BitwardenRequestError` | bws | Bitwarden refused or could not answer the request: usually a secret id or organization the machine account cannot read. Check its project access and, for a self-hosted server, `BWS_API_URL`. |
+| `not ready` | bws | `bws` has no credentials: export `$BWS_ACCESS_TOKEN` with a machine-account access token before syncing. |
 
 [`examples/refusal_guide/`](examples/refusal_guide/) turns a report line into
 its row, and checks a reference before you sync.
@@ -283,8 +285,7 @@ its row, and checks a reference before you sync.
 - `ACCESS_TOKEN_VAR`, `ORGANIZATION_VAR` — `BWS_ACCESS_TOKEN`, `BWS_ORGANIZATION_ID`.
 - `HONOURED_KEYS` — the `bws://` overrides (`organization`, `project`).
 - `PM_FIELDS`, `CUSTOM_FIELD_PREFIX` — the `bwpm://` fields and `field:`.
-- `InvalidReferenceError`, `InvalidWriteReferenceError` — malformed reference
-  errors.
+- `InvalidReferenceError` — malformed reference errors.
 - `BitwardenAuthError`, `BitwardenRequestError`, `MissingOrganizationError`,
   `AmbiguousKeyError`, `SecretNotFoundError` — `bws` refusals.
 - `BwBinaryMissingError`, `BwNotLoggedInError`, `BwSessionLockedError`,
