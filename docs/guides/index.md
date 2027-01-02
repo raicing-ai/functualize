@@ -9,6 +9,7 @@ Whether you're configuring layered settings, building auto-discovered jobs, exte
 - [Usage Modes](modes.md) — Single-file, directory, library, and adapter modes — when to use each, how to scaffold, and feature comparison
 - [Architecture](architecture.md) — Boot sequence, three-layer job pipeline, config resolution, interactivity layer, and extension points overview
 - [Configuration System](configuration.md) — Layered TOML configuration with environment overlays, upward directory search, per-job sections, and credentials declared with `Secret[str]`
+- [Team Vault & Secret Push](vault.md) — Publish secrets with `func builtin vault push` and `Vault.push`, revision-2 `bwpm://` and `bws://` address grammars, unshared secrets, rotation, offboarding checklists, and command-scoped `BW_SESSION` usage
 - [Jobs and Auto-Discovery](jobs-discovery.md) — How jobs are discovered via `pkgutil`, registered as CLI commands, and grouped into sub-commands
 - [Job classes](job-classes.md) — `@job` on a `pydantic.BaseModel`: methods as jobs, the group rule, one configuration section per class, merged tags, and what a name collision refuses
 - [Tags](tags.md) — describe jobs and runs with tags, and find both with one query

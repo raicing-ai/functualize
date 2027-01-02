@@ -93,6 +93,7 @@ nav:
     - Architecture: guides/architecture.md
     - Architecture Diagrams: diagrams/index.md
     - Configuration System: guides/configuration.md
+    - Team Vault & Secret Push: guides/vault.md
     - Jobs and Auto-Discovery: guides/jobs-discovery.md
     - Job classes: guides/job-classes.md
     - Tags: guides/tags.md

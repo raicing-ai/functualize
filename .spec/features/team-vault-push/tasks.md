@@ -176,16 +176,22 @@ commit before sabotaging, and disclose any transitional state with
 
 ## Wave 5
 
-- [ ] **T5.1 End-to-end push, sync, and rotation journey (AC-18).**
+- [x] **T5.1 End-to-end push, sync, and rotation journey (AC-18).**
   - Scope: fake-backend journey where Dev B pushes, Dev A pulls the declaration
     and syncs, then a rotation runs with `push --replace` and `vault list`
     exposes stale `synced_at`.
   - Files: `examples/vault_sync_journey/` and its test.
   - Gate: distinctive marker values absent from every output, log, and JSON
     payload.
+  - Evidence: `examples/vault_sync_journey/test_vault_sync_journey.py` drives
+    separate Dev B and Dev A CLI subprocesses against one shared fake `bw`
+    backend, proves push -> canonical TOML -> sync -> offline run -> rotate ->
+    `differs` refusal -> `--replace` -> stale `synced_at` visibility -> resync
+    -> rotated offline run, and checks marker and `BW_SESSION` absence across
+    stdout, stderr, JSON, `config.dev.toml`, `argv`, and both `audit_log`s.
   - Depends on: wave 4.
 
-- [ ] **T5.2 Documentation, changelog fragments, and pre-merge status migration.**
+- [x] **T5.2 Documentation, changelog fragments, and pre-merge status migration.**
   - Scope: document `vault push`, both breaking address grammars (including
     `%25`), unshared secrets (`vault=personal` and direct entries), rotation,
     the offboarding rotation checklist, command-scoped `BW_SESSION` usage (never
@@ -193,12 +199,16 @@ commit before sabotaging, and disclose any transitional state with
     the plugin changes the lock so parked workflows refuse to resume until
     handled. Add changelog fragments and migrate durable contract into
     `.spec/STATUS.md` before deleting `.spec/features/team-vault-push/`.
-  - Files: `docs/` vault guide,
-    `plugins/credentials/functualize-secrets-bitwarden/README*`,
+  - Files: `docs/guides/vault.md`, `mkdocs.yml`, `docs/guides/index.md`,
+    `docs/cli/index.md`,
+    `plugins/credentials/functualize-secrets-bitwarden/README.md`,
     `changelog.d/+vault-push.added.md`,
     `changelog.d/+bitwarden-address.changed.md`, `.spec/STATUS.md`.
   - Gate: docs build passes; `spec-artifacts-cleared` passes on the final
     cleanup commit.
+  - Evidence: `mkdocs build --strict`, `towncrier build --draft --version next`,
+    and `towncrier check --compare-with origin/master` pass; durable contract
+    migrated to `.spec/STATUS.md` before the deletion-only cleanup commit.
   - Depends on: T5.1.
 
 ## Follow-up outside this repository
