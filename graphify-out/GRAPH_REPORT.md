@@ -9,7 +9,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `76e3dd0e`
+- Built from commit: `a7b03a7f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1926,16 +1926,16 @@ Nodes (3): App Module, Overview, Public API
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `FunctualizeApp` connect `Community 358` to `Community 1`, `Community 3`, `Community 5`, `Community 8`, `Community 11`, `Community 13`, `Community 15`, `Community 19`, `Community 25`, `Community 26`, `Community 30`, `Community 34`, `Community 35`, `Community 38`, `Community 54`, `Community 60`, `Community 61`, `Community 63`, `Community 64`, `Community 69`, `Community 71`, `Community 83`, `Community 84`, `Community 88`, `Community 91`, `Community 92`, `Community 93`, `Community 94`, `Community 96`, `Community 105`, `Community 106`, `Community 111`, `Community 116`, `Community 120`, `Community 123`, `Community 127`, `Community 129`, `Community 130`, `Community 132`, `Community 136`, `Community 146`, `Community 156`, `Community 159`, `Community 163`, `Community 168`, `Community 185`, `Community 202`, `Community 215`, `Community 216`, `Community 218`, `Community 221`, `Community 234`, `Community 235`, `Community 245`, `Community 262`, `Community 297`, `Community 301`, `Community 311`, `Community 312`, `Community 323`, `Community 331`, `Community 344`, `Community 349`, `Community 356`, `Community 364`, `Community 372`, `Community 375`, `Community 384`, `Community 390`, `Community 404`, `Community 416`, `Community 437`, `Community 456`?**
-  _High betweenness centrality (0.089) - this node is a cross-community bridge._
+  _High betweenness centrality (0.100) - this node is a cross-community bridge._
 - **Are the 150 inferred relationships involving `FunctualizeApp` (e.g. with `Mandatory reading by task` and `Added — `func builtin vault unlock`, the vault key state, `[vault] keyring_timeout``) actually correct?**
   _`FunctualizeApp` has 150 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.024578269544712497 - nodes in this community are weakly interconnected._
-- **Why does `JobDescriptor` connect `Community 372` to `Community 3`, `Community 8`, `Community 11`, `Community 19`, `Community 25`, `Community 26`, `Community 31`, `Community 36`, `Community 38`, `Community 63`, `Community 64`, `Community 79`, `Community 86`, `Community 87`, `Community 111`, `Community 116`, `Community 119`, `Community 120`, `Community 133`, `Community 146`, `Community 160`, `Community 165`, `Community 185`, `Community 189`, `Community 194`, `Community 234`, `Community 244`, `Community 256`, `Community 257`, `Community 258`, `Community 288`, `Community 299`, `Community 309`, `Community 347`, `Community 349`, `Community 358`, `Community 375`, `Community 390`, `Community 393`, `Community 395`, `Community 403`?**
-  _High betweenness centrality (0.042) - this node is a cross-community bridge._
+- **Why does `JobExecutionEngine` connect `Community 3` to `Community 1`, `Community 11`, `Community 19`, `Community 34`, `Community 63`, `Community 64`, `Community 79`, `Community 81`, `Community 88`, `Community 105`, `Community 116`, `Community 120`, `Community 130`, `Community 139`, `Community 142`, `Community 150`, `Community 155`, `Community 159`, `Community 210`, `Community 215`, `Community 234`, `Community 252`, `Community 297`, `Community 335`, `Community 349`, `Community 358`, `Community 362`, `Community 369`, `Community 372`, `Community 373`, `Community 375`, `Community 425`, `Community 434`, `Community 493`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Are the 79 inferred relationships involving `JobDescriptor` (e.g. with `Decision` and `Highest Fan-In Modules (measured)`) actually correct?**
   _`JobDescriptor` has 79 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.05398110661268556 - nodes in this community are weakly interconnected._
-- **Why does `ScopeStore` connect `Community 7` to `Community 1`, `Community 3`, `Community 10`, `Community 16`, `Community 20`, `Community 23`, `Community 33`, `Community 38`, `Community 57`, `Community 58`, `Community 64`, `Community 68`, `Community 104`, `Community 129`, `Community 186`, `Community 223`, `Community 330`, `Community 349`, `Community 371`, `Community 429`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Why does `JobDescriptor` connect `Community 372` to `Community 3`, `Community 8`, `Community 11`, `Community 19`, `Community 25`, `Community 26`, `Community 31`, `Community 36`, `Community 38`, `Community 63`, `Community 64`, `Community 79`, `Community 86`, `Community 87`, `Community 111`, `Community 116`, `Community 119`, `Community 120`, `Community 133`, `Community 146`, `Community 160`, `Community 165`, `Community 185`, `Community 189`, `Community 194`, `Community 234`, `Community 244`, `Community 256`, `Community 257`, `Community 258`, `Community 288`, `Community 299`, `Community 309`, `Community 347`, `Community 349`, `Community 358`, `Community 375`, `Community 390`, `Community 393`, `Community 395`, `Community 403`?**
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
