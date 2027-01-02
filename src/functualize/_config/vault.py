@@ -1129,6 +1129,43 @@ class SecretsVault:
                 raise VaultConcurrentModificationError(conflict_msg) from exc
             raise
 
+    def _verify_check_value(
+        self, conn: sqlite3.Connection, encryption_key: bytes
+    ) -> None:
+        """Raise ``VaultDecryptionError`` if ``vault_meta`` rejects ``encryption_key``."""
+        row = conn.execute(
+            "SELECT nonce, ciphertext FROM vault_meta WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            return
+        try:
+            AESGCM(encryption_key).decrypt(bytes(row[0]), bytes(row[1]), _CHECK_AAD)
+        except InvalidTag as exc:
+            msg = (
+                f"Vault at {self._path} was written with a different key. "
+                f"Supply the original key, or drop the store with "
+                f"`func builtin vault clear` — it needs no key."
+            )
+            raise VaultDecryptionError(msg) from exc
+
+    def _decrypt_row_value(
+        self, key: str, nonce: bytes, ciphertext: bytes, encryption_key: bytes
+    ) -> bytes:
+        """Authenticate and decrypt one row, raising ``VaultDecryptionError`` on mismatch."""
+        try:
+            return AESGCM(encryption_key).decrypt(
+                nonce, ciphertext, key.encode("utf-8")
+            )
+        except InvalidTag as exc:
+            msg = (
+                f"Could not decrypt {key!r} from {self._path}. The stored "
+                f"value did not authenticate under the key supplied by the "
+                f"{self._key_provider_id!r} key provider — most likely the "
+                f"vault was written under a different key. Re-run "
+                f"`func builtin vault sync` with the correct key."
+            )
+            raise VaultDecryptionError(msg) from exc
+
     def store_pushed_value(
         self,
         key: str,
@@ -1138,6 +1175,8 @@ class SecretsVault:
         provider: str,
         source: str,
         synced_at: str,
+        expected_version: VaultValueVersion | None = None,
+        expect_absent: bool = False,
     ) -> bool:
         """Record a confirmed job push and its encrypted value in one transaction.
 
@@ -1151,17 +1190,106 @@ class SecretsVault:
         - Existing ``PROVIDER`` row: refreshes metadata (re-encrypting only if
           plaintext changed) and returns ``False``.
 
+        When ``expected_version`` or ``expect_absent`` is supplied, the
+        preflight check and write are bound to that local row state so a
+        concurrent local edit or insert is preserved instead of overwritten.
+
+        A key mismatch against ``vault_meta`` or the existing row always raises
+        :class:`VaultDecryptionError` and leaves the existing row untouched.
+
         Appends one ``audit_log`` row with ``action = "push"``. ``put`` remains
         strict and continues to refuse origin transitions.
         """
         _require_key(encryption_key)
+        if expected_version is not None and expect_absent:
+            raise ValueError("cannot specify both expected_version and expect_absent")
+        conflict_msg = (
+            f"{key!r} changed locally before push confirmation; local row preserved."
+        )
+
+        # Read-only preflight before opening a writer so a stale confirmation,
+        # missing/replaced DB, or mismatched key leaves disk state untouched.
+        if expected_version is not None:
+            try:
+                with self._read_only_session() as conn:
+                    if conn is None:
+                        raise VaultConcurrentModificationError(conflict_msg)
+                    self._verify_check_value(conn, encryption_key)
+                    row = conn.execute(
+                        "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
+                        (key,),
+                    ).fetchone()
+            except VaultFormatError as exc:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+            if (
+                row is None
+                or VaultOrigin(row[0]) is not expected_version.origin
+                or bytes(row[1]) != expected_version.nonce
+                or bytes(row[2]) != expected_version.ciphertext
+                or str(row[3]) != expected_version.updated_at
+            ):
+                raise VaultConcurrentModificationError(conflict_msg)
+            self._decrypt_row_value(key, bytes(row[1]), bytes(row[2]), encryption_key)
+        elif expect_absent and self._path.exists():
+            try:
+                with self._read_only_session() as conn:
+                    if conn is not None:
+                        self._verify_check_value(conn, encryption_key)
+                        row = conn.execute(
+                            "SELECT 1 FROM secrets WHERE key = ?",
+                            (key,),
+                        ).fetchone()
+                        if row is not None:
+                            raise VaultConcurrentModificationError(conflict_msg)
+            except VaultFormatError as exc:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+
         now = _utcnow().isoformat()
-        with self._session() as conn:
+
+        def _apply(conn: sqlite3.Connection) -> bool:
+            self._verify_check_value(conn, encryption_key)
             existing = conn.execute(
-                "SELECT origin, nonce, ciphertext, created_at FROM secrets WHERE key = ?",
+                "SELECT origin, nonce, ciphertext, updated_at FROM secrets WHERE key = ?",
                 (key,),
             ).fetchone()
-            adopted = False
+            if expect_absent:
+                if existing is not None:
+                    raise VaultConcurrentModificationError(conflict_msg)
+                nonce = _random_nonce()
+                ciphertext = AESGCM(encryption_key).encrypt(
+                    nonce, value.encode("utf-8"), key.encode("utf-8")
+                )
+                conn.execute(
+                    "INSERT INTO secrets"
+                    " (key, origin, annotation, provider, nonce, ciphertext,"
+                    "  created_at, updated_at, synced_at, key_provider)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        key,
+                        VaultOrigin.PROVIDER.value,
+                        source,
+                        provider,
+                        nonce,
+                        ciphertext,
+                        now,
+                        now,
+                        synced_at,
+                        self._key_provider_id,
+                    ),
+                )
+                self._ensure_check_value(conn, encryption_key)
+                self._audit(conn, key, "push", "ok", provider)
+                return False
+
+            if expected_version is not None and (
+                existing is None
+                or VaultOrigin(existing[0]) is not expected_version.origin
+                or bytes(existing[1]) != expected_version.nonce
+                or bytes(existing[2]) != expected_version.ciphertext
+                or str(existing[3]) != expected_version.updated_at
+            ):
+                raise VaultConcurrentModificationError(conflict_msg)
+
             if existing is None:
                 nonce = _random_nonce()
                 ciphertext = AESGCM(encryption_key).encrypt(
@@ -1186,23 +1314,44 @@ class SecretsVault:
                     ),
                 )
                 self._ensure_check_value(conn, encryption_key)
-            else:
-                origin = VaultOrigin(existing[0])
-                adopted = origin is VaultOrigin.DIRECT
-                old_nonce = bytes(existing[1])
-                old_ciphertext = bytes(existing[2])
-                same_plaintext = False
-                try:
-                    existing_plain = (
-                        AESGCM(encryption_key)
-                        .decrypt(old_nonce, old_ciphertext, key.encode("utf-8"))
-                        .decode("utf-8")
-                    )
-                    same_plaintext = existing_plain == value
-                except (InvalidTag, UnicodeDecodeError):
-                    same_plaintext = False
+                self._audit(conn, key, "push", "ok", provider)
+                return False
 
-                if same_plaintext:
+            origin = VaultOrigin(existing[0])
+            adopted = origin is VaultOrigin.DIRECT
+            old_nonce = bytes(existing[1])
+            old_ciphertext = bytes(existing[2])
+            decrypted = self._decrypt_row_value(
+                key, old_nonce, old_ciphertext, encryption_key
+            )
+            try:
+                same_plaintext = decrypted.decode("utf-8") == value
+            except UnicodeDecodeError:
+                same_plaintext = False
+
+            if same_plaintext:
+                if expected_version is not None:
+                    changed = conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ? AND origin = ? AND nonce = ?"
+                        " AND ciphertext = ? AND updated_at = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                            expected_version.origin.value,
+                            expected_version.nonce,
+                            expected_version.ciphertext,
+                            expected_version.updated_at,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultConcurrentModificationError(conflict_msg)
+                else:
                     conn.execute(
                         "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
                         " updated_at = ?, synced_at = ?"
@@ -1216,11 +1365,37 @@ class SecretsVault:
                             key,
                         ),
                     )
+            else:
+                nonce = _random_nonce()
+                ciphertext = AESGCM(encryption_key).encrypt(
+                    nonce, value.encode("utf-8"), key.encode("utf-8")
+                )
+                if expected_version is not None:
+                    changed = conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " nonce = ?, ciphertext = ?, updated_at = ?, synced_at = ?,"
+                        " key_provider = ?"
+                        " WHERE key = ? AND origin = ? AND nonce = ?"
+                        " AND ciphertext = ? AND updated_at = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            nonce,
+                            ciphertext,
+                            now,
+                            synced_at,
+                            self._key_provider_id,
+                            key,
+                            expected_version.origin.value,
+                            expected_version.nonce,
+                            expected_version.ciphertext,
+                            expected_version.updated_at,
+                        ),
+                    ).rowcount
+                    if changed != 1:
+                        raise VaultConcurrentModificationError(conflict_msg)
                 else:
-                    nonce = _random_nonce()
-                    ciphertext = AESGCM(encryption_key).encrypt(
-                        nonce, value.encode("utf-8"), key.encode("utf-8")
-                    )
                     conn.execute(
                         "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
                         " nonce = ?, ciphertext = ?, updated_at = ?, synced_at = ?,"
@@ -1238,8 +1413,24 @@ class SecretsVault:
                             key,
                         ),
                     )
+            self._ensure_check_value(conn, encryption_key)
             self._audit(conn, key, "push", "ok", provider)
             return adopted
+
+        if expected_version is not None:
+            try:
+                with self._session(create=False) as conn:
+                    return _apply(conn)
+            except (FileNotFoundError, VaultFormatError) as exc:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+        if expect_absent:
+            try:
+                with self._session() as conn:
+                    return _apply(conn)
+            except VaultFormatError as exc:
+                raise VaultConcurrentModificationError(conflict_msg) from exc
+        with self._session() as conn:
+            return _apply(conn)
 
     def peek_for_push(
         self, key: str, *, encryption_key: bytes
@@ -1372,7 +1563,9 @@ class SecretsVault:
         readability while holding no plaintext at all (ADR-023 §2).
         """
         _require_key(encryption_key)
-        with self._session() as conn:
+        with self._read_only_session() as conn:
+            if conn is None:
+                return None
             row = conn.execute(
                 "SELECT nonce, ciphertext FROM vault_meta WHERE id = 1"
             ).fetchone()

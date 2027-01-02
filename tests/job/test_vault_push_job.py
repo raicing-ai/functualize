@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from functualize._config.registry import ProviderRegistry
 from functualize._config.vault import (
     KEY_BYTES,
     SecretsVault,
+    VaultDecryptionError,
     VaultOrigin,
     VaultOriginConflictError,
 )
@@ -32,6 +34,7 @@ from functualize.job import Vault as PublicVault  # noqa: TC001
 from functualize.types import RunStatus
 
 _KEY = b"\x44" * KEY_BYTES
+_ALT_KEY = b"\x99" * KEY_BYTES
 _MARKER = "JOB-PUSH-SECRET-MARKER-882244"  # gitleaks:allow
 
 _JOBS = """
@@ -68,6 +71,18 @@ def publish_secret(vault: Vault, options: ServiceOptions, config: JobConfig) -> 
 def publish_dynamic(
     vault: Vault,
     options: ServiceOptions,
+    value: str,
+    group: str = "service",
+    field: str = "token",
+    replace: bool = False,
+) -> str:
+    res = vault.push(group, field, value, replace=replace)
+    return f"{res.outcome}:{res.destination}:{res.adopted}"
+
+
+@job(group="service")
+def publish_capability_only(
+    vault: Vault,
     value: str,
     group: str = "service",
     field: str = "token",
@@ -118,9 +133,11 @@ class _FakeWritableProvider:
         initial: dict[str, str] | None = None,
         *,
         store_error: Exception | None = None,
+        on_store: Callable[[str, str], None] | None = None,
     ) -> None:
         self.data: dict[str, str] = dict(initial or {})
         self.store_error = store_error
+        self.on_store = on_store
         self.current_calls: list[str] = []
         self.store_calls: list[tuple[str, str]] = []
         self.create_calls: list[tuple[str, str]] = []
@@ -142,6 +159,8 @@ class _FakeWritableProvider:
 
     def store(self, reference: str, value: str) -> None:
         self.store_calls.append((reference, value))
+        if self.on_store is not None:
+            self.on_store(reference, value)
         if self.store_error is not None:
             raise self.store_error
         self.data[reference] = value
@@ -489,3 +508,213 @@ def test_job_push_refuses_legacy_v1_vault_before_remote_call(
     assert provider.current_calls == []
     assert provider.store_calls == []
     assert vault_path.read_bytes() == before_bytes
+
+
+def _checkpoint_and_snapshot(vault_path: Path) -> tuple[list[str], bytes]:
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(vault_path)) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    for suffix in ("-wal", "-shm"):
+        sidecar = vault_path.with_name(vault_path.name + suffix)
+        if sidecar.exists():
+            sidecar.unlink()
+    return sorted(p.name for p in vault_path.parent.iterdir()), vault_path.read_bytes()
+
+
+def test_job_push_refuses_mismatched_vault_key_and_preserves_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _FakeWritableProvider()
+    project, app = _build_app(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "service"\nfield = "token"\n'
+                'source = "fake-w://team/service-token"\n'
+            )
+        },
+        provider=provider,
+    )
+    ident = VaultIdentity("group", "service", "token")
+    dev_key = VaultIdentity("group", "service", "token", "dev").encode()
+    vault_put(app, ident, "original-direct", cwd=project)
+    vault_path = vault_path_for_project(project)
+    store = SecretsVault(vault_path)
+    before_dir, before_bytes = _checkpoint_and_snapshot(vault_path)
+    before_audit = list(store.audit_records())
+
+    monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", _ALT_KEY.hex())
+    result = app.execute(request_for("service.publish_capability_only", value=_MARKER))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, VaultDecryptionError)
+    assert provider.current_calls == []
+    assert provider.store_calls == []
+    assert provider.create_calls == []
+    assert sorted(p.name for p in vault_path.parent.iterdir()) == before_dir
+    assert vault_path.read_bytes() == before_bytes
+    assert list(store.audit_records()) == before_audit
+    assert store.opens_with(_KEY) is True
+    assert store.opens_with(_ALT_KEY) is False
+    peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "original-direct"
+    assert store.list_entries()[0].origin is VaultOrigin.DIRECT
+
+
+def test_job_push_refuses_mismatched_key_without_check_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    provider = _FakeWritableProvider()
+    project, app = _build_app(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "service"\nfield = "token"\n'
+                'source = "fake-w://team/service-token"\n'
+            )
+        },
+        provider=provider,
+    )
+    ident = VaultIdentity("group", "service", "token")
+    dev_key = VaultIdentity("group", "service", "token", "dev").encode()
+    vault_put(app, ident, "original-direct", cwd=project)
+    vault_path = vault_path_for_project(project)
+    with closing(sqlite3.connect(vault_path)) as conn:
+        conn.execute("DELETE FROM vault_meta")
+        conn.commit()
+    store = SecretsVault(vault_path)
+    before_dir, before_bytes = _checkpoint_and_snapshot(vault_path)
+    before_audit = list(store.audit_records())
+
+    monkeypatch.setenv("FUNCTUALIZE_VAULT_KEY", _ALT_KEY.hex())
+    result = app.execute(request_for("service.publish_capability_only", value=_MARKER))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, VaultDecryptionError)
+    assert provider.current_calls == []
+    assert provider.store_calls == []
+    assert provider.create_calls == []
+    assert sorted(p.name for p in vault_path.parent.iterdir()) == before_dir
+    assert vault_path.read_bytes() == before_bytes
+    assert list(store.audit_records()) == before_audit
+    peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "original-direct"
+
+
+def test_store_pushed_value_refuses_mismatched_key_and_preserves_row(
+    tmp_path: Path,
+) -> None:
+    vault_path = tmp_path / "vault.db"
+    store = SecretsVault(vault_path)
+    key = VaultIdentity("group", "service", "token", "dev").encode()
+    store.put(key, "original-direct", encryption_key=_KEY, origin=VaultOrigin.DIRECT)
+    before_audit = list(store.audit_records())
+
+    with pytest.raises(VaultDecryptionError):
+        store.store_pushed_value(
+            key,
+            _MARKER,
+            encryption_key=_ALT_KEY,
+            provider="fake-w",
+            source="fake-w://team/service-token",
+            synced_at="2027-01-02T00:00:00+00:00",
+        )
+
+    assert store.opens_with(_KEY) is True
+    assert store.opens_with(_ALT_KEY) is False
+    peeked = store.peek_for_push(key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "original-direct"
+    assert store.list_entries()[0].origin is VaultOrigin.DIRECT
+    assert list(store.audit_records()) == before_audit
+
+
+def test_job_confirmation_preserves_concurrent_local_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ident = VaultIdentity("group", "service", "token")
+    dev_key = VaultIdentity("group", "service", "token", "dev").encode()
+    holder: dict[str, tuple[Path, FunctualizeApp]] = {}
+
+    def _interleave(_ref: str, _val: str) -> None:
+        proj, app_ref = holder["ctx"]
+        vault_put(app_ref, ident, "newer-local-edit", replace=True, cwd=proj)
+
+    provider = _FakeWritableProvider(on_store=_interleave)
+    project, app = _build_app(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "service"\nfield = "token"\n'
+                'source = "fake-w://team/service-token"\n'
+            )
+        },
+        provider=provider,
+    )
+    holder["ctx"] = (project, app)
+    vault_put(app, ident, "initial-direct", cwd=project)
+
+    result = app.execute(request_for("service.publish_dynamic", value=_MARKER))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, VaultPushError)
+    assert result.exception.outcome is PushOutcome.CONFLICT
+    assert result.exception.local_conflict is True
+    assert result.exception.remote_outcome is PushOutcome.PUSHED
+    assert result.exception.error_type == "VaultConcurrentModificationError"
+    assert provider.store_calls == [("team/service-token", _MARKER)]
+
+    store = SecretsVault(vault_path_for_project(project))
+    assert store.list_entries()[0].origin is VaultOrigin.DIRECT
+    peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "newer-local-edit"
+    assert "push" not in [row[3] for row in store.audit_records()]
+
+
+def test_job_confirmation_preserves_concurrent_local_insert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ident = VaultIdentity("group", "service", "token")
+    dev_key = VaultIdentity("group", "service", "token", "dev").encode()
+    holder: dict[str, tuple[Path, FunctualizeApp]] = {}
+
+    def _interleave(_ref: str, _val: str) -> None:
+        proj, app_ref = holder["ctx"]
+        vault_put(app_ref, ident, "concurrent-new-local", cwd=proj)
+
+    provider = _FakeWritableProvider(on_store=_interleave)
+    project, app = _build_app(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "service"\nfield = "token"\n'
+                'source = "fake-w://team/service-token"\n'
+            )
+        },
+        provider=provider,
+    )
+    holder["ctx"] = (project, app)
+
+    result = app.execute(request_for("service.publish_dynamic", value=_MARKER))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, VaultPushError)
+    assert result.exception.outcome is PushOutcome.CONFLICT
+    assert result.exception.local_conflict is True
+    assert result.exception.remote_outcome is PushOutcome.PUSHED
+    assert result.exception.error_type == "VaultConcurrentModificationError"
+    assert provider.store_calls == [("team/service-token", _MARKER)]
+
+    store = SecretsVault(vault_path_for_project(project))
+    assert store.list_entries()[0].origin is VaultOrigin.DIRECT
+    peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "concurrent-new-local"
+    assert "push" not in [row[3] for row in store.audit_records()]

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import runpy
+import stat
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -544,3 +546,109 @@ def test_create_refusal_redacts_secret_and_stderr(
     store = SecretsVault(vault_path_for_project(project))
     assert store.list_entries()[0].origin is VaultOrigin.DIRECT
     assert "push" not in [row[3] for row in store.audit_records()]
+
+
+def test_short_write_enospc_preserves_existing_toml_and_mode(
+    project_tree: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    bw_env: Callable[..., Any],
+) -> None:
+    import functualize._config.vault_push as vault_push_mod
+
+    shim = bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[{"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"}],
+    )
+    original_content = '[project]\nname = "demo-service"\nregion = "eu-west-1"\n'
+    assert len(original_content.encode("utf-8")) >= 51
+    project = _seed_project(
+        project_tree, extra_files={"config.dev.toml": original_content}
+    )
+    cfg = project / "config.dev.toml"
+    cfg.chmod(0o640)
+    app = _make_app(project, monkeypatch)
+    ident = VaultIdentity("group", "deploy", "token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    real_fdopen = os.fdopen
+
+    class _ShortWriteHandle:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __enter__(self) -> _ShortWriteHandle:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self._inner.close()
+
+        def write(self, data: bytes) -> int:
+            self._inner.write(data[:9])
+            self._inner.flush()
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def flush(self) -> None:
+            self._inner.flush()
+
+        def fileno(self) -> int:
+            return int(self._inner.fileno())
+
+    def _fake_fdopen(fd: int, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        inner = real_fdopen(fd, mode, *args, **kwargs)
+        if mode == "wb":
+            return _ShortWriteHandle(inner)
+        return inner
+
+    monkeypatch.setattr(vault_push_mod.os, "fdopen", _fake_fdopen)
+
+    report = vault_push(
+        app,
+        ident,
+        to="bwpm://enospc-token/password?collection=Ops",
+        cwd=project,
+    )
+
+    assert report.ok is False
+    [res] = report.results
+    assert res.outcome is PushOutcome.PUSHED
+    assert res.declaration_written is False
+    assert res.declaration_error is not None
+    assert "[[vault_secret]]" in (res.declaration_block or "")
+    assert cfg.read_text("utf-8") == original_content
+    assert stat.S_IMODE(cfg.stat().st_mode) == 0o640
+    assert list(project.glob(".*.tmp")) == []
+    assert len(_create_calls(shim)) == 1
+
+
+def test_atomic_write_preserves_existing_toml_permissions(
+    project_tree: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    bw_env: Callable[..., Any],
+) -> None:
+    bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[{"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"}],
+    )
+    original_content = '[project]\nname = "demo-service"\n'
+    project = _seed_project(
+        project_tree, extra_files={"config.dev.toml": original_content}
+    )
+    cfg = project / "config.dev.toml"
+    cfg.chmod(0o640)
+    app = _make_app(project, monkeypatch)
+    ident = VaultIdentity("group", "deploy", "token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    report = vault_push(
+        app,
+        ident,
+        to="bwpm://mode-token/password?collection=Ops",
+        cwd=project,
+    )
+
+    assert report.ok is True
+    assert stat.S_IMODE(cfg.stat().st_mode) == 0o640
+    assert list(project.glob(".*.tmp")) == []
+    parsed = tomllib.loads(cfg.read_text("utf-8"))
+    assert parsed["project"]["name"] == "demo-service"
+    assert len(parsed["vault_secret"]) == 1

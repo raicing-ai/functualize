@@ -12,7 +12,12 @@ name reach a plan or report.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
+import os
+import stat
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from dataclasses import replace as replace_entry
@@ -32,6 +37,7 @@ from functualize._config.roles import parse_slot
 from functualize._config.vault import (
     SecretsVault,
     VaultConcurrentModificationError,
+    VaultDecryptionError,
     VaultError,
     VaultOrigin,
     VaultValueVersion,
@@ -158,6 +164,8 @@ class VaultPushError(VaultError):
         declared_environments: tuple[str, ...] = (),
         chain_addresses: tuple[str, ...] = (),
         detail: str | None = None,
+        remote_outcome: PushOutcome | None = None,
+        local_conflict: bool = False,
     ) -> None:
         super().__init__(message)
         self.outcome = outcome
@@ -167,6 +175,8 @@ class VaultPushError(VaultError):
         self.declared_environments = declared_environments
         self.chain_addresses = chain_addresses
         self.detail = detail
+        self.remote_outcome = remote_outcome
+        self.local_conflict = local_conflict
 
 
 @dataclass(frozen=True)
@@ -1063,9 +1073,44 @@ def _write_vault_declaration(
             f"{type(exc).__name__}: could not parse updated TOML",
         )
 
+    tmp_path: Path | None = None
     try:
-        target_path.write_text(updated, encoding="utf-8")
-    except OSError as exc:
+        if target_path.exists():
+            existing_mode: int | None = stat.S_IMODE(target_path.stat().st_mode)
+            if not os.access(target_path, os.W_OK):
+                raise PermissionError(
+                    errno.EACCES, "Permission denied", str(target_path)
+                )
+        else:
+            existing_mode = None
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+        encoded = updated.encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target_path.name}.",
+            suffix=".tmp",
+            dir=target_path.parent,
+        )
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        written_text = tmp_path.read_text(encoding="utf-8")
+        if written_text != updated:
+            raise OSError(
+                errno.EIO,
+                f"short write while updating {target_path.name}",
+                str(target_path),
+            )
+        parsed_written = tomllib.loads(written_text)
+        parse_vault_declarations([(str(target_path), parsed_written)])
+        os.chmod(tmp_path, existing_mode if existing_mode is not None else 0o644)
+        os.replace(tmp_path, target_path)
+        tmp_path = None
+    except (OSError, tomllib.TOMLDecodeError, VaultDeclarationError) as exc:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink()
         return (
             False,
             str(target_path),
@@ -1747,10 +1792,32 @@ def push_value_for_job(
     # Resolve the vault key before contacting the remote store so a locked or
     # missing key fails closed with zero remote writes.
     encryption_key = resolve_encryption_key()
-    # Validate any existing local store read-only so a legacy v1 vault fails
-    # closed before contacting the remote backend.
-    if vault.path.exists():
-        vault.list_entries()
+    # Validate any existing vault key and capture the local row version
+    # read-only before contacting the remote backend so a legacy store,
+    # mismatched key, or concurrent local edit never mutates the store or
+    # publishes under a wrong key.
+    try:
+        opens = vault.opens_with(encryption_key)
+        if opens is False:
+            raise VaultDecryptionError(
+                f"Vault at {vault.path} was written with a different key. "
+                f"Supply the original key, or drop the store with "
+                f"`func builtin vault clear` — it needs no key."
+            )
+        local_snapshot = vault.peek_for_push(storage_key, encryption_key=encryption_key)
+    except VaultConcurrentModificationError:
+        detail = "local vault changed while reading before push"
+        raise VaultPushError(
+            f"{ident.target}.{ident.field}: {detail}",
+            outcome=PushOutcome.CONFLICT,
+            destination=destination,
+            provider=provider_id,
+            error_type=VaultConcurrentModificationError.__name__,
+            detail=detail,
+            remote_outcome=None,
+            local_conflict=True,
+        ) from None
+    expected_local_version = local_snapshot[1] if local_snapshot is not None else None
 
     try:
         remote_value = provider.current(reference)
@@ -1807,14 +1874,31 @@ def push_value_for_job(
             ) from None
 
     synced_at = datetime.now(UTC).isoformat()
-    adopted = vault.store_pushed_value(
-        storage_key,
-        value,
-        encryption_key=encryption_key,
-        provider=provider_id,
-        source=destination,
-        synced_at=synced_at,
-    )
+    try:
+        adopted = vault.store_pushed_value(
+            storage_key,
+            value,
+            encryption_key=encryption_key,
+            provider=provider_id,
+            source=destination,
+            synced_at=synced_at,
+            expected_version=expected_local_version,
+            expect_absent=expected_local_version is None,
+        )
+    except VaultConcurrentModificationError:
+        detail = (
+            "local vault entry changed before confirmation; newer local row preserved"
+        )
+        raise VaultPushError(
+            f"{ident.target}.{ident.field}: remote {confirmed_outcome.value}, but {detail}",
+            outcome=PushOutcome.CONFLICT,
+            destination=destination,
+            provider=provider_id,
+            error_type=VaultConcurrentModificationError.__name__,
+            detail=detail,
+            remote_outcome=confirmed_outcome,
+            local_conflict=True,
+        ) from None
     return VaultPushResult(
         group=ident.target,
         field=ident.field,
