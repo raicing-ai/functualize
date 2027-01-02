@@ -652,3 +652,107 @@ def test_atomic_write_preserves_existing_toml_permissions(
     parsed = tomllib.loads(cfg.read_text("utf-8"))
     assert parsed["project"]["name"] == "demo-service"
     assert len(parsed["vault_secret"]) == 1
+
+
+def test_short_write_splitting_utf8_char_recovers_and_cleans_tmp(
+    project_tree: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    bw_env: Callable[..., Any],
+) -> None:
+    import functualize._config.vault_push as vault_push_mod
+
+    shim = bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[{"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"}],
+    )
+    original_content = '[project]\nname = "café-service"\nregion = "eu-west-1"\n'
+    project = _seed_project(
+        project_tree, extra_files={"config.dev.toml": original_content}
+    )
+    cfg = project / "config.dev.toml"
+    cfg.chmod(0o640)
+    app = _make_app(project, monkeypatch)
+    ident = VaultIdentity("group", "deploy", "token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    real_fdopen = os.fdopen
+    utf8_char = "é".encode()
+
+    class _SilentUtf8ShortWriteHandle:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __enter__(self) -> _SilentUtf8ShortWriteHandle:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self._inner.close()
+
+        def write(self, data: bytes) -> int:
+            cut = data.index(utf8_char) + 1
+            self._inner.write(data[:cut])
+            self._inner.flush()
+            return cut
+
+        def flush(self) -> None:
+            self._inner.flush()
+
+        def fileno(self) -> int:
+            return int(self._inner.fileno())
+
+    def _fake_fdopen(fd: int, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        inner = real_fdopen(fd, mode, *args, **kwargs)
+        if mode == "wb":
+            return _SilentUtf8ShortWriteHandle(inner)
+        return inner
+
+    monkeypatch.setattr(vault_push_mod.os, "fdopen", _fake_fdopen)
+
+    report = vault_push(
+        app,
+        ident,
+        to="bwpm://utf8-token/password?collection=Ops",
+        cwd=project,
+    )
+
+    assert report.ok is False
+    [res] = report.results
+    assert res.outcome is PushOutcome.PUSHED
+    assert res.declaration_written is False
+    assert res.declaration_error is not None
+    assert "[[vault_secret]]" in (res.declaration_block or "")
+    assert cfg.read_text("utf-8") == original_content
+    assert stat.S_IMODE(cfg.stat().st_mode) == 0o640
+    assert list(project.glob(".*.tmp")) == []
+    assert len(_create_calls(shim)) == 1
+
+
+def test_new_declaration_file_respects_umask(
+    project_tree: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    bw_env: Callable[..., Any],
+) -> None:
+    bw_env(
+        organizations=[{"id": _ORG_ID, "name": "Acme"}],
+        collections=[{"id": _COLL_ID, "organizationId": _ORG_ID, "name": "Ops"}],
+    )
+    project = _seed_project(project_tree)
+    app = _make_app(project, monkeypatch)
+    ident = VaultIdentity("group", "deploy", "token")
+    vault_put(app, ident, _SECRET_MARKER, cwd=project)
+
+    old_umask = os.umask(0o077)
+    try:
+        report = vault_push(
+            app,
+            ident,
+            to="bwpm://umask-token/password?collection=Ops",
+            cwd=project,
+        )
+    finally:
+        os.umask(old_umask)
+
+    assert report.ok is True
+    cfg = project / "config.dev.toml"
+    assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
+    assert list(project.glob(".*.tmp")) == []

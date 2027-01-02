@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -718,3 +719,70 @@ def test_job_confirmation_preserves_concurrent_local_insert(
     peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
     assert peeked is not None and peeked[0] == "concurrent-new-local"
     assert "push" not in [row[3] for row in store.audit_records()]
+
+
+def test_job_confirmation_preserves_late_local_insert_after_absence_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import functualize._config.vault as vault_mod
+
+    dev_key = VaultIdentity("group", "service", "token", "dev").encode()
+    state: dict[str, Any] = {"armed": False, "vault_path": None}
+    real_random_nonce = vault_mod._random_nonce
+
+    def _on_store(_ref: str, _val: str) -> None:
+        state["armed"] = True
+
+    def _racing_nonce() -> bytes:
+        if state["armed"]:
+            state["armed"] = False
+            SecretsVault(state["vault_path"]).put(
+                dev_key,
+                "late-concurrent-local",
+                encryption_key=_KEY,
+                origin=VaultOrigin.DIRECT,
+            )
+        return real_random_nonce()
+
+    provider = _FakeWritableProvider(on_store=_on_store)
+    project, app = _build_app(
+        tmp_path,
+        monkeypatch,
+        configs={
+            "dev": (
+                '[[vault_secret]]\ngroup = "service"\nfield = "token"\n'
+                'source = "fake-w://team/service-token"\n'
+            )
+        },
+        provider=provider,
+    )
+    # Ensure vault.db exists with an unrelated entry so the target row starts absent.
+    vault_put(
+        app,
+        VaultIdentity("group", "other", "seed"),
+        "seed-value",
+        undeclared=True,
+        cwd=project,
+    )
+    vault_path = vault_path_for_project(project)
+    state["vault_path"] = vault_path
+    monkeypatch.setattr(vault_mod, "_random_nonce", _racing_nonce)
+
+    result = app.execute(request_for("service.publish_dynamic", value=_MARKER))
+
+    assert result.status is RunStatus.FAILURE
+    assert isinstance(result.exception, VaultPushError)
+    assert result.exception.outcome is PushOutcome.CONFLICT
+    assert result.exception.local_conflict is True
+    assert result.exception.remote_outcome is PushOutcome.PUSHED
+    assert result.exception.error_type == "VaultConcurrentModificationError"
+    assert provider.store_calls == [("team/service-token", _MARKER)]
+
+    store = SecretsVault(vault_path)
+    entries = {e.key: e for e in store.list_entries()}
+    assert entries[dev_key].origin is VaultOrigin.DIRECT
+    peeked = store.peek_for_push(dev_key, encryption_key=_KEY)
+    assert peeked is not None and peeked[0] == "late-concurrent-local"
+    audit = list(store.audit_records())
+    assert "push" not in [row[3] for row in audit]
+    assert any(row[1] == dev_key and row[3] == "put" for row in audit)

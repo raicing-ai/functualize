@@ -16,6 +16,7 @@ import contextlib
 import errno
 import json
 import os
+import secrets
 import stat
 import tempfile
 import tomllib
@@ -1085,38 +1086,61 @@ def _write_vault_declaration(
             existing_mode = None
             target_path.parent.mkdir(parents=True, exist_ok=True)
         encoded = updated.encode("utf-8")
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{target_path.name}.",
-            suffix=".tmp",
-            dir=target_path.parent,
-        )
-        tmp_path = Path(tmp_name)
+        if existing_mode is not None:
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{target_path.name}.",
+                suffix=".tmp",
+                dir=target_path.parent,
+            )
+            tmp_path = Path(tmp_name)
+        else:
+            # Create new files with 0o666 so the kernel applies the caller's umask
+            # rather than forcing 0o600 (mkstemp) or 0o644.
+            while True:
+                candidate = (
+                    target_path.parent
+                    / f".{target_path.name}.{secrets.token_hex(6)}.tmp"
+                )
+                try:
+                    fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+                except FileExistsError:
+                    continue
+                tmp_path = candidate
+                break
         with os.fdopen(fd, "wb") as handle:
             handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
-        written_text = tmp_path.read_text(encoding="utf-8")
-        if written_text != updated:
+        written_bytes = tmp_path.read_bytes()
+        if written_bytes != encoded:
             raise OSError(
                 errno.EIO,
                 f"short write while updating {target_path.name}",
                 str(target_path),
             )
+        written_text = written_bytes.decode("utf-8")
         parsed_written = tomllib.loads(written_text)
         parse_vault_declarations([(str(target_path), parsed_written)])
-        os.chmod(tmp_path, existing_mode if existing_mode is not None else 0o644)
+        if existing_mode is not None:
+            os.chmod(tmp_path, existing_mode)
         os.replace(tmp_path, target_path)
         tmp_path = None
-    except (OSError, tomllib.TOMLDecodeError, VaultDeclarationError) as exc:
-        if tmp_path is not None:
-            with contextlib.suppress(OSError):
-                tmp_path.unlink()
+    except (
+        OSError,
+        UnicodeDecodeError,
+        tomllib.TOMLDecodeError,
+        VaultDeclarationError,
+    ) as exc:
         return (
             False,
             str(target_path),
             block,
             f"{type(exc).__name__}: could not write {target_path.name}",
         )
+    finally:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink()
     return True, str(target_path), block, None
 
 

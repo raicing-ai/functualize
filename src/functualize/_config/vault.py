@@ -1259,24 +1259,29 @@ class SecretsVault:
                 ciphertext = AESGCM(encryption_key).encrypt(
                     nonce, value.encode("utf-8"), key.encode("utf-8")
                 )
-                conn.execute(
-                    "INSERT INTO secrets"
-                    " (key, origin, annotation, provider, nonce, ciphertext,"
-                    "  created_at, updated_at, synced_at, key_provider)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        key,
-                        VaultOrigin.PROVIDER.value,
-                        source,
-                        provider,
-                        nonce,
-                        ciphertext,
-                        now,
-                        now,
-                        synced_at,
-                        self._key_provider_id,
-                    ),
-                )
+                try:
+                    changed = conn.execute(
+                        "INSERT OR IGNORE INTO secrets"
+                        " (key, origin, annotation, provider, nonce, ciphertext,"
+                        "  created_at, updated_at, synced_at, key_provider)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            key,
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            nonce,
+                            ciphertext,
+                            now,
+                            now,
+                            synced_at,
+                            self._key_provider_id,
+                        ),
+                    ).rowcount
+                except sqlite3.IntegrityError as exc:
+                    raise VaultConcurrentModificationError(conflict_msg) from exc
+                if changed != 1:
+                    raise VaultConcurrentModificationError(conflict_msg)
                 self._ensure_check_value(conn, encryption_key)
                 self._audit(conn, key, "push", "ok", provider)
                 return False
