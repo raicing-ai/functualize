@@ -25,7 +25,7 @@ from functualize._types.interactivity import (
     PromptRequest,
     PromptResponse,
 )
-from functualize._types.protocols import Vault
+from functualize._types.protocols import Vault, VaultPushResult
 from functualize.job._freshness import Freshness, FreshnessVerdict
 from functualize.job._invoke import Invoke, InvokeResult
 from functualize.job._job_context import JobContext
@@ -59,6 +59,7 @@ __all__ = [
     "Stdout",
     "TTY",
     "Vault",
+    "VaultPushResult",
     # Supporting types (useful for job authors)
     "InvokeResult",
     "JobResult",

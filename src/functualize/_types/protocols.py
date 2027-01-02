@@ -502,6 +502,20 @@ class VaultKeyUnlocker(VaultKeyProvider, Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class VaultPushResult:
+    """Metadata-only outcome of one :meth:`Vault.push` call. Never carries values."""
+
+    group: str
+    field: str
+    environment: str
+    destination: str
+    provider: str
+    outcome: str
+    adopted: bool = False
+    synced_at: str | None = None
+
+
 @runtime_checkable
 class Vault(Protocol):
     """Read one group secret from the local vault, as a job.
@@ -538,6 +552,29 @@ class Vault(Protocol):
                 usable key opens it. Later candidates are not consulted.
             VaultDecryptionError: The first stored candidate will not
                 authenticate. Later candidates are not consulted.
+            ValueError: ``group`` or ``field`` is not a valid address.
+        """
+        ...
+
+    def push(
+        self,
+        group: str,
+        field: str,
+        value: Secret[str] | str,  # type: ignore[type-arg]
+        *,
+        replace: bool = False,
+    ) -> VaultPushResult:
+        """Publish one group secret to its declared active-environment destination.
+
+        Refuses when no matching ``[[vault_secret]]`` block exists in the active
+        environment; a job never creates a remote item.
+
+        Raises:
+            VaultPushError: Missing declaration, wrong environment, chain
+                destination, differing remote value without ``replace=True``,
+                or backend refusal/conflict/failure.
+            TypeError: ``group``/``field`` is not ``str`` or ``value`` is not
+                ``Secret`` / ``str``.
             ValueError: ``group`` or ``field`` is not a valid address.
         """
         ...
@@ -1128,6 +1165,7 @@ __all__ = [
     "Source",
     "StoreSubstrate",
     "Vault",
+    "VaultPushResult",
     "VaultKeyInitializer",
     "VaultKeyProvider",
     "VaultKeyProbe",

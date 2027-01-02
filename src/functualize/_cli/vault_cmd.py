@@ -836,7 +836,7 @@ def vault_unlock_command(ctx: click.Context, json_out: bool) -> None:
 )
 @click.option("--replace", is_flag=True, help="Overwrite a different remote value.")
 @click.option("--yes", is_flag=True, help="Confirm a batch without prompting.")
-@click.option("--to", help="Select a destination from the declared addresses.")
+@click.option("--to", help="Select a declared destination or name one to create.")
 @click.option("--json", "json_out", is_flag=True, help="Emit JSON metadata only.")
 @click.pass_context
 def vault_push_command(
@@ -921,6 +921,16 @@ def vault_push_command(
                         **_push_entry_fields(result, result.outcome.value),
                         "adopted": result.adopted,
                         "remote_outcome": result.remote_outcome,
+                        **(
+                            {
+                                "declaration_path": result.declaration_path,
+                                "declaration_written": result.declaration_written,
+                                "declaration_block": result.declaration_block,
+                                "declaration_error": result.declaration_error,
+                            }
+                            if result.declaration_block is not None
+                            else {}
+                        ),
                     }
                     for result in report.results
                 ],
@@ -929,6 +939,15 @@ def vault_push_command(
     else:
         for result in report.results:
             _echo_push_entry(result, result.outcome.value)
+            if result.declaration_error is not None and result.declaration_block:
+                where = (
+                    f" ({result.declaration_path})" if result.declaration_path else ""
+                )
+                click.echo(
+                    f"Partial success: remote item created, but declaration was not "
+                    f"written{where}. Add this block manually:"
+                )
+                click.echo(result.declaration_block)
     if not report.ok:
         raise SystemExit(ExitCode.JOB_RAISED)
 

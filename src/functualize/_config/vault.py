@@ -1129,6 +1129,118 @@ class SecretsVault:
                 raise VaultConcurrentModificationError(conflict_msg) from exc
             raise
 
+    def store_pushed_value(
+        self,
+        key: str,
+        value: str,
+        *,
+        encryption_key: bytes,
+        provider: str,
+        source: str,
+        synced_at: str,
+    ) -> bool:
+        """Record a confirmed job push and its encrypted value in one transaction.
+
+        Called only after the remote backend confirms a write or confirms the
+        same value is already stored there.
+
+        - Absent row: inserts a ``PROVIDER`` entry and writes the check value.
+        - Existing ``DIRECT`` row: transitions ``DIRECT -> PROVIDER`` (keeping
+          nonce, ciphertext, and ``created_at`` when plaintext matches, or
+          re-encrypting otherwise) and returns ``True``.
+        - Existing ``PROVIDER`` row: refreshes metadata (re-encrypting only if
+          plaintext changed) and returns ``False``.
+
+        Appends one ``audit_log`` row with ``action = "push"``. ``put`` remains
+        strict and continues to refuse origin transitions.
+        """
+        _require_key(encryption_key)
+        now = _utcnow().isoformat()
+        with self._session() as conn:
+            existing = conn.execute(
+                "SELECT origin, nonce, ciphertext, created_at FROM secrets WHERE key = ?",
+                (key,),
+            ).fetchone()
+            adopted = False
+            if existing is None:
+                nonce = _random_nonce()
+                ciphertext = AESGCM(encryption_key).encrypt(
+                    nonce, value.encode("utf-8"), key.encode("utf-8")
+                )
+                conn.execute(
+                    "INSERT INTO secrets"
+                    " (key, origin, annotation, provider, nonce, ciphertext,"
+                    "  created_at, updated_at, synced_at, key_provider)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        key,
+                        VaultOrigin.PROVIDER.value,
+                        source,
+                        provider,
+                        nonce,
+                        ciphertext,
+                        now,
+                        now,
+                        synced_at,
+                        self._key_provider_id,
+                    ),
+                )
+                self._ensure_check_value(conn, encryption_key)
+            else:
+                origin = VaultOrigin(existing[0])
+                adopted = origin is VaultOrigin.DIRECT
+                old_nonce = bytes(existing[1])
+                old_ciphertext = bytes(existing[2])
+                same_plaintext = False
+                try:
+                    existing_plain = (
+                        AESGCM(encryption_key)
+                        .decrypt(old_nonce, old_ciphertext, key.encode("utf-8"))
+                        .decode("utf-8")
+                    )
+                    same_plaintext = existing_plain == value
+                except (InvalidTag, UnicodeDecodeError):
+                    same_plaintext = False
+
+                if same_plaintext:
+                    conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " updated_at = ?, synced_at = ?"
+                        " WHERE key = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            now,
+                            synced_at,
+                            key,
+                        ),
+                    )
+                else:
+                    nonce = _random_nonce()
+                    ciphertext = AESGCM(encryption_key).encrypt(
+                        nonce, value.encode("utf-8"), key.encode("utf-8")
+                    )
+                    conn.execute(
+                        "UPDATE secrets SET origin = ?, annotation = ?, provider = ?,"
+                        " nonce = ?, ciphertext = ?, updated_at = ?, synced_at = ?,"
+                        " key_provider = ?"
+                        " WHERE key = ?",
+                        (
+                            VaultOrigin.PROVIDER.value,
+                            source,
+                            provider,
+                            nonce,
+                            ciphertext,
+                            now,
+                            synced_at,
+                            self._key_provider_id,
+                            key,
+                        ),
+                    )
+            self._audit(conn, key, "push", "ok", provider)
+            return adopted
+
     def peek_for_push(
         self, key: str, *, encryption_key: bytes
     ) -> tuple[str, VaultValueVersion] | None:

@@ -70,6 +70,7 @@ __all__ = [
     "ItemNotFoundError",
     "InvalidWriteReferenceError",
     "commit_destination",
+    "create_item",
     "current_field",
     "current_destination",
     "fetch_item",
@@ -261,15 +262,19 @@ def current_field(ref: PmReference) -> str | None:
     return _current_value(fetch_item(ref, refresh=True), ref)
 
 
-def current_destination(ref: PmReference) -> tuple[str, str | None]:
-    """Resolve and read the same item, then pin its UUID and addressed field."""
-    item = fetch_item(ref, refresh=True)
-    item_id = _writable_item_id(item, ref)
+def _canonical_reference(item_id: str, ref: PmReference) -> str:
     field = ref.field
     if field is None:
         assert ref.custom_field is not None
         field = CUSTOM_FIELD_PREFIX + quote(ref.custom_field, safe="")
-    return f"{item_id.lower()}/{field}", _current_value(item, ref)
+    return f"{item_id.lower()}/{field}"
+
+
+def current_destination(ref: PmReference) -> tuple[str, str | None]:
+    """Resolve and read the same item, then pin its UUID and addressed field."""
+    item = fetch_item(ref, refresh=True)
+    item_id = _writable_item_id(item, ref)
+    return _canonical_reference(item_id, ref), _current_value(item, ref)
 
 
 def _current_value(item: dict[str, Any], ref: PmReference) -> str | None:
@@ -341,6 +346,155 @@ def commit_destination(
         )
 
 
+def create_item(ref: PmReference, value: str) -> str:
+    """Create a named Password Manager item, or reuse an exact match on retry.
+
+    Requires either ``?collection=<name or ID>`` or ``?vault=personal``.
+    Login fields create a login item (type 1); ``notes`` and ``field:<name>``
+    create a secure note (type 2) with hidden custom fields (type 1).
+    Returns the canonical ID-based reference ``<item-id>/<field>``.
+    """
+    if ref.item_id is not None or not ref.item_name:
+        raise InvalidWriteReferenceError(
+            "Creation requires an item name with '?collection=' or '?vault=personal'."
+        )
+    if ref.collection is None and ref.vault != "personal":
+        raise InvalidWriteReferenceError(
+            "Creating a Password Manager item requires '?collection=<name or ID>' "
+            "or '?vault=personal'."
+        )
+
+    _unlocked_or_raise()
+    if _run("sync", "--raw").returncode != 0:
+        raise BwCommandError("`bw sync` failed; CLI output was withheld.")
+
+    if ref.collection is not None:
+        requested_org_id = (
+            _resolve_organization_id(ref.organization)
+            if ref.organization is not None
+            else None
+        )
+        collection_id, org_id = _resolve_collection_for_create(
+            ref.collection, requested_org_id
+        )
+    else:
+        collection_id, org_id = None, None
+
+    items = _list_json("items")
+    scoped = [
+        i
+        for i in items
+        if _matches_scope(
+            i, vault=ref.vault, org_id=org_id, collection_id=collection_id
+        )
+    ]
+    matches = [i for i in scoped if i.get("name") == ref.item_name]
+    if len(matches) > 1:
+        ids = ", ".join(sorted(str(i.get("id")) for i in matches))
+        raise AmbiguousItemError(
+            f"Item name {ref.item_name!r} matches {len(matches)} items: {ids}. "
+            f"Address the one you mean by its uuid."
+        )
+    if len(matches) == 1:
+        existing_item = _get_item(str(matches[0].get("id")))
+        existing_id = _writable_item_id(existing_item, ref)
+        existing_val = _current_value(existing_item, ref)
+        if existing_val == value:
+            return _canonical_reference(existing_id, ref)
+        if existing_val is None:
+            _edit_field(existing_item, existing_id, ref, value)
+            return _canonical_reference(existing_id, ref)
+        raise BwEditConflictError(
+            "A Password Manager item with that name already exists in this scope "
+            "with a different value."
+        )
+
+    payload = _build_create_payload(
+        ref, value, org_id=org_id, collection_id=collection_id
+    )
+    encoded = _run("encode", input_text=json.dumps(payload))
+    encoded_payload = encoded.stdout.strip()
+    if encoded.returncode != 0 or not encoded_payload:
+        raise BwCommandError("`bw encode` failed; CLI output was withheld.")
+    created = _run("create", "item", "--raw", input_text=encoded_payload)
+    if created.returncode != 0:
+        _raise_write_error(created.stderr, command="bw create item")
+    try:
+        created_obj = json.loads(created.stdout)
+    except json.JSONDecodeError:
+        raise BwCommandError("`bw create item` did not return JSON.") from None
+    if not isinstance(created_obj, dict):
+        raise BwCommandError("`bw create item` did not return an item object.")
+    created_id = _writable_item_id(created_obj, ref)
+    return _canonical_reference(created_id, ref)
+
+
+def _build_create_payload(
+    ref: PmReference,
+    value: str,
+    *,
+    org_id: str | None,
+    collection_id: str | None,
+) -> dict[str, Any]:
+    if ref.field in ("password", "username", "totp", "uri"):
+        payload: dict[str, Any] = {
+            "type": 1,
+            "name": ref.item_name,
+            "notes": None,
+            "login": {
+                "username": None,
+                "password": None,
+                "totp": None,
+                "uris": [],
+            },
+        }
+    else:
+        payload = {
+            "type": 2,
+            "name": ref.item_name,
+            "notes": None,
+            "secureNote": {"type": 0},
+        }
+    if collection_id is not None:
+        payload["organizationId"] = org_id
+        payload["collectionIds"] = [collection_id]
+    _set_field(payload, ref, value)
+    return payload
+
+
+def _resolve_collection_for_create(
+    collection: str, org_id: str | None
+) -> tuple[str, str]:
+    collections = _list_json("collections")
+    if org_id is not None:
+        collections = [
+            c for c in collections if _uuid_eq(c.get("organizationId"), org_id)
+        ]
+    if _is_uuid(collection):
+        matches = [c for c in collections if _uuid_eq(c.get("id"), collection)]
+    else:
+        matches = [c for c in collections if c.get("name") == collection]
+    if not matches:
+        scope = f" in organization {org_id!r}" if org_id is not None else ""
+        raise ItemNotFoundError(f"No Bitwarden collection named {collection!r}{scope}.")
+    if len(matches) > 1:
+        ids = ", ".join(sorted(str(c.get("id")) for c in matches))
+        raise AmbiguousItemError(
+            f"Collection name {collection!r} matches {len(matches)} "
+            f"collections: {ids}. Narrow with '?organization=' or address "
+            f"the collection by its uuid."
+        )
+    coll_id = matches[0].get("id")
+    coll_org = matches[0].get("organizationId")
+    if not isinstance(coll_id, str) or not coll_id:
+        raise BwCommandError("`bw list collections` returned an invalid collection id.")
+    if not isinstance(coll_org, str) or not coll_org:
+        raise InvalidWriteReferenceError(
+            "Collection has no organization id; cannot create an item in it."
+        )
+    return coll_id, coll_org
+
+
 def _edit_field(
     item: dict[str, Any], item_id: str, ref: PmReference, value: str
 ) -> None:
@@ -351,10 +505,10 @@ def _edit_field(
         raise BwCommandError("`bw encode` failed; CLI output was withheld.")
     edited = _run("edit", "item", item_id, "--raw", input_text=payload)
     if edited.returncode != 0:
-        _raise_edit_error(edited.stderr)
+        _raise_write_error(edited.stderr, command="bw edit item")
 
 
-def _raise_edit_error(stderr: str) -> None:
+def _raise_write_error(stderr: str, *, command: str = "bw edit item") -> None:
     # bw surfaces these backend errors via stderr, with the same process
     # exit code for each. Classify the response without propagating its text.
     reason = stderr.lstrip().casefold()
@@ -362,20 +516,23 @@ def _raise_edit_error(stderr: str) -> None:
         raise ItemNotFoundError("The Password Manager item no longer exists.")
     if reason.startswith(
         (
-            "you do not have permission to edit this item",
+            "you do not have permission to create",
+            "you do not have permission to edit",
             "editing this item type is restricted by organizational policy",
-            "an organization policy restricts editing this cipher",
+            "an organization policy restricts",
             "cipher is not write accessible",
             "403 forbidden",
             "forbidden",
         )
     ):
-        raise BwEditRefusedError("Bitwarden refused the edit.")
+        verb = "create" if "create" in command else "edit"
+        raise BwEditRefusedError(f"Bitwarden refused the {verb}.")
     if reason.startswith(
         ("conflict", "409 conflict", "the client copy of this cipher is out of date")
     ):
-        raise BwEditConflictError("Bitwarden reported an edit conflict.")
-    raise BwCommandError("`bw edit item` failed; CLI output was withheld.")
+        verb = "create" if "create" in command else "edit"
+        raise BwEditConflictError(f"Bitwarden reported a {verb} conflict.")
+    raise BwCommandError(f"`{command}` failed; CLI output was withheld.")
 
 
 def _uuid_eq(left: Any, right: str) -> bool:

@@ -74,6 +74,7 @@ import base64
 import json
 import os
 import sys
+import uuid
 
 state_dir = os.environ["BWPM_SHIM_DIR"]
 argv = sys.argv[1:]
@@ -172,6 +173,24 @@ elif argv[:3] == ["--nointeraction", "edit", "item"] and argv[4:] == ["--raw"]:
         fail("shim: edit object id does not match the requested item")
     save_item(item_id, edited)
     print(json.dumps(edited))
+elif argv == ["--nointeraction", "create", "item", "--raw"]:
+    payload = json.loads(base64.b64decode(sys.stdin.read(), validate=True))
+    errors = {
+        "refused": "You do not have permission to create this item",
+        "conflict": "409 Conflict",
+        "missing": "Not found.",
+        "failed": "Create failed",
+    }
+    if status.get("create_outcome") is not None:
+        # A misbehaving child can echo its input. Production must withhold it.
+        fail(errors[status["create_outcome"]] + "\\n" + json.dumps(payload))
+    new_id = str(uuid.uuid4())
+    created = {**payload, "id": new_id}
+    items["by_id"][new_id] = created
+    items["list"].append(created)
+    with open(os.path.join(state_dir, "items.json"), "w", encoding="utf-8") as store:
+        json.dump(items, store)
+    print(json.dumps(created))
 else:
     fail("shim: unexpected invocation " + repr(argv))
 """
@@ -247,6 +266,7 @@ def install_bw_shim(
     list_stderr: str | None = None,
     list_stdout: str | None = None,
     edit_outcome: str | None = None,
+    create_outcome: str | None = None,
     move_on_sync: tuple[int, str, str] | None = None,
 ) -> BwShim:
     """Write a fake ``bw`` under ``root`` and return its handle.
@@ -283,6 +303,7 @@ def install_bw_shim(
                 "list_stderr": list_stderr,
                 "list_stdout": list_stdout,
                 "edit_outcome": edit_outcome,
+                "create_outcome": create_outcome,
                 "move_on_sync": move_on_sync,
             }
         ),

@@ -78,6 +78,7 @@ from functualize_secrets_bitwarden._pm_client import (
     InvalidWriteReferenceError,
     ItemNotFoundError,
     commit_destination,
+    create_item,
     current_destination,
     current_field,
     extract_field,
@@ -385,10 +386,9 @@ class PasswordManagerProvider:
         """Edit the addressed field using the caller's existing bw session."""
         store_field(self._write_reference(reference), value)
 
-    # TRANSITIONAL(T4.1): the write port is structural and requires a create
-    # method. Existing item edits are supported now; creation refuses.
     def create(self, reference: str, value: str) -> str:
-        raise NotImplementedError("Password Manager item creation is not supported.")
+        """Create a named item and return its canonical ID-based reference."""
+        return create_item(self._write_reference(reference), value)
 
     @staticmethod
     def _write_reference(reference: str) -> PmReference:

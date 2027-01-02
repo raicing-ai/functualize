@@ -64,13 +64,17 @@ from functualize._config.vault_push import (
     PushPlanEntry,
     PushReport,
     PushState,
+    VaultPublishDestination,
+    VaultPushError,
     execute_push,
     inert_declaration_files,
     other_environment_index,
     plan_push,
+    publish_destinations_for,
 )
 from functualize._primitives.vault_identity import SHARED_SLOT, VaultIdentity
 from functualize._types.naming import normalize_name
+from functualize._types.protocols import VaultPushResult
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -104,11 +108,15 @@ __all__ = [
     "VaultKeyStatus",
     "UnlockAbandonedError",
     "VaultPathError",
+    "VaultPublishDestination",
+    "VaultPushError",
+    "VaultPushResult",
     "vault_execute_push",
     "vault_init",
     "vault_inspect",
     "vault_key_state",
     "vault_plan_push",
+    "vault_publish_destinations",
     "vault_push",
     "vault_put",
     "vault_require_key",
@@ -1325,7 +1333,7 @@ def _select_push_targets(
     active_env: str,
     active_declarations: dict[str, Any],
     other_environments: dict[tuple[str, str, str], tuple[str, ...]],
-) -> tuple[list[VaultIdentity] | None, bool]:
+) -> tuple[list[VaultIdentity] | None, bool, frozenset[str]]:
     """Validate and resolve the target list for :func:`vault_plan_push`."""
     active_slot = active_env.strip().casefold()
     if identity is not None:
@@ -1350,15 +1358,15 @@ def _select_push_targets(
                     or encoded in active_declarations
                     or slot_key in other_environments
                 ):
-                    return [scoped], False
+                    return [scoped], False, frozenset({encoded})
             raise
-        return [_active_identity(app, canonical)], False
+        return [_active_identity(app, canonical)], False, frozenset()
 
     if not all_entries:
         raise ValueError("Supply an identity or set all_entries=True.")
 
     if group is None and job is None:
-        return None, True
+        return None, True, frozenset()
 
     if job is not None:
         if "." in job:
@@ -1381,7 +1389,7 @@ def _select_push_targets(
 
     matched: list[VaultIdentity] = []
     if not store.path.exists():
-        return matched, True
+        return matched, True, frozenset()
     for entry in store.list_entries():
         try:
             decoded = VaultIdentity.decode(entry.key)
@@ -1392,7 +1400,7 @@ def _select_push_targets(
         if decoded.scope == scope_filter and decoded.target == canonical_target:
             matched.append(decoded)
     matched.sort(key=lambda item: (item.scope, item.target, item.field))
-    return matched, True
+    return matched, True, frozenset()
 
 
 def vault_plan_push(
@@ -1439,7 +1447,7 @@ def vault_plan_push(
     store = _open_store(cwd)
     lookup = _resolve_key(app, cwd)
     assert lookup.key is not None
-    targets, all_mode = _select_push_targets(
+    targets, all_mode, undeclared_keys = _select_push_targets(
         app,
         store,
         identity=identity,
@@ -1460,6 +1468,7 @@ def vault_plan_push(
         targets=targets,
         all_mode=all_mode,
         to=to,
+        undeclared_keys=undeclared_keys,
     )
 
 
@@ -1471,15 +1480,55 @@ def vault_execute_push(
     cwd: str | Path | None = None,
 ) -> PushReport:
     """Execute a previously computed :class:`PushPlan`."""
+    from functualize._config.vault_declarations import active_declaration_files
+    from functualize._config.vault_paths import project_root_for
+
     store = _open_store(cwd)
     lookup = _resolve_key(app, cwd)
     assert lookup.key is not None
+    sources = getattr(app._resolution_chain, "sources", ())
     return execute_push(
         plan,
         vault=store,
         encryption_key=lookup.key,
         providers=app.config_registry.list_remote_providers(),
         replace=replace,
+        declaration_files=active_declaration_files(sources),
+        project_root=project_root_for(cwd),
+    )
+
+
+def vault_publish_destinations(
+    app: Any, address: str
+) -> tuple[VaultPublishDestination, ...]:
+    """Return active-environment ``[[vault_secret]]`` blocks under ``address``."""
+    from functualize._config.vault_declarations import (
+        active_declaration_files,
+        declarations_for,
+    )
+
+    active_env = app.configuration.active_environment()
+    sources = getattr(app._resolution_chain, "sources", ())
+    active_files = active_declaration_files(sources)
+
+    def _resolve_target(
+        *,
+        group: str | None = None,
+        job: str | None = None,
+        field: str,
+        undeclared: bool = False,
+    ) -> VaultIdentity:
+        return resolve_vault_identity(
+            app, group=group, job=job, field=field, undeclared=undeclared
+        )
+
+    active_declarations = declarations_for(
+        active_files, resolve_identity=_resolve_target
+    )
+    return publish_destinations_for(
+        active_environment=active_env,
+        active_declarations=active_declarations,
+        address=address,
     )
 
 

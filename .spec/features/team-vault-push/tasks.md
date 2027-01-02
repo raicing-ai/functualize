@@ -133,7 +133,7 @@ commit before sabotaging, and disclose any transitional state with
 
 ## Wave 4
 
-- [ ] **T4.1 Remote creation through the address (AC-15).**
+- [x] **T4.1 Remote creation through the address (AC-15).**
   - Scope: `--to 'bwpm://<name>/<field>?collection=...'` or `?vault=personal`;
     login vs secure-note item type selection; canonical ID declaration written
     to `config.<env>.toml`; refusal when neither placement query option is
@@ -142,23 +142,36 @@ commit before sabotaging, and disclose any transitional state with
     collection without duplicating it. No `--in` flag.
   - Files: `src/functualize/_config/vault_push.py`,
     `src/functualize/_cli/vault_cmd.py`,
-    `plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/_pm_client.py`.
+    `plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/_pm_client.py`,
+    `plugins/credentials/functualize-secrets-bitwarden/src/functualize_secrets_bitwarden/__init__.py`.
   - Gate: `tests/app/test_vault_push_create.py` with fake `bw create`, including
     refusal without either placement query option.
+  - Evidence: login and secure-note creation (with hidden custom fields),
+    canonical ID declarations written to `config.<env>.toml`, refusal without
+    placement query or with UUID query, partial-success block printing on YAML
+    and unwritable TOML files, idempotent retry without duplicate `bw create`,
+    undeclared block flag preservation, AC-14 redaction, and no `--in` flag.
   - Depends on: wave 3.
 
-- [ ] **T4.2 `Vault.push` job capability and `vault_publish_destinations` lookup (AC-16, AC-13 for jobs).**
+- [x] **T4.2 `Vault.push` job capability and `vault_publish_destinations` lookup (AC-16, AC-13 for jobs).**
   - Scope: add `push` to `Vault` protocol (`src/functualize/_types/protocols.py:506`),
     wire boot-injected publisher in `src/functualize/_app/vault_reader.py` so
     `_app/` never imports `app/`, and expose
     `vault_publish_destinations(app, address)` in `src/functualize/app/vault.py`.
     No new job decorator argument and no new core CLI listing command.
   - Files: `src/functualize/_types/protocols.py`,
-    `src/functualize/_app/vault_reader.py`, boot wiring,
-    `src/functualize/app/vault.py`.
+    `src/functualize/_app/vault_reader.py`, `src/functualize/_app/boot.py`,
+    `src/functualize/_config/vault.py`, `src/functualize/_config/vault_push.py`,
+    `src/functualize/app/vault.py`, `src/functualize/job/capabilities.py`,
+    `src/functualize/job/__init__.py`.
   - Gate: `tests/job/test_vault_push_job.py`: refuses without a matching block;
     `vault_publish_destinations` returns the active environment's blocks under
     the address; a job calling only `Vault.read` performs zero writes.
+  - Evidence: real job execution refuses missing, wrong-environment, and chain
+    declarations without calling `create()`; covers AC-5–AC-11 and AC-14;
+    `vault_publish_destinations` filters to active-environment group subtrees;
+    read-only jobs make zero provider calls; `_app/vault_reader.py` never
+    imports `functualize.app`.
   - Depends on: wave 3.
 
 ## Wave 5

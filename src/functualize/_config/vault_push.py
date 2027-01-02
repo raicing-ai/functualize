@@ -12,10 +12,13 @@ name reach a plan or report.
 
 from __future__ import annotations
 
+import json
+import tomllib
 from dataclasses import dataclass
 from dataclasses import replace as replace_entry
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from functualize._config.manifest import SourceAnnotation, parse_annotation
@@ -25,6 +28,7 @@ from functualize._config.protocols import (
     WritableProvider,
     classify_write_exception,
 )
+from functualize._config.roles import parse_slot
 from functualize._config.vault import (
     SecretsVault,
     VaultConcurrentModificationError,
@@ -39,9 +43,11 @@ from functualize._config.vault_declarations import (
 )
 from functualize._primitives.vault_identity import VaultIdentity
 from functualize._types.enums import ConfigFileRole
+from functualize._types.naming import normalize_name
+from functualize._types.protocols import VaultPushResult
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from functualize._config.vault_declarations import _IdentityResolver
 
@@ -52,10 +58,14 @@ __all__ = [
     "PushPlanEntry",
     "PushReport",
     "PushState",
+    "VaultPublishDestination",
+    "VaultPushError",
     "execute_push",
     "inert_declaration_files",
     "other_environment_index",
     "plan_push",
+    "publish_destinations_for",
+    "push_value_for_job",
 ]
 
 
@@ -134,6 +144,45 @@ _STATE_TO_OUTCOME: dict[PushState, PushOutcome] = {
 }
 
 
+class VaultPushError(VaultError):
+    """Metadata-only failure raised by :meth:`Vault.push`. Never carries values."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        outcome: PushOutcome,
+        destination: str | None = None,
+        provider: str | None = None,
+        error_type: str | None = None,
+        declared_environments: tuple[str, ...] = (),
+        chain_addresses: tuple[str, ...] = (),
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.outcome = outcome
+        self.destination = destination
+        self.provider = provider
+        self.error_type = error_type
+        self.declared_environments = declared_environments
+        self.chain_addresses = chain_addresses
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class VaultPublishDestination:
+    """One active-environment ``[[vault_secret]]`` block matching a group address."""
+
+    identity: VaultIdentity
+    group: str
+    field: str
+    environment: str
+    source: str
+    destinations: tuple[str, ...]
+    location: str
+    undeclared: bool = False
+
+
 @dataclass(frozen=True)
 class PushPlanEntry:
     """Metadata-only plan entry for one local vault secret."""
@@ -147,6 +196,8 @@ class PushPlanEntry:
     destination: str | None = None
     chain_addresses: tuple[str, ...] = ()
     declared_environments: tuple[str, ...] = ()
+    create: bool = False
+    undeclared: bool = False
     local_conflict: bool = False
     error_type: str | None = None
     detail: str | None = None
@@ -181,6 +232,10 @@ class PushEntryResult:
     local_conflict: bool = False
     chain_addresses: tuple[str, ...] = ()
     declared_environments: tuple[str, ...] = ()
+    declaration_path: str | None = None
+    declaration_block: str | None = None
+    declaration_written: bool | None = None
+    declaration_error: str | None = None
     error_type: str | None = None
     detail: str | None = None
 
@@ -197,7 +252,8 @@ class PushReport:
     def ok(self) -> bool:
         """Whether execution completed without abort or failure outcomes."""
         return not self.aborted and all(
-            result.outcome in _OK_OUTCOMES for result in self.results
+            result.outcome in _OK_OUTCOMES and result.declaration_error is None
+            for result in self.results
         )
 
 
@@ -431,6 +487,7 @@ def plan_push(
     targets: Sequence[VaultIdentity] | None = None,
     all_mode: bool = False,
     to: str | None = None,
+    undeclared_keys: frozenset[str] = frozenset(),
 ) -> PushPlan:
     """Inspect local vault entries against declarations and remote destinations.
 
@@ -509,15 +566,117 @@ def plan_push(
                         state=PushState.NO_DESTINATION,
                     )
                 )
-            else:
-                # TRANSITIONAL(T4.1): remote creation via --to lands in Wave 4.
+            elif to is None:
                 planned_slots.append(
                     PushPlanEntry(
                         identity=ident,
                         storage_key=storage_key,
                         origin=origin,
                         state=PushState.NO_DECLARATION,
-                        detail="no declaration",
+                        detail="no declaration; name the destination with --to",
+                    )
+                )
+            else:
+                selected_create = _parse_single_to(to)
+                if selected_create is None:
+                    planned_slots.append(
+                        PushPlanEntry(
+                            identity=ident,
+                            storage_key=storage_key,
+                            origin=origin,
+                            state=PushState.INVALID_DESTINATION,
+                            detail="invalid destination address",
+                        )
+                    )
+                    continue
+                create_provider_id = selected_create.provider
+                create_reference = selected_create.reference
+                create_destination = _format_annotation(selected_create)
+                create_provider = providers.get(create_provider_id)
+                if create_provider is None:
+                    planned_slots.append(
+                        PushPlanEntry(
+                            identity=ident,
+                            storage_key=storage_key,
+                            origin=origin,
+                            state=PushState.FAILED,
+                            provider=create_provider_id,
+                            reference=create_reference,
+                            destination=create_destination,
+                            detail=f"{create_provider_id}: not installed",
+                        )
+                    )
+                    continue
+                if not isinstance(create_provider, WritableProvider):
+                    planned_slots.append(
+                        PushPlanEntry(
+                            identity=ident,
+                            storage_key=storage_key,
+                            origin=origin,
+                            state=PushState.NOT_WRITABLE,
+                            provider=create_provider_id,
+                            reference=create_reference,
+                            destination=create_destination,
+                            detail=f"{create_provider_id}: not writable",
+                        )
+                    )
+                    continue
+                ready_failure = _check_ready(create_provider, create_provider_id)
+                if ready_failure is not None:
+                    state, _outcome, exc_name, detail = ready_failure
+                    planned_slots.append(
+                        PushPlanEntry(
+                            identity=ident,
+                            storage_key=storage_key,
+                            origin=origin,
+                            state=state,
+                            provider=create_provider_id,
+                            reference=create_reference,
+                            destination=create_destination,
+                            error_type=exc_name,
+                            detail=detail,
+                        )
+                    )
+                    continue
+                try:
+                    snapshot = vault.peek_for_push(
+                        storage_key, encryption_key=encryption_key
+                    )
+                except VaultConcurrentModificationError:
+                    planned_slots.append(
+                        PushPlanEntry(
+                            identity=ident,
+                            storage_key=storage_key,
+                            origin=origin,
+                            state=PushState.CONFLICT,
+                            provider=create_provider_id,
+                            reference=create_reference,
+                            destination=create_destination,
+                            local_conflict=True,
+                            error_type=VaultConcurrentModificationError.__name__,
+                            detail=(
+                                "local vault changed concurrently during snapshot; "
+                                "retry push"
+                            ),
+                        )
+                    )
+                    continue
+                if snapshot is None:
+                    raise VaultError(
+                        f"No vault entry stored for {ident.scope} "
+                        f"{ident.target}.{ident.field} in environment {env!r}."
+                    )
+                planned_slots.append(
+                    PushPlanEntry(
+                        identity=ident,
+                        storage_key=storage_key,
+                        origin=origin,
+                        state=PushState.NEW,
+                        provider=create_provider_id,
+                        reference=create_reference,
+                        destination=create_destination,
+                        create=True,
+                        undeclared=(storage_key in undeclared_keys),
                     )
                 )
             continue
@@ -796,6 +955,126 @@ def _aborted_differs_results(
     return tuple(aborted)
 
 
+def _format_declaration_block(
+    identity: VaultIdentity,
+    canonical_destination: str,
+    *,
+    undeclared: bool = False,
+) -> str:
+    lines = ["[[vault_secret]]"]
+    if identity.scope == "job":
+        if "." in identity.target:
+            group_name, job_name = identity.target.rsplit(".", 1)
+            lines.append(f"group = {json.dumps(group_name, ensure_ascii=False)}")
+            lines.append(f"job = {json.dumps(job_name, ensure_ascii=False)}")
+        else:
+            lines.append(f"job = {json.dumps(identity.target, ensure_ascii=False)}")
+    else:
+        lines.append(f"group = {json.dumps(identity.target, ensure_ascii=False)}")
+    lines.append(f"field = {json.dumps(identity.field, ensure_ascii=False)}")
+    lines.append(f"source = {json.dumps(canonical_destination, ensure_ascii=False)}")
+    if undeclared:
+        lines.append("undeclared = true")
+    return "\n".join(lines)
+
+
+def _resolve_declaration_target(
+    active_environment: str,
+    declaration_files: Sequence[tuple[str, Mapping[str, Any]]],
+    project_root: Path | None,
+) -> tuple[Path | None, str | None]:
+    active_slot = active_environment.strip().casefold()
+    for path_str, _config in declaration_files:
+        slot = parse_slot(path_str)
+        if slot is None:
+            continue
+        if slot.casefold() == active_slot:
+            candidate = Path(path_str)
+            if candidate.suffix.casefold() != ".toml":
+                return (
+                    candidate,
+                    "environment config file is not TOML; add the block manually",
+                )
+            return candidate, None
+
+    target_dir: Path | None = (
+        Path(declaration_files[0][0]).parent if declaration_files else project_root
+    )
+    if target_dir is None:
+        return None, "no project directory available for config file"
+
+    for ext in (".yaml", ".yml", ".json"):
+        non_toml = target_dir / f"config.{active_slot}{ext}"
+        if non_toml.exists():
+            return (
+                non_toml,
+                "environment config file is not TOML; add the block manually",
+            )
+    return target_dir / f"config.{active_slot}.toml", None
+
+
+def _write_vault_declaration(
+    *,
+    identity: VaultIdentity,
+    canonical_destination: str,
+    undeclared: bool,
+    active_environment: str,
+    declaration_files: Sequence[tuple[str, Mapping[str, Any]]],
+    project_root: Path | None,
+) -> tuple[bool, str | None, str, str | None]:
+    """Append one ``[[vault_secret]]`` block to a TOML env file and re-parse."""
+    block = _format_declaration_block(
+        identity, canonical_destination, undeclared=undeclared
+    )
+    target_path, resolve_err = _resolve_declaration_target(
+        active_environment, declaration_files, project_root
+    )
+    if resolve_err is not None or target_path is None:
+        return (
+            False,
+            str(target_path) if target_path is not None else None,
+            block,
+            resolve_err or "could not determine declaration file",
+        )
+
+    existing = ""
+    if target_path.exists():
+        try:
+            existing = target_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            return (
+                False,
+                str(target_path),
+                block,
+                f"{type(exc).__name__}: could not read {target_path.name}",
+            )
+
+    updated = (
+        f"{existing.rstrip(chr(10))}\n\n{block}\n" if existing.strip() else f"{block}\n"
+    )
+    try:
+        parsed = tomllib.loads(updated)
+        parse_vault_declarations([(str(target_path), parsed)])
+    except (tomllib.TOMLDecodeError, VaultDeclarationError) as exc:
+        return (
+            False,
+            str(target_path),
+            block,
+            f"{type(exc).__name__}: could not parse updated TOML",
+        )
+
+    try:
+        target_path.write_text(updated, encoding="utf-8")
+    except OSError as exc:
+        return (
+            False,
+            str(target_path),
+            block,
+            f"{type(exc).__name__}: could not write {target_path.name}",
+        )
+    return True, str(target_path), block, None
+
+
 def execute_push(
     plan: PushPlan,
     *,
@@ -803,6 +1082,8 @@ def execute_push(
     encryption_key: bytes,
     providers: Mapping[str, RemoteProvider],
     replace: bool = False,
+    declaration_files: Sequence[tuple[str, Mapping[str, Any]]] = (),
+    project_root: Path | None = None,
 ) -> PushReport:
     """Execute a previously built :class:`PushPlan`.
 
@@ -978,6 +1259,22 @@ def execute_push(
             continue
         local_value, local_version = snapshot
 
+        if entry.create:
+            prepared.append(
+                _PreparedEntry(
+                    entry=entry,
+                    provider=provider,
+                    provider_id=provider_id,
+                    reference=reference,
+                    resolved_reference=reference,
+                    destination=destination,
+                    fresh_state=PushState.NEW,
+                    local_value=local_value,
+                    local_version=local_version,
+                )
+            )
+            continue
+
         try:
             resolved_reference, remote_value = _compare_destination(
                 provider, reference, all_mode=plan.all_mode
@@ -1106,6 +1403,101 @@ def execute_push(
             results.append(item)
             continue
 
+        if item.entry.create:
+            try:
+                created_ref = item.provider.create(item.reference, item.local_value)
+            except Exception as exc:  # noqa: BLE001 - provider may raise anything
+                marker = classify_write_exception(exc)
+                outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+                exc_name = type(exc).__name__
+                results.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=outcome,
+                        error_type=exc_name,
+                        detail=f"{item.provider_id}: {outcome.value} ({exc_name})",
+                    )
+                )
+                continue
+
+            prefix = f"{item.provider_id}://"
+            normalized_ref = (
+                created_ref[len(prefix) :]
+                if isinstance(created_ref, str) and created_ref.startswith(prefix)
+                else created_ref
+            )
+            if not isinstance(normalized_ref, str) or not normalized_ref.strip():
+                results.append(
+                    PushEntryResult(
+                        identity=item.entry.identity,
+                        destination=item.destination,
+                        provider=item.provider_id,
+                        outcome=PushOutcome.FAILED,
+                        detail=f"{item.provider_id}: invalid created reference",
+                    )
+                )
+                continue
+
+            canonical_destination = f"{item.provider_id}://{normalized_ref}"
+            synced_at = datetime.now(UTC).isoformat()
+            adopted = False
+            local_conflict = False
+            try:
+                adopted = _confirm_local(
+                    vault,
+                    item.entry.storage_key,
+                    item.local_version,
+                    provider_id=item.provider_id,
+                    destination=canonical_destination,
+                    synced_at=synced_at,
+                )
+            except VaultConcurrentModificationError:
+                local_conflict = True
+
+            decl_written, decl_path, decl_block, decl_error = _write_vault_declaration(
+                identity=item.entry.identity,
+                canonical_destination=canonical_destination,
+                undeclared=item.entry.undeclared,
+                active_environment=plan.environment,
+                declaration_files=declaration_files,
+                project_root=project_root,
+            )
+            create_detail: str | None
+            if decl_error is not None:
+                create_detail = (
+                    "partial success: remote item created, but declaration was not "
+                    f"written ({decl_error})"
+                )
+            elif local_conflict:
+                create_detail = (
+                    "remote pushed, but local entry changed before confirmation; "
+                    "local row preserved"
+                )
+            else:
+                create_detail = None
+            results.append(
+                PushEntryResult(
+                    identity=item.entry.identity,
+                    destination=canonical_destination,
+                    provider=item.provider_id,
+                    outcome=PushOutcome.CONFLICT
+                    if local_conflict
+                    else PushOutcome.PUSHED,
+                    remote_outcome=PushOutcome.PUSHED,
+                    adopted=adopted,
+                    synced_at=None if local_conflict else synced_at,
+                    local_conflict=local_conflict,
+                    declaration_path=decl_path,
+                    declaration_block=decl_block,
+                    declaration_written=decl_written,
+                    declaration_error=decl_error,
+                    detail=create_detail,
+                )
+            )
+            continue
+
         dest_key = (item.provider_id, item.resolved_reference)
         already_written = written_destinations.get(dest_key) == item.local_value
         needs_write = item.fresh_state is not PushState.SAME and not already_written
@@ -1227,4 +1619,209 @@ def execute_push(
         environment=plan.environment,
         results=tuple(results),
         aborted=False,
+    )
+
+
+def publish_destinations_for(
+    *,
+    active_environment: str,
+    active_declarations: Mapping[str, VaultSecretDeclaration],
+    address: str,
+) -> tuple[VaultPublishDestination, ...]:
+    """Return active-environment group ``[[vault_secret]]`` blocks under ``address``."""
+    if not isinstance(address, str) or not address.strip():
+        raise ValueError("address must be a non-empty group path.")
+    normalized = normalize_name(address)
+    if not normalized:
+        raise ValueError("address must be a non-empty group path.")
+    env = active_environment.strip().casefold()
+    prefix = f"{normalized}."
+    matched: list[VaultPublishDestination] = []
+    for decl in active_declarations.values():
+        ident = decl.identity
+        if ident.environment != env or ident.scope != "group":
+            continue
+        if ident.target != normalized and not ident.target.startswith(prefix):
+            continue
+        matched.append(
+            VaultPublishDestination(
+                identity=ident,
+                group=ident.target,
+                field=ident.field,
+                environment=env,
+                source=decl.source,
+                destinations=tuple(_format_annotation(item) for item in decl.chain),
+                location=decl.location,
+                undeclared=decl.undeclared,
+            )
+        )
+    matched.sort(key=lambda item: (item.group, item.field))
+    return tuple(matched)
+
+
+def push_value_for_job(
+    *,
+    group: str,
+    field: str,
+    value: str,
+    replace: bool = False,
+    active_environment: str,
+    providers: Mapping[str, RemoteProvider],
+    active_declarations: Mapping[str, VaultSecretDeclaration],
+    other_environments: Mapping[tuple[str, str, str], tuple[str, ...]],
+    vault: SecretsVault,
+    resolve_encryption_key: Callable[[], bytes],
+) -> VaultPushResult:
+    """Publish one job-supplied value to its declared active-environment target.
+
+    A job never creates a remote item and never holds a provider client.
+    """
+    env = active_environment.strip().casefold()
+    ident = VaultIdentity.for_group(group, field, env)
+    storage_key = ident.encode()
+    decl = active_declarations.get(storage_key)
+    if decl is None:
+        other_envs = other_environments.get(
+            (ident.scope, ident.target, ident.field), ()
+        )
+        if other_envs:
+            detail = f"declared for another environment ({', '.join(other_envs)})"
+            raise VaultPushError(
+                f"{ident.target}.{ident.field}: {detail}",
+                outcome=PushOutcome.OTHER_ENVIRONMENT,
+                declared_environments=other_envs,
+                detail=detail,
+            )
+        detail = "no declaration; a job cannot create a remote destination"
+        raise VaultPushError(
+            f"{ident.target}.{ident.field}: {detail}",
+            outcome=PushOutcome.NO_DECLARATION,
+            detail=detail,
+        )
+
+    if len(decl.chain) > 1:
+        chain_addrs = tuple(_format_annotation(item) for item in decl.chain)
+        detail = "chain: declare a single destination for job publishing"
+        raise VaultPushError(
+            f"{ident.target}.{ident.field}: {detail}",
+            outcome=PushOutcome.CHAIN,
+            chain_addresses=chain_addrs,
+            detail=detail,
+        )
+
+    only = decl.chain[0]
+    provider_id = only.provider
+    reference = only.reference
+    destination = _format_annotation(only)
+    provider = providers.get(provider_id)
+    if provider is None:
+        detail = f"{provider_id}: not installed"
+        raise VaultPushError(
+            detail,
+            outcome=PushOutcome.FAILED,
+            destination=destination,
+            provider=provider_id,
+            detail=detail,
+        )
+    if not isinstance(provider, WritableProvider):
+        detail = f"{provider_id}: not writable"
+        raise VaultPushError(
+            detail,
+            outcome=PushOutcome.NOT_WRITABLE,
+            destination=destination,
+            provider=provider_id,
+            detail=detail,
+        )
+    ready_failure = _check_ready(provider, provider_id)
+    if ready_failure is not None:
+        _state, outcome, exc_name, detail = ready_failure
+        raise VaultPushError(
+            detail,
+            outcome=outcome,
+            destination=destination,
+            provider=provider_id,
+            error_type=exc_name,
+            detail=detail,
+        )
+
+    # Resolve the vault key before contacting the remote store so a locked or
+    # missing key fails closed with zero remote writes.
+    encryption_key = resolve_encryption_key()
+    # Validate any existing local store read-only so a legacy v1 vault fails
+    # closed before contacting the remote backend.
+    if vault.path.exists():
+        vault.list_entries()
+
+    try:
+        remote_value = provider.current(reference)
+    except Exception as exc:  # noqa: BLE001 - provider may raise anything
+        marker = classify_write_exception(exc)
+        outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+        exc_name = type(exc).__name__
+        detail = f"{provider_id}: {outcome.value} ({exc_name})"
+        raise VaultPushError(
+            detail,
+            outcome=outcome,
+            destination=destination,
+            provider=provider_id,
+            error_type=exc_name,
+            detail=detail,
+        ) from None
+
+    if remote_value is None:
+        confirmed_outcome = PushOutcome.PUSHED
+        needs_write = True
+    elif remote_value == value:
+        confirmed_outcome = PushOutcome.UNCHANGED
+        needs_write = False
+    elif not replace:
+        detail = (
+            "remote destination holds a different value; pass replace=True to overwrite"
+        )
+        raise VaultPushError(
+            detail,
+            outcome=PushOutcome.DIFFERS,
+            destination=destination,
+            provider=provider_id,
+            detail=detail,
+        )
+    else:
+        confirmed_outcome = PushOutcome.REPLACED
+        needs_write = True
+
+    if needs_write:
+        try:
+            provider.store(reference, value)
+        except Exception as exc:  # noqa: BLE001 - provider may raise anything
+            marker = classify_write_exception(exc)
+            outcome = _MARKER_TO_OUTCOME.get(marker, PushOutcome.FAILED)
+            exc_name = type(exc).__name__
+            detail = f"{provider_id}: {outcome.value} ({exc_name})"
+            raise VaultPushError(
+                detail,
+                outcome=outcome,
+                destination=destination,
+                provider=provider_id,
+                error_type=exc_name,
+                detail=detail,
+            ) from None
+
+    synced_at = datetime.now(UTC).isoformat()
+    adopted = vault.store_pushed_value(
+        storage_key,
+        value,
+        encryption_key=encryption_key,
+        provider=provider_id,
+        source=destination,
+        synced_at=synced_at,
+    )
+    return VaultPushResult(
+        group=ident.target,
+        field=ident.field,
+        environment=env,
+        destination=destination,
+        provider=provider_id,
+        outcome=confirmed_outcome.value,
+        adopted=adopted,
+        synced_at=synced_at,
     )
