@@ -10,81 +10,141 @@ Durable contract record migrated from the cleared `.spec/features/team-vault-pus
 approved shape is at `7869cde80238f12728d969f816ea1336fb391e80`.
 
 **C1 — `WritableProvider` and optional extensions (`src/functualize/_config/protocols.py`).**
-Optional `@runtime_checkable` protocols beside `RemoteProvider` (duplicate in
-`_config/sources.py` removed). Existing read-only providers remain valid
+Optional `@runtime_checkable Protocol` beside `RemoteProvider` (duplicate in
+`_config/sources.py` removed). Existing read-only providers continue to work
 unchanged:
 
-- `WritableProvider`: `current(reference) -> str | None`,
-  `store(reference, value) -> None`, and `create(reference, value) -> str`
-  (no `container` parameter; placement lives inside `reference`).
-- `ResolvedWriteProvider(WritableProvider)`: optional batch pinning via
-  `current_destination(reference) -> tuple[str, str | None]` and
-  `commit_destination(reference, resolved_reference, value, *, write) -> None`.
-- `CreateDestinationProvider(WritableProvider)`: optional creation status via
-  `create_destination(reference, value) -> tuple[str, bool]`, returning
-  `(canonical_reference, wrote)` so equal-value reuse reports `unchanged` with
-  zero remote writes.
+- `WritableProvider`:
+  - `current(reference: str) -> str | None`: return the current remote value, or
+    `None` when absent.
+  - `store(reference: str, value: str) -> None`: update only the addressed field
+    of an existing remote item.
+  - `create(reference: str, value: str) -> str`: create the item named by
+    `reference` (no `container` parameter; destination placement lives inside
+    `reference` in the provider's own grammar) and return its canonical ID-based
+    reference.
+  - Core inspects providers structurally and treats providers that do not
+    satisfy `WritableProvider` as read-only (`not writable`).
+- Optional extensions:
+  - `ResolvedWriteProvider(WritableProvider)`: optional batch pinning via
+    `current_destination(reference) -> tuple[str, str | None]` and
+    `commit_destination(reference, resolved_reference, value, *, write) -> None`.
+  - `CreateDestinationProvider(WritableProvider)`: optional creation status via
+    `create_destination(reference, value) -> tuple[str, bool]`, returning
+    `(canonical_reference, wrote)` so equal-value reuse reports `unchanged` with
+    zero remote writes.
 
 **C2 — Provider write outcome marker (`src/functualize/_config/protocols.py`).**
-A provider exception class or instance may define `vault_write_outcome` in
-`{"refused", "conflict", "missing", "invalid_destination"}`; any other
-exception maps to `"failed"`. Core reports only the provider identifier,
-structural outcome, and exception class name — never exception message text.
+A provider exception class or instance may define `vault_write_outcome` set to
+one of:
 
-**C3 — Local adoption and confirmation (`src/functualize/_config/vault.py`, ADR-052 amending ADR-023).**
-`SecretsVault.adopt_provider`, `SecretsVault.record_push`, and
-`SecretsVault.store_pushed_value` run in a single SQLite transaction only after
-the backend confirms a write or confirms the same value is already stored.
-`adopt_provider` transitions `DIRECT -> PROVIDER` preserving ciphertext and
-recording `provider`, `annotation` (`source`), `synced_at`, and an `audit_log`
-row with `action = "push"`. Version-bound confirmation (`expected_version` /
-`expect_absent`, `INSERT OR IGNORE` on late inserts) preserves concurrent local
-writes and refuses mismatched vault keys with `VaultDecryptionError`.
-`SecretsVault.put` continues to refuse origin changes in both directions.
+- `"refused"` — the backend denied the write;
+- `"conflict"` — the backend reported a write conflict;
+- `"missing"` — the addressed destination does not exist;
+- `"invalid_destination"` — the address cannot be used for this operation (for
+  example, missing placement option on create, or malformed query).
+
+Any other exception maps to `"failed"`. Core echoes only the provider
+identifier, structural outcome, and exception class name — never provider
+exception message text. A structural attribute marker is used instead of shared
+base exception classes because credential plugins do not import from core.
+
+**C3 — `SecretsVault.adopt_provider` and confirmation (`src/functualize/_config/vault.py`, ADR-052 amending ADR-023).**
+Contract signature on `SecretsVault`:
+
+```python
+def adopt_provider(
+    self,
+    key: str,
+    *,
+    provider: str,
+    source: str,
+    synced_at: str,
+) -> None: ...
+```
+
+Runs in a single SQLite transaction, called **only after** the backend confirms
+a write or confirms the same value is already stored. Transitions the entry
+origin from `DIRECT` to `PROVIDER` with the encrypted value unchanged, recording
+`provider`, `source` (`annotation`), and `synced_at`, and writes an `audit_log`
+row with `action = "push"`. Mirrors `SecretsVault.supersede`.
+`SecretsVault.put` continues to raise `VaultOriginConflictError` on any origin
+change in either direction.
+
+Extensions on the same confirmation path: optional version-bound confirmation
+(`expected_version` on `adopt_provider` and `record_push`; `expect_absent` with
+`INSERT OR IGNORE` on late inserts in `store_pushed_value`) preserves concurrent
+local writes and refuses mismatched vault keys with `VaultDecryptionError`.
 Read-only planning and preflight (`peek_for_push`, `opens_with`,
 `list_entries`, `audit_records`) use `_read_only_session()` and coherent live
 WAL snapshots so refusals leave vault bytes and directory state unchanged.
 
 **C4 — CLI (`func builtin vault push`).**
 `func builtin vault push --group G [--job J] (--field F | --all) [--replace] [--yes] [--json] [--to <address>]`.
-Shares `@_scoped` targeting with `vault put`; no `--in` or provider-specific
-flags in core. Outcomes: `pushed`, `unchanged`, `replaced`, `differs`,
-`refused`, `conflict`, `missing`, `invalid destination`,
+Shares the `@_scoped` targeting decorator with `vault put`; registered under
+`vault`; no `--in` flag or other provider-specific flag exists in core.
+Diagnostic outcomes: `pushed`, `unchanged`, `replaced`, `differs`, `refused`,
+`conflict`, `missing`, `invalid destination`,
 `declared for another environment`, `not writable`, `no declaration`,
 `no destination`, `chain: name one address with --to`, `confirmation_required`.
-`--json` emits metadata only (never secret values or keys). TOML declaration
-write-back validates bytes before decoding, preserves existing mode (and
-respects caller umask on new files), replaces atomically, and returns a
+`--json` emits **one JSON record per entry** containing identity, destination,
+outcome, and environment metadata — never secret values or keys. TOML
+declaration write-back validates bytes before decoding, preserves existing mode
+(and respects caller umask on new files), replaces atomically, and returns a
 partial-success block on YAML/JSON/write failure.
 
 **C5 — Job capability `Vault.push` and `vault_publish_destinations`.**
-`Vault.push(group, field, value, *, replace=False) -> VaultPushResult` on
-`src/functualize/_types/protocols.py` (raising `VaultPushError`, lazily
-re-exported from `functualize.job`). Destination comes strictly from the active
-environment's `[[vault_secret]]` block; jobs never create remote items and
-never hold provider clients (boot-injected closure in `_app/boot.py` wired into
-`_app/vault_reader.py` so `_app/` never imports `app/`). Public lookup
-`vault_publish_destinations(app, address)` in `src/functualize/app/vault.py`
-returns matching active-environment group-subtree blocks; core adds no extra
-CLI listing command.
+On the `Vault` protocol in `src/functualize/_types/protocols.py` (beside `read`):
+`push(self, group: str, field: str, value: Secret[str] | str, *, replace: bool = False) -> VaultPushResult`
+(accepting `Secret[str]` or `str`; raising `VaultPushError`, lazily re-exported
+from `functualize.job`). Destination comes solely from the matching
+`[[vault_secret]]` block in the active environment; without a matching block,
+`push` refuses. A job never creates a remote item and never holds a provider
+client (write implementation is injected at boot through the composition root in
+`_app/boot.py` → `_app/vault_reader.py` so `_app/` never imports `app/`).
+Public lookup `vault_publish_destinations(app: Any, address: str)` in
+`src/functualize/app/vault.py` returns the active environment's
+`[[vault_secret]]` blocks matching that group or subject address (for hosts with
+a pre-run plan such as `rise up` to render "may publish to"); core adds no
+separate CLI listing command.
 
 **C6 — `bwpm://` address grammar, revision 2 (breaking).**
 `bwpm://<item name or ID>/<field>[?collection=<name or ID>][&organization=<name or ID>]`
-and `?vault=personal`. Built-in fields: `password`, `username`, `totp`, `notes`,
-`uri`; custom fields: `field:<name>`. Path and query values are percent-decoded
-(`%25` for literal `%`). Item UUIDs refuse query options. Plugin applies
-collection and organization filters as logical AND over `bw list items`
-(`vault=personal` keeps only items without `organizationId`). Create requires
-`?collection=` or `?vault=personal` (login items for login fields, secure notes
-with hidden custom fields for `notes`/`field:<name>`), reuses exact same-name
-matches without duplication, and returns canonical `bwpm://<item-id>/<field>`.
-`BW_SESSION` travels via subprocess environment only.
+and `?vault=personal`. `<field>` is one of `password`, `username`, `totp`,
+`notes`, `uri`, or `field:<custom name>`; any unknown query key is refused. Path
+and query values are percent-decoded (`%25` for literal `%`). Item UUIDs refuse
+any query option because the ID is already exact.
+
+- **Secure notes:** `bwpm://my-note/notes` addresses the whole note body, and
+  `bwpm://my-note/field:API_KEY` addresses one named custom field. Individual
+  lines inside a note cannot be addressed.
+- **Read by name:** query options narrow the lookup. Because `bw list items`
+  combines collection and organization filters with OR, the plugin applies both
+  filters itself as logical **AND** over the returned items (`collectionIds`,
+  `organizationId`). `vault=personal` retains only items with no
+  `organizationId`.
+- **Create:** requires either `collection=<name or ID>` or `vault=personal`.
+  Without one, push refuses with outcome `invalid_destination` and creates
+  nothing. `password`, `username`, `totp`, or `uri` creates a login item;
+  `notes` or `field:<name>` creates a secure note with custom fields marked
+  hidden. Retries reuse an exact same-name match in scope without duplication.
+  The declaration written to `config.<env>.toml` uses the canonical ID form
+  `bwpm://<item ID>/<field>`.
+- **Write operations:** `current` runs `bw get item` (after `bw sync`); `store`
+  fetches the item, modifies only the addressed field, pipes through
+  `bw encode`, and runs `bw edit item <id>`; `create` runs `bw create item` with
+  `organizationId` and `collectionIds` populated from the resolved collection
+  (or omitted for `vault=personal`). `BW_SESSION` travels strictly through the
+  subprocess environment, never in `argv`.
 
 **C7 — `bws://` address grammar, revision 2 (breaking, read-only).**
 `bws://<secret id or name>[?project=<name or ID>][&organization=<ID>]`.
-`?project=` accepts project name or UUID (duplicate name refused); secret names
-and query values use `%25` percent-decoding. Remains read-only (`not writable`
-on push) because machine-account auth cannot attribute writes to an individual.
+`?project=` accepts a project name as well as a project UUID (a name matching
+multiple projects is an error). Secret names and query values follow the `%25`
+percent-decoding rule. Writing to `bws://` is out of scope because `bws`
+authenticates as a machine account and Bitwarden cannot attribute writes to an
+individual person. `SecretsManagerProvider` does not implement
+`WritableProvider`, so `func builtin vault push` reports `not writable`.
 
 **Evidence.** Covered across `tests/config/test_writable_provider.py`,
 `tests/config/test_vault_adopt.py`, `tests/app/test_vault_push.py`,

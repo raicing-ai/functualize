@@ -60,8 +60,9 @@ REMEDIES: dict[type[Exception], str] = {
         "`bw login` (check `bw config server` first)."
     ),
     BwSessionLockedError: (
-        'The vault is locked. Run `export BW_SESSION="$(bw unlock --raw)"` in '
-        "the shell that runs sync. The plugin never unlocks for you."
+        "The vault is locked. Pass `BW_SESSION` to the single command: "
+        '`BW_SESSION="$(bw unlock --raw)" func builtin vault sync` (or `push`). '
+        "The plugin never unlocks for you."
     ),
     BwCommandError: (
         "`bw` failed or timed out. Run `bw sync`, then `bw status`, by hand to "

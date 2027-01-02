@@ -209,11 +209,11 @@ local vault until replaced or removed. When someone leaves the team:
 
 1. List the entries in scope (`func builtin vault list --json`) and record
    every secret synced by or accessible to the departing person.
-2. Rotate each secret at its issuing service.
-3. Update the local vault with the new value and publish each one with
+2. Remove the departing person's access to the Bitwarden organization and
+   collections before publishing any replacement credential.
+3. Rotate each affected secret at its issuing service.
+4. Update the local vault with the new value and publish each replacement with
    `BW_SESSION="$(bw unlock --raw)" func builtin vault push --group <g> --field <f> --replace`.
-4. Remove the departing person's access to the Bitwarden organization and
-   collections.
 5. Have remaining teammates run `BW_SESSION="$(bw unlock --raw)" func builtin vault sync`
    and confirm via `func builtin vault list` that every `synced_at` timestamp
    is newer than the rotation push.

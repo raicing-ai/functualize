@@ -232,7 +232,7 @@ exception class name; exception text is never echoed.
 | `InvalidReferenceError` | either | The `source` is malformed. Check it with the refusal guide (`python refusal_guide.py "<source>"`): it names the part that is wrong and the closest valid spelling. |
 | `BwBinaryMissingError` | bwpm | No `bw` on PATH. Install the Bitwarden CLI (`npm i -g @bitwarden/cli`) where sync runs. |
 | `BwNotLoggedInError` | bwpm | `bw` is not signed in to the server it is configured for. Run `bw login` (check `bw config server` first). |
-| `BwSessionLockedError` | bwpm | The vault is locked. Run `export BW_SESSION="$(bw unlock --raw)"` in the shell that runs sync. The plugin never unlocks for you. |
+| `BwSessionLockedError` | bwpm | The vault is locked. Pass `BW_SESSION` to the single command: `BW_SESSION="$(bw unlock --raw)" func builtin vault sync` (or `push`). The plugin never unlocks for you. |
 | `BwCommandError` | bwpm | `bw` failed or timed out. Run `bw sync`, then `bw status`, by hand to see what it says. |
 | `ItemNotFoundError` | bwpm | No item with that uuid or exact name. Check with `bw list items --search "<name>"`; names are matched exactly. |
 | `AmbiguousItemError` | bwpm | More than one item has that name. Address the one you mean by its uuid: `bwpm://<uuid>/<field>`. |
